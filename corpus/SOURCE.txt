@@ -1,0 +1,5 @@
+repository: https://github.com/mermaid-js/mermaid
+tag: mermaid@12.3.0
+commit: 2086904e76c692331e34a45d7cc3bc30860d040e
+path: packages/mermaid/src/docs
+license: MIT (see LICENSE-mermaid.md)

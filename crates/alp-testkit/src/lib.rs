@@ -1,5 +1,7 @@
 //! Test support: the `mmdc` oracle.
 
+pub mod corpus;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

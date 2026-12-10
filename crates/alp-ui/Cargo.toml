@@ -8,3 +8,16 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+alp-mermaid-common = { version = "0.1.0", path = "../alp-mermaid-common" }
+egui = "0.38.0"
+
+[dev-dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts"] }
+egui_kittest = "0.38.0"
+proptest = "1.12.0"
+serde_json = "1.0.157"
+
+[build-dependencies]
+serde_json = "1.0.157"

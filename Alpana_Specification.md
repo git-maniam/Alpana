@@ -12,7 +12,7 @@
 | Primary file format | Mermaid text (`.mmd`, `.mermaid`), plus Markdown fenced blocks (`.md`) |
 | Mermaid reference version | Mermaid **v12.3** documentation at https://mermaid.js.org (retrieved 2026-12-10). A v13 beta exists; see §17.4 |
 | App icon | Hrudaya Kamalam kolam, in `resources/brand/icon/` (Appendix F.6) |
-| Document status | Draft v1.2 — the build brief, kept in sync with the implementation through M1; deviations from v1.1 are listed in Appendix G |
+| Document status | Draft v1.2 — the build brief, kept in sync with the implementation through M2; deviations from v1.1 are listed in Appendix G |
 
 ---
 
@@ -362,6 +362,9 @@ pub trait DiagramKind: Send + Sync + 'static {
     fn config_schema(&self) -> ConfigSchema;             // diagram-specific config keys
     fn auto_layout(&self, m: &dyn DiagramModel, opts: &LayoutOptions) -> Geometry;
     fn build_scene(&self, m: &dyn DiagramModel, g: &Geometry, theme: &Theme) -> Scene;
+    // Registry metadata implemented from M2: keywords() (statement keywords for highlighting and
+    // completion), synonyms(), defaults() -> KindDefaults (config key, theme, look, layout; §6.4),
+    // since() -> Since, docs_url(), grid_capable(), and parse(src) -> ParseOutcome.
     /// Minimal text edits for a command (§10.3); `None` falls back to canonical regeneration.
     fn plan_edits(&self, before: &dyn DiagramModel, cst: &Cst, cmd: &ModelCommand) -> Option<Vec<TextEdit>>;
 }
@@ -466,7 +469,7 @@ Rules:
 - `title` is a top-level key. Every diagram type supports it as a rendered title.
 - `config` may hold any Mermaid configuration key except the **secure keys**, which can only be set by `initialize`: `secure`, `securityLevel`, `startOnLoad`, `maxTextSize`, `suppressErrorRendering`, `maxEdges`. If a file sets them, the app MUST show a warning ("ignored by Mermaid") and keep them in the text unchanged.
 - Settings can be scoped to one diagram type with its **config key** (for example `config.flowchart.look: handDrawn`). The config key is not always the header keyword: `sequence` for `sequenceDiagram`, `class` for `classDiagram`, `state` for `stateDiagram`, `er` for `erDiagram`, `requirement` for `requirementDiagram`, `journey` for `journey`, `gitGraph` for `gitGraph`, `xyChart` for `xychart`, `quadrantChart`, `usecase` for `usecase-beta`, `swimlane` for `swimlane-beta`, `venn` for `venn-beta`, `wardley-beta` for `wardley-beta`, and so on. Keep a single table of `DiagramTypeId → (header keywords, config key)` in the registry.
-- The YAML must round-trip with key order and comments kept. When the user changes a value in the inspector, edit just that YAML node in place.
+- The YAML must round-trip with key order and comments kept. The app reads it with a stricter YAML reader than Mermaid's; if it cannot read the block it shows a **warning** (not an error), keeps the text unchanged and does not apply the settings on the canvas (ADR-0008). When the user changes a value in the inspector, edit just that YAML node in place.
 
 ## 6.3 Directives (deprecated, read-only support)
 
@@ -907,7 +910,7 @@ Context-aware completions from the diagram type: statement keywords, existing id
 ## 9.6 Diagram type detection
 
 1. Skip frontmatter, directives, blank lines and `%%` comments.
-2. Read the first token of the first statement and match against the registry's header keywords (case-sensitive as Mermaid is): `flowchart`, `graph`, `swimlane-beta`, `sequenceDiagram`, `classDiagram`, `classDiagram-v2`, `stateDiagram`, `stateDiagram-v2`, `erDiagram`, `journey`, `gantt`, `pie`, `quadrantChart`, `requirementDiagram`, `usecase-beta`, `gitGraph`, `C4Context`, `C4Container`, `C4Component`, `C4Dynamic`, `C4Deployment`, `mindmap`, `timeline`, `zenuml`, `sankey` / `sankey-beta`, `xychart` / `xychart-beta`, `block` / `block-beta`, `packet` / `packet-beta`, `kanban`, `architecture-beta`, `radar-beta`, `eventmodeling`, `treemap-beta` (also accept `treemap`), `venn-beta`, `ishikawa-beta`, `wardley-beta`, `cynefin-beta`, `treeView-beta`, `agentflow` / `agentflow-beta`.
+2. Read the first token of the first statement, ignoring a trailing `:` or `;` (`gitGraph:`), and match against the registry's header keywords (case-sensitive as Mermaid is): `flowchart`, `graph`, `swimlane-beta`, `sequenceDiagram`, `classDiagram`, `classDiagram-v2`, `stateDiagram`, `stateDiagram-v2`, `erDiagram`, `journey`, `gantt`, `pie`, `quadrantChart`, `requirementDiagram`, `usecase-beta`, `gitGraph`, `C4Context`, `C4Container`, `C4Component`, `C4Dynamic`, `C4Deployment`, `mindmap`, `timeline`, `zenuml`, `sankey` / `sankey-beta`, `xychart` / `xychart-beta`, `block` / `block-beta`, `packet` / `packet-beta`, `kanban`, `architecture-beta`, `radar-beta`, `eventmodeling`, `treemap-beta` (also accept `treemap`), `venn-beta`, `ishikawa-beta`, `wardley-beta`, `cynefin-beta`, `treeView-beta`, `agentflow` / `agentflow-beta`.
 3. **Grid Layout** is detected when the header is one of the grid-capable types (flowchart, agentflow, state, class, ER, requirement, use case, mindmap) **and** the effective config has `layout: grid`. The document then opens as the Grid Layout type (§12.2), whose underlying syntax is the base type's.
 4. If nothing matches, show "Unknown diagram type" with a list of supported keywords, and keep the canvas empty.
 5. If the detected type differs from the document's current type, switch the document type (undoable), and update palette and inspector. Show a brief toast "Switched to Sequence diagram".
@@ -3008,9 +3011,15 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 | New flowchart edges | Inserted after the last edge statement so `linkStyle` indexes stay valid | §10.3 |
 | Code editor | `CodeEditor` wraps `egui::TextEdit` with a token-driven layouter. The `%% @alpana` block lives outside the text buffer and is shown as one folded line | §9.1 |
 
+| Analysis pipeline | One pure `analyze(body) -> Analysis` (preamble, detection, config, diagnostics, highlight) on a debounced, generation-numbered worker; the layout block is kept as a verbatim tail so an unedited document saves byte-identical | ADR-0008 (§4.4, §9.5) |
+| Registry metadata | The trait gained `keywords`, `synonyms`, `defaults`, `since`, `docs_url`, `grid_capable` and `parse`; the 33 kinds exist as metadata-only files, so detection works for every type before any parser does | ADR-0007 (§5.3, §9.6) |
+| Frontmatter YAML errors | Unreadable frontmatter YAML is a warning, not an error | ADR-0008 (§6.2) |
+| Brand tokens | `resources/brand/tokens.json` is the only place with colour values; spec values that fail WCAG AA are kept and recorded as documented exceptions | `alp-ui/src/theme/tests.rs` (F.3) |
+
 ## G.2 Status against the milestone table (§17)
 
 - **M0 done.** Verified: Universal binary with correct `minos`, bundle, icon, Finder open, atomic save, oracle. Not yet verified: a run on a real macOS 10.12 machine; the GitHub Actions workflow on hosted runners; `cargo-deny` (skipped when not installed).
+- **M2 done.** Exit criterion met: all 594 corpus files (official Mermaid 12.3 docs examples plus hand-written preamble edge cases) split losslessly, setting a frontmatter value to its own value changes at most one line, and every file in a type's folder is detected as that type. Gaps against §9: auto-completion (§9.4), Format Document (§9.7), per-type lexers (one generic lexer is used; leading arrow decorations such as `o--o` are not recognised), the ⌘. quick-fix menu (fixes apply from the Problems panel), the code buffer's undo is not yet part of the document undo stack (ADR-0008), and the editor was only checked on screen on the latest macOS. Corpus: no examples exist for Grid Layout in the 12.3 docs. The preamble YAML edit helper handles block mappings only (flow mappings, tab indentation and paths into sequences return no edit).
 - **M1 done.** Gaps against §8: equal-spacing indicators (§8.6), two-finger smart zoom (§8.2), resizing a multi-selection (§8.4), containers (§8.7, arrives with the first diagram type with containers), non-convex fills (waits for the `lyon` tessellator). 5,000 shapes cost at most 4.7 ms of CPU per frame (budget 16 ms); GPU time was not measured.
 
 ---

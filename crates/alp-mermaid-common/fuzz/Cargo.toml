@@ -1,0 +1,32 @@
+[package]
+name = "alp-mermaid-common-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+
+[dependencies.alp-mermaid-common]
+path = ".."
+
+# Not part of the main workspace (spec §16: run with `cargo +nightly fuzz run parse_preamble`).
+[workspace]
+
+[[bin]]
+name = "parse_preamble"
+path = "fuzz_targets/parse_preamble.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "entities"
+path = "fuzz_targets/entities.rs"
+test = false
+doc = false
+bench = false

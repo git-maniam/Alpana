@@ -1,0 +1,16 @@
+---
+# A leading YAML comment
+title: "Quoted: title with # hash and 'single' quotes"   # trailing comment
+config:
+  theme: &base dark
+  themeVariables: &vars
+    primaryColor: '#ff0000'
+    note: "line one\nline two"
+  flowchart:
+    curve: basis   # inline comment
+  other:
+    theme: *base
+    vars: *vars
+---
+flowchart TD
+    A --> B

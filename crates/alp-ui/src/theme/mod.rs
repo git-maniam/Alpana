@@ -1,0 +1,368 @@
+//! Brand theme (spec Appendix F, section 7.9).
+//!
+//! Colours come from `resources/brand/tokens.json` through the generated [`brand`] module and are
+//! exposed as semantic accessors on [`Theme`]. Panels use neutral, native-looking macOS greys;
+//! the canvas and the code editor use rice paper (light) and earth floor (dark); vermilion is the
+//! accent for selection and focus. No fonts are loaded here: [`Theme::style`] only sets sizes on
+//! the text styles that the application already installed.
+
+pub mod brand;
+mod preview;
+
+use alp_mermaid_common::highlight::TokenClass;
+use egui::{Color32, Context, CornerRadius, Margin, Stroke, Style, TextStyle};
+
+use brand::{Palette, Rgba, SyntaxPalette};
+
+pub use preview::{preview, preview_with};
+
+/// Body text size in points (spec: 13 pt).
+pub const BODY_SIZE: f32 = 13.0;
+/// Small text size in points (spec: 11 pt).
+pub const SMALL_SIZE: f32 = 11.0;
+/// Corner radius, in points, of buttons, panels and popups.
+pub const CORNER_RADIUS: u8 = 6;
+
+/// Which colour set is in use. The canvas can follow it even where the OS has no Dark Mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Appearance {
+    /// Rice paper canvas, light panels.
+    #[default]
+    Light,
+    /// Earth floor canvas with rice-white line work, dark panels.
+    Dark,
+}
+
+impl Appearance {
+    /// The OS appearance as reported by egui, or [`Appearance::Light`] when unknown (macOS before 10.14).
+    pub fn from_system(ctx: &Context) -> Self {
+        ctx.system_theme()
+            .map_or(Appearance::Light, Self::from_egui)
+    }
+
+    /// Maps an egui theme to the matching appearance.
+    pub fn from_egui(theme: egui::Theme) -> Self {
+        match theme {
+            egui::Theme::Dark => Appearance::Dark,
+            egui::Theme::Light => Appearance::Light,
+        }
+    }
+
+    /// The egui theme with the same name.
+    pub fn to_egui(self) -> egui::Theme {
+        match self {
+            Appearance::Dark => egui::Theme::Dark,
+            Appearance::Light => egui::Theme::Light,
+        }
+    }
+
+    /// True for [`Appearance::Dark`].
+    pub fn is_dark(self) -> bool {
+        self == Appearance::Dark
+    }
+}
+
+/// The user's appearance setting: follow the system or force one appearance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AppearancePreference {
+    /// Follow the operating system.
+    #[default]
+    System,
+    /// Always light.
+    Light,
+    /// Always dark.
+    Dark,
+}
+
+impl AppearancePreference {
+    /// All choices, in menu order.
+    pub const ALL: [AppearancePreference; 3] = [Self::System, Self::Light, Self::Dark];
+
+    /// Resolves the preference to a concrete appearance.
+    pub fn resolve(self, ctx: &Context) -> Appearance {
+        match self {
+            Self::System => Appearance::from_system(ctx),
+            Self::Light => Appearance::Light,
+            Self::Dark => Appearance::Dark,
+        }
+    }
+
+    /// Stable lowercase key for the preferences file.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    /// Parses [`AppearancePreference::as_str`] output; unknown text yields `None`.
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.as_str() == s)
+    }
+
+    /// Installs the Alpana style for both egui themes, hands the choice to egui (so a System
+    /// preference keeps following the OS live) and returns the resolved [`Theme`].
+    pub fn apply(self, ctx: &Context) -> Theme {
+        ctx.set_style_of(egui::Theme::Light, Theme::new(Appearance::Light).style());
+        ctx.set_style_of(egui::Theme::Dark, Theme::new(Appearance::Dark).style());
+        ctx.set_theme(match self {
+            Self::System => egui::ThemePreference::System,
+            Self::Light => egui::ThemePreference::Light,
+            Self::Dark => egui::ThemePreference::Dark,
+        });
+        Theme::new(self.resolve(ctx))
+    }
+}
+
+macro_rules! accessors {
+    ($($(#[$doc:meta])* $name:ident),* $(,)?) => {
+        $(
+            $(#[$doc])*
+            pub fn $name(&self) -> Color32 {
+                self.palette().$name.color32()
+            }
+        )*
+    };
+}
+
+/// Semantic colours and the egui style for one [`Appearance`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Theme {
+    /// Which palette the accessors read.
+    pub appearance: Appearance,
+}
+
+impl Theme {
+    /// A theme for the given appearance.
+    pub fn new(appearance: Appearance) -> Self {
+        Self { appearance }
+    }
+
+    /// The raw semantic palette (tokens as [`Rgba`]).
+    pub fn palette(&self) -> &'static Palette {
+        match self.appearance {
+            Appearance::Light => &brand::LIGHT,
+            Appearance::Dark => &brand::DARK,
+        }
+    }
+
+    /// The raw syntax palette.
+    pub fn syntax_palette(&self) -> &'static SyntaxPalette {
+        match self.appearance {
+            Appearance::Light => &brand::LIGHT_SYNTAX,
+            Appearance::Dark => &brand::DARK_SYNTAX,
+        }
+    }
+
+    accessors! {
+        /// Canvas background: rice paper (light) or earth floor (dark).
+        canvas_bg,
+        /// Canvas dot grid (the pulli echo).
+        grid_dot,
+        /// Default line work on the canvas: earth on light, rice-white on dark (F.2 #2).
+        line_work,
+        /// Primary accent: vermilion. Selection, focus rings, primary buttons.
+        accent,
+        /// Text and glyphs drawn on top of [`Theme::accent`].
+        on_accent,
+        /// Success states (valid Mermaid).
+        success,
+        /// Links and information.
+        link,
+        /// Empty-state motif stroke, already carrying its low alpha (never exported).
+        motif_stroke,
+        /// Window and panel background.
+        panel_bg,
+        /// Toolbars, status bar and code blocks inside panels.
+        panel_bg_alt,
+        /// Code editor background.
+        editor_bg,
+        /// Text field background.
+        control_bg,
+        /// Button fill at rest.
+        control_fill,
+        /// Button fill under the pointer.
+        control_hover,
+        /// Button fill while pressed or open.
+        control_active,
+        /// Hairlines and separators.
+        border,
+        /// Borders of hovered controls.
+        border_strong,
+        /// Body text.
+        text_primary,
+        /// Secondary and disabled-looking text.
+        text_secondary,
+        /// Translucent tint for selected elements on the canvas and in lists.
+        selection_fill,
+        /// Fill of resize and connection handles (stroked with the accent).
+        handle_fill,
+        /// Smart guides and snapping hints.
+        guide,
+        /// Minimap background.
+        minimap_bg,
+        /// Errors: macOS system red, never vermilion.
+        error,
+        /// Warnings: turmeric. For text use [`Theme::warning_text`].
+        warning,
+        /// Text-safe warning colour.
+        warning_text,
+    }
+
+    /// Selection tint (alias of [`Theme::selection_fill`]).
+    pub fn selection(&self) -> Color32 {
+        self.selection_fill()
+    }
+
+    /// Handle fill (alias of [`Theme::handle_fill`]).
+    pub fn handle(&self) -> Color32 {
+        self.handle_fill()
+    }
+
+    /// Colour of a syntax-highlight token class.
+    pub fn syntax_color(&self, class: TokenClass) -> Color32 {
+        self.syntax_rgba(class).color32()
+    }
+
+    /// Like [`Theme::syntax_color`] but as an [`Rgba`] token.
+    pub fn syntax_rgba(&self, class: TokenClass) -> Rgba {
+        let s = self.syntax_palette();
+        match class {
+            TokenClass::Plain => s.plain,
+            TokenClass::Header => s.header,
+            TokenClass::Frontmatter => s.frontmatter,
+            TokenClass::Directive => s.directive,
+            TokenClass::Comment => s.comment,
+            TokenClass::Keyword => s.keyword,
+            TokenClass::Identifier => s.identifier,
+            TokenClass::String => s.string,
+            TokenClass::MarkdownString => s.markdown_string,
+            TokenClass::Operator => s.operator,
+            TokenClass::Number => s.number,
+            TokenClass::Date => s.date,
+            TokenClass::Color => s.color,
+            TokenClass::Metadata => s.metadata,
+            TokenClass::Error => s.error,
+        }
+    }
+
+    /// Builds the egui [`Style`] for this appearance: spacing, 13 pt body and 11 pt small text,
+    /// native-like control fills, vermilion selection and focus ring. Fonts are not touched.
+    pub fn style(&self) -> Style {
+        let dark = self.appearance.is_dark();
+        let mut style = Style {
+            visuals: if dark {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            },
+            ..Style::default()
+        };
+
+        for (ts, size) in [
+            (TextStyle::Small, SMALL_SIZE),
+            (TextStyle::Body, BODY_SIZE),
+            (TextStyle::Button, BODY_SIZE),
+            (TextStyle::Heading, 16.0),
+            (TextStyle::Monospace, 12.0),
+        ] {
+            if let Some(f) = style.text_styles.get_mut(&ts) {
+                f.size = size;
+            }
+        }
+
+        let sp = &mut style.spacing;
+        sp.item_spacing = egui::vec2(8.0, 6.0);
+        sp.button_padding = egui::vec2(10.0, 3.0);
+        sp.interact_size = egui::vec2(36.0, 22.0);
+        sp.window_margin = Margin::same(10);
+        sp.menu_margin = Margin::same(4);
+        sp.indent = 16.0;
+        sp.scroll = egui::style::ScrollStyle::floating();
+
+        let radius = CornerRadius::same(CORNER_RADIUS);
+        let v = &mut style.visuals;
+        v.dark_mode = dark;
+        v.override_text_color = None;
+        v.weak_text_color = Some(self.text_secondary());
+        v.hyperlink_color = self.link();
+        v.faint_bg_color = self.panel_bg_alt();
+        v.extreme_bg_color = self.control_bg();
+        v.text_edit_bg_color = Some(self.control_bg());
+        v.code.bg_color = self.panel_bg_alt();
+        v.code.stroke = Stroke::new(1.0, self.border());
+        v.code.corner_radius = CornerRadius::same(4);
+        v.warn_fg_color = self.warning_text();
+        v.error_fg_color = self.error();
+        v.panel_fill = self.panel_bg();
+        v.window_fill = self.panel_bg();
+        v.window_stroke = Stroke::new(1.0, self.border_strong());
+        v.window_corner_radius = radius;
+        v.menu_corner_radius = radius;
+        let shadow_alpha = if dark { 110 } else { 48 };
+        v.window_shadow = egui::Shadow {
+            offset: [0, 6],
+            blur: 18,
+            spread: 0,
+            color: Color32::from_black_alpha(shadow_alpha),
+        };
+        v.popup_shadow = egui::Shadow {
+            offset: [0, 4],
+            blur: 12,
+            spread: 0,
+            color: Color32::from_black_alpha(shadow_alpha),
+        };
+        v.slider_trailing_fill = true;
+        v.text_cursor.stroke = Stroke::new(2.0, self.accent());
+
+        // egui paints selected text and the focus outline of a text field with these two.
+        v.selection.bg_fill = self.selection_fill();
+        v.selection.stroke = Stroke::new(1.0, self.accent());
+
+        let w = &mut v.widgets;
+        let text = Stroke::new(1.0, self.text_primary());
+        w.noninteractive.bg_fill = self.panel_bg();
+        w.noninteractive.weak_bg_fill = self.panel_bg();
+        w.noninteractive.bg_stroke = Stroke::new(1.0, self.border());
+        w.noninteractive.fg_stroke = text;
+        w.inactive.bg_fill = self.control_fill();
+        w.inactive.weak_bg_fill = self.control_fill();
+        w.inactive.bg_stroke = Stroke::new(1.0, self.border());
+        w.inactive.fg_stroke = text;
+        w.hovered.bg_fill = self.control_hover();
+        w.hovered.weak_bg_fill = self.control_hover();
+        w.hovered.bg_stroke = Stroke::new(1.0, self.border_strong());
+        w.hovered.fg_stroke = text;
+        w.active.bg_fill = self.control_active();
+        w.active.weak_bg_fill = self.control_active();
+        w.active.bg_stroke = Stroke::new(1.5, self.accent());
+        w.active.fg_stroke = text;
+        w.open.bg_fill = self.control_active();
+        w.open.weak_bg_fill = self.control_active();
+        w.open.bg_stroke = Stroke::new(1.0, self.border_strong());
+        w.open.fg_stroke = text;
+        for wv in [
+            &mut w.noninteractive,
+            &mut w.inactive,
+            &mut w.hovered,
+            &mut w.active,
+            &mut w.open,
+        ] {
+            wv.corner_radius = radius;
+            wv.expansion = 0.0;
+        }
+        style
+    }
+
+    /// Makes this the style of the whole app: installs it for the egui theme of this appearance
+    /// and forces that theme. Prefer [`AppearancePreference::apply`] for a user-facing setting.
+    pub fn apply(&self, ctx: &Context) {
+        let egui_theme = self.appearance.to_egui();
+        ctx.set_style_of(egui_theme, self.style());
+        ctx.set_theme(egui_theme);
+    }
+}
+
+#[cfg(test)]
+mod tests;

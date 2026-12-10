@@ -7,6 +7,8 @@ use std::path::PathBuf;
 #[serde(default)]
 pub struct Prefs {
     pub font_size: f32,
+    /// `system`, `light` or `dark`.
+    pub appearance: String,
     pub recent_files: Vec<PathBuf>,
 }
 
@@ -14,6 +16,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             font_size: 14.0,
+            appearance: "system".into(),
             recent_files: Vec::new(),
         }
     }

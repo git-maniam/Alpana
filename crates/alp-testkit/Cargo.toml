@@ -8,3 +8,10 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+alp-diagrams = { path = "../alp-diagrams" }
+alp-io = { path = "../alp-io" }
+alp-mermaid-common = { path = "../alp-mermaid-common" }
+alp-sync = { path = "../alp-sync" }
+serde_json = "1.0.157"

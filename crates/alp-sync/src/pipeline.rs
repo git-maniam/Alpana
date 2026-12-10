@@ -1,0 +1,244 @@
+//! Text → analysis: split off the layout block, parse the shared preamble, detect the diagram
+//! type, resolve configuration, collect diagnostics and highlight spans (spec §4.4, §9.5, §9.6).
+//!
+//! This is pure and runs on the worker thread. Diagram-specific parsing joins in per kind
+//! through `DiagramKind::parse` as each type is implemented.
+
+use alp_core::kind::{DiagramTypeId, ParseOutcome};
+use alp_diagrams::{registry, Detection};
+use alp_mermaid_common::config::{ConfigSources, EffectiveConfig};
+use alp_mermaid_common::lex::{highlight_all, LexConfig, LineComment};
+use alp_mermaid_common::preamble::parse_preamble;
+use alp_mermaid_common::{Diagnostic, HighlightSpan, Severity};
+
+/// Mermaid's default `maxTextSize` (spec §9.1).
+pub const MAX_TEXT_SIZE: usize = 50_000;
+
+/// What the pipeline learned about one version of the text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Analysis {
+    /// Everything found, sorted by position.
+    pub diagnostics: Vec<Diagnostic>,
+    /// The detected diagram type, if any.
+    pub kind: Option<DiagramTypeId>,
+    /// Human-readable name of the detected type.
+    pub kind_name: Option<&'static str>,
+    /// Highlight spans, absolute byte offsets into the analysed text.
+    pub highlight: Vec<HighlightSpan>,
+}
+
+impl Analysis {
+    /// Number of errors.
+    pub fn errors(&self) -> usize {
+        self.count(Severity::Error)
+    }
+
+    /// Number of warnings.
+    pub fn warnings(&self) -> usize {
+        self.count(Severity::Warning)
+    }
+
+    fn count(&self, s: Severity) -> usize {
+        self.diagnostics.iter().filter(|d| d.severity == s).count()
+    }
+
+    /// True when the canvas must stay read-only (spec §2.5).
+    pub fn has_errors(&self) -> bool {
+        self.errors() > 0
+    }
+}
+
+/// Split a file into the editable Mermaid body and the verbatim tail (blank separator line plus
+/// the `%% @alpana` layout block). `body + tail == text`, so saving an unedited body writes the
+/// original bytes back (release-gate invariant).
+pub fn split_tail(text: &str) -> (&str, &str) {
+    let (body, block) = alp_io::layout_block::split_layout_block(text);
+    match block {
+        Some(_) => text.split_at(body.len()),
+        None => (text, ""),
+    }
+}
+
+struct FirstStatement<'a> {
+    start: usize,
+    text: &'a str,
+}
+
+/// The first line after the preamble that is not blank, a `%%` comment or a directive.
+fn first_statement(body: &str, from: usize) -> Option<FirstStatement<'_>> {
+    let mut pos = from.min(body.len());
+    for line in body[pos..].split_inclusive('\n') {
+        let t = line.trim();
+        let is_comment = t.starts_with("%%") && !t.starts_with("%%{");
+        if !t.is_empty() && !is_comment && !t.starts_with("%%{") {
+            let lead = line.len() - line.trim_start().len();
+            return Some(FirstStatement {
+                start: pos + lead,
+                text: t,
+            });
+        }
+        pos += line.len();
+    }
+    None
+}
+
+/// Analyse the Mermaid body (without the layout tail).
+pub fn analyze(body: &str) -> Analysis {
+    let reg = registry();
+    let pre = parse_preamble(body);
+    let mut diagnostics = pre.diagnostics.clone();
+    let mut kind = None;
+    let mut kind_name = None;
+    let mut cfg_kind: Option<&'static dyn alp_core::kind::DiagramKind> = None;
+
+    match first_statement(body, pre.body_start) {
+        None => diagnostics.push(Diagnostic::new(
+            Severity::Warning,
+            body.len()..body.len(),
+            "empty-diagram",
+            "No diagram found. Start with a header such as `flowchart TD`.",
+        )),
+        Some(first) => {
+            let word_end = first
+                .text
+                .find(char::is_whitespace)
+                .unwrap_or(first.text.len());
+            let header_span = first.start..first.start + word_end;
+            let mut detection = reg.detect(first.text, None);
+            if let Detection::Known { id, .. } = &detection {
+                if let Some(k) = reg.get(*id) {
+                    let fm = pre
+                        .frontmatter
+                        .as_ref()
+                        .map_or(serde_json::Value::Null, |f| f.config.clone());
+                    let eff = EffectiveConfig::resolve(
+                        ConfigSources {
+                            frontmatter: &fm,
+                            directives: &pre.directive_config,
+                            site: &serde_json::Value::Null,
+                        },
+                        &k.defaults(),
+                    );
+                    detection = reg.detect(first.text, Some(eff.layout()));
+                }
+            }
+            match detection {
+                Detection::Known { id, .. } => {
+                    kind = Some(id);
+                    cfg_kind = reg.get(id);
+                    if let Some(k) = cfg_kind {
+                        kind_name = Some(k.display_name());
+                        if let ParseOutcome::NotYetImplemented = k.parse(body) {
+                            diagnostics.push(Diagnostic::new(
+                                Severity::Info,
+                                header_span,
+                                "kind-not-implemented",
+                                format!(
+                                    "Recognised as a {} diagram. Canvas editing for this type is not implemented yet; the code is kept as written.",
+                                    k.display_name()
+                                ),
+                            ));
+                        }
+                    }
+                }
+                Detection::Unknown { supported } => {
+                    let shown: Vec<_> = supported.iter().take(12).copied().collect();
+                    diagnostics.push(Diagnostic::new(
+                        Severity::Error,
+                        header_span,
+                        "unknown-diagram-type",
+                        format!(
+                            "Unknown diagram type `{}`. Expected a header such as {}, …",
+                            &first.text[..word_end],
+                            shown.join(", ")
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+
+    if body.chars().count() > MAX_TEXT_SIZE {
+        diagnostics.push(Diagnostic::new(
+            Severity::Warning,
+            0..0,
+            "max-text-size",
+            format!("This diagram is over {MAX_TEXT_SIZE} characters; most Mermaid renderers will refuse it."),
+        ));
+    }
+
+    let all_headers = reg.header_keywords();
+    let lex_cfg = LexConfig {
+        keywords: cfg_kind.map_or(&[][..], |k| k.keywords()),
+        header_keywords: cfg_kind.map_or(&all_headers[..], |k| k.header_keywords()),
+        line_comment: if kind.is_some_and(|k| k.as_str() == "zenuml") {
+            LineComment::SlashSlash
+        } else {
+            LineComment::Percent
+        },
+    };
+    let highlight = highlight_all(body, &lex_cfg);
+    diagnostics.sort_by_key(|d| (d.span.start, d.severity));
+    Analysis {
+        diagnostics,
+        kind,
+        kind_name,
+        highlight,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_flowchart_and_reports_info() {
+        let a = analyze("flowchart TD\n    A --> B\n");
+        assert_eq!(a.kind.map(|k| k.as_str()), Some("flowchart"));
+        assert!(!a.has_errors());
+        assert!(a
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "kind-not-implemented"));
+    }
+
+    #[test]
+    fn unknown_type_is_an_error_with_span() {
+        let a = analyze("%% hi\nfoobar\n  x\n");
+        assert!(a.has_errors());
+        let d = a
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "unknown-diagram-type")
+            .unwrap();
+        assert_eq!(&"%% hi\nfoobar\n  x\n"[d.span.clone()], "foobar");
+    }
+
+    #[test]
+    fn frontmatter_and_directives_are_skipped_before_detection() {
+        let a = analyze("---\ntitle: T\n---\n%%{init: {'theme':'dark'}}%%\n%% c\nsequenceDiagram\n  A->>B: hi\n");
+        assert_eq!(a.kind.map(|k| k.as_str()), Some("sequence"));
+    }
+
+    #[test]
+    fn grid_layout_is_detected_from_config() {
+        let a = analyze("---\nconfig:\n  layout: grid\n---\nflowchart TD\n  A --> B\n");
+        assert_eq!(a.kind.map(|k| k.as_str()), Some("grid_layout"));
+    }
+
+    #[test]
+    fn empty_is_a_warning_not_an_error() {
+        let a = analyze("\n%% only a comment\n");
+        assert!(!a.has_errors());
+        assert!(a.diagnostics.iter().any(|d| d.code == "empty-diagram"));
+    }
+
+    #[test]
+    fn split_tail_is_lossless() {
+        let t = "flowchart TD\n  A --> B\n\n%% @alpana v1\n%% eJwDAAAAAAE=\n%% @end\n";
+        let (b, tail) = split_tail(t);
+        assert_eq!(format!("{b}{tail}"), t);
+        let (b2, tail2) = split_tail("flowchart TD\n");
+        assert_eq!((b2, tail2), ("flowchart TD\n", ""));
+    }
+}

@@ -108,6 +108,10 @@ This plan builds Alpana from `Alpana_Specification.md` (v1.1). Alpana is a nativ
   - a 50k-character parse in under 50 ms;
   - an editor typing benchmark.
 
+## M2 outcome
+
+Done; see Appendix G.2 of the spec and ADR-0008. Added beyond the plan: the brand theme and token pipeline (to replace the placeholder look), the registry with 33 metadata-only kind files, and `cargo-deny` in the local CI.
+
 ## M3: Flowchart end to end
 1. Corpus from the official flowchart docs.
 2. Lexer and parser:

@@ -1,5 +1,7 @@
 //! Build automation: `cargo xtask <bundle|check-minos|oracle|ci>`.
 
+mod corpus;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -216,6 +218,7 @@ fn main() -> ExitCode {
         "bundle" => bundle().map(|_| ()),
         "check-minos" => universal().and_then(|b| check_minos(&b)),
         "oracle" => oracle(),
+        "corpus" => corpus::run(),
         "ci" => ci(),
         _ => Err("usage: cargo xtask <bundle|check-minos|oracle|ci>".into()),
     };

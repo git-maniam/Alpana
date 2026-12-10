@@ -10,4 +10,4 @@ pub mod snap;
 mod paint;
 mod view;
 
-pub use view::{export_svg, CanvasView, FrameStats, Tool};
+pub use view::{export_svg, CanvasColors, CanvasView, FrameStats, Tool};

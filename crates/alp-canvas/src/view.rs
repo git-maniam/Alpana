@@ -33,6 +33,49 @@ pub enum Tool {
     Shape,
 }
 
+/// Colours the canvas draws with. The app fills these from its theme; the default derives them
+/// from the egui visuals so the widget works without one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CanvasColors {
+    /// Canvas background.
+    pub bg: egui::Color32,
+    /// Dot-grid dots.
+    pub grid_dot: egui::Color32,
+    /// Selection outline, handles' border and marquee.
+    pub selection: egui::Color32,
+    /// Fill of resize handles.
+    pub handle_fill: egui::Color32,
+    /// Alignment guides.
+    pub guide: egui::Color32,
+    /// Minimap background.
+    pub minimap_bg: egui::Color32,
+    /// Minimap element marks.
+    pub minimap_item: egui::Color32,
+    /// Minimap border.
+    pub minimap_border: egui::Color32,
+}
+
+impl CanvasColors {
+    /// Derive the colours from egui visuals.
+    pub fn from_visuals(v: &egui::Visuals) -> Self {
+        Self {
+            bg: v.extreme_bg_color,
+            grid_dot: v
+                .widgets
+                .noninteractive
+                .fg_stroke
+                .color
+                .gamma_multiply(0.35),
+            selection: v.selection.stroke.color,
+            handle_fill: v.extreme_bg_color,
+            guide: v.warn_fg_color,
+            minimap_bg: v.window_fill.gamma_multiply(0.92),
+            minimap_item: v.widgets.inactive.fg_stroke.color.gamma_multiply(0.6),
+            minimap_border: v.window_stroke.color,
+        }
+    }
+}
+
 /// Per-frame statistics, for the status bar and benchmarks.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameStats {
@@ -86,6 +129,8 @@ pub struct CanvasView {
     pub show_minimap: bool,
     /// Statistics of the last frame.
     pub stats: FrameStats,
+    /// Theme colours; `None` derives them from the egui visuals.
+    pub colors: Option<CanvasColors>,
     index: HitIndex<ElementId>,
     index_rev: Option<u64>,
     drag: Drag,
@@ -103,6 +148,7 @@ impl Default for CanvasView {
             snap_grid: true,
             show_minimap: true,
             stats: FrameStats::default(),
+            colors: None,
             index: HitIndex::build(std::iter::empty()),
             index_rev: None,
             drag: Drag::None,
@@ -655,7 +701,10 @@ impl CanvasView {
     fn paint(&self, ui: &egui::Ui, rect: egui::Rect, doc: &Doc, mm_rect: egui::Rect) -> usize {
         let painter = ui.painter_at(rect);
         let visuals = ui.visuals();
-        painter.rect_filled(rect, 0.0, visuals.extreme_bg_color);
+        let col = self
+            .colors
+            .unwrap_or_else(|| CanvasColors::from_visuals(visuals));
+        painter.rect_filled(rect, 0.0, col.bg);
         let cam = &self.camera;
         let origin = rect.min;
         let to_screen = |p: Point| {
@@ -663,11 +712,7 @@ impl CanvasView {
             Pos2::new(origin.x + x, origin.y + y)
         };
 
-        self.paint_grid(
-            &painter,
-            rect,
-            visuals.widgets.noninteractive.fg_stroke.color,
-        );
+        self.paint_grid(&painter, rect, col.grid_dot);
 
         // Visible elements only, with a 10 % margin (§8.1).
         let vis = cam.visible_world(self.viewport, 0.10);
@@ -679,7 +724,7 @@ impl CanvasView {
         painter.extend(shapes);
 
         // Overlay: selection, handles, guides, marquee (never exported).
-        let sel_color = visuals.selection.stroke.color;
+        let sel_color = col.selection;
         let rect_of = |id: &ElementId| {
             preview
                 .get(id)
@@ -726,7 +771,7 @@ impl CanvasView {
                 for h in Handle::ALL {
                     let c = to_screen(h.position(r));
                     let hr = egui::Rect::from_center_size(c, egui::vec2(8.0, 8.0));
-                    painter.rect_filled(hr, 1.0, visuals.extreme_bg_color);
+                    painter.rect_filled(hr, 1.0, col.handle_fill);
                     painter.rect_stroke(
                         hr,
                         1.0,
@@ -743,7 +788,7 @@ impl CanvasView {
             };
             painter.line_segment(
                 [to_screen(a), to_screen(b)],
-                egui::Stroke::new(1.0, visuals.warn_fg_color),
+                egui::Stroke::new(1.0, col.guide),
             );
         }
         if let Drag::Marquee { start, .. } = &self.drag {
@@ -761,7 +806,7 @@ impl CanvasView {
         }
 
         if self.show_minimap && !doc.is_empty() {
-            self.paint_minimap(&painter, doc, mm_rect, visuals);
+            self.paint_minimap(&painter, doc, mm_rect, &col);
         }
         ids.len()
     }
@@ -805,13 +850,18 @@ impl CanvasView {
         painter: &egui::Painter,
         doc: &Doc,
         mm: egui::Rect,
-        visuals: &egui::Visuals,
+        col: &CanvasColors,
     ) {
-        painter.rect_filled(mm, 4.0, visuals.window_fill.gamma_multiply(0.92));
-        painter.rect_stroke(mm, 4.0, visuals.window_stroke, egui::StrokeKind::Inside);
+        painter.rect_filled(mm, 4.0, col.minimap_bg);
+        painter.rect_stroke(
+            mm,
+            4.0,
+            egui::Stroke::new(1.0, col.minimap_border),
+            egui::StrokeKind::Inside,
+        );
         let map = self.minimap_map(doc, mm);
         let mut mesh = egui::Mesh::default();
-        let c = visuals.widgets.inactive.fg_stroke.color.gamma_multiply(0.6);
+        let c = col.minimap_item;
         let stride = (doc.len() / 20_000).max(1);
         for s in doc.shapes().step_by(stride) {
             let a = map.world_to_mini(Point::new(s.rect.x0, s.rect.y0));
@@ -828,7 +878,7 @@ impl CanvasView {
         painter.with_clip_rect(mm).rect_stroke(
             vr,
             0.0,
-            egui::Stroke::new(1.5, visuals.selection.stroke.color),
+            egui::Stroke::new(1.5, col.selection),
             egui::StrokeKind::Inside,
         );
     }

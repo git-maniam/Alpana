@@ -6,8 +6,13 @@
 mod command;
 pub mod demo;
 mod doc;
+pub mod kind;
 mod undo;
 
 pub use command::{CmdError, Command};
 pub use doc::{Doc, ElementId, Shape, ShapeKind};
+pub use kind::{
+    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, MermaidVersion, ParseOutcome,
+    Since, SyntaxStatus,
+};
 pub use undo::UndoStack;

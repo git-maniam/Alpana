@@ -53,6 +53,8 @@ pub fn scene_shapes(
                     if pts.len() < 2 {
                         continue;
                     }
+                    // Like SVG, a filled subpath is implicitly closed.
+                    let closed = closed || fill.is_some();
                     let fill = fill.map_or(egui::Color32::TRANSPARENT, color);
                     // M1 shapes are convex; non-convex fills arrive with the lyon tessellator.
                     out.push(Shape::Path(PathShape {
