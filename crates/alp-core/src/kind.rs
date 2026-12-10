@@ -153,7 +153,6 @@ impl fmt::Display for Since {
 }
 
 /// Result of [`DiagramKind::parse`].
-
 pub enum ParseOutcome {
     /// The kind has no parser yet (everything before its milestone).
     NotYetImplemented,
@@ -390,7 +389,24 @@ mod tests {
         assert!(k.keywords().is_empty());
         assert!(k.synonyms().is_empty());
         assert!(!k.grid_capable());
-        assert_eq!(k.parse("probe"), ParseOutcome::NotYetImplemented);
+        let pre = alp_mermaid_common::preamble::parse_preamble("probe");
+        let cfg = EffectiveConfig::resolve(
+            alp_mermaid_common::config::ConfigSources {
+                frontmatter: &serde_json::Value::Null,
+                directives: &serde_json::Value::Null,
+                site: &serde_json::Value::Null,
+            },
+            &k.defaults(),
+        );
+        let input = ParseInput {
+            src: "probe",
+            body_start: 0,
+            preamble: &pre,
+            config: &cfg,
+        };
+        assert!(matches!(k.parse(&input), ParseOutcome::NotYetImplemented));
+        assert!(k.templates().is_empty());
+        assert!(k.palette().sections.is_empty());
     }
 
     #[test]

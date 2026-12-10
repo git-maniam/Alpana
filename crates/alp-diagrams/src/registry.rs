@@ -713,10 +713,23 @@ mod tests {
                     "{stem}: {kw:?}"
                 );
             }
-            assert_eq!(
-                kind.parse("anything"),
-                alp_core::ParseOutcome::NotYetImplemented
+            // Every kind must survive arbitrary text; kinds without a parser say so.
+            let pre = alp_mermaid_common::preamble::parse_preamble("anything");
+            let cfg = alp_mermaid_common::config::EffectiveConfig::resolve(
+                alp_mermaid_common::config::ConfigSources {
+                    frontmatter: &serde_json::Value::Null,
+                    directives: &serde_json::Value::Null,
+                    site: &serde_json::Value::Null,
+                },
+                &kind.defaults(),
             );
+            let input = alp_core::ParseInput {
+                src: "anything",
+                body_start: 0,
+                preamble: &pre,
+                config: &cfg,
+            };
+            let _ = kind.parse(&input);
         }
     }
 

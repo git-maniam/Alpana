@@ -121,6 +121,7 @@ dependencies = [
  "alp-core",
  "alp-mermaid-common",
  "proptest",
+ "serde_json",
 ]
 
 [[package]]
