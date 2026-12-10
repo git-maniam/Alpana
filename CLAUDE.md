@@ -28,10 +28,10 @@ Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/r
 ## Ground rules
 
 - The official Mermaid docs (v12.3, URLs in Appendix D) are the source of truth for syntax. Where the spec and the docs disagree, the docs win; flag the discrepancy and update the spec.
-- Don't change the UI toolkit (egui/eframe on the **glow/OpenGL** backend) or the rendering approach without an ADR in `docs/adr/NNNN-title.md`. ADRs 0001–0006 are required in M0.
+- Don't change the UI toolkit (egui/eframe on the **glow/OpenGL** backend) or the rendering approach without an ADR in `docs/adr/NNNN-title.md`. ADRs 0001–0006 were required in M0; 0007 records the one-file-per-type rule.
 - **Minimum macOS: 10.12 Sierra (Intel), 11 (Apple Silicon); ship a Universal 2 binary.** Before adding a crate, check its minimum macOS. If a newer release drops 10.12, pin the last compatible version and record it in an ADR. No Metal-only APIs; `wgpu` only behind a feature flag for 10.15+.
 - `unsafe` is allowed only in `alp-app`'s `objc2` integration module, and every block needs a `// SAFETY:` comment.
-- Each diagram module has a `README.md` that links its official docs page and lists supported and unsupported features.
+- **One file per diagram type**: `crates/alp-diagrams/src/<kind>.rs` holds everything specific to that type (ADR-0007), so a bug in one type is fixed in one file. The file's `//!` header replaces the README: official docs URL, supported and unsupported features. Kind files never import each other; shared code goes in `alp-mermaid-common`, `alp-layout` or `alp-render`, and never names a concrete kind. A new type is a new file plus one line in `alp-diagrams/src/registry.rs`.
 - Treat all opened and pasted Mermaid as untrusted:
   - Never execute `click` callbacks.
   - Open links only on ⌘-click, after a confirmation, and only for http/https/mailto.
@@ -61,7 +61,7 @@ The crates live under `crates/`, layered top to bottom:
 
 The ideas that span several crates:
 
-- **33 diagram types, one module each, all implementing `DiagramKind`** (§5.3) and registered in a `DiagramRegistry`. Shared code must never special-case a type. Each type declares an editing paradigm that drives canvas behaviour (§5.4): FreeGraph, Structured, Hierarchy or DataChart.
+- **33 diagram types, one file each (ADR-0007), all implementing `DiagramKind`** (§5.3) and registered in a `DiagramRegistry`. These are compile-time plugins, not runtime-loaded libraries. Shared code must never special-case a type. Each type declares an editing paradigm that drives canvas behaviour (§5.4): FreeGraph, Structured, Hierarchy or DataChart.
 - **Code is the source of truth for semantics; the layout sidecar is the source of truth for geometry.** Moving or resizing an element changes only the sidecar. Exceptions where position is semantic: Grid Layout cells, Block column spans and DataChart values.
 - **Where the sidecar is saved:** as the last lines of the `.mmd` file, in a comment block `%% @alpana v1 … %% @end` (deflate + base64). The format is in Appendix E. A `hash` field detects edits made outside the app.
 - **Canvas → code: minimal text edits.** Parsers build a lossless CST that keeps whitespace and comments. Each element maps to its CST spans (`SpanMap`), and an edit rewrites only those spans, so the rest of the file stays byte-identical. After each edit, re-parse and assert the model matches; on mismatch, debug builds panic and release builds fall back to canonical regeneration.

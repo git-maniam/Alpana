@@ -265,11 +265,11 @@ alpana/
 │  ├─ alp-core/
 │  ├─ alp-mermaid-common/
 │  ├─ alp-diagrams/          (feature per diagram: "flowchart", "sequence", …)
-│  │   └─ src/{flowchart,grid_layout,swimlane,sequence,class,state,er,journey,
+│  │   └─ src/{flowchart,grid_layout,swimlane,sequence,class,state,er,journey,  (one .rs file each, ADR-0007)
 │  │           gantt,pie,quadrant,requirement,usecase,gitgraph,c4,mindmap,
 │  │           timeline,zenuml,sankey,xychart,block,packet,kanban,architecture,
 │  │           radar,eventmodeling,treemap,venn,ishikawa,wardley,cynefin,
-│  │           treeview,agentflow}/
+│  │           treeview,agentflow}.rs + registry.rs
 │  ├─ alp-layout/
 │  ├─ alp-render/
 │  ├─ alp-io/
@@ -2446,7 +2446,7 @@ Preferences are stored as JSON in `~/Library/Application Support/Alpana/preferen
 
 - `cargo clippy -- -D warnings`, `cargo fmt --check`, `cargo deny` (licences and advisories) in CI.
 - No `unsafe` outside `alp-app`'s `objc2` integration module; every `unsafe` block has a `// SAFETY:` comment.
-- Public functions in library crates have doc comments; each diagram module has a `README.md` linking the official docs page and listing supported/unsupported features.
+- Public functions in library crates have doc comments; each diagram file (one `.rs` per type, ADR-0007) has a `//!` header linking the official docs page and listing supported/unsupported features.
 
 ---
 

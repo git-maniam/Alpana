@@ -94,12 +94,13 @@ This plan builds Alpana from `Alpana_Specification.md` (v1.1). Alpana is a nativ
    - type detection (§9.6);
    - the `EffectiveConfig` precedence chain (§6.4).
 4. Layout-metadata codec (Appendix E): deflate, base64, 100-character lines, sha256.
-5. Code tab:
+5. Registry: `alp-diagrams/src/registry.rs` plus the test that every kind file is registered and every registry entry has a file (ADR-0007).
+6. Code tab:
    - the `CodeEditor` widget;
    - 150 ms debounce, then parsing on a worker with generation numbers;
    - diagnostics and the Problems panel;
    - a read-only, dimmed canvas when the code has errors.
-6. `corpus/` fetch script: extracts the examples from the mermaid repo's `docs/syntax/*.md`.
+7. `corpus/` fetch script: extracts the examples from the mermaid repo's `docs/syntax/*.md`.
 - **Tests:**
   - corpus preambles round-trip byte-identical;
   - CRLF, BOM and secure-key fixtures;
@@ -152,7 +153,7 @@ This plan builds Alpana from `Alpana_Specification.md` (v1.1). Alpana is a nativ
   - onboarding and the Appendix F brand items.
 - **M9:** notarization, DMG, the manual 10.12 gate, and the Q1/Q2 decisions.
 
-Each diagram type follows the order in §17.1: corpus → parser → serializer and oracle → minimal edits → scene and layout → palette and inspector → UI tests.
+Each diagram type is one file, `alp-diagrams/src/<kind>.rs` (ADR-0007). Each follows the order in §17.1: corpus → parser → serializer and oracle → minimal edits → scene and layout → palette and inspector → UI tests.
 
 ## Verification (every milestone)
 - `cargo xtask ci` runs fmt --check, clippy -D warnings, test, deny, oracle and check-minos. GitHub Actions runs the same checks on hosted macOS.
