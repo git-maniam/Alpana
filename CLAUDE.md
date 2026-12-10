@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Alpana is a native macOS diagramming app written in Rust: an infinite canvas where every diagram is stored as Mermaid text. **Milestone M0 (foundations) is done**: the workspace, `xtask`, the CI gates and a window with a plain text editor and open/save. Later milestones follow [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md) and the spec's §17 order.
+Alpana is a native macOS diagramming app written in Rust: an infinite canvas where every diagram is stored as Mermaid text. **Milestones M0 (foundations) and M1 (infinite canvas core) are done**: workspace, `xtask`, CI gates, open/save, and a demo-shape canvas with camera, culling, selection, move/resize, undo, snapping, minimap and SVG export. Later milestones follow [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md) and the spec's §17 order.
 
 - [Alpana_Specification.md](Alpana_Specification.md) is the build brief (~3,000 lines). Read its "How to use this document" section and §1–§4 first, then grep headings (`grep -n '^#' Alpana_Specification.md`) and read only what you need.
 - [resources/brand/icon/](resources/brand/icon/) holds the app icon (SVG masters, iconsets, `.icns`, Python generator).
@@ -20,6 +20,7 @@ Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/r
 - `cargo xtask bundle`: builds the arm64 (min macOS 11.0) and x86_64 (min 10.12) slices, runs `lipo`, builds `AppIcon.icns` with `iconutil`, writes `Info.plist`, and ad-hoc signs `target/bundle/Alpana.app`. Set `ALPANA_SIGN_IDENTITY` for a Developer ID.
 - `cargo xtask check-minos`: verifies each slice's minimum macOS.
 - `cargo xtask oracle`: runs the `#[ignore = "oracle"]` tests that render with the pinned `mmdc`. Setup: `cd tools/oracle && npm ci --ignore-scripts && npx puppeteer browsers install chrome-headless-shell`. Without it the tests SKIP; `ALPANA_REQUIRE_ORACLE=1` makes that a failure.
+- `cargo bench -p alp-canvas --bench frame`: CPU cost of one canvas frame with 5,000 shapes (budget 16 ms). Run the app with `ALPANA_DEMO=5000` to start with that many shapes.
 - Single test: `cargo test -p <crate> <name>`. Snapshots use `insta`, benchmarks `criterion`, fuzzing `cargo-fuzz` (from M1/M2).
 - Icon regeneration: `python3 resources/brand/icon/source/build_icons.py` needs pycairo, Pillow and NumPy.
 - Finder-open and Dock-icon checks need a real bundle: `open -a "$PWD/target/bundle/Alpana.app" file.mmd`.

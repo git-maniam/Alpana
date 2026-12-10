@@ -9,6 +9,12 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 static PENDING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static REPAINT: std::sync::OnceLock<egui::Context> = std::sync::OnceLock::new();
+
+/// Wake the UI when files arrive from Finder (the app otherwise repaints only on input).
+pub fn set_repaint_context(ctx: egui::Context) {
+    let _ = REPAINT.set(ctx);
+}
 
 /// Paths Finder asked us to open since the last call.
 pub fn take_pending_files() -> Vec<PathBuf> {
@@ -17,6 +23,9 @@ pub fn take_pending_files() -> Vec<PathBuf> {
 
 pub fn push_pending(p: PathBuf) {
     PENDING.lock().unwrap_or_else(|e| e.into_inner()).push(p);
+    if let Some(ctx) = REPAINT.get() {
+        ctx.request_repaint();
+    }
 }
 
 #[cfg(target_os = "macos")]

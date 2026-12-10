@@ -1,0 +1,14 @@
+---
+source: crates/alp-core/src/demo.rs
+expression: "alp_render::svg::to_svg(&s, doc.bounds().unwrap())"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 200" width="360" height="200" font-family="Trebuchet MS, Verdana, sans-serif">
+<path d="M0,0 L160,0 L160,80 L0,80 Z" fill="#ececff" stroke="#9370db" stroke-width="1"/>
+<text x="80" y="40" font-size="14" text-anchor="middle" dominant-baseline="central" fill="#333333">N0</text>
+<path d="M200,8 C200,3.582 203.582,0 208,0 L352,0 C356.418,0 360,3.582 360,8 L360,72 C360,76.418 356.418,80 352,80 L208,80 C203.582,80 200,76.418 200,72 Z" fill="#ececff" stroke="#9370db" stroke-width="1"/>
+<text x="280" y="40" font-size="14" text-anchor="middle" dominant-baseline="central" fill="#333333">N1</text>
+<path d="M160,160 C160,182.091 124.183,200 80,200 C35.817,200 0,182.091 0,160 C0,137.909 35.817,120 80,120 C124.183,120 160,137.909 160,160" fill="#ececff" stroke="#9370db" stroke-width="1"/>
+<text x="80" y="160" font-size="14" text-anchor="middle" dominant-baseline="central" fill="#333333">N2</text>
+<path d="M280,120 L360,160 L280,200 L200,160 Z" fill="#ececff" stroke="#9370db" stroke-width="1"/>
+<text x="280" y="160" font-size="14" text-anchor="middle" dominant-baseline="central" fill="#333333">N3</text>
+</svg>

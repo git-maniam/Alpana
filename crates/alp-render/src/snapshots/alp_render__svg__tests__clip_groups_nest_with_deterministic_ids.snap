@@ -1,0 +1,15 @@
+---
+source: crates/alp-render/src/svg.rs
+expression: a
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -10 40 40" width="40" height="40" font-family="Trebuchet MS, Verdana, sans-serif">
+<clipPath id="clip1"><rect x="-10" y="-10" width="30" height="30"/></clipPath>
+<g clip-path="url(#clip1)">
+<clipPath id="clip2"><rect x="0" y="0" width="5" height="5"/></clipPath>
+<g clip-path="url(#clip2)">
+<path d="M0,0 L10,0 L10,10 L0,10 Z" fill="#ff0000"/>
+</g>
+</g>
+<g>
+</g>
+</svg>
