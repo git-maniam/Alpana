@@ -26,21 +26,34 @@ never imported from another kind file:
 
 ## The plugin contract
 
+"Plugin" means: write one new file, wire it in with one line, and it works. There is no runtime
+loading of any kind.
+
 - A kind file imports only the shared crates and `alp-core`. No kind file imports another.
 - Shared code (`alp-core`, `alp-sync`, `alp-canvas`, `alp-ui`, `alp-mermaid-common`) never names a
   concrete kind and never matches on a `DiagramTypeId`. Behaviour differences come from trait
   methods and the editing paradigm (spec §5.4).
-- `alp-diagrams/src/registry.rs` is the only list of kinds, one line per kind. Each kind has its
-  own cargo feature (spec §4.2), so a build can leave one out.
-- **Adding a diagram type** means: create `<kind>.rs`, add one registry line, add its feature
-  and corpus directory. No other crate changes.
-- A test fails if a `.rs` file in `alp-diagrams/src/` has no registry entry, or the reverse.
-  (Added in M2 together with the registry.)
+- `alp-diagrams/src/registry.rs` is the only list of kinds:
+
+  ```rust
+  register_kinds! {
+      flowchart,
+      sequence,
+      // adding a type = a new file `my_type.rs` + one line here: `my_type,`
+  }
+  ```
+
+  The macro declares `mod <kind>;` and adds `<kind>::KIND` (a `&'static dyn DiagramKind`) to the
+  registry, so nothing else needs editing: not the header-keyword table, not detection, not the
+  gallery, not the palette.
+- **Adding a diagram type** = create `<kind>.rs` (implement `DiagramKind`, export `KIND`) and add
+  its name to the macro. A corpus folder `corpus/<kind>/` is where its examples go; a per-kind
+  cargo feature (spec §4.2) can be added later to compile a type out, but is not required.
+- A test fails if a `.rs` file in `alp-diagrams/src/` is missing from the macro, or the reverse
+  (added in M2 together with the registry).
 
 ## Limits
 
-- "Plugin" means compile-time registration. Rust has no stable ABI, and a runtime dylib loader
-  would complicate Developer ID signing and notarization.
 - A file can become large (Flowchart most likely). If one passes about 3,000 lines, ask first
   before splitting it. A split keeps the same public path, for example `flowchart.rs` plus a
   private `flowchart/` folder; it does not change the registry contract.
