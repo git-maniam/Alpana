@@ -4,7 +4,7 @@
 //! This is pure and runs on the worker thread. Diagram-specific parsing joins in per kind
 //! through `DiagramKind::parse` as each type is implemented.
 
-use alp_core::kind::{DiagramTypeId, ParseInput, ParseOutcome};
+use alp_core::kind::{DiagramKind, DiagramTypeId, ParseInput, ParseOutcome};
 use alp_core::DiagramModel;
 use alp_diagrams::{registry, Detection};
 use alp_mermaid_common::config::{ConfigSources, EffectiveConfig};
@@ -78,6 +78,25 @@ pub fn split_tail(text: &str) -> (&str, &str) {
     }
 }
 
+/// Effective configuration of `kind` for a parsed preamble (frontmatter, then directives).
+fn effective_config(
+    pre: &alp_mermaid_common::preamble::Preamble,
+    kind: &dyn DiagramKind,
+) -> EffectiveConfig {
+    let fm = pre
+        .frontmatter
+        .as_ref()
+        .map_or(serde_json::Value::Null, |f| f.config.clone());
+    EffectiveConfig::resolve(
+        ConfigSources {
+            frontmatter: &fm,
+            directives: &pre.directive_config,
+            site: &serde_json::Value::Null,
+        },
+        &kind.defaults(),
+    )
+}
+
 struct FirstStatement<'a> {
     start: usize,
     text: &'a str,
@@ -101,14 +120,26 @@ fn first_statement(body: &str, from: usize) -> Option<FirstStatement<'_>> {
     None
 }
 
-/// Analyse the Mermaid body (without the layout tail).
+/// Analyse the Mermaid body (without the layout tail), detecting the diagram type from the
+/// registry.
 pub fn analyze(body: &str) -> Analysis {
+    analyze_inner(body, None)
+}
+
+/// Like [`analyze`] but with the diagram type fixed to `kind`: no detection, the kind's parser
+/// runs on whatever the first statement is. Used by the document engine's tests to inject a toy
+/// diagram type, and by embedders that know the type already.
+pub fn analyze_with(body: &str, kind: &dyn DiagramKind) -> Analysis {
+    analyze_inner(body, Some(kind))
+}
+
+fn analyze_inner(body: &str, forced: Option<&dyn DiagramKind>) -> Analysis {
     let reg = registry();
     let pre = parse_preamble(body);
     let mut diagnostics = pre.diagnostics.clone();
     let mut kind = None;
     let mut kind_name = None;
-    let mut cfg_kind: Option<&'static dyn alp_core::kind::DiagramKind> = None;
+    let mut cfg_kind: Option<&dyn DiagramKind> = None;
     let mut model = None;
     let mut cst = None;
     let mut passthrough = Vec::new();
@@ -126,70 +157,58 @@ pub fn analyze(body: &str) -> Analysis {
                 .find(char::is_whitespace)
                 .unwrap_or(first.text.len());
             let header_span = first.start..first.start + word_end;
-            let mut detection = reg.detect(first.text, None);
-            let mut effective: Option<EffectiveConfig> = None;
-            if let Detection::Known { id, .. } = &detection {
-                if let Some(k) = reg.get(*id) {
-                    let fm = pre
-                        .frontmatter
-                        .as_ref()
-                        .map_or(serde_json::Value::Null, |f| f.config.clone());
-                    let eff = EffectiveConfig::resolve(
-                        ConfigSources {
-                            frontmatter: &fm,
-                            directives: &pre.directive_config,
-                            site: &serde_json::Value::Null,
+            let resolved: Result<&dyn DiagramKind, Vec<&'static str>> = match forced {
+                Some(k) => Ok(k),
+                None => {
+                    let mut detection = reg.detect(first.text, None);
+                    if let Detection::Known { id, .. } = &detection {
+                        if let Some(k) = reg.get(*id) {
+                            let eff = effective_config(&pre, k);
+                            detection = reg.detect(first.text, Some(eff.layout()));
+                        }
+                    }
+                    match detection {
+                        Detection::Known { id, .. } => match reg.get(id) {
+                            Some(k) => Ok(k),
+                            None => Err(Vec::new()),
                         },
-                        &k.defaults(),
-                    );
-                    detection = reg.detect(first.text, Some(eff.layout()));
-                    effective = Some(eff);
+                        Detection::Unknown { supported } => Err(supported),
+                    }
                 }
-            }
-            match detection {
-                Detection::Known { id, .. } => {
-                    kind = Some(id);
-                    cfg_kind = reg.get(id);
-                    if let Some(k) = cfg_kind {
-                        kind_name = Some(k.display_name());
-                        let eff = effective.take().unwrap_or_else(|| {
-                            EffectiveConfig::resolve(
-                                ConfigSources {
-                                    frontmatter: &serde_json::Value::Null,
-                                    directives: &pre.directive_config,
-                                    site: &serde_json::Value::Null,
-                                },
-                                &k.defaults(),
-                            )
-                        });
-                        let input = ParseInput {
-                            src: body,
-                            body_start: first.start,
-                            preamble: &pre,
-                            config: &eff,
-                        };
-                        match k.parse(&input) {
-                            ParseOutcome::NotYetImplemented => {
-                                diagnostics.push(Diagnostic::new(
-                                    Severity::Info,
-                                    header_span,
-                                    "kind-not-implemented",
-                                    format!(
-                                        "Recognised as a {} diagram. Canvas editing for this type is not implemented yet; the code is kept as written.",
-                                        k.display_name()
-                                    ),
-                                ));
-                            }
-                            ParseOutcome::Parsed(out) => {
-                                diagnostics.extend(out.diagnostics);
-                                model = out.model.map(Arc::from);
-                                cst = out.cst.map(Arc::new);
-                                passthrough = out.passthrough;
-                            }
+            };
+            match resolved {
+                Ok(k) => {
+                    kind = Some(k.id());
+                    cfg_kind = Some(k);
+                    kind_name = Some(k.display_name());
+                    let eff = effective_config(&pre, k);
+                    let input = ParseInput {
+                        src: body,
+                        body_start: first.start,
+                        preamble: &pre,
+                        config: &eff,
+                    };
+                    match k.parse(&input) {
+                        ParseOutcome::NotYetImplemented => {
+                            diagnostics.push(Diagnostic::new(
+                                Severity::Info,
+                                header_span,
+                                "kind-not-implemented",
+                                format!(
+                                    "Recognised as a {} diagram. Canvas editing for this type is not implemented yet; the code is kept as written.",
+                                    k.display_name()
+                                ),
+                            ));
+                        }
+                        ParseOutcome::Parsed(out) => {
+                            diagnostics.extend(out.diagnostics);
+                            model = out.model.map(Arc::from);
+                            cst = out.cst.map(Arc::new);
+                            passthrough = out.passthrough;
                         }
                     }
                 }
-                Detection::Unknown { supported } => {
+                Err(supported) => {
                     let shown: Vec<_> = supported.iter().take(12).copied().collect();
                     diagnostics.push(Diagnostic::new(
                         Severity::Error,
@@ -243,9 +262,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detects_flowchart_and_reports_info() {
+    fn detects_flowchart_and_parses_it() {
         let a = analyze("flowchart TD\n    A --> B\n");
         assert_eq!(a.kind.map(|k| k.as_str()), Some("flowchart"));
+        assert!(!a.has_errors());
+        assert!(a.model.is_some() && a.cst.is_some());
+        assert!(!a
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "kind-not-implemented"));
+    }
+
+    #[test]
+    fn a_type_without_a_parser_reports_info() {
+        let a = analyze("pie\n    \"A\" : 1\n");
         assert!(!a.has_errors());
         assert!(a
             .diagnostics

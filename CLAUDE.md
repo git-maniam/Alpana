@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Alpana is a native macOS diagramming app written in Rust: an infinite canvas where every diagram is stored as Mermaid text. **Milestones M0 (foundations), M1 (infinite canvas core) and M2 (Mermaid common + Code tab) are done**: workspace, `xtask`, CI gates, a demo-shape canvas, and a Code tab with highlighting, diagnostics, a Problems panel, the registry of all 33 diagram types (detection and metadata only; no type has a real parser yet), the shared preamble parser and CST, the config chain, the layout-block codec and the brand theme. Later milestones follow [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md) and the spec's §17 order.
+Alpana is a native macOS diagramming app written in Rust: an infinite canvas where every diagram is stored as Mermaid text. **Milestones M0 (foundations), M1 (infinite canvas core), M2 (Mermaid common + Code tab) and M3 (Flowchart end to end) are done**: workspace, `xtask`, CI gates, the registry of all 33 types (only Flowchart has a parser, serializer, edit planner, scene and layout so far; the other 32 are detection and metadata), the shared preamble parser and CST, the layout-block codec, the `DocumentEngine` that keeps canvas and code in sync, the layered layout engine, the editor (palette, canvas, inspector) and the Code tab with Problems panel. Later milestones follow [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md) and the spec's §17 order.
 
 - [Alpana_Specification.md](Alpana_Specification.md) is the build brief (~3,000 lines). Read its "How to use this document" section and §1–§4 first, then grep headings (`grep -n '^#' Alpana_Specification.md`) and read only what you need.
 - [resources/brand/icon/](resources/brand/icon/) holds the app icon (SVG masters, iconsets, `.icns`, Python generator).
-- [docs/adr/](docs/adr/) holds ADRs 0001–0006.
+- [docs/adr/](docs/adr/) holds ADRs 0001–0009.
 
 Pause after each milestone and wait for the user's review. Commit and push straight to `main`.
 
@@ -20,10 +20,10 @@ Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/r
 - `cargo xtask bundle`: builds the arm64 (min macOS 11.0) and x86_64 (min 10.12) slices, runs `lipo`, builds `AppIcon.icns` with `iconutil`, writes `Info.plist`, and ad-hoc signs `target/bundle/Alpana.app`. Set `ALPANA_SIGN_IDENTITY` for a Developer ID.
 - `cargo xtask check-minos`: verifies each slice's minimum macOS.
 - `cargo xtask oracle`: runs the `#[ignore = "oracle"]` tests that render with the pinned `mmdc`. Setup: `cd tools/oracle && npm ci --ignore-scripts && npx puppeteer browsers install chrome-headless-shell`. Without it the tests SKIP; `ALPANA_REQUIRE_ORACLE=1` makes that a failure.
-- `cargo bench -p alp-canvas --bench frame`: CPU cost of one canvas frame with 5,000 shapes (budget 16 ms). Run the app with `ALPANA_DEMO=5000` to start with that many shapes.
+- `cargo bench -p alp-canvas --bench frame`: CPU cost of one canvas frame with 5,000 shapes (budget 16 ms). `cargo test -p alp-layout --release --test perf` checks 500 nodes in under 500 ms.
 - `cargo xtask corpus` refreshes `corpus/` from the official Mermaid 12.3 docs (committed; `corpus/README.md`). `cargo test -p alp-testkit --test corpus` runs every file through the pipeline.
 - Brand colours: edit `resources/brand/tokens.json`; `alp-ui/build.rs` regenerates the constants. `cargo run -p alp-ui --example theme_preview` shows both appearances.
-- Dev switches: `ALPANA_DEMO=<n>` starts with n demo shapes, `ALPANA_TAB=code` opens the Code tab.
+- Dev switch: `ALPANA_TAB=code` opens the Code tab.
 - Single test: `cargo test -p <crate> <name>`. Snapshots use `insta`, benchmarks `criterion`, fuzzing `cargo-fuzz` (from M1/M2).
 - Icon regeneration: `python3 resources/brand/icon/source/build_icons.py` needs pycairo, Pillow and NumPy.
 - Finder-open and Dock-icon checks need a real bundle: `open -a "$PWD/target/bundle/Alpana.app" file.mmd`.
@@ -31,7 +31,7 @@ Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/r
 ## Ground rules
 
 - The official Mermaid docs (v12.3, URLs in Appendix D) are the source of truth for syntax. Where the spec and the docs disagree, the docs win; flag the discrepancy and update the spec.
-- Don't change the UI toolkit (egui/eframe on the **glow/OpenGL** backend) or the rendering approach without an ADR in `docs/adr/NNNN-title.md`. ADRs 0001–0006 were required in M0; 0007 records the one-file-per-type rule and 0008 the code editor and analysis pipeline.
+- Don't change the UI toolkit (egui/eframe on the **glow/OpenGL** backend) or the rendering approach without an ADR in `docs/adr/NNNN-title.md`. ADRs 0001–0006 were required in M0; 0007 records the one-file-per-type rule and 0008 the code editor and analysis pipeline, 0009 the command model, document engine and layered layout.
 - **Minimum macOS: 10.12 Sierra (Intel), 11 (Apple Silicon); ship a Universal 2 binary.** Before adding a crate, check its minimum macOS. If a newer release drops 10.12, pin the last compatible version and record it in an ADR. No Metal-only APIs; `wgpu` only behind a feature flag for 10.15+.
 - `unsafe` is allowed only in `alp-app`'s `objc2` integration module, and every block needs a `// SAFETY:` comment.
 - **One file per diagram type**: `crates/alp-diagrams/src/<kind>.rs` holds everything specific to that type (ADR-0007), so a bug in one type is fixed in one file. The file's `//!` header replaces the README: official docs URL, supported and unsupported features. Kind files never import each other; shared code goes in `alp-mermaid-common`, `alp-layout` or `alp-render`, and never names a concrete kind. A new type is a new file plus one line in the `register_kinds!` list in `alp-diagrams/src/registry.rs`; nothing else changes.

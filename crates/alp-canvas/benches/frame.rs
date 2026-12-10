@@ -2,8 +2,7 @@
 //! Budget (spec §8.12): 5,000 elements at 60 fps, i.e. well under 16 ms.
 
 use alp_canvas::camera::Camera;
-use alp_canvas::CanvasView;
-use alp_core::{demo, Doc, UndoStack};
+use alp_canvas::{CanvasSource, CanvasView, DemoSource};
 use criterion::{criterion_group, criterion_main, Criterion};
 use kurbo::Point;
 
@@ -13,8 +12,7 @@ const H: f32 = 900.0;
 struct Rig {
     ctx: egui::Context,
     view: CanvasView,
-    doc: Doc,
-    undo: UndoStack,
+    src: DemoSource,
     time: f64,
 }
 
@@ -23,8 +21,7 @@ impl Rig {
         let mut r = Self {
             ctx: egui::Context::default(),
             view: CanvasView::default(),
-            doc: demo::grid(n),
-            undo: UndoStack::default(),
+            src: DemoSource::grid(n),
             time: 0.0,
         };
         r.view.show_minimap = true;
@@ -47,14 +44,16 @@ impl Rig {
             .entry(egui::ViewportId::ROOT)
             .or_default()
             .native_pixels_per_point = Some(2.0);
-        let (view, doc, undo) = (&mut self.view, &mut self.doc, &mut self.undo);
-        let out = self.ctx.run_ui(input, |ui| view.show(ui, doc, undo));
+        let (view, src) = (&mut self.view, &self.src);
+        let out = self.ctx.run_ui(input, |ui| {
+            view.show(ui, src);
+        });
         let prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         prims.len()
     }
 
     fn set_zoom(&mut self, zoom: f64) {
-        let c = self.doc.bounds().unwrap().center();
+        let c = self.src.bounds().unwrap().center();
         let (w, h) = (f64::from(W), f64::from(H));
         self.view.camera = Camera {
             origin: Point::new(c.x - w / 2.0 / zoom, c.y - h / 2.0 / zoom),
@@ -85,7 +84,7 @@ fn bench_frames(c: &mut Criterion) {
 
     let mut z100s = Rig::new(5000);
     z100s.set_zoom(1.0);
-    z100s.view.selection = z100s.doc.shapes().take(200).map(|s| s.id).collect();
+    z100s.view.selection = z100s.src.doc().shapes().take(200).map(|s| s.id).collect();
     g.bench_function("d_100pct_200_selected", |b| b.iter(|| z100s.frame()));
     g.finish();
 }

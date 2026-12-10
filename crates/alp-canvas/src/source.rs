@@ -1,0 +1,164 @@
+//! The contract between the canvas widget and the document behind it.
+//!
+//! The canvas never owns or mutates a document. It reads a [`CanvasSource`] and answers every
+//! gesture with a list of [`CanvasAction`]s; the host turns those into model and layout commands,
+//! then bumps [`CanvasSource::revision`] so the canvas re-reads the source.
+
+use alp_core::{ElementId, Palette};
+use alp_render::text::TextMeasurer;
+use alp_render::{Lod, Scene};
+use kurbo::{Point, Rect, Vec2};
+use std::collections::HashMap;
+
+pub use alp_core::EdgeEnd;
+
+/// How the canvas treats an element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ElementClass {
+    /// A leaf shape: it can be moved, resized, connected and edited.
+    Node,
+    /// A shape that holds other elements (subgraph, group). It moves with its children.
+    Container,
+    /// A connection between two elements, drawn along a route.
+    Edge,
+}
+
+/// One element as the canvas sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CanvasElement {
+    /// Stable id.
+    pub id: ElementId,
+    /// Bounds of a node or container. For an edge, the bounding box of its route.
+    pub rect: Rect,
+    /// What kind of element this is.
+    pub kind: ElementClass,
+    /// Locked elements cannot be moved or resized by dragging.
+    pub locked: bool,
+    /// Containing element, if any.
+    pub parent: Option<ElementId>,
+    /// Display label, used to seed in-place editing.
+    pub label: String,
+    /// For edges: source and target.
+    pub ends: Option<(ElementId, ElementId)>,
+}
+
+/// What the canvas needs from a document. Every method is called on the UI thread, once or more
+/// per frame, so implementations must be cheap (return cached data).
+pub trait CanvasSource {
+    /// Changes whenever anything the canvas shows changed (elements, geometry, labels). The
+    /// canvas rebuilds its spatial index only when this value differs from the last frame's.
+    fn revision(&self) -> u64;
+
+    /// Every element, back to front (later elements are drawn above and hit first).
+    fn elements(&self) -> &[CanvasElement];
+
+    /// The polyline of an edge in world coordinates, source to target, including both endpoints.
+    fn route(&self, edge: ElementId) -> Option<&[Point]>;
+
+    /// The scene for `ids` (already culled to the viewport, in z-order). `preview` holds rects
+    /// that override the stored geometry while a drag or resize is in progress; edges attached
+    /// to a previewed element are included in `ids` so the source can reroute them.
+    fn scene(&self, ids: &[ElementId], preview: &HashMap<ElementId, Rect>, lod: Lod) -> Scene;
+
+    /// The palette of this diagram type.
+    fn palette(&self) -> &Palette;
+
+    /// False when the code has errors or the diagram cannot be edited on the canvas. Every
+    /// mutating gesture is then disabled; pan, zoom and selection keep working.
+    fn editable(&self) -> bool;
+
+    /// Text measurement matching the one used for layout.
+    fn measurer(&self) -> &dyn TextMeasurer;
+
+    /// The bounds of all content, if any (used for fit-to-view and the minimap).
+    fn bounds(&self) -> Option<Rect>;
+}
+
+/// A request from the canvas to the host. The canvas emits them; it never changes the document.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CanvasAction {
+    /// Moves and resizes. Layout only (the code does not change). Emitted once, when the
+    /// gesture ends; containers carry their descendants' rects along.
+    SetRects(Vec<(ElementId, Rect)>),
+    /// Delete elements (and what is attached to them).
+    Delete(Vec<ElementId>),
+    /// Copy elements, shifted by `offset`.
+    Duplicate {
+        /// Elements to copy.
+        ids: Vec<ElementId>,
+        /// Shift of the copies.
+        offset: Vec2,
+    },
+    /// Create a palette item. `at` is where the new element's centre goes.
+    AddFromPalette {
+        /// [`alp_core::PaletteItem::id`].
+        item: String,
+        /// Centre of the new element, in world coordinates.
+        at: Point,
+        /// Container to create it in, or `None` for top level.
+        parent: Option<ElementId>,
+    },
+    /// Create a palette item at `at` and connect `from` to it.
+    ConnectToNew {
+        /// Source element.
+        from: ElementId,
+        /// [`alp_core::PaletteItem::id`].
+        item: String,
+        /// Centre of the new element, in world coordinates.
+        at: Point,
+    },
+    /// Connect two existing elements (`from == to` is a self-loop).
+    Connect {
+        /// Source element.
+        from: ElementId,
+        /// Target element.
+        to: ElementId,
+    },
+    /// Move one end of an edge onto another element.
+    Reconnect {
+        /// The edge.
+        edge: ElementId,
+        /// Which end moved.
+        end: EdgeEnd,
+        /// The new endpoint.
+        to: ElementId,
+    },
+    /// Move elements into a container (`None` = top level).
+    Reparent {
+        /// Elements to move.
+        ids: Vec<ElementId>,
+        /// New container.
+        parent: Option<ElementId>,
+    },
+    /// Replace an element's label.
+    EditLabel {
+        /// The element.
+        id: ElementId,
+        /// New text; lines are separated by `\n`.
+        text: String,
+    },
+    /// Insert a new node into an edge (A to B becomes A to new to B).
+    InsertInEdge {
+        /// [`alp_core::PaletteItem::id`].
+        item: String,
+        /// The edge.
+        edge: ElementId,
+    },
+    /// Undo the last step (the host owns the undo stack).
+    Undo,
+    /// Redo the last undone step.
+    Redo,
+    /// Show the element's statement in the Code tab.
+    RevealInCode(ElementId),
+    /// Use this palette edge item as the default style of new connections.
+    SetDefaultEdgeFromPalette(String),
+}
+
+/// The payload of a palette drag, accepted by the canvas as an egui drag-and-drop payload.
+///
+/// The palette starts a drag with `response.dnd_set_drag_payload(PaletteDragPayload(item_id))`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaletteDragPayload(
+    /// [`alp_core::PaletteItem::id`] of the dragged item.
+    pub String,
+);

@@ -1,0 +1,1343 @@
+//! The document engine: the single owner of text, model, geometry and undo history of one
+//! document (spec §4.4, §5.5, §5.7, §10.1 to §10.4, ADR-0003, ADR-0004).
+//!
+//! The engine has no UI types and no threads. The app feeds it text from the editor
+//! ([`DocumentEngine::replace_source`]), semantic commands from the canvas and inspector
+//! ([`DocumentEngine::apply_command`]) and geometry changes from drags
+//! ([`DocumentEngine::apply_layout`]). After every call it can be asked for the current text,
+//! model and geometry.
+//!
+//! # State
+//!
+//! * `body`: the editable Mermaid text (preamble and diagram, no layout block).
+//! * `tail`: the layout block as read from the file, kept verbatim. An unedited document saves
+//!   byte-identical because its tail is written back untouched.
+//! * the *last valid model*: what the canvas shows. While the code has errors the model and
+//!   geometry stay as they were and [`DocumentEngine::has_errors`] is true.
+//! * the *sidecar* ([`LayoutSidecar`], keyed by layout key) and the resolved [`Geometry`]
+//!   (keyed by [`ElementId`]).
+//!
+//! # Undo
+//!
+//! An undo entry is the replaced text region (before and after) plus the changed sidecar entries.
+//! Undo applies the inverse to the text, re-analyses it and reconciles the result with the
+//! current model, so the text is restored byte for byte and the sidecar exactly. Entries carry an
+//! optional key; consecutive entries with the same key merge into one step (a typing burst, a
+//! drag).
+
+use crate::pipeline::{self, Analysis};
+use crate::reconcile::{match_elements, removed_ids};
+use crate::sidecar::{block_from_sidecar, sidecar_from_block, BlockExtras};
+use alp_core::kind::{DiagramKind, DiagramTypeId};
+use alp_core::{
+    DiagramModel, ElementId, ElementRef, Geometry, LayoutOptions, LayoutSidecar, ModelCommand,
+    ModelError, SerializeStyle,
+};
+use alp_mermaid_common::diag::apply_edits;
+use alp_mermaid_common::preamble::{
+    parse_preamble, remove_frontmatter_value, set_frontmatter_value,
+};
+use alp_render::text::{ApproxMeasurer, TextMeasurer};
+use indexmap::{IndexMap, IndexSet};
+use kurbo::{Point, Rect, Vec2};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+
+/// Number of undo steps kept (spec §5.5).
+pub const UNDO_CAP: usize = 500;
+
+/// How the engine finds diagram kinds and analyses text. The app uses [`RegistryResolver`]; tests
+/// inject a single toy kind with [`FixedKind`].
+pub trait KindResolver: Send + Sync {
+    /// Analyse a body (preamble and diagram, no layout block).
+    fn analyze(&self, body: &str) -> Analysis;
+    /// The kind with this id.
+    fn kind(&self, id: DiagramTypeId) -> Option<&'static dyn DiagramKind>;
+}
+
+/// The production resolver: detection and lookup through the global registry.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RegistryResolver;
+
+impl KindResolver for RegistryResolver {
+    fn analyze(&self, body: &str) -> Analysis {
+        pipeline::analyze(body)
+    }
+    fn kind(&self, id: DiagramTypeId) -> Option<&'static dyn DiagramKind> {
+        alp_diagrams::registry().get(id)
+    }
+}
+
+/// A resolver that treats every document as one given kind (no detection).
+#[derive(Clone, Copy)]
+pub struct FixedKind(pub &'static dyn DiagramKind);
+
+impl KindResolver for FixedKind {
+    fn analyze(&self, body: &str) -> Analysis {
+        pipeline::analyze_with(body, self.0)
+    }
+    fn kind(&self, id: DiagramTypeId) -> Option<&'static dyn DiagramKind> {
+        (self.0.id() == id).then_some(self.0)
+    }
+}
+
+/// Engine preferences.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EngineSettings {
+    /// Write the layout block into the saved text (spec §5.7). When false the original tail is
+    /// written back untouched.
+    pub store_layout_in_file: bool,
+    /// Gap between nodes in a rank (Mermaid `nodeSpacing`).
+    pub node_spacing: f64,
+    /// Gap between ranks (Mermaid `rankSpacing`).
+    pub rank_spacing: f64,
+}
+
+impl Default for EngineSettings {
+    fn default() -> Self {
+        Self {
+            store_layout_in_file: true,
+            node_spacing: 50.0,
+            rank_spacing: 50.0,
+        }
+    }
+}
+
+/// Where a text change came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceChange {
+    /// Keystrokes in the code editor. Changes with the same `burst` merge into one undo step.
+    Typing {
+        /// Identifies the burst; the app bumps it after a pause or a cursor jump.
+        burst: u64,
+    },
+    /// A paste, a drop or any other single large edit: always its own undo step.
+    Paste,
+    /// The text replaces the whole document: history, layout and model are discarded.
+    Open,
+    /// The file changed on disk and was reloaded: reconciled like typing, one undo step.
+    External,
+}
+
+/// What a change did, for the UI.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChangeReport {
+    /// The text changed.
+    pub body_changed: bool,
+    /// A rectangle or route changed.
+    pub geometry_changed: bool,
+    /// Elements that did not exist before.
+    pub new_elements: Vec<ElementId>,
+    /// Elements that no longer exist.
+    pub removed: Vec<ElementId>,
+    /// Elements to select after the change (new nodes, else new elements).
+    pub selection_hint: Vec<ElementId>,
+    /// The minimal-edit plan failed verification and the body was regenerated canonically.
+    pub fell_back: bool,
+}
+
+impl ChangeReport {
+    /// True when nothing at all changed.
+    pub fn is_noop(&self) -> bool {
+        !self.body_changed
+            && !self.geometry_changed
+            && self.new_elements.is_empty()
+            && self.removed.is_empty()
+    }
+}
+
+/// Why the engine refused or failed an operation. The document is unchanged in every case.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum EngineError {
+    /// The code has errors; the canvas is read-only until they are fixed.
+    #[error("the code has errors; fix them to edit on the canvas")]
+    ReadOnly,
+    /// The document has no semantic model (unknown or not yet supported diagram type).
+    #[error("this document has no editable model")]
+    NoModel,
+    /// The diagram kind is not known to the resolver.
+    #[error("unknown diagram kind")]
+    UnknownKind,
+    /// The model refused the command.
+    #[error(transparent)]
+    Model(#[from] ModelError),
+    /// The edited text did not parse back to the expected model, even after regenerating it.
+    #[error("the edit could not be verified")]
+    VerificationFailed,
+    /// The frontmatter cannot be edited (unterminated or unsupported YAML).
+    #[error("the frontmatter cannot be edited")]
+    PreambleNotEditable,
+}
+
+/// What to do when the text produced by a minimal-edit plan does not parse back to the expected
+/// model (spec §10.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VerifyPolicy {
+    /// Debug builds panic (the plan is a bug); release builds fall back to canonical
+    /// regeneration.
+    #[default]
+    Default,
+    /// Always fall back to canonical regeneration.
+    Fallback,
+}
+
+/// Optional parameters of a command.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ApplyOptions {
+    /// Canvas position where new elements should appear (a drop point), centre of the first new
+    /// node.
+    pub at: Option<Point>,
+    /// Commands with the same key merge into one undo step (typing in an inspector field).
+    pub coalesce: Option<u64>,
+    /// Verification failure policy.
+    pub policy: VerifyPolicy,
+}
+
+// ---- undo bookkeeping ---------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    Typing,
+    Command,
+    Layout,
+}
+
+type EntryKey = (Origin, u64);
+
+/// One contiguous replaced region of the text.
+#[derive(Debug, Clone, PartialEq)]
+struct TextDelta {
+    at: usize,
+    removed: String,
+    inserted: String,
+}
+
+impl TextDelta {
+    fn diff(before: &str, after: &str) -> Option<TextDelta> {
+        if before == after {
+            return None;
+        }
+        let (b, a) = (before.as_bytes(), after.as_bytes());
+        let max = b.len().min(a.len());
+        let mut p = b.iter().zip(a).take_while(|(x, y)| x == y).count();
+        while !(before.is_char_boundary(p) && after.is_char_boundary(p)) {
+            p -= 1;
+        }
+        let mut s = b
+            .iter()
+            .rev()
+            .zip(a.iter().rev())
+            .take(max - p)
+            .take_while(|(x, y)| x == y)
+            .count();
+        while s > 0
+            && !(before.is_char_boundary(b.len() - s) && after.is_char_boundary(a.len() - s))
+        {
+            s -= 1;
+        }
+        Some(TextDelta {
+            at: p,
+            removed: before[p..b.len() - s].to_owned(),
+            inserted: after[p..a.len() - s].to_owned(),
+        })
+    }
+
+    fn replace(text: &str, at: usize, old: &str, new: &str) -> Option<String> {
+        if text.get(at..at + old.len())? != old {
+            return None;
+        }
+        let mut out = String::with_capacity(text.len() - old.len() + new.len());
+        out.push_str(&text[..at]);
+        out.push_str(new);
+        out.push_str(&text[at + old.len()..]);
+        Some(out)
+    }
+
+    /// The text after this change, given the text before it.
+    fn forward(&self, text: &str) -> Option<String> {
+        Self::replace(text, self.at, &self.removed, &self.inserted)
+    }
+
+    /// The text before this change, given the text after it.
+    fn backward(&self, text: &str) -> Option<String> {
+        Self::replace(text, self.at, &self.inserted, &self.removed)
+    }
+}
+
+/// The parts of a sidecar other than positions and camera.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct SideRest {
+    waypoints: IndexMap<String, Vec<Point>>,
+    collapsed: IndexSet<String>,
+    locked: IndexSet<String>,
+    z: Vec<String>,
+}
+
+impl SideRest {
+    fn of(s: &LayoutSidecar) -> Self {
+        Self {
+            waypoints: s.waypoints.clone(),
+            collapsed: s.collapsed.clone(),
+            locked: s.locked.clone(),
+            z: s.z.clone(),
+        }
+    }
+
+    fn put(self, s: &mut LayoutSidecar) {
+        s.waypoints = self.waypoints;
+        s.collapsed = self.collapsed;
+        s.locked = self.locked;
+        s.z = self.z;
+    }
+}
+
+/// The change of a sidecar between two states.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct SidecarDelta {
+    /// `(key, before, after)` of each position that changed.
+    positions: Vec<(String, Option<Rect>, Option<Rect>)>,
+    /// `(before, after)` when anything besides positions changed.
+    rest: Option<Box<(SideRest, SideRest)>>,
+}
+
+impl SidecarDelta {
+    fn is_empty(&self) -> bool {
+        self.positions.is_empty() && self.rest.is_none()
+    }
+
+    fn diff(before: &LayoutSidecar, after: &LayoutSidecar) -> Self {
+        let mut positions = Vec::new();
+        for (k, r) in &before.positions {
+            let a = after.positions.get(k).copied();
+            if a != Some(*r) {
+                positions.push((k.clone(), Some(*r), a));
+            }
+        }
+        for (k, r) in &after.positions {
+            if !before.positions.contains_key(k) {
+                positions.push((k.clone(), None, Some(*r)));
+            }
+        }
+        let (rb, ra) = (SideRest::of(before), SideRest::of(after));
+        let rest = (rb != ra).then(|| Box::new((rb, ra)));
+        Self { positions, rest }
+    }
+
+    fn apply(&self, s: &mut LayoutSidecar, forward: bool) {
+        for (k, before, after) in &self.positions {
+            let target = if forward { after } else { before };
+            match target {
+                Some(r) => {
+                    s.positions.insert(k.clone(), *r);
+                }
+                None => {
+                    s.positions.shift_remove(k);
+                }
+            }
+        }
+        if let Some(rest) = &self.rest {
+            let r = if forward { &rest.1 } else { &rest.0 };
+            r.clone().put(s);
+        }
+    }
+
+    /// The change `self` followed by `next`.
+    fn then(mut self, next: SidecarDelta) -> Self {
+        let mut index: HashMap<String, usize> = self
+            .positions
+            .iter()
+            .enumerate()
+            .map(|(i, (k, _, _))| (k.clone(), i))
+            .collect();
+        for (k, before, after) in next.positions {
+            match index.get(&k) {
+                Some(&i) => self.positions[i].2 = after,
+                None => {
+                    index.insert(k.clone(), self.positions.len());
+                    self.positions.push((k, before, after));
+                }
+            }
+        }
+        self.positions.retain(|(_, b, a)| b != a);
+        self.rest = match (self.rest.take(), next.rest) {
+            (None, r) | (r, None) => r,
+            (Some(a), Some(b)) => {
+                let (before, after) = (a.0, b.1);
+                (before != after).then(|| Box::new((before, after)))
+            }
+        };
+        self
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Entry {
+    key: Option<EntryKey>,
+    text: Option<TextDelta>,
+    side: SidecarDelta,
+}
+
+/// What the saved file looked like when it was loaded or last saved.
+#[derive(Debug, Clone, Default)]
+struct Baseline {
+    body: String,
+    sidecar: LayoutSidecar,
+    had_block: bool,
+}
+
+/// Sidecars compare equal ignoring the camera, which is view state.
+fn same_content(a: &LayoutSidecar, b: &LayoutSidecar) -> bool {
+    a.positions == b.positions
+        && a.waypoints == b.waypoints
+        && a.collapsed == b.collapsed
+        && a.locked == b.locked
+        && a.z == b.z
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AdoptMode {
+    /// New text: carry geometry over by reconciliation.
+    Reconcile,
+    /// Undo or redo: the sidecar is already right, only ids need reconciling.
+    Restore,
+}
+
+struct Adopted {
+    new_ids: Vec<ElementId>,
+    removed: Vec<ElementId>,
+    geometry_changed: bool,
+}
+
+/// The engine of one document. See the module documentation.
+pub struct DocumentEngine {
+    resolver: Arc<dyn KindResolver>,
+    settings: EngineSettings,
+    measurer: Arc<dyn TextMeasurer + Send + Sync>,
+    body: String,
+    tail: String,
+    analysis: Analysis,
+    model: Option<Arc<dyn DiagramModel>>,
+    model_kind: Option<DiagramTypeId>,
+    elements: Vec<ElementRef>,
+    index: HashMap<ElementId, usize>,
+    sidecar: LayoutSidecar,
+    extras: BlockExtras,
+    geometry: Geometry,
+    next_id: u64,
+    revision: u64,
+    undo: VecDeque<Entry>,
+    redo: Vec<Entry>,
+    seal: bool,
+    baseline: Baseline,
+}
+
+impl std::fmt::Debug for DocumentEngine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DocumentEngine")
+            .field("revision", &self.revision)
+            .field("kind", &self.model_kind)
+            .field("elements", &self.elements.len())
+            .field("has_errors", &self.analysis.has_errors())
+            .finish()
+    }
+}
+
+impl DocumentEngine {
+    /// Open a document from the whole file text (LF line endings; a leading BOM and CRLF are the
+    /// caller's business). The layout block, if any, is split off, decoded and used: a corrupt
+    /// block is ignored, a block whose hash no longer matches the code (edited outside the app)
+    /// still supplies positions by element key. Elements without a position are placed by the
+    /// kind's auto-layout.
+    pub fn new(resolver: Arc<dyn KindResolver>, text: &str, settings: EngineSettings) -> Self {
+        Self::with_measurer(resolver, text, settings, Arc::new(ApproxMeasurer))
+    }
+
+    /// [`DocumentEngine::new`] with the production resolver (the registry).
+    pub fn from_registry(text: &str, settings: EngineSettings) -> Self {
+        Self::new(Arc::new(RegistryResolver), text, settings)
+    }
+
+    /// [`DocumentEngine::new`] with a text measurer for layout.
+    pub fn with_measurer(
+        resolver: Arc<dyn KindResolver>,
+        text: &str,
+        settings: EngineSettings,
+        measurer: Arc<dyn TextMeasurer + Send + Sync>,
+    ) -> Self {
+        let read = alp_io::layout_block::read_layout(text);
+        let (body, tail) = pipeline::split_tail(text);
+        let (sidecar, extras) = match &read.block {
+            Some(b) => sidecar_from_block(b),
+            None => (LayoutSidecar::default(), BlockExtras::default()),
+        };
+        let analysis = resolver.analyze(body);
+        let mut e = Self {
+            resolver,
+            settings,
+            measurer: measurer.clone(),
+            body: body.to_owned(),
+            tail: tail.to_owned(),
+            analysis: empty_analysis(),
+            model: None,
+            model_kind: None,
+            elements: Vec::new(),
+            index: HashMap::new(),
+            sidecar,
+            extras,
+            geometry: Geometry::default(),
+            next_id: 0,
+            revision: 0,
+            undo: VecDeque::new(),
+            redo: Vec::new(),
+            seal: false,
+            baseline: Baseline::default(),
+        };
+        e.adopt(analysis, AdoptMode::Reconcile, None, &*measurer);
+        e.baseline = Baseline {
+            body: e.body.clone(),
+            sidecar: e.sidecar.clone(),
+            had_block: !tail.is_empty(),
+        };
+        e
+    }
+
+    /// Replace the text measurer used by layout when the caller passes none.
+    pub fn set_measurer(&mut self, measurer: Arc<dyn TextMeasurer + Send + Sync>) {
+        self.measurer = measurer;
+    }
+
+    /// The resolver, so a worker can analyse text without touching the engine.
+    pub fn resolver(&self) -> Arc<dyn KindResolver> {
+        self.resolver.clone()
+    }
+
+    /// Change the preferences (takes effect at the next layout and save).
+    pub fn set_settings(&mut self, settings: EngineSettings) {
+        self.settings = settings;
+    }
+
+    // ---- accessors --------------------------------------------------------------------------
+
+    /// The editable text: preamble and diagram, without the layout block.
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+
+    /// The layout block as read or last saved, verbatim (empty when there is none).
+    pub fn tail(&self) -> &str {
+        &self.tail
+    }
+
+    /// Analysis of the current text (diagnostics, kind, highlight spans).
+    pub fn analysis(&self) -> &Analysis {
+        &self.analysis
+    }
+
+    /// The last valid model, the one the canvas shows. `None` for a document without an editable
+    /// model.
+    pub fn model(&self) -> Option<&Arc<dyn DiagramModel>> {
+        self.model.as_ref()
+    }
+
+    /// The kind of the model.
+    pub fn kind(&self) -> Option<&'static dyn DiagramKind> {
+        self.resolver.kind(self.model_kind?)
+    }
+
+    /// Resolved geometry of the model: rectangles and routes by element id.
+    pub fn geometry(&self) -> &Geometry {
+        &self.geometry
+    }
+
+    /// The elements of the last valid model in source order.
+    pub fn elements(&self) -> &[ElementRef] {
+        &self.elements
+    }
+
+    /// One element by id.
+    pub fn element(&self, id: ElementId) -> Option<&ElementRef> {
+        self.elements.get(*self.index.get(&id)?)
+    }
+
+    /// The saved geometry, keyed by layout key.
+    pub fn sidecar(&self) -> &LayoutSidecar {
+        &self.sidecar
+    }
+
+    /// Counts up on every change of text, sidecar or geometry (not on camera moves).
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// True while the current text has errors (the canvas is read-only).
+    pub fn has_errors(&self) -> bool {
+        self.analysis.has_errors()
+    }
+
+    /// True if text or layout differ from the last load or save.
+    pub fn dirty(&self) -> bool {
+        self.body != self.baseline.body || !same_content(&self.sidecar, &self.baseline.sidecar)
+    }
+
+    /// Whether there is a step to undo.
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// Whether there is a step to redo.
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Remember the camera (view state: no revision bump, no undo, no dirty flag). It is written
+    /// with the next layout block.
+    pub fn set_camera(&mut self, origin: Point, zoom: f64) {
+        self.sidecar.camera = Some((origin, zoom));
+    }
+
+    // ---- code to canvas ---------------------------------------------------------------------
+
+    /// The text changed in the code editor (spec §10.4). The text is analysed here; use
+    /// [`DocumentEngine::replace_source_with`] to pass an analysis computed on a worker.
+    pub fn replace_source(&mut self, new_body: String, change: SourceChange) -> ChangeReport {
+        let analysis = self.resolver.analyze(&new_body);
+        self.replace_source_with(new_body, analysis, change)
+    }
+
+    /// Like [`DocumentEngine::replace_source`] with an analysis of `new_body` computed elsewhere
+    /// (by `engine.resolver().analyze(..)` on the worker). Passing the analysis of another text
+    /// is a logic error.
+    ///
+    /// If the code parsed, the new model is reconciled with the old one: elements keep their id
+    /// and geometry, new ones are laid out incrementally (all of them if more than half are
+    /// new), removed ones disappear. If the code has errors the last valid model and geometry
+    /// stay and [`DocumentEngine::has_errors`] turns true.
+    pub fn replace_source_with(
+        &mut self,
+        new_body: String,
+        analysis: Analysis,
+        change: SourceChange,
+    ) -> ChangeReport {
+        let m = self.measurer.clone();
+        if change == SourceChange::Open {
+            return self.open(new_body, analysis, &*m);
+        }
+        if new_body == self.body {
+            return ChangeReport::default();
+        }
+        let key = match change {
+            SourceChange::Typing { burst } => Some((Origin::Typing, burst)),
+            _ => None,
+        };
+        self.commit_text(new_body, analysis, key, None, &*m, false)
+    }
+
+    fn open(
+        &mut self,
+        new_body: String,
+        analysis: Analysis,
+        measurer: &dyn TextMeasurer,
+    ) -> ChangeReport {
+        let old_ids: Vec<ElementId> = self.elements.iter().map(|e| e.id).collect();
+        self.model = None;
+        self.model_kind = None;
+        self.elements.clear();
+        self.index.clear();
+        self.geometry = Geometry::default();
+        self.sidecar = LayoutSidecar::default();
+        self.extras = BlockExtras::default();
+        self.tail.clear();
+        self.undo.clear();
+        self.redo.clear();
+        self.body = new_body;
+        let adopted = self.adopt(analysis, AdoptMode::Reconcile, None, measurer);
+        self.baseline = Baseline {
+            body: self.body.clone(),
+            sidecar: self.sidecar.clone(),
+            had_block: false,
+        };
+        self.revision += 1;
+        let mut report = self.report(true, adopted, false);
+        report.removed = old_ids;
+        report
+    }
+
+    // ---- canvas to code ---------------------------------------------------------------------
+
+    /// Apply a semantic command (spec §10.3): the kind plans minimal text edits, the edited text
+    /// is re-analysed and verified against the model the command should produce.
+    pub fn apply_command(
+        &mut self,
+        cmd: ModelCommand,
+        measurer: &dyn TextMeasurer,
+    ) -> Result<ChangeReport, EngineError> {
+        self.apply_command_opts(cmd, measurer, ApplyOptions::default())
+    }
+
+    /// [`DocumentEngine::apply_command`] placing new elements at `at` (a drop point).
+    pub fn apply_command_at(
+        &mut self,
+        cmd: ModelCommand,
+        at: Option<Point>,
+        measurer: &dyn TextMeasurer,
+    ) -> Result<ChangeReport, EngineError> {
+        self.apply_command_opts(
+            cmd,
+            measurer,
+            ApplyOptions {
+                at,
+                ..ApplyOptions::default()
+            },
+        )
+    }
+
+    /// [`DocumentEngine::apply_command`] with all options.
+    ///
+    /// Errors leave the document unchanged. A plan whose result does not verify panics in debug
+    /// builds ([`VerifyPolicy::Default`]) and falls back to regenerating the body canonically
+    /// in release builds, keeping the preamble; the report then has `fell_back` set.
+    pub fn apply_command_opts(
+        &mut self,
+        cmd: ModelCommand,
+        measurer: &dyn TextMeasurer,
+        opts: ApplyOptions,
+    ) -> Result<ChangeReport, EngineError> {
+        if self.analysis.has_errors() {
+            return Err(EngineError::ReadOnly);
+        }
+        let model = self.model.clone().ok_or(EngineError::NoModel)?;
+        let kind = self.kind().ok_or(EngineError::UnknownKind)?;
+        let style = SerializeStyle::default();
+
+        let mut expected = model.clone_box();
+        expected.apply(&cmd)?;
+        let expected_text = expected.serialize(&style);
+
+        let planned = self
+            .analysis
+            .cst
+            .as_ref()
+            .filter(|cst| cst.text == self.body)
+            .and_then(|cst| kind.plan_edits(&*model, cst, &cmd))
+            .and_then(|edits| apply_edits(&self.body, &edits));
+        let had_plan = planned.is_some();
+        let verified = planned.and_then(|text| {
+            let a = self.resolver.analyze(&text);
+            verifies(&a, &expected_text, &style).then_some((text, a))
+        });
+
+        let (new_body, analysis, fell_back) = match verified {
+            Some((text, a)) => (text, a, false),
+            None => {
+                if had_plan && opts.policy == VerifyPolicy::Default && cfg!(debug_assertions) {
+                    panic!(
+                        "plan_edits of `{}` produced text that does not parse back to the \
+                         expected model for {cmd:?}",
+                        kind.id()
+                    );
+                }
+                tracing::warn!(
+                    kind = %kind.id(),
+                    planned = had_plan,
+                    "minimal edit unavailable or failed verification; regenerating the body"
+                );
+                let text = self.canonical_body(&expected_text);
+                let a = self.resolver.analyze(&text);
+                if !verifies(&a, &expected_text, &style) {
+                    return Err(EngineError::VerificationFailed);
+                }
+                (text, a, true)
+            }
+        };
+
+        let key = opts.coalesce.map(|k| (Origin::Command, k));
+        Ok(self.commit_text(new_body, analysis, key, opts.at, measurer, fell_back))
+    }
+
+    /// The preamble of the current text followed by the canonical body.
+    fn canonical_body(&self, canonical: &str) -> String {
+        let pre = parse_preamble(&self.body);
+        let head = self.body.get(..pre.body_start).unwrap_or("");
+        let mut s = String::with_capacity(head.len() + canonical.len() + 2);
+        s.push_str(head);
+        if !s.is_empty() && !s.ends_with('\n') {
+            s.push('\n');
+        }
+        s.push_str(canonical);
+        if !s.ends_with('\n') {
+            s.push('\n');
+        }
+        s
+    }
+
+    /// Change a frontmatter setting (`["title"]`, `["config", "theme"]`, ...). `None` removes
+    /// it. Only that YAML node changes in the text. One undo step.
+    pub fn edit_preamble(
+        &mut self,
+        path: &[&str],
+        value: Option<serde_json::Value>,
+    ) -> Result<ChangeReport, EngineError> {
+        let edits = match value {
+            Some(v) => set_frontmatter_value(&self.body, path, v),
+            None => remove_frontmatter_value(&self.body, path),
+        }
+        .ok_or(EngineError::PreambleNotEditable)?;
+        let new_body = apply_edits(&self.body, &edits).ok_or(EngineError::PreambleNotEditable)?;
+        let analysis = self.resolver.analyze(&new_body);
+        let m = self.measurer.clone();
+        Ok(self.commit_text(new_body, analysis, None, None, &*m, false))
+    }
+
+    /// Set the text, reconcile, record the undo step.
+    fn commit_text(
+        &mut self,
+        new_body: String,
+        analysis: Analysis,
+        key: Option<EntryKey>,
+        at: Option<Point>,
+        measurer: &dyn TextMeasurer,
+        fell_back: bool,
+    ) -> ChangeReport {
+        let before_body = std::mem::replace(&mut self.body, new_body);
+        let before_side = self.sidecar.clone();
+        let adopted = self.adopt(analysis, AdoptMode::Reconcile, at, measurer);
+        let text = TextDelta::diff(&before_body, &self.body);
+        let side = SidecarDelta::diff(&before_side, &self.sidecar);
+        let body_changed = text.is_some();
+        if body_changed || !side.is_empty() || adopted.geometry_changed {
+            self.revision += 1;
+        }
+        self.push_entry(text, side, key, &before_body);
+        self.report(body_changed, adopted, fell_back)
+    }
+
+    fn report(&self, body_changed: bool, a: Adopted, fell_back: bool) -> ChangeReport {
+        let new_nodes: Vec<ElementId> = a
+            .new_ids
+            .iter()
+            .copied()
+            .filter(|id| self.element(*id).is_some_and(|e| e.ends.is_none()))
+            .collect();
+        let selection_hint = if new_nodes.is_empty() {
+            a.new_ids.clone()
+        } else {
+            new_nodes
+        };
+        ChangeReport {
+            body_changed,
+            geometry_changed: a.geometry_changed,
+            new_elements: a.new_ids,
+            removed: a.removed,
+            selection_hint,
+            fell_back,
+        }
+    }
+
+    fn push_entry(
+        &mut self,
+        text: Option<TextDelta>,
+        side: SidecarDelta,
+        key: Option<EntryKey>,
+        before_body: &str,
+    ) {
+        if text.is_none() && side.is_empty() {
+            return;
+        }
+        self.redo.clear();
+        let sealed = std::mem::take(&mut self.seal);
+        if let (Some(k), false) = (key, sealed) {
+            if let Some(top) = self.undo.back_mut() {
+                if top.key == Some(k) {
+                    let merged = match (&top.text, &text) {
+                        (None, t) | (t, None) => Some(t.clone()),
+                        (Some(first), Some(_)) => first
+                            .backward(before_body)
+                            .map(|text0| TextDelta::diff(&text0, &self.body)),
+                    };
+                    if let Some(merged) = merged {
+                        top.text = merged;
+                        top.side = std::mem::take(&mut top.side).then(side);
+                        if top.text.is_none() && top.side.is_empty() {
+                            self.undo.pop_back();
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+        self.undo.push_back(Entry { key, text, side });
+        if self.undo.len() > UNDO_CAP {
+            self.undo.pop_front();
+        }
+    }
+
+    // ---- geometry commands ------------------------------------------------------------------
+
+    /// Move or resize elements: the sidecar changes, the text does not. Edge routes are
+    /// recomputed. Consecutive calls with the same `coalesce` key (one drag) are one undo step.
+    /// Unknown ids and non-finite rectangles are ignored.
+    pub fn apply_layout(
+        &mut self,
+        changes: Vec<(ElementId, Rect)>,
+        coalesce: Option<u64>,
+    ) -> ChangeReport {
+        let Some(model) = self.model.clone() else {
+            return ChangeReport::default();
+        };
+        let mut delta = SidecarDelta::default();
+        for (id, rect) in changes {
+            if ![rect.x0, rect.y0, rect.x1, rect.y1]
+                .iter()
+                .all(|v| v.is_finite())
+            {
+                continue;
+            }
+            let rect = rect.abs();
+            let Some(&i) = self.index.get(&id) else {
+                continue;
+            };
+            let key = &self.elements[i].layout_key;
+            let old = self.sidecar.positions.get(key).copied();
+            if old == Some(rect) {
+                continue;
+            }
+            delta.positions.push((key.clone(), old, Some(rect)));
+            self.sidecar.positions.insert(key.clone(), rect);
+            self.geometry.rects.insert(id, rect);
+        }
+        if delta.is_empty() {
+            return ChangeReport::default();
+        }
+        if let Some(kind) = self.kind() {
+            let m = self.measurer.clone();
+            kind.reroute(&*model, &mut self.geometry, &*m);
+        }
+        self.push_entry(None, delta, coalesce.map(|c| (Origin::Layout, c)), "");
+        self.revision += 1;
+        ChangeReport {
+            geometry_changed: true,
+            ..ChangeReport::default()
+        }
+    }
+
+    /// Lay out everything again from scratch, discarding manual positions and waypoints.
+    /// Undoable.
+    pub fn auto_arrange(&mut self, measurer: &dyn TextMeasurer) -> ChangeReport {
+        if self.model.is_none() {
+            return ChangeReport::default();
+        }
+        let before = self.sidecar.clone();
+        let old_geometry = self.geometry.clone();
+        self.sidecar.positions.clear();
+        self.sidecar.waypoints.clear();
+        self.resolve_geometry(&[], None, measurer);
+        let side = SidecarDelta::diff(&before, &self.sidecar);
+        let changed = old_geometry != self.geometry;
+        if side.is_empty() && !changed {
+            return ChangeReport::default();
+        }
+        self.push_entry(None, side, None, "");
+        self.revision += 1;
+        ChangeReport {
+            geometry_changed: changed,
+            ..ChangeReport::default()
+        }
+    }
+
+    // ---- undo and redo ----------------------------------------------------------------------
+
+    /// Undo the last step. The text is restored byte for byte, the sidecar exactly.
+    pub fn undo(&mut self) -> Option<ChangeReport> {
+        let entry = self.undo.pop_back()?;
+        let report = self.step(&entry, false);
+        if report.is_some() {
+            self.redo.push(entry);
+        }
+        report
+    }
+
+    /// Redo the last undone step.
+    pub fn redo(&mut self) -> Option<ChangeReport> {
+        let entry = self.redo.pop()?;
+        let report = self.step(&entry, true);
+        if report.is_some() {
+            self.undo.push_back(entry);
+        }
+        report
+    }
+
+    fn step(&mut self, entry: &Entry, forward: bool) -> Option<ChangeReport> {
+        let new_body = match &entry.text {
+            Some(t) => {
+                let r = if forward {
+                    t.forward(&self.body)
+                } else {
+                    t.backward(&self.body)
+                };
+                match r {
+                    Some(b) => b,
+                    None => {
+                        // The history no longer matches the text; drop it rather than corrupt.
+                        tracing::error!("undo history out of sync with the text; cleared");
+                        debug_assert!(false, "undo history out of sync");
+                        self.undo.clear();
+                        self.redo.clear();
+                        return None;
+                    }
+                }
+            }
+            None => self.body.clone(),
+        };
+        entry.side.apply(&mut self.sidecar, forward);
+        let analysis = self.resolver.analyze(&new_body);
+        let body_changed = new_body != self.body;
+        self.body = new_body;
+        let m = self.measurer.clone();
+        let adopted = self.adopt(analysis, AdoptMode::Restore, None, &*m);
+        self.seal = true;
+        self.revision += 1;
+        Some(self.report(body_changed, adopted, false))
+    }
+
+    // ---- saving -----------------------------------------------------------------------------
+
+    /// The text to write to disk: the body followed by the layout block.
+    ///
+    /// An unedited document (same text, same layout) is written back byte-identical, including a
+    /// block the app did not write itself. Otherwise, with `store_layout_in_file`, a fresh block
+    /// is written (stamped with the hash of the body, entries of elements that no longer exist
+    /// dropped). A document that never had a block does not get one from a code-only edit.
+    pub fn save_text(&self) -> String {
+        format!("{}{}", self.body, self.render_tail())
+    }
+
+    /// Record that [`DocumentEngine::save_text`] was written to disk: [`DocumentEngine::dirty`]
+    /// turns false and the written block becomes the verbatim tail.
+    pub fn mark_saved(&mut self) {
+        let tail = self.render_tail();
+        self.baseline = Baseline {
+            body: self.body.clone(),
+            sidecar: self.sidecar.clone(),
+            had_block: !tail.is_empty(),
+        };
+        self.tail = tail;
+    }
+
+    fn render_tail(&self) -> String {
+        if !self.settings.store_layout_in_file {
+            return self.tail.clone();
+        }
+        let layout_same = same_content(&self.sidecar, &self.baseline.sidecar);
+        if layout_same && (self.body == self.baseline.body || !self.baseline.had_block) {
+            return self.tail.clone();
+        }
+        if !self.baseline.had_block
+            && self.sidecar.positions.is_empty()
+            && self.sidecar.waypoints.is_empty()
+        {
+            return self.tail.clone();
+        }
+        let keys: Option<Vec<String>> = self
+            .model
+            .as_ref()
+            .map(|_| self.elements.iter().map(|e| e.layout_key.clone()).collect());
+        let kind = self.model_kind.map_or("", |k| k.as_str());
+        let block = block_from_sidecar(
+            &self.sidecar,
+            &self.extras,
+            kind,
+            &self.body,
+            keys.as_deref(),
+        );
+        let full = alp_io::layout_block::join(&self.body, &block);
+        full.get(self.body.len()..).unwrap_or_default().to_owned()
+    }
+
+    // ---- adoption of a new analysis ----------------------------------------------------------
+
+    /// Make `analysis` (of `self.body`) the current state.
+    fn adopt(
+        &mut self,
+        mut analysis: Analysis,
+        mode: AdoptMode,
+        at: Option<Point>,
+        measurer: &dyn TextMeasurer,
+    ) -> Adopted {
+        let errors = analysis.has_errors();
+        let parsed = analysis.model.take();
+        let Some(mut arc) = parsed.filter(|_| !errors) else {
+            let mut removed = Vec::new();
+            if !errors && self.model.is_some() {
+                // Valid text without a model (another, unsupported kind): the canvas empties.
+                removed = self.elements.iter().map(|e| e.id).collect();
+                self.model = None;
+                self.model_kind = None;
+                self.elements.clear();
+                self.index.clear();
+                self.geometry = Geometry::default();
+            }
+            self.analysis = analysis;
+            let mut geometry_changed = !removed.is_empty();
+            if self.model.is_some() {
+                // The canvas keeps showing the last valid model; an undo may have moved things.
+                geometry_changed |= self.refresh_rects(measurer);
+            }
+            return Adopted {
+                new_ids: Vec::new(),
+                geometry_changed,
+                removed,
+            };
+        };
+
+        let kind_id = analysis.kind;
+        let fresh = arc.elements();
+        let same_kind = self.model.is_some() && self.model_kind == kind_id;
+        let old_elements = std::mem::take(&mut self.elements);
+        let old_for_match: &[ElementRef] = if same_kind { &old_elements } else { &[] };
+
+        let matches = match_elements(old_for_match, &fresh);
+        let removed: Vec<ElementId> = if same_kind {
+            removed_ids(&old_elements, &matches)
+        } else {
+            old_elements.iter().map(|e| e.id).collect()
+        };
+
+        let mut next = self.next_id;
+        let mut map: HashMap<ElementId, ElementId> = HashMap::with_capacity(fresh.len());
+        let mut new_ids = Vec::new();
+        for ((_, old), f) in matches.iter().zip(&fresh) {
+            let id = match old {
+                Some(o) => *o,
+                None => {
+                    next += 1;
+                    new_ids.push(ElementId(next));
+                    ElementId(next)
+                }
+            };
+            map.insert(f.id, id);
+        }
+        if Arc::get_mut(&mut arc).is_none() {
+            arc = Arc::from(arc.clone_box());
+        }
+        if let Some(m) = Arc::get_mut(&mut arc) {
+            m.remap_ids(&mut |r| {
+                map.get(&r.id).copied().unwrap_or_else(|| {
+                    next += 1;
+                    ElementId(next)
+                })
+            });
+        }
+        self.next_id = next;
+        let elements = arc.elements();
+
+        let old_geometry = std::mem::take(&mut self.geometry);
+        if mode == AdoptMode::Reconcile {
+            let old_sidecar = if self.model.is_some() && !same_kind {
+                LayoutSidecar {
+                    camera: self.sidecar.camera,
+                    ..LayoutSidecar::default()
+                }
+            } else {
+                std::mem::take(&mut self.sidecar)
+            };
+            self.sidecar = rebuild_sidecar(&old_sidecar, old_for_match, &elements);
+        }
+
+        self.index = elements
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.id, i))
+            .collect();
+        self.elements = elements;
+        self.model = Some(arc.clone());
+        self.model_kind = kind_id;
+        analysis.model = Some(arc);
+        self.analysis = analysis;
+
+        self.resolve_geometry(&new_ids, at, measurer);
+        Adopted {
+            geometry_changed: old_geometry != self.geometry,
+            new_ids,
+            removed,
+        }
+    }
+
+    /// While the code has errors: re-read the rectangles of the last valid model from the
+    /// sidecar (an undo may have moved things) without laying anything out or touching the
+    /// sidecar. Elements the sidecar no longer knows keep their rectangle. True if it changed.
+    fn refresh_rects(&mut self, measurer: &dyn TextMeasurer) -> bool {
+        let Some(model) = self.model.clone() else {
+            return false;
+        };
+        let mut geom = Geometry::default();
+        for e in self.elements.iter().filter(|e| e.ends.is_none()) {
+            let r = self
+                .sidecar
+                .positions
+                .get(&e.layout_key)
+                .or_else(|| self.geometry.rects.get(&e.id));
+            if let Some(r) = r {
+                geom.rects.insert(e.id, *r);
+            }
+        }
+        if let Some(kind) = self.kind() {
+            kind.reroute(&*model, &mut geom, measurer);
+        }
+        let changed = geom != self.geometry;
+        self.geometry = geom;
+        changed
+    }
+
+    /// Build `self.geometry` from the sidecar; elements without a position are laid out by the
+    /// kind (incrementally, or completely when more than half of them are missing), their
+    /// positions are written into the sidecar, then edges are routed.
+    fn resolve_geometry(
+        &mut self,
+        new_ids: &[ElementId],
+        at: Option<Point>,
+        measurer: &dyn TextMeasurer,
+    ) {
+        let Some(model) = self.model.clone() else {
+            self.geometry = Geometry::default();
+            return;
+        };
+        let kind = self.kind();
+        let mut geom = Geometry::default();
+        let mut placeable = 0usize;
+        let mut missing: Vec<ElementId> = Vec::new();
+        for e in self.elements.iter().filter(|e| e.ends.is_none()) {
+            placeable += 1;
+            match self.sidecar.positions.get(&e.layout_key) {
+                Some(r) => {
+                    geom.rects.insert(e.id, *r);
+                }
+                None => missing.push(e.id),
+            }
+        }
+        if let (false, Some(kind)) = (missing.is_empty(), kind) {
+            let full = geom.rects.is_empty() || missing.len() * 2 > placeable;
+            let empty = Geometry::default();
+            let opts = LayoutOptions {
+                measurer,
+                node_spacing: self.settings.node_spacing,
+                rank_spacing: self.settings.rank_spacing,
+                fixed: if full { &empty } else { &geom },
+                place: if full { &[] } else { &missing },
+            };
+            let laid = kind.auto_layout(&*model, &opts);
+            let mut placed: Vec<(ElementId, Rect)> = Vec::new();
+            if full {
+                geom.rects.clear();
+                for e in self.elements.iter().filter(|e| e.ends.is_none()) {
+                    if let Some(r) = laid.rects.get(&e.id) {
+                        placed.push((e.id, sane(*r)));
+                    }
+                }
+            } else {
+                for id in &missing {
+                    if let Some(r) = laid.rects.get(id) {
+                        placed.push((*id, sane(*r)));
+                    }
+                }
+                if let Some(at) = at {
+                    // Centre the first new node on the drop point, the rest keep their offset.
+                    let first = placed.iter().find(|(id, _)| new_ids.contains(id));
+                    if let Some((_, r)) = first {
+                        let d: Vec2 = at - r.center();
+                        if d.hypot().is_finite() {
+                            for (id, r) in &mut placed {
+                                if new_ids.contains(id) {
+                                    *r = *r + d;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for (id, r) in placed {
+                geom.rects.insert(id, r);
+                if let Some(&i) = self.index.get(&id) {
+                    self.sidecar
+                        .positions
+                        .insert(self.elements[i].layout_key.clone(), r);
+                }
+            }
+        }
+        if let Some(kind) = kind {
+            kind.reroute(&*model, &mut geom, measurer);
+        }
+        self.geometry = geom;
+    }
+}
+
+/// Keep rectangles finite so they can be saved.
+fn sane(r: Rect) -> Rect {
+    if [r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite()) {
+        r.abs()
+    } else {
+        Rect::new(0.0, 0.0, 100.0, 40.0)
+    }
+}
+
+/// The sidecar for `elements`, carried over from `old` (the sidecar of the previous model whose
+/// elements were `old_elements`). Matched elements bring their entries along under their new
+/// layout key; entries of removed elements are dropped.
+fn rebuild_sidecar(
+    old: &LayoutSidecar,
+    old_elements: &[ElementRef],
+    elements: &[ElementRef],
+) -> LayoutSidecar {
+    let old_key: HashMap<ElementId, &str> = old_elements
+        .iter()
+        .map(|e| (e.id, e.layout_key.as_str()))
+        .collect();
+    let claimed: HashSet<&str> = elements
+        .iter()
+        .filter_map(|e| old_key.get(&e.id).copied())
+        .collect();
+    let mut out = LayoutSidecar {
+        camera: old.camera,
+        ..LayoutSidecar::default()
+    };
+    let mut key_map: HashMap<&str, &str> = HashMap::new();
+    for e in elements {
+        let src: &str = match old_key.get(&e.id) {
+            Some(k) => k,
+            None if !claimed.contains(e.layout_key.as_str()) => e.layout_key.as_str(),
+            None => continue,
+        };
+        key_map.insert(src, e.layout_key.as_str());
+        if let Some(r) = old.positions.get(src) {
+            out.positions.insert(e.layout_key.clone(), *r);
+        }
+        if let Some(w) = old.waypoints.get(src) {
+            out.waypoints.insert(e.layout_key.clone(), w.clone());
+        }
+        if old.collapsed.contains(src) {
+            out.collapsed.insert(e.layout_key.clone());
+        }
+        if old.locked.contains(src) {
+            out.locked.insert(e.layout_key.clone());
+        }
+    }
+    let mut seen = HashSet::new();
+    out.z = old
+        .z
+        .iter()
+        .filter_map(|k| key_map.get(k.as_str()))
+        .filter(|k| seen.insert(**k))
+        .map(|k| (*k).to_owned())
+        .collect();
+    out
+}
+
+fn verifies(a: &Analysis, expected: &str, style: &SerializeStyle) -> bool {
+    !a.has_errors()
+        && a.model
+            .as_ref()
+            .is_some_and(|m| m.serialize(style) == expected)
+}
+
+fn empty_analysis() -> Analysis {
+    pipeline::analyze("")
+}

@@ -1,0 +1,430 @@
+//! Turning [`CanvasAction`]s into model and layout commands on the engine.
+
+use super::{Editor, EditorError};
+use alp_canvas::CanvasAction;
+use alp_core::{
+    DiagramModel, ElementId, ElementKind, InspectorSchema, ModelCommand, PaletteAction,
+    PaletteItem, PropKey, PropValue,
+};
+use alp_sync::{ApplyOptions, ChangeReport, EngineError, VerifyPolicy};
+use kurbo::{Point, Vec2};
+
+type Props = Vec<(PropKey, PropValue)>;
+
+/// Every property of `id` that the inspector schema offers for its kind, except the Mermaid id.
+fn copy_props(
+    model: &dyn DiagramModel,
+    schema: &InspectorSchema,
+    id: ElementId,
+    kind: &ElementKind,
+) -> Props {
+    let mut out: Props = Vec::new();
+    for field in schema
+        .sections
+        .iter()
+        .filter(|s| s.applies_to.contains(kind))
+        .flat_map(|s| &s.fields)
+    {
+        if field.key == "id" || out.iter().any(|(k, _)| *k == field.key) {
+            continue;
+        }
+        match model.property(id, &field.key) {
+            None | Some(PropValue::None) => {}
+            Some(PropValue::Str(s)) if s.is_empty() => {}
+            Some(v) => out.push((field.key.clone(), v)),
+        }
+    }
+    out
+}
+
+impl Editor {
+    /// Apply what the canvas asked for. Every action becomes one undo step. A refused action
+    /// leaves the document unchanged, is returned and remembered in [`Editor::last_error`];
+    /// nothing here panics.
+    pub fn dispatch(&mut self, action: CanvasAction) -> Result<ChangeReport, EditorError> {
+        let result = self.dispatch_inner(action);
+        match &result {
+            Ok(_) => self.last_error = None,
+            Err(EditorError::NothingToDo) => {}
+            Err(e) => self.last_error = Some(e.to_string()),
+        }
+        result
+    }
+
+    fn dispatch_inner(&mut self, action: CanvasAction) -> Result<ChangeReport, EditorError> {
+        match action {
+            CanvasAction::RevealInCode(id) => return self.reveal_in_code(id),
+            CanvasAction::SetDefaultEdgeFromPalette(item) => return self.set_default_edge(&item),
+            _ => {}
+        }
+        if self.engine.has_errors() {
+            return Err(EngineError::ReadOnly.into());
+        }
+        match action {
+            CanvasAction::SetRects(rects) => {
+                let r = self.engine.apply_layout(rects, None);
+                self.after_change(&r, false);
+                Ok(r)
+            }
+            CanvasAction::Delete(ids) => {
+                let ids = self.existing(ids);
+                if ids.is_empty() {
+                    return Err(EditorError::NothingToDo);
+                }
+                let cmd = ModelCommand::RemoveElements {
+                    ids,
+                    keep_children: false,
+                };
+                self.run(cmd, None, None)
+            }
+            CanvasAction::Duplicate { ids, offset } => self.duplicate(ids, offset),
+            CanvasAction::AddFromPalette { item, at, parent } => {
+                let (kind, props) = self.add_spec(&item)?;
+                let cmd = ModelCommand::AddElement {
+                    kind,
+                    id_hint: None,
+                    props,
+                    parent,
+                };
+                let r = self.run(cmd, Some(at), None)?;
+                self.open_label_editor(&r);
+                Ok(r)
+            }
+            CanvasAction::ConnectToNew { from, item, at } => self.connect_to_new(from, &item, at),
+            CanvasAction::Connect { from, to } => {
+                let props = self.default_edge.clone();
+                self.run(ModelCommand::Connect { from, to, props }, None, None)
+            }
+            CanvasAction::Reconnect { edge, end, to } => {
+                self.run(ModelCommand::Reconnect { edge, end, to }, None, None)
+            }
+            CanvasAction::Reparent { ids, parent } => {
+                self.run(ModelCommand::Reparent { ids, parent }, None, None)
+            }
+            CanvasAction::EditLabel { id, text } => {
+                let same = self
+                    .engine
+                    .model()
+                    .and_then(|m| m.property(id, "label"))
+                    .is_some_and(|v| v.as_str() == Some(text.as_str()));
+                if same {
+                    return Ok(ChangeReport::default());
+                }
+                self.run(set_label(id, text), None, None)
+            }
+            CanvasAction::InsertInEdge { item, edge } => self.insert_in_edge(&item, edge),
+            CanvasAction::Undo => self.step_history(true),
+            CanvasAction::Redo => self.step_history(false),
+            CanvasAction::RevealInCode(_) | CanvasAction::SetDefaultEdgeFromPalette(_) => {
+                unreachable!("handled above")
+            }
+        }
+    }
+
+    // ---- shared helpers -----------------------------------------------------------------------
+
+    /// Apply one model command through the engine and follow its report.
+    pub(crate) fn run(
+        &mut self,
+        cmd: ModelCommand,
+        at: Option<Point>,
+        coalesce: Option<u64>,
+    ) -> Result<ChangeReport, EditorError> {
+        let opts = ApplyOptions {
+            at,
+            coalesce,
+            policy: VerifyPolicy::Default,
+        };
+        let report = self.engine.apply_command_opts(cmd, &*self.measurer, opts)?;
+        self.after_change(&report, true);
+        Ok(report)
+    }
+
+    /// Keep the selection valid after any change: adopt the engine's hint (new elements) when
+    /// asked, drop ids that no longer exist, close an editor whose element is gone.
+    pub(crate) fn after_change(&mut self, report: &ChangeReport, use_hint: bool) {
+        if use_hint && !report.selection_hint.is_empty() {
+            self.view.selection.clone_from(&report.selection_hint);
+        }
+        let engine = &self.engine;
+        self.view.selection.retain(|i| engine.element(*i).is_some());
+        if self
+            .view
+            .editing_label
+            .is_some_and(|i| engine.element(i).is_none())
+        {
+            self.view.editing_label = None;
+        }
+    }
+
+    fn existing(&self, ids: Vec<ElementId>) -> Vec<ElementId> {
+        ids.into_iter()
+            .filter(|i| self.engine.element(*i).is_some())
+            .collect()
+    }
+
+    fn palette_item(&self, id: &str) -> Result<PaletteItem, EditorError> {
+        self.engine
+            .kind()
+            .map(|k| k.palette())
+            .and_then(|p| {
+                p.sections
+                    .into_iter()
+                    .flat_map(|s| s.items)
+                    .find(|i| i.id == id)
+            })
+            .ok_or_else(|| EditorError::UnknownItem(id.to_owned()))
+    }
+
+    fn add_spec(&self, item: &str) -> Result<(ElementKind, Props), EditorError> {
+        match self.palette_item(item)?.action {
+            PaletteAction::AddElement { kind, props } => Ok((kind, props)),
+            PaletteAction::EdgeStyle { .. } => Err(EditorError::UnknownItem(item.to_owned())),
+        }
+    }
+
+    /// Open the in-place label editor on the first new non-edge element of `report`.
+    fn open_label_editor(&mut self, report: &ChangeReport) {
+        let target = report
+            .selection_hint
+            .iter()
+            .chain(&report.new_elements)
+            .copied()
+            .find(|i| self.engine.element(*i).is_some_and(|e| e.ends.is_none()));
+        if let Some(id) = target {
+            self.view.editing_label = Some(id);
+        }
+    }
+
+    // ---- compound actions ---------------------------------------------------------------------
+
+    /// A coalescing key no inspector field uses, so that the steps of one gesture are one undo
+    /// step while each step still gets its own minimal text edit.
+    fn next_group(&mut self) -> u64 {
+        self.group_seq += 1;
+        (1 << 63) | self.group_seq
+    }
+
+    /// Undo everything done under the open group after a later step failed.
+    fn abandon(&mut self, e: EditorError) -> EditorError {
+        self.engine.undo();
+        let engine = &self.engine;
+        self.view.selection.retain(|i| engine.element(*i).is_some());
+        e
+    }
+
+    fn new_node(&self, report: &ChangeReport) -> Option<ElementId> {
+        report
+            .new_elements
+            .iter()
+            .copied()
+            .find(|i| self.engine.element(*i).is_some_and(|e| e.ends.is_none()))
+    }
+
+    fn connect_to_new(
+        &mut self,
+        from: ElementId,
+        item: &str,
+        at: Point,
+    ) -> Result<ChangeReport, EditorError> {
+        let (kind, props) = self.add_spec(item)?;
+        let group = Some(self.next_group());
+        let parent = self.engine.element(from).and_then(|e| e.parent);
+        let add = ModelCommand::AddElement {
+            kind,
+            id_hint: None,
+            props,
+            parent,
+        };
+        let mut report = self.run(add, Some(at), group)?;
+        let Some(to) = self.new_node(&report) else {
+            return Err(self.abandon(EditorError::NothingToDo));
+        };
+        let props = self.default_edge.clone();
+        match self.run(ModelCommand::Connect { from, to, props }, None, group) {
+            Ok(second) => merge(&mut report, second),
+            Err(e) => return Err(self.abandon(e)),
+        }
+        self.after_change(&report, true);
+        self.open_label_editor(&report);
+        Ok(report)
+    }
+
+    fn insert_in_edge(&mut self, item: &str, edge: ElementId) -> Result<ChangeReport, EditorError> {
+        let (kind, props) = self.add_spec(item)?;
+        let model = self.engine.model().ok_or(EngineError::NoModel)?.clone();
+        let kind_def = self.engine.kind().ok_or(EngineError::UnknownKind)?;
+        let el = self.engine.element(edge).ok_or(EditorError::NothingToDo)?;
+        let (a, b) = el.ends.ok_or(EditorError::NothingToDo)?;
+        let parent = self.engine.element(a).and_then(|e| e.parent);
+        let first = copy_props(
+            &*model,
+            &kind_def.inspector_schema(),
+            edge,
+            &el.kind.clone(),
+        );
+        let second: Props = first
+            .iter()
+            .filter(|(k, _)| k != "label" && k != "markdown")
+            .cloned()
+            .collect();
+        let at = self
+            .engine
+            .geometry()
+            .routes
+            .get(&edge)
+            .and_then(|r| route_midpoint(r));
+        let group = Some(self.next_group());
+        let add = ModelCommand::AddElement {
+            kind,
+            id_hint: None,
+            props,
+            parent,
+        };
+        let mut report = self.run(add, at, group)?;
+        let Some(new) = self.new_node(&report) else {
+            return Err(self.abandon(EditorError::NothingToDo));
+        };
+        let steps = [
+            ModelCommand::Connect {
+                from: a,
+                to: new,
+                props: first,
+            },
+            ModelCommand::Connect {
+                from: new,
+                to: b,
+                props: second,
+            },
+            ModelCommand::RemoveElements {
+                ids: vec![edge],
+                keep_children: false,
+            },
+        ];
+        for step in steps {
+            match self.run(step, None, group) {
+                Ok(r) => merge(&mut report, r),
+                Err(e) => return Err(self.abandon(e)),
+            }
+        }
+        report.selection_hint = vec![new];
+        self.after_change(&report, true);
+        Ok(report)
+    }
+
+    fn duplicate(
+        &mut self,
+        ids: Vec<ElementId>,
+        offset: Vec2,
+    ) -> Result<ChangeReport, EditorError> {
+        let model = self.engine.model().ok_or(EngineError::NoModel)?.clone();
+        let schema = self
+            .engine
+            .kind()
+            .ok_or(EngineError::UnknownKind)?
+            .inspector_schema();
+        let sources: Vec<_> = ids
+            .iter()
+            .filter_map(|i| self.engine.element(*i))
+            .filter(|e| e.ends.is_none())
+            .cloned()
+            .collect();
+        if sources.is_empty() {
+            return Err(EditorError::NothingToDo);
+        }
+        let group = Some(self.next_group());
+        let mut total: Option<ChangeReport> = None;
+        let mut copies = Vec::new();
+        for e in &sources {
+            let at = self
+                .engine
+                .geometry()
+                .rects
+                .get(&e.id)
+                .map(|r| r.center() + offset);
+            let cmd = ModelCommand::AddElement {
+                kind: e.kind.clone(),
+                id_hint: None,
+                props: copy_props(&*model, &schema, e.id, &e.kind),
+                parent: e.parent.filter(|p| !ids.contains(p)),
+            };
+            match self.run(cmd, at, group) {
+                Ok(r) => {
+                    copies.extend(self.new_node(&r));
+                    match &mut total {
+                        Some(t) => merge(t, r),
+                        None => total = Some(r),
+                    }
+                }
+                Err(err) => return Err(self.abandon(err)),
+            }
+        }
+        let mut report = total.unwrap_or_default();
+        report.selection_hint = copies;
+        self.after_change(&report, true);
+        Ok(report)
+    }
+
+    fn step_history(&mut self, undo: bool) -> Result<ChangeReport, EditorError> {
+        let r = if undo {
+            self.engine.undo()
+        } else {
+            self.engine.redo()
+        };
+        let r = r.ok_or(EditorError::NothingToDo)?;
+        self.after_change(&r, !undo);
+        Ok(r)
+    }
+
+    fn reveal_in_code(&mut self, id: ElementId) -> Result<ChangeReport, EditorError> {
+        let span = self
+            .engine
+            .model()
+            .and_then(|m| m.source_spans().spans.get(&id).cloned())
+            .ok_or(EditorError::NothingToDo)?;
+        self.reveal = Some((id, span));
+        Ok(ChangeReport::default())
+    }
+
+    fn set_default_edge(&mut self, item: &str) -> Result<ChangeReport, EditorError> {
+        match self.palette_item(item)?.action {
+            PaletteAction::EdgeStyle { props } => {
+                self.default_edge = props;
+                self.palette_panel.set_edge_style(Some(item.to_owned()));
+                Ok(ChangeReport::default())
+            }
+            PaletteAction::AddElement { .. } => Err(EditorError::UnknownItem(item.to_owned())),
+        }
+    }
+}
+
+/// Fold the report of a later step of one gesture into the first.
+fn merge(into: &mut ChangeReport, next: ChangeReport) {
+    into.body_changed |= next.body_changed;
+    into.geometry_changed |= next.geometry_changed;
+    into.fell_back |= next.fell_back;
+    into.new_elements.extend(next.new_elements);
+    into.removed.extend(next.removed);
+}
+
+pub(crate) fn set_label(id: ElementId, text: String) -> ModelCommand {
+    ModelCommand::SetProperty {
+        ids: vec![id],
+        key: "label".to_owned(),
+        value: PropValue::Str(text),
+    }
+}
+
+/// The point halfway along a polyline, by length.
+fn route_midpoint(route: &[Point]) -> Option<Point> {
+    let total: f64 = route.windows(2).map(|w| w[0].distance(w[1])).sum();
+    let mut left = total / 2.0;
+    for w in route.windows(2) {
+        let len = w[0].distance(w[1]);
+        if left <= len && len > 0.0 {
+            return Some(w[0].lerp(w[1], left / len));
+        }
+        left -= len;
+    }
+    route.first().copied()
+}

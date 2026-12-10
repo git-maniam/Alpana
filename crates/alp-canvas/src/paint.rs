@@ -35,8 +35,10 @@ fn flatten(path: &kurbo::BezPath, cam: &Camera, origin: Pos2) -> Vec<(Vec<Pos2>,
     out
 }
 
-/// Paint `scene` into `shapes`. `origin` is the screen position of the viewport's top-left.
-pub fn scene_shapes(
+/// Paint `scene` into `out`, camera-relative. `origin` is the screen position of the viewport's
+/// top-left. The palette uses this to draw item icons: pass a camera whose origin and zoom frame
+/// the icon.
+pub fn paint_scene(
     scene: &Scene,
     cam: &Camera,
     origin: Pos2,
@@ -92,7 +94,7 @@ pub fn scene_shapes(
                 let inner = Scene {
                     prims: children.clone(),
                 };
-                scene_shapes(&inner, cam, origin, ctx, out);
+                paint_scene(&inner, cam, origin, ctx, out);
             }
         }
     }

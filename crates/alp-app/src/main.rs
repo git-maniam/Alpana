@@ -4,14 +4,14 @@
 mod macos;
 mod prefs;
 
-use alp_canvas::{CanvasColors, CanvasView, Tool};
-use alp_core::{Doc as CanvasDoc, UndoStack};
+use alp_canvas::Tool;
 use alp_io::TextFile;
 use alp_mermaid_common::lex::{highlight_all, LexConfig, LineComment};
 use alp_mermaid_common::{apply_edits, HighlightSpan, TokenClass};
-use alp_sync::pipeline::{analyze, split_tail, Analysis};
-use alp_sync::{Debounce, Worker, WorkerResult};
+use alp_sync::pipeline::Analysis;
+use alp_sync::{Debounce, SourceChange};
 use alp_ui::code_editor::{CodeEditor, CodeEditorCtx};
+use alp_ui::editor::Editor;
 use alp_ui::problems::{ProblemAction, ProblemsPanel};
 use alp_ui::theme::{AppearancePreference, Theme};
 use muda::accelerator::{Accelerator, Code, Modifiers};
@@ -22,56 +22,30 @@ use std::time::Instant;
 
 const DEFAULT_TEXT: &str = "flowchart TD\n    A[Start] --> B[End]\n";
 
-/// The open file. `body` is what the code editor edits; `tail` is the layout block exactly as it
-/// was on disk, so an unedited document saves byte-identical (spec §16.3).
-struct Doc {
-    body: String,
-    tail: String,
+/// File-level facts the editor does not own: where it lives and how it is encoded.
+struct FileInfo {
     bom: bool,
     line_ending: alp_io::LineEnding,
     path: Option<PathBuf>,
-    dirty: bool,
 }
 
-impl Doc {
-    fn new() -> Self {
-        Self::from_file(
-            TextFile {
-                text: DEFAULT_TEXT.into(),
-                ..Default::default()
-            },
-            None,
-        )
-    }
-
-    fn from_file(f: TextFile, path: Option<PathBuf>) -> Self {
-        let (body, tail) = split_tail(&f.text);
+impl FileInfo {
+    fn untitled() -> Self {
         Self {
-            body: body.to_owned(),
-            tail: tail.to_owned(),
-            bom: f.bom,
-            line_ending: f.line_ending,
-            path,
-            dirty: false,
+            bom: false,
+            line_ending: alp_io::LineEnding::default(),
+            path: None,
         }
     }
+}
 
-    fn to_file(&self) -> TextFile {
-        TextFile {
-            text: format!("{}{}", self.body, self.tail),
-            bom: self.bom,
-            line_ending: self.line_ending,
-        }
-    }
-
-    fn title(&self) -> String {
-        let name = self
-            .path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map_or("Untitled.mmd".into(), |n| n.to_string_lossy().into_owned());
-        format!("{}{} — Alpana", if self.dirty { "• " } else { "" }, name)
-    }
+fn window_title(file: &FileInfo, dirty: bool) -> String {
+    let name = file
+        .path
+        .as_ref()
+        .and_then(|p| p.file_name())
+        .map_or("Untitled.mmd".into(), |n| n.to_string_lossy().into_owned());
+    format!("{}{} — Alpana", if dirty { "• " } else { "" }, name)
 }
 
 struct Ids {
@@ -82,6 +56,8 @@ struct Ids {
     problems: MenuId,
     canvas: MenuId,
     code: MenuId,
+    arrange: MenuId,
+    fit: MenuId,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,16 +68,18 @@ enum Tab {
 
 struct App {
     tab: Tab,
-    canvas: CanvasView,
-    cdoc: CanvasDoc,
-    undo: UndoStack,
-    doc: Doc,
-    editor: CodeEditor,
-    analysis: Analysis,
-    /// True while an edit has not been analysed yet.
-    stale: bool,
+    editor: Editor,
+    file: FileInfo,
+    /// The text of the Code tab. It follows the document except while an edit is waiting for
+    /// the debounce.
+    buffer: String,
+    /// Engine revision the buffer was last synchronised with.
+    synced_revision: u64,
+    code: CodeEditor,
     debounce: Debounce,
-    worker: Worker<String, Analysis>,
+    /// How the pending edit reached the buffer.
+    pending: SourceChange,
+    burst: u64,
     problems: ProblemsPanel,
     show_problems: bool,
     appearance: AppearancePreference,
@@ -154,8 +132,26 @@ fn build_menu() -> (Menu, Ids) {
         true,
         accel(Modifiers::META | Modifiers::SHIFT, Code::KeyE),
     );
+    let fit = MenuItem::new(
+        "Zoom to Fit",
+        true,
+        accel(Modifiers::META | Modifiers::SHIFT, Code::Digit1),
+    );
+    let arrange = MenuItem::new(
+        "Auto-arrange Diagram",
+        true,
+        accel(Modifiers::META | Modifiers::SHIFT, Code::KeyL),
+    );
     let view = Submenu::new("View", true);
-    let _ = view.append_items(&[&canvas, &code, &PredefinedMenuItem::separator(), &problems]);
+    let _ = view.append_items(&[
+        &canvas,
+        &code,
+        &PredefinedMenuItem::separator(),
+        &fit,
+        &arrange,
+        &PredefinedMenuItem::separator(),
+        &problems,
+    ]);
     // No Cut/Copy/Paste/Undo menu items: they would swallow ⌘C/⌘V/⌘Z before egui sees them.
     let window = Submenu::new("Window", true);
     let _ = window.append_items(&[
@@ -173,6 +169,8 @@ fn build_menu() -> (Menu, Ids) {
         problems: problems.id().clone(),
         canvas: canvas.id().clone(),
         code: code.id().clone(),
+        arrange: arrange.id().clone(),
+        fit: fit.id().clone(),
     };
     (menu, ids)
 }
@@ -192,17 +190,47 @@ fn lex_config(analysis: &Analysis) -> (Vec<&'static str>, Vec<&'static str>, Lin
 }
 
 impl App {
-    fn load(&mut self, doc: Doc) {
-        self.doc = doc;
-        self.analysis = analyze(&self.doc.body);
-        self.stale = false;
+    fn analysis(&self) -> &Analysis {
+        self.editor.engine().analysis()
+    }
+
+    /// Show the document's text in the Code tab.
+    fn sync_buffer(&mut self) {
+        self.buffer = self.editor.source().to_owned();
+        self.synced_revision = self.editor.engine().revision();
         self.debounce.cancel();
+        self.code.invalidate_highlight();
+    }
+
+    /// Apply the Code tab's text to the document now (debounce fired, or before saving).
+    fn flush_code(&mut self) {
+        if self.buffer != self.editor.source() {
+            let change = self.pending;
+            self.editor.set_source(&self.buffer, change);
+        }
+        self.synced_revision = self.editor.engine().revision();
+        self.debounce.cancel();
+        self.burst += 1;
+        self.pending = SourceChange::Typing { burst: self.burst };
+    }
+
+    fn load(&mut self, text: &str, file: FileInfo) {
+        self.editor.open_text(text);
+        self.file = file;
+        self.sync_buffer();
     }
 
     fn open_path(&mut self, p: PathBuf) {
         match alp_io::load(&p) {
             Ok(f) => {
-                self.load(Doc::from_file(f, Some(p.clone())));
+                self.load(
+                    &f.text,
+                    FileInfo {
+                        bom: f.bom,
+                        line_ending: f.line_ending,
+                        path: Some(p.clone()),
+                    },
+                );
                 self.prefs.add_recent(p.clone());
                 self.prefs.save();
                 self.status = format!("Opened {}", p.display());
@@ -221,7 +249,8 @@ impl App {
     }
 
     fn save(&mut self, as_new: bool) {
-        let path = match (&self.doc.path, as_new) {
+        self.flush_code();
+        let path = match (&self.file.path, as_new) {
             (Some(p), false) => p.clone(),
             _ => match rfd::FileDialog::new()
                 .add_filter("Mermaid", &["mmd"])
@@ -232,10 +261,15 @@ impl App {
                 None => return,
             },
         };
-        match alp_io::save_atomic(&path, &self.doc.to_file()) {
+        let file = TextFile {
+            text: self.editor.save_text(),
+            bom: self.file.bom,
+            line_ending: self.file.line_ending,
+        };
+        match alp_io::save_atomic(&path, &file) {
             Ok(()) => {
-                self.doc.path = Some(path.clone());
-                self.doc.dirty = false;
+                self.file.path = Some(path.clone());
+                self.editor.mark_saved();
                 self.prefs.add_recent(path.clone());
                 self.prefs.save();
                 self.status = format!("Saved {}", path.display());
@@ -245,7 +279,8 @@ impl App {
     }
 
     fn export_svg(&mut self) {
-        let Some(svg) = alp_canvas::export_svg(&self.cdoc) else {
+        self.flush_code();
+        let Some(svg) = self.editor.export_svg() else {
             self.status = "Nothing to export".into();
             return;
         };
@@ -261,30 +296,28 @@ impl App {
         }
     }
 
-    /// Debounce, submit and collect analyses (spec §9.5).
-    fn drive_analysis(&mut self, ctx: &egui::Context) {
+    /// Debounce Code tab edits (150 ms, spec §9.5) and pick up changes made on the canvas.
+    fn drive_sync(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
-        if let Some(generation) = self.debounce.poll(now) {
-            self.worker.submit(generation, self.doc.body.clone());
-        }
-        while let Some((_, result)) = self.worker.poll() {
-            if let WorkerResult::Done(a) = result {
-                self.analysis = a;
-                self.stale = false;
-            }
+        if self.debounce.poll(now).is_some() {
+            self.flush_code();
+            self.code.invalidate_highlight();
         }
         if let Some(deadline) = self.debounce.deadline() {
             ctx.request_repaint_after(deadline.saturating_duration_since(now));
+        } else if self.editor.engine().revision() != self.synced_revision {
+            // A canvas edit, undo or inspector change rewrote the text.
+            self.sync_buffer();
         }
     }
 
     fn apply_fix(&mut self, diag: usize, fix: usize) {
-        if self.stale {
+        if self.buffer != self.editor.source() {
             self.status = "Wait a moment: the code changed since this problem was found".into();
             return;
         }
         let Some(edits) = self
-            .analysis
+            .analysis()
             .diagnostics
             .get(diag)
             .and_then(|d| d.fixes.get(fix))
@@ -292,11 +325,9 @@ impl App {
         else {
             return;
         };
-        if let Some(new_body) = apply_edits(&self.doc.body, &edits) {
-            self.doc.body = new_body;
-            self.doc.dirty = true;
-            self.analysis = analyze(&self.doc.body);
-            self.editor.invalidate_highlight();
+        if let Some(new_body) = apply_edits(&self.buffer, &edits) {
+            self.editor.set_source(&new_body, SourceChange::External);
+            self.sync_buffer();
         }
     }
 }
@@ -305,7 +336,7 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         while let Ok(ev) = self.menu_rx.try_recv() {
             if ev.id == self.ids.new {
-                self.load(Doc::new());
+                self.load(DEFAULT_TEXT, FileInfo::untitled());
             } else if ev.id == self.ids.open {
                 self.open_dialog();
             } else if ev.id == self.ids.save {
@@ -318,13 +349,21 @@ impl eframe::App for App {
                 self.tab = Tab::Canvas;
             } else if ev.id == self.ids.code {
                 self.tab = Tab::Code;
+            } else if ev.id == self.ids.fit {
+                self.editor.view.request_fit_all();
+            } else if ev.id == self.ids.arrange {
+                self.flush_code();
+                self.editor.auto_arrange();
             }
         }
         for p in macos::take_pending_files() {
             self.open_path(p);
         }
-        self.drive_analysis(ctx);
-        let title = self.doc.title();
+        self.drive_sync(ctx);
+        let title = window_title(
+            &self.file,
+            self.editor.dirty() || self.buffer != self.editor.source(),
+        );
         if title != self.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_title = title;
@@ -337,38 +376,40 @@ impl eframe::App for App {
 
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
+                let before = self.tab;
                 ui.selectable_value(&mut self.tab, Tab::Canvas, "Canvas");
                 ui.selectable_value(&mut self.tab, Tab::Code, "Code");
+                if before == Tab::Code && self.tab == Tab::Canvas {
+                    self.flush_code();
+                }
                 if self.tab == Tab::Canvas {
                     ui.separator();
-                    ui.selectable_value(&mut self.canvas.tool, Tool::Select, "Select");
-                    ui.selectable_value(&mut self.canvas.tool, Tool::Hand, "Hand");
-                    ui.selectable_value(&mut self.canvas.tool, Tool::Shape, "Shape");
+                    let v = &mut self.editor.view;
+                    ui.selectable_value(&mut v.tool, Tool::Select, "Select");
+                    ui.selectable_value(&mut v.tool, Tool::Hand, "Hand");
                     ui.separator();
-                    ui.checkbox(&mut self.canvas.snap_grid, "Snap");
-                    ui.checkbox(&mut self.canvas.show_minimap, "Minimap");
+                    ui.checkbox(&mut v.snap_grid, "Snap");
+                    ui.checkbox(&mut v.show_minimap, "Minimap");
                     if ui.button("Fit").clicked() {
-                        self.canvas.request_fit_all();
+                        v.request_fit_all();
                     }
                     if ui.button("100%").clicked() {
-                        self.canvas.request_zoom_100();
+                        v.request_zoom_100();
                     }
                     ui.separator();
-                    if ui.button("Demo 5,000").clicked() {
-                        self.cdoc = alp_core::demo::grid(5000);
-                        self.undo = UndoStack::default();
-                        self.canvas.selection.clear();
-                        self.canvas.request_fit_all();
+                    ui.checkbox(&mut self.editor.show_palette, "Palette");
+                    ui.checkbox(&mut self.editor.show_inspector, "Inspector");
+                    if ui.button("Auto-arrange").clicked() {
+                        self.flush_code();
+                        self.editor.auto_arrange();
                     }
                     if ui.button("Export SVG…").clicked() {
                         self.export_svg();
                     }
-                    let s = self.canvas.stats;
                     ui.label(format!(
-                        "{:.0}%  ·  {} shapes  ·  {:.1} ms",
-                        self.canvas.camera.zoom_percent(),
-                        self.cdoc.len(),
-                        s.build_ms
+                        "{:.0}%  ·  {} elements",
+                        self.editor.view.camera.zoom_percent(),
+                        self.editor.engine().elements().len()
                     ));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -391,9 +432,16 @@ impl eframe::App for App {
 
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(&self.status);
+                let message = self
+                    .editor
+                    .last_error
+                    .clone()
+                    .unwrap_or_else(|| self.status.clone());
+                ui.label(message);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let (e, w) = (self.analysis.errors(), self.analysis.warnings());
+                    let a = self.analysis();
+                    let (e, w) = (a.errors(), a.warnings());
+                    let kind = a.kind_name.unwrap_or("Unknown diagram type");
                     let text = format!(
                         "{e} error{}, {w} warning{}",
                         if e == 1 { "" } else { "s" },
@@ -412,7 +460,7 @@ impl eframe::App for App {
                     {
                         self.show_problems = !self.show_problems;
                     }
-                    ui.label(self.analysis.kind_name.unwrap_or("Unknown diagram type"));
+                    ui.label(kind);
                 });
             });
         });
@@ -422,14 +470,16 @@ impl eframe::App for App {
                 .resizable(true)
                 .default_size(150.0)
                 .show(ui, |ui| {
-                    let action = self
-                        .problems
-                        .show(ui, &self.analysis.diagnostics, &self.doc.body);
+                    let action = self.problems.show(
+                        ui,
+                        &self.editor.engine().analysis().diagnostics,
+                        self.editor.source(),
+                    );
                     match action {
                         Some(ProblemAction::Goto(span)) => {
                             self.tab = Tab::Code;
-                            self.editor.set_cursor(span.start);
-                            self.editor.scroll_to(span.start);
+                            self.code.set_cursor(span.start);
+                            self.code.scroll_to(span.start);
                         }
                         Some(ProblemAction::ApplyFix {
                             diag_index,
@@ -440,37 +490,43 @@ impl eframe::App for App {
                 });
         }
 
-        let has_errors = self.analysis.has_errors();
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Canvas => {
-                if has_errors {
-                    ui.colored_label(theme.error(), format!("The code has {} error(s). The canvas is read-only until they are fixed (Code tab).", self.analysis.errors()));
+                self.editor.ui_with_theme(ui, &theme);
+                if let Some((_, span)) = self.editor.take_reveal() {
+                    self.tab = Tab::Code;
+                    self.code.set_cursor(span.start);
+                    self.code.scroll_to(span.start);
                 }
-                self.canvas.colors = Some(CanvasColors {
-                    bg: theme.canvas_bg(),
-                    grid_dot: theme.grid_dot(),
-                    selection: theme.selection(),
-                    handle_fill: theme.handle(),
-                    guide: theme.guide(),
-                    minimap_bg: theme.minimap_bg(),
-                    minimap_item: theme.text_secondary(),
-                    minimap_border: theme.border(),
-                });
-                ui.add_enabled_ui(!has_errors, |ui| self.canvas.show(ui, &mut self.cdoc, &mut self.undo));
             }
             Tab::Code => {
-                let (keywords, headers, comment) = lex_config(&self.analysis);
+                let (keywords, headers, comment) = lex_config(self.analysis());
                 let highlight = move |t: &str| -> Vec<HighlightSpan> {
-                    highlight_all(t, &LexConfig { keywords: &keywords, header_keywords: &headers, line_comment: comment })
+                    highlight_all(
+                        t,
+                        &LexConfig {
+                            keywords: &keywords,
+                            header_keywords: &headers,
+                            line_comment: comment,
+                        },
+                    )
                 };
                 let color = |c: TokenClass| theme.syntax_color(c);
-                let tail = (!self.doc.tail.is_empty()).then_some(self.doc.tail.as_str());
-                let cx = CodeEditorCtx::new(&highlight, &color).diagnostics(&self.analysis.diagnostics).folded_tail(tail);
-                let out = self.editor.show(ui, &mut self.doc.body, &cx);
+                let tail = self.editor.engine().tail().to_owned();
+                let tail = (!tail.is_empty()).then_some(tail.as_str());
+                let diagnostics = self.editor.engine().analysis().diagnostics.clone();
+                let cx = CodeEditorCtx::new(&highlight, &color)
+                    .diagnostics(&diagnostics)
+                    .folded_tail(tail);
+                let out = self.code.show(ui, &mut self.buffer, &cx);
                 if out.changed {
-                    self.doc.dirty = true;
-                    self.stale = true;
-                    let pasted = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+                    let pasted =
+                        ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+                    self.pending = if pasted {
+                        SourceChange::Paste
+                    } else {
+                        SourceChange::Typing { burst: self.burst }
+                    };
                     self.debounce.on_edit(Instant::now(), pasted);
                 }
             }
@@ -538,34 +594,23 @@ fn main() -> eframe::Result<()> {
                 ctx.request_repaint();
             })));
             let (menu, ids) = build_menu();
-            let ctx = cc.egui_ctx.clone();
-            let worker = Worker::with_on_ready(
-                |text: String| analyze(&text),
-                Box::new(move || ctx.request_repaint()),
-            )
-            .expect("spawn analysis worker");
-            let doc = Doc::new();
-            let analysis = analyze(&doc.body);
+            let editor = Editor::with_context(&cc.egui_ctx, DEFAULT_TEXT);
+            let buffer = editor.source().to_owned();
+            let synced_revision = editor.engine().revision();
             let mut app = App {
                 tab: if std::env::var("ALPANA_TAB").is_ok_and(|v| v == "code") {
                     Tab::Code
                 } else {
                     Tab::Canvas
                 },
-                canvas: CanvasView::default(),
-                cdoc: alp_core::demo::grid(
-                    std::env::var("ALPANA_DEMO")
-                        .ok()
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(12),
-                ),
-                undo: UndoStack::default(),
-                doc,
-                editor: CodeEditor::new("code"),
-                analysis,
-                stale: false,
+                editor,
+                file: FileInfo::untitled(),
+                buffer,
+                synced_revision,
+                code: CodeEditor::new("code"),
                 debounce: Debounce::default(),
-                worker,
+                pending: SourceChange::Typing { burst: 0 },
+                burst: 0,
                 problems: ProblemsPanel::new(),
                 show_problems: false,
                 appearance,

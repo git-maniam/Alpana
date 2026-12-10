@@ -44,6 +44,60 @@ pub fn render(source: &str) -> Result<(), String> {
     }
 }
 
+/// Render many sources with one browser. The result has one entry per source, in order.
+pub fn render_batch(sources: &[String]) -> Vec<Result<(), String>> {
+    let dir = std::env::temp_dir().join(format!("alp-oracle-batch-{}", std::process::id()));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return sources.iter().map(|_| Err(e.to_string())).collect();
+    }
+    let mut files = Vec::new();
+    for (i, s) in sources.iter().enumerate() {
+        let f = dir.join(format!("{i}.mmd"));
+        let _ = std::fs::write(&f, s);
+        files.push(f);
+    }
+    let out = Command::new("node")
+        .arg(oracle_dir().join("render.mjs"))
+        .args(&files)
+        .current_dir(oracle_dir())
+        .output();
+    let _ = std::fs::remove_dir_all(&dir);
+    let Ok(out) = out else {
+        return sources
+            .iter()
+            .map(|_| Err("could not run node".to_string()))
+            .collect();
+    };
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let mut results: Vec<Result<(), String>> = sources
+        .iter()
+        .map(|_| Err("no result".to_string()))
+        .collect();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let Some(file) = v["file"].as_str() else {
+            continue;
+        };
+        let Some(i) = std::path::Path::new(file)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.parse::<usize>().ok())
+        else {
+            continue;
+        };
+        if i < results.len() {
+            results[i] = if v["ok"].as_bool() == Some(true) {
+                Ok(())
+            } else {
+                Err(v["error"].as_str().unwrap_or("failed").to_string())
+            };
+        }
+    }
+    results
+}
+
 fn fxhash(s: &str) -> u64 {
     s.bytes().fold(0xcbf29ce484222325, |h, b| {
         (h ^ b as u64).wrapping_mul(0x100000001b3)

@@ -11,8 +11,13 @@ workspace = true
 
 [dependencies]
 alp-core = { version = "0.1.0", path = "../alp-core" }
+alp-layout = { version = "0.1.0", path = "../alp-layout" }
 alp-mermaid-common = { version = "0.1.0", path = "../alp-mermaid-common" }
+alp-render = { version = "0.1.0", path = "../alp-render" }
+indexmap = "2.14.2"
+kurbo = "0.13.1"
+serde_json = "1.0.157"
 
 [dev-dependencies]
+alp-testkit = { path = "../alp-testkit" }
 proptest = "1.12.0"
-serde_json = "1.0.157"

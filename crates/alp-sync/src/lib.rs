@@ -1,6 +1,19 @@
 //! alp-sync: canvas ⇄ code synchronisation.
+//!
+//! * [`engine`]: debounce and the generation-numbered background worker.
+//! * [`pipeline`]: text to analysis (preamble, kind detection, parse, diagnostics, highlight).
+//! * [`document`]: the [`DocumentEngine`], owner of text, model, geometry and undo of a document.
+//! * [`reconcile`]: matching elements of a new parse to the previous model.
+//! * [`sidecar`]: conversion between the layout sidecar and the layout block.
 
+pub mod document;
 pub mod engine;
 pub mod pipeline;
+pub mod reconcile;
+pub mod sidecar;
 
+pub use document::{
+    ApplyOptions, ChangeReport, DocumentEngine, EngineError, EngineSettings, FixedKind,
+    KindResolver, RegistryResolver, SourceChange, VerifyPolicy, UNDO_CAP,
+};
 pub use engine::{Debounce, Generation, Worker, WorkerResult, DEFAULT_DEBOUNCE, MAX_DEBOUNCE};

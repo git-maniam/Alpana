@@ -1,0 +1,1308 @@
+//! The interactive canvas widget: navigation, selection, move/resize, connecting, in-place
+//! editing, palette drops and the minimap, for any diagram behind a [`CanvasSource`].
+//!
+//! All geometry decisions live in the pure modules (`camera`, `hit`, `snap`, `resize`, `edge`,
+//! `handles`, `minimap`); this module maps egui input onto them. It never changes the document:
+//! every finished gesture becomes a [`CanvasAction`] returned from [`CanvasView::show`].
+
+mod draw;
+mod overlay;
+
+use crate::camera::Camera;
+use crate::edge;
+use crate::handles::{self, Side};
+use crate::hit::HitIndex;
+use crate::quickadd;
+use crate::resize::{hit_handle, resize_rect, Handle};
+use crate::snap::{snap_move, snap_to_grid, Guide};
+use crate::source::{CanvasAction, CanvasElement, CanvasSource, EdgeEnd, ElementClass};
+use alp_core::ElementId;
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Sense, Vec2 as EVec2};
+use kurbo::{Point, Rect, Size, Vec2};
+use std::collections::{HashMap, HashSet};
+
+pub use draw::export_scene_svg as export_svg;
+
+const GRID: f64 = 20.0;
+const GUIDE_PX: f64 = 6.0;
+const HANDLE_PX: f64 = 6.0;
+const EDGE_TOL_PX: f64 = 6.0;
+const EDGE_END_PX: f64 = 8.0;
+const BORDER_BAND_PX: f64 = 12.0;
+const MIN_SIZE: Size = Size::new(24.0, 16.0);
+/// Containers nest at most this deep when collecting descendants (cycle and stack guard).
+const MAX_DEPTH: usize = 1000;
+
+/// The armed tool (spec §8.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Tool {
+    /// Select / move / resize (V).
+    #[default]
+    Select,
+    /// Pan only (H).
+    Hand,
+    /// Place shapes (S).
+    Shape,
+}
+
+/// Colours the canvas draws with. The app fills these from its theme; the default derives them
+/// from the egui visuals so the widget works without one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CanvasColors {
+    /// Canvas background.
+    pub bg: egui::Color32,
+    /// Dot-grid dots.
+    pub grid_dot: egui::Color32,
+    /// Selection outline, handles' border and marquee.
+    pub selection: egui::Color32,
+    /// Fill of resize handles.
+    pub handle_fill: egui::Color32,
+    /// Alignment guides.
+    pub guide: egui::Color32,
+    /// Minimap background.
+    pub minimap_bg: egui::Color32,
+    /// Minimap element marks.
+    pub minimap_item: egui::Color32,
+    /// Minimap border.
+    pub minimap_border: egui::Color32,
+}
+
+impl CanvasColors {
+    /// Derive the colours from egui visuals.
+    pub fn from_visuals(v: &egui::Visuals) -> Self {
+        Self {
+            bg: v.extreme_bg_color,
+            grid_dot: v
+                .widgets
+                .noninteractive
+                .fg_stroke
+                .color
+                .gamma_multiply(0.35),
+            selection: v.selection.stroke.color,
+            handle_fill: v.extreme_bg_color,
+            guide: v.warn_fg_color,
+            minimap_bg: v.window_fill.gamma_multiply(0.92),
+            minimap_item: v.widgets.inactive.fg_stroke.color.gamma_multiply(0.6),
+            minimap_border: v.window_stroke.color,
+        }
+    }
+}
+
+/// Per-frame statistics, for the status bar and benchmarks.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FrameStats {
+    /// Elements drawn this frame (after culling).
+    pub visible: usize,
+    /// CPU time spent building and painting the scene, in milliseconds.
+    pub build_ms: f32,
+}
+
+enum Drag {
+    None,
+    Pan,
+    Marquee {
+        start: Point,
+        base: Vec<ElementId>,
+    },
+    Move {
+        start: Point,
+        /// Selected, movable elements (the ones re-parented and duplicated).
+        roots: Vec<ElementId>,
+        /// Every moving element (roots and the descendants of moving containers) with its
+        /// original rect.
+        orig: Vec<(ElementId, Rect)>,
+        moving: HashSet<ElementId>,
+        delta: Vec2,
+        duplicate: bool,
+        /// Container under the pointer that would adopt the roots.
+        drop_target: Option<ElementId>,
+    },
+    Resize {
+        id: ElementId,
+        handle: Handle,
+        orig: Rect,
+        cur: Rect,
+    },
+    Connect {
+        from: ElementId,
+        from_pt: Point,
+        cur: Point,
+    },
+    EdgeEnd {
+        edge: ElementId,
+        end: EdgeEnd,
+        /// The end that stays where it is.
+        fixed: Point,
+        cur: Point,
+    },
+    Minimap,
+}
+
+#[derive(Clone, Copy)]
+enum PendingFit {
+    All,
+    Selection,
+    Zoom100,
+}
+
+/// What a palette item dragged over the canvas would land on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DropHint {
+    Edge(ElementId),
+    Container(ElementId),
+}
+
+/// The quick-add popover shown after a connector is released on empty canvas.
+struct QuickAdd {
+    from: ElementId,
+    at: Point,
+    pos: Pos2,
+    query: String,
+    fresh: bool,
+}
+
+/// Canvas state: camera, selection, tool and in-progress gestures.
+pub struct CanvasView {
+    /// The camera. Saved in the layout sidecar by later milestones.
+    pub camera: Camera,
+    /// The armed tool.
+    pub tool: Tool,
+    /// Selected elements, in selection order.
+    pub selection: Vec<ElementId>,
+    /// Snap to the 20 pt grid (⇧⌘').
+    pub snap_grid: bool,
+    /// Show the minimap.
+    pub show_minimap: bool,
+    /// Statistics of the last frame.
+    pub stats: FrameStats,
+    /// Theme colours; `None` derives them from the egui visuals.
+    pub colors: Option<CanvasColors>,
+    /// The palette item armed for placement: the next click on the canvas creates it. Esc
+    /// disarms. Set by the palette when the user clicks an item.
+    pub armed: Option<String>,
+    /// The element whose label is being edited in place. Set it (for example right after a
+    /// palette drop created an element) to open the editor; the canvas clears it when the edit
+    /// is committed or cancelled.
+    pub editing_label: Option<ElementId>,
+    index: HitIndex<ElementId>,
+    index_rev: Option<u64>,
+    pos: HashMap<ElementId, usize>,
+    children: HashMap<ElementId, Vec<ElementId>>,
+    edges_of: HashMap<ElementId, Vec<ElementId>>,
+    drag: Drag,
+    guides: Vec<Guide>,
+    viewport: (f32, f32),
+    pending_fit: Option<PendingFit>,
+    pending_focus: Option<ElementId>,
+    hover: Option<ElementId>,
+    drop_hint: Option<DropHint>,
+    last_item: Option<String>,
+    last_placed: f64,
+    quick_add: Option<QuickAdd>,
+    edit_buf: String,
+    edit_seen: Option<ElementId>,
+    edit_select_all: bool,
+    edit_age: u32,
+    ctx_target: Option<ElementId>,
+    ctx_pos: Point,
+}
+
+impl Default for CanvasView {
+    fn default() -> Self {
+        Self {
+            camera: Camera::default(),
+            tool: Tool::Select,
+            selection: Vec::new(),
+            snap_grid: true,
+            show_minimap: true,
+            stats: FrameStats::default(),
+            colors: None,
+            armed: None,
+            editing_label: None,
+            index: HitIndex::build(std::iter::empty()),
+            index_rev: None,
+            pos: HashMap::new(),
+            children: HashMap::new(),
+            edges_of: HashMap::new(),
+            drag: Drag::None,
+            guides: Vec::new(),
+            viewport: (800.0, 600.0),
+            pending_fit: Some(PendingFit::All),
+            pending_focus: None,
+            hover: None,
+            drop_hint: None,
+            last_item: None,
+            last_placed: f64::NEG_INFINITY,
+            quick_add: None,
+            edit_buf: String::new(),
+            edit_seen: None,
+            edit_select_all: false,
+            edit_age: 0,
+            ctx_target: None,
+            ctx_pos: Point::ZERO,
+        }
+    }
+}
+
+fn rect_has(r: Rect, p: Point) -> bool {
+    let r = r.abs();
+    p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1
+}
+
+fn rect_encloses(outer: Rect, inner: Rect) -> bool {
+    let (o, i) = (outer.abs(), inner.abs());
+    o.x0 <= i.x0 && o.y0 <= i.y0 && o.x1 >= i.x1 && o.y1 >= i.y1
+}
+
+fn to_egui(p: Point, cam: &Camera, origin: Pos2) -> Pos2 {
+    let (x, y) = cam.world_to_screen(p);
+    Pos2::new(origin.x + x, origin.y + y)
+}
+
+impl CanvasView {
+    /// Frame all content on the next paint (⇧⌘1).
+    pub fn request_fit_all(&mut self) {
+        self.pending_fit = Some(PendingFit::All);
+    }
+
+    /// Frame the selection on the next paint (⇧⌘2).
+    pub fn request_fit_selection(&mut self) {
+        self.pending_fit = Some(PendingFit::Selection);
+    }
+
+    /// Reset to 100 % on the next paint (⌘0).
+    pub fn request_zoom_100(&mut self) {
+        self.pending_fit = Some(PendingFit::Zoom100);
+    }
+
+    /// Replace the selection (the host calls this after it created elements, or to sync the
+    /// selection from the Code tab). Ids that do not exist are dropped on the next frame.
+    pub fn set_selection(&mut self, ids: Vec<ElementId>) {
+        self.selection = ids;
+    }
+
+    /// The element whose connection handles are shown (the one under the pointer), if any.
+    pub fn hovered_element(&self) -> Option<ElementId> {
+        self.hover
+    }
+
+    /// True while a connector is being dragged from a handle.
+    pub fn is_connecting(&self) -> bool {
+        matches!(self.drag, Drag::Connect { .. } | Drag::EdgeEnd { .. })
+    }
+
+    /// True while the quick-add popover is open.
+    pub fn quick_add_open(&self) -> bool {
+        self.quick_add.is_some()
+    }
+
+    /// Centre the camera on `id` on the next paint, keeping the zoom.
+    pub fn focus_element(&mut self, id: ElementId) {
+        self.pending_focus = Some(id);
+    }
+
+    // --- lookups ---------------------------------------------------------------------------
+
+    fn el<'a>(&self, src: &'a dyn CanvasSource, id: ElementId) -> Option<&'a CanvasElement> {
+        let i = *self.pos.get(&id)?;
+        src.elements().get(i).filter(|e| e.id == id)
+    }
+
+    fn rebuild(&mut self, src: &dyn CanvasSource) {
+        let els = src.elements();
+        // A host bug must not crash the canvas: non-finite rects are indexed as empty.
+        let finite = |r: Rect| if r.is_finite() { r } else { Rect::ZERO };
+        self.index = HitIndex::build(els.iter().map(|e| (e.id, finite(e.rect))));
+        self.pos = els.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
+        self.children.clear();
+        self.edges_of.clear();
+        for e in els {
+            if let Some(p) = e.parent {
+                self.children.entry(p).or_default().push(e.id);
+            }
+            if let Some((a, b)) = e.ends {
+                self.edges_of.entry(a).or_default().push(e.id);
+                if b != a {
+                    self.edges_of.entry(b).or_default().push(e.id);
+                }
+            }
+        }
+        self.index_rev = Some(src.revision());
+        let pos = &self.pos;
+        self.selection.retain(|id| pos.contains_key(id));
+        if self.hover.is_some_and(|h| !pos.contains_key(&h)) {
+            self.hover = None;
+        }
+        if self.editing_label.is_some_and(|e| !pos.contains_key(&e)) {
+            self.editing_label = None;
+        }
+        if self
+            .quick_add
+            .as_ref()
+            .is_some_and(|q| !pos.contains_key(&q.from))
+        {
+            self.quick_add = None;
+        }
+    }
+
+    fn selection_bounds(&self, src: &dyn CanvasSource) -> Option<Rect> {
+        self.selection
+            .iter()
+            .filter_map(|id| self.el(src, *id).map(|e| e.rect))
+            .reduce(|a, b| a.union(b))
+    }
+
+    fn content_bounds(&self, src: &dyn CanvasSource) -> Option<Rect> {
+        src.bounds().or_else(|| self.index.bounds())
+    }
+
+    /// `ids` plus the descendants of every container among them, without duplicates, in the
+    /// order found. Bounded in depth, so a cyclic parent chain cannot loop.
+    fn with_descendants(&self, ids: &[ElementId]) -> Vec<ElementId> {
+        let mut seen: HashSet<ElementId> = HashSet::new();
+        let mut out = Vec::new();
+        let mut stack: Vec<(ElementId, usize)> = ids.iter().rev().map(|i| (*i, 0)).collect();
+        while let Some((id, depth)) = stack.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            out.push(id);
+            if depth >= MAX_DEPTH {
+                continue;
+            }
+            if let Some(kids) = self.children.get(&id) {
+                stack.extend(kids.iter().rev().map(|k| (*k, depth + 1)));
+            }
+        }
+        out
+    }
+
+    /// Selected elements the user may move: nodes and containers that are not locked.
+    fn movable_selection(&self, src: &dyn CanvasSource) -> Vec<ElementId> {
+        self.selection
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.el(src, *id)
+                    .is_some_and(|e| e.kind != ElementClass::Edge && !e.locked)
+            })
+            .collect()
+    }
+
+    fn rects_of(&self, src: &dyn CanvasSource, ids: &[ElementId]) -> Vec<(ElementId, Rect)> {
+        ids.iter()
+            .filter_map(|id| self.el(src, *id).map(|e| (*id, e.rect)))
+            .collect()
+    }
+
+    // --- hit testing -------------------------------------------------------------------------
+
+    /// The element a click at `w` lands on: the topmost node, else an edge within 6 px of the
+    /// pointer, else the topmost container.
+    fn hit_at(&self, src: &dyn CanvasSource, w: Point) -> Option<ElementId> {
+        let tol = EDGE_TOL_PX / self.camera.zoom;
+        let cands = self
+            .index
+            .query_rect(Rect::new(w.x - tol, w.y - tol, w.x + tol, w.y + tol));
+        let els: Vec<&CanvasElement> = cands
+            .iter()
+            .rev()
+            .filter_map(|id| self.el(src, *id))
+            .collect();
+        if let Some(e) = els
+            .iter()
+            .find(|e| e.kind == ElementClass::Node && rect_has(e.rect, w))
+        {
+            return Some(e.id);
+        }
+        if let Some(e) = els.iter().find(|e| {
+            e.kind == ElementClass::Edge
+                && src
+                    .route(e.id)
+                    .is_some_and(|r| edge::dist_to_polyline(w, r) <= tol)
+        }) {
+            return Some(e.id);
+        }
+        els.iter()
+            .find(|e| e.kind == ElementClass::Container && rect_has(e.rect, w))
+            .map(|e| e.id)
+    }
+
+    /// The topmost node under `w`, or a container whose border band is under `w`: what a
+    /// connector released at `w` attaches to.
+    fn connect_target(&self, src: &dyn CanvasSource, w: Point) -> Option<ElementId> {
+        let band = BORDER_BAND_PX / self.camera.zoom;
+        let cands =
+            self.index
+                .query_rect(Rect::new(w.x - band, w.y - band, w.x + band, w.y + band));
+        let els: Vec<&CanvasElement> = cands
+            .iter()
+            .rev()
+            .filter_map(|id| self.el(src, *id))
+            .collect();
+        if let Some(e) = els
+            .iter()
+            .find(|e| e.kind == ElementClass::Node && rect_has(e.rect, w))
+        {
+            return Some(e.id);
+        }
+        els.iter()
+            .find(|e| {
+                e.kind == ElementClass::Container
+                    && rect_has(e.rect.inflate(band, band), w)
+                    && !rect_has(e.rect.inflate(-band, -band), w)
+            })
+            .map(|e| e.id)
+    }
+
+    /// The topmost container containing `w`, ignoring `exclude`.
+    fn container_at(
+        &self,
+        src: &dyn CanvasSource,
+        w: Point,
+        exclude: &HashSet<ElementId>,
+    ) -> Option<ElementId> {
+        self.index
+            .query_rect(Rect::new(w.x, w.y, w.x, w.y))
+            .into_iter()
+            .rev()
+            .filter(|id| !exclude.contains(id))
+            .filter_map(|id| self.el(src, id))
+            .find(|e| e.kind == ElementClass::Container && rect_has(e.rect, w))
+            .map(|e| e.id)
+    }
+
+    /// The element whose connection handles should be shown with the pointer at `w`.
+    fn hover_target(&self, src: &dyn CanvasSource, w: Point) -> Option<ElementId> {
+        let zoom = self.camera.zoom;
+        if let Some(h) = self.hover.and_then(|h| self.el(src, h)) {
+            if h.kind != ElementClass::Edge && handles::in_handle_zone(h.rect, w, zoom) {
+                return Some(h.id);
+            }
+        }
+        self.connect_target(src, w)
+    }
+
+    /// The connection handle of any node or container grabbed by a press at `w`.
+    fn handle_at(&self, src: &dyn CanvasSource, w: Point) -> Option<(ElementId, Side)> {
+        let zoom = self.camera.zoom;
+        let reach = (handles::HANDLE_OFFSET_PX + handles::HANDLE_GRAB_PX) / zoom;
+        self.index
+            .query_rect(Rect::new(
+                w.x - reach,
+                w.y - reach,
+                w.x + reach,
+                w.y + reach,
+            ))
+            .into_iter()
+            .rev()
+            .filter_map(|id| self.el(src, id))
+            .filter(|e| e.kind != ElementClass::Edge)
+            .find_map(|e| handles::hit_connection_handle(e.rect, w, zoom).map(|s| (e.id, s)))
+    }
+
+    /// Which end of the selected edge `route` a press at `w` grabs.
+    fn edge_end_at(&self, route: &[Point], w: Point) -> Option<EdgeEnd> {
+        let reach = EDGE_END_PX / self.camera.zoom;
+        let (first, last) = (route.first()?, route.last()?);
+        let (df, dl) = (first.distance(w), last.distance(w));
+        if df <= reach && df <= dl {
+            Some(EdgeEnd::From)
+        } else if dl <= reach {
+            Some(EdgeEnd::To)
+        } else {
+            None
+        }
+    }
+
+    // --- frame ---------------------------------------------------------------------------------
+
+    /// Draw the canvas into the remaining space of `ui` and handle input. Returns what the user
+    /// asked for this frame; the host applies it to the document and bumps the source's
+    /// revision. The canvas never mutates the document itself.
+    pub fn show(&mut self, ui: &mut egui::Ui, src: &dyn CanvasSource) -> Vec<CanvasAction> {
+        let t0 = std::time::Instant::now();
+        let mut out = Vec::new();
+        let avail = ui.available_rect_before_wrap();
+        let (rect, resp) = ui.allocate_exact_size(avail.size(), Sense::click_and_drag());
+        self.viewport = (rect.width(), rect.height());
+        if self.index_rev != Some(src.revision()) {
+            self.rebuild(src);
+        }
+        self.apply_pending(src);
+
+        let has_content = !src.elements().is_empty();
+        let mm_rect = self.minimap_rect(rect);
+        let mm_resp = (self.show_minimap && has_content).then(|| {
+            ui.interact(
+                mm_rect,
+                ui.make_persistent_id("alp-minimap"),
+                Sense::click_and_drag(),
+            )
+        });
+
+        self.navigate(ui, &resp, rect);
+        self.keys(ui, &resp, src, &mut out);
+        self.edit_overlay(ui, &resp, rect, src, &mut out);
+        self.quick_add_overlay(ui, src, &mut out);
+        self.pointer(ui, &resp, rect, src, &mut out);
+        self.palette_drop(ui, &resp, rect, src, &mut out);
+        if let Some(r) = &mm_resp {
+            self.minimap_input(r, mm_rect, src);
+        }
+        self.context_menu(&resp, rect, src, &mut out);
+        self.stats.visible = self.paint(ui, rect, src, mm_rect);
+        self.stats.build_ms = t0.elapsed().as_secs_f32() * 1000.0;
+        out
+    }
+
+    fn apply_pending(&mut self, src: &dyn CanvasSource) {
+        if let Some(id) = self.pending_focus.take() {
+            if let Some(r) = self.el(src, id).map(|e| e.rect) {
+                let c = r.center();
+                let half = Vec2::new(
+                    f64::from(self.viewport.0) / 2.0,
+                    f64::from(self.viewport.1) / 2.0,
+                ) / self.camera.zoom;
+                self.camera.origin = Point::new(c.x - half.x, c.y - half.y);
+            }
+        }
+        let Some(fit) = self.pending_fit.take() else {
+            return;
+        };
+        let centre = (self.viewport.0 / 2.0, self.viewport.1 / 2.0);
+        match fit {
+            PendingFit::All => {
+                if let Some(b) = self.content_bounds(src) {
+                    self.camera.fit(b, self.viewport, 48.0);
+                }
+            }
+            PendingFit::Selection => {
+                if let Some(b) = self.selection_bounds(src) {
+                    self.camera.fit(b, self.viewport, 48.0);
+                }
+            }
+            PendingFit::Zoom100 => self.camera.set_zoom_about(centre, 1.0),
+        }
+    }
+
+    // --- navigation (§8.2) ---------------------------------------------------------------
+
+    fn navigate(&mut self, ui: &egui::Ui, resp: &egui::Response, rect: egui::Rect) {
+        let (scroll, zoom, hover) =
+            ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
+        if !resp.hovered() {
+            return;
+        }
+        if let Some(h) = hover {
+            if (zoom - 1.0).abs() > 1e-6 {
+                self.camera
+                    .zoom_about((h.x - rect.min.x, h.y - rect.min.y), f64::from(zoom));
+                return;
+            }
+        }
+        if scroll != EVec2::ZERO {
+            self.camera.pan_by_screen(scroll.x, scroll.y);
+        }
+    }
+
+    // --- keyboard ------------------------------------------------------------------------
+
+    /// Text typed this frame that should start editing the selected element: printable, not a
+    /// shortcut, not a space (Space pans). The text events are removed so the editor that opens
+    /// does not insert them a second time.
+    fn take_typed_text(ui: &egui::Ui) -> Option<String> {
+        ui.input_mut(|i| {
+            if i.modifiers.command || i.modifiers.ctrl {
+                return None;
+            }
+            let typed = i.events.iter().find_map(|e| match e {
+                Event::Text(t) => {
+                    let c = t.chars().next()?;
+                    (!c.is_control() && !c.is_whitespace()).then(|| t.clone())
+                }
+                _ => None,
+            })?;
+            i.events.retain(|e| !matches!(e, Event::Text(_)));
+            Some(typed)
+        })
+    }
+
+    fn keys(
+        &mut self,
+        ui: &mut egui::Ui,
+        resp: &egui::Response,
+        src: &dyn CanvasSource,
+        out: &mut Vec<CanvasAction>,
+    ) {
+        if self.editing_label.is_some() || self.quick_add.is_some() {
+            return;
+        }
+        if !(resp.has_focus() || ui.memory(|m| m.focused().is_none())) {
+            return;
+        }
+        let editable = src.editable();
+        if editable {
+            if let [only] = self.selection[..] {
+                if let Some(t) = Self::take_typed_text(ui) {
+                    self.start_edit_with(src, only, t);
+                    return;
+                }
+            }
+        }
+        let cmd = Modifiers::COMMAND;
+        let cmd_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+        let consume = |m: Modifiers, k: Key| ui.input_mut(|i| i.consume_key(m, k));
+        let centre = (self.viewport.0 / 2.0, self.viewport.1 / 2.0);
+
+        if consume(cmd_shift, Key::Z) {
+            if editable {
+                out.push(CanvasAction::Redo);
+            }
+        } else if consume(cmd, Key::Z) && editable {
+            out.push(CanvasAction::Undo);
+        }
+        if consume(cmd_shift, Key::Num1) {
+            self.request_fit_all();
+        }
+        if consume(cmd_shift, Key::Num2) {
+            self.request_fit_selection();
+        }
+        if consume(cmd, Key::Num0) {
+            self.request_zoom_100();
+        }
+        if consume(cmd, Key::Equals) || consume(cmd, Key::Plus) {
+            self.camera.step_zoom(centre, true);
+        }
+        if consume(cmd, Key::Minus) {
+            self.camera.step_zoom(centre, false);
+        }
+        if consume(cmd_shift, Key::Quote) {
+            self.snap_grid = !self.snap_grid;
+        }
+        if consume(cmd, Key::A) {
+            self.selection = src.elements().iter().map(|e| e.id).collect();
+        }
+        if consume(cmd, Key::D) && editable {
+            let ids = self.duplicable_selection(src);
+            if !ids.is_empty() {
+                out.push(CanvasAction::Duplicate {
+                    ids,
+                    offset: Vec2::new(20.0, 20.0),
+                });
+            }
+        }
+        if consume(Modifiers::NONE, Key::Escape) {
+            self.drag = Drag::None;
+            self.guides.clear();
+            self.tool = Tool::Select;
+            self.armed = None;
+            self.drop_hint = None;
+        }
+        if consume(Modifiers::NONE, Key::Enter) && editable {
+            if let [only] = self.selection[..] {
+                self.start_edit(only);
+            }
+        }
+        if consume(Modifiers::NONE, Key::V) {
+            self.tool = Tool::Select;
+        }
+        if consume(Modifiers::NONE, Key::H) {
+            self.tool = Tool::Hand;
+        }
+        if consume(Modifiers::NONE, Key::S) {
+            self.tool = Tool::Shape;
+        }
+        if (consume(Modifiers::NONE, Key::Delete) || consume(Modifiers::NONE, Key::Backspace))
+            && editable
+        {
+            self.delete_selection(src, out);
+        }
+        for (key, dx, dy) in [
+            (Key::ArrowLeft, -1.0, 0.0),
+            (Key::ArrowRight, 1.0, 0.0),
+            (Key::ArrowUp, 0.0, -1.0),
+            (Key::ArrowDown, 0.0, 1.0),
+        ] {
+            for (mods, step) in [(Modifiers::SHIFT, 10.0), (Modifiers::NONE, 1.0)] {
+                if !consume(mods, key) {
+                    continue;
+                }
+                if self.selection.is_empty() {
+                    let px = if step > 5.0 { 200.0 } else { 40.0 };
+                    self.camera
+                        .pan_by_screen(-(dx as f32) * px, -(dy as f32) * px);
+                } else if editable {
+                    let d = Vec2::new(dx * step, dy * step);
+                    let roots = self.movable_selection(src);
+                    let sets: Vec<_> = self
+                        .rects_of(src, &self.with_descendants(&roots))
+                        .into_iter()
+                        .map(|(id, r)| (id, r + d))
+                        .collect();
+                    if !sets.is_empty() {
+                        out.push(CanvasAction::SetRects(sets));
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    fn duplicable_selection(&self, src: &dyn CanvasSource) -> Vec<ElementId> {
+        self.selection
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.el(src, *id)
+                    .is_some_and(|e| e.kind != ElementClass::Edge)
+            })
+            .collect()
+    }
+
+    fn delete_selection(&mut self, src: &dyn CanvasSource, out: &mut Vec<CanvasAction>) {
+        let ids: Vec<_> = self
+            .selection
+            .iter()
+            .copied()
+            .filter(|id| self.el(src, *id).is_some_and(|e| !e.locked))
+            .collect();
+        if !ids.is_empty() {
+            self.selection.retain(|s| !ids.contains(s));
+            out.push(CanvasAction::Delete(ids));
+        }
+    }
+
+    /// Open the label editor on `id` with its current text selected.
+    fn start_edit(&mut self, id: ElementId) {
+        self.editing_label = Some(id);
+        self.edit_seen = None;
+        self.edit_age = 0;
+    }
+
+    /// Open the label editor on `id` with `text` replacing the label (typing starts editing).
+    fn start_edit_with(&mut self, src: &dyn CanvasSource, id: ElementId, text: String) {
+        if self.el(src, id).is_none() {
+            return;
+        }
+        self.editing_label = Some(id);
+        self.edit_seen = Some(id);
+        self.edit_buf = text;
+        self.edit_select_all = false;
+        self.edit_age = 0;
+    }
+
+    // --- pointer ---------------------------------------------------------------------------
+
+    fn snapping(&self, mods: Modifiers) -> bool {
+        self.snap_grid ^ mods.command
+    }
+
+    fn snap_point(&self, p: Point, mods: Modifiers) -> Point {
+        if self.snapping(mods) {
+            Point::new(snap_to_grid(p.x, GRID), snap_to_grid(p.y, GRID))
+        } else {
+            p
+        }
+    }
+
+    /// The item a placement click or double-click creates: the armed item, else (when
+    /// `fallback`) the last one used or the type's first basic item.
+    fn item_to_place(&mut self, src: &dyn CanvasSource, fallback: bool) -> Option<String> {
+        let item = match self.armed.take() {
+            Some(a) => Some(a),
+            None if fallback => self
+                .last_item
+                .clone()
+                .or_else(|| quickadd::default_item(src.palette()).map(|i| i.id.clone())),
+            None => None,
+        };
+        if let Some(i) = &item {
+            self.last_item = Some(i.clone());
+        }
+        item
+    }
+
+    fn begin_drag(
+        &mut self,
+        src: &dyn CanvasSource,
+        w: Point,
+        mods: Modifiers,
+        editable: bool,
+    ) -> Drag {
+        let zoom = self.camera.zoom;
+        if editable {
+            if let [only] = self.selection[..] {
+                let el = self.el(src, only);
+                // An end of the selected edge.
+                if let Some((e, route)) = el
+                    .filter(|e| e.kind == ElementClass::Edge)
+                    .and_then(|e| src.route(e.id).map(|r| (e, r)))
+                {
+                    if let Some(end) = self.edge_end_at(route, w) {
+                        let fixed = match end {
+                            EdgeEnd::From => route.last(),
+                            EdgeEnd::To => route.first(),
+                        };
+                        if let Some(fixed) = fixed {
+                            return Drag::EdgeEnd {
+                                edge: e.id,
+                                end,
+                                fixed: *fixed,
+                                cur: w,
+                            };
+                        }
+                    }
+                }
+                // A resize handle of the selected node.
+                if let Some((id, r, h)) =
+                    el.filter(|e| e.kind != ElementClass::Edge).and_then(|e| {
+                        hit_handle(e.rect, w, HANDLE_PX / zoom).map(|h| (e.id, e.rect, h))
+                    })
+                {
+                    return Drag::Resize {
+                        id,
+                        handle: h,
+                        orig: r,
+                        cur: r,
+                    };
+                }
+            }
+            // A connection handle.
+            if let Some((id, side)) = self.handle_at(src, w) {
+                if let Some(e) = self.el(src, id) {
+                    return Drag::Connect {
+                        from: id,
+                        from_pt: handles::outline_anchor(e.rect, side),
+                        cur: w,
+                    };
+                }
+            }
+        }
+        if let Some(hit) = self.hit_at(src, w) {
+            if !self.selection.contains(&hit) {
+                if mods.shift {
+                    self.selection.push(hit);
+                } else {
+                    self.selection = vec![hit];
+                }
+            }
+            if !editable {
+                return Drag::None;
+            }
+            let roots = self.movable_selection(src);
+            let duplicate = mods.alt;
+            let all = if duplicate {
+                roots.clone()
+            } else {
+                self.with_descendants(&roots)
+            };
+            let orig = self.rects_of(src, &all);
+            return if orig.is_empty() {
+                Drag::None
+            } else {
+                Drag::Move {
+                    start: w,
+                    roots,
+                    moving: all.into_iter().collect(),
+                    orig,
+                    delta: Vec2::ZERO,
+                    duplicate,
+                    drop_target: None,
+                }
+            };
+        }
+        let base = if mods.shift {
+            self.selection.clone()
+        } else {
+            Vec::new()
+        };
+        self.selection = base.clone();
+        Drag::Marquee { start: w, base }
+    }
+
+    fn marquee_hits(&self, src: &dyn CanvasSource, r: Rect, enclosed: bool) -> Vec<ElementId> {
+        let ids = if enclosed {
+            self.index.query_contained(r)
+        } else {
+            self.index.query_rect(r)
+        };
+        ids.into_iter()
+            .filter(|id| {
+                let Some(e) = self.el(src, *id) else {
+                    return false;
+                };
+                match e.kind {
+                    ElementClass::Node => true,
+                    ElementClass::Container => rect_encloses(r, e.rect),
+                    ElementClass::Edge => {
+                        enclosed
+                            || src
+                                .route(e.id)
+                                .is_none_or(|route| edge::polyline_intersects_rect(route, r))
+                    }
+                }
+            })
+            .collect()
+    }
+
+    fn update_drag(
+        &mut self,
+        drag: &mut Drag,
+        src: &dyn CanvasSource,
+        resp: &egui::Response,
+        mods: Modifiers,
+        cur: Option<Point>,
+    ) {
+        let zoom = self.camera.zoom;
+        match drag {
+            Drag::Pan => {
+                let d = resp.drag_delta();
+                self.camera.pan_by_screen(d.x, d.y);
+            }
+            Drag::Marquee { start, base } => {
+                if let Some(c) = cur {
+                    let r = Rect::from_points(*start, c);
+                    let hits = self.marquee_hits(src, r, mods.alt);
+                    let mut sel = base.clone();
+                    sel.extend(hits.into_iter().filter(|h| !base.contains(h)));
+                    self.selection = sel;
+                }
+            }
+            Drag::Move {
+                start,
+                orig,
+                moving,
+                delta,
+                duplicate,
+                drop_target,
+                ..
+            } => {
+                if let Some(c) = cur {
+                    let raw = c - *start;
+                    let union = orig
+                        .iter()
+                        .map(|(_, r)| *r)
+                        .reduce(|a, b| a.union(b))
+                        .unwrap_or(Rect::ZERO);
+                    let moved = union + raw;
+                    let thr = GUIDE_PX / zoom;
+                    let others: Vec<Rect> = self
+                        .index
+                        .query_rect(moved.inflate(thr, thr))
+                        .into_iter()
+                        .filter(|id| !moving.contains(id))
+                        .filter_map(|id| self.el(src, id))
+                        .filter(|e| e.kind != ElementClass::Edge)
+                        .map(|e| e.rect)
+                        .collect();
+                    let grid = self.snapping(mods).then_some(GRID);
+                    let snap = snap_move(moved, &others, grid, thr);
+                    *delta = raw + snap.delta;
+                    self.guides = snap.guides;
+                    *drop_target = if *duplicate {
+                        None
+                    } else {
+                        self.container_at(src, c, moving)
+                    };
+                }
+            }
+            Drag::Resize {
+                handle,
+                orig,
+                cur: cur_rect,
+                ..
+            } => {
+                if let Some(mut p) = cur {
+                    if self.snapping(mods) {
+                        p = Point::new(snap_to_grid(p.x, GRID), snap_to_grid(p.y, GRID));
+                    }
+                    *cur_rect = resize_rect(*orig, *handle, p, mods.shift, mods.alt, MIN_SIZE);
+                }
+            }
+            Drag::Connect { cur: c, .. } | Drag::EdgeEnd { cur: c, .. } => {
+                if let Some(p) = cur {
+                    *c = p;
+                }
+            }
+            Drag::None | Drag::Minimap => {}
+        }
+    }
+
+    fn finish_drag(
+        &mut self,
+        drag: Drag,
+        ui: &egui::Ui,
+        rect: egui::Rect,
+        src: &dyn CanvasSource,
+        out: &mut Vec<CanvasAction>,
+    ) {
+        match drag {
+            Drag::Move {
+                roots,
+                orig,
+                delta,
+                duplicate,
+                drop_target,
+                ..
+            } if delta != Vec2::ZERO => {
+                if duplicate {
+                    out.push(CanvasAction::Duplicate {
+                        ids: roots,
+                        offset: delta,
+                    });
+                    return;
+                }
+                let moving: HashSet<ElementId> = orig.iter().map(|(id, _)| *id).collect();
+                out.push(CanvasAction::SetRects(
+                    orig.iter().map(|(id, r)| (*id, *r + delta)).collect(),
+                ));
+                let adopt: Vec<ElementId> = roots
+                    .into_iter()
+                    .filter(|id| {
+                        self.el(src, *id).is_some_and(|e| {
+                            e.parent != drop_target
+                                && !e.parent.is_some_and(|p| moving.contains(&p))
+                        })
+                    })
+                    .collect();
+                if !adopt.is_empty() {
+                    out.push(CanvasAction::Reparent {
+                        ids: adopt,
+                        parent: drop_target,
+                    });
+                }
+            }
+            Drag::Resize { id, orig, cur, .. } if cur != orig => {
+                out.push(CanvasAction::SetRects(vec![(id, cur)]));
+            }
+            Drag::Connect { from, cur, .. } => {
+                if let Some(to) = self.connect_target(src, cur) {
+                    out.push(CanvasAction::Connect { from, to });
+                } else if src.editable() {
+                    let p = ui
+                        .input(|i| i.pointer.latest_pos())
+                        .unwrap_or(rect.center());
+                    self.quick_add = Some(QuickAdd {
+                        from,
+                        at: cur,
+                        pos: p,
+                        query: String::new(),
+                        fresh: true,
+                    });
+                }
+            }
+            Drag::EdgeEnd { edge, end, cur, .. } => {
+                let current = self
+                    .el(src, edge)
+                    .and_then(|e| e.ends)
+                    .map(|(a, b)| match end {
+                        EdgeEnd::From => a,
+                        EdgeEnd::To => b,
+                    });
+                if let Some(to) = self.connect_target(src, cur) {
+                    if Some(to) != current {
+                        out.push(CanvasAction::Reconnect { edge, end, to });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn pointer(
+        &mut self,
+        ui: &mut egui::Ui,
+        resp: &egui::Response,
+        rect: egui::Rect,
+        src: &dyn CanvasSource,
+        out: &mut Vec<CanvasAction>,
+    ) {
+        let (mods, space, press, cur, primary, secondary) = ui.input(|i| {
+            (
+                i.modifiers,
+                i.key_down(Key::Space),
+                i.pointer.press_origin(),
+                i.pointer.interact_pos(),
+                i.pointer.button_down(PointerButton::Primary),
+                i.pointer.button_down(PointerButton::Secondary),
+            )
+        });
+        let cam0 = self.camera;
+        let world = move |p: Pos2| cam0.screen_to_world(p.x - rect.min.x, p.y - rect.min.y);
+        let zoom = self.camera.zoom;
+        let editable = src.editable();
+
+        if matches!(self.drag, Drag::Minimap) {
+            if resp.drag_stopped() || !ui.input(|i| i.pointer.any_down()) {
+                self.drag = Drag::None;
+            }
+            return;
+        }
+
+        // Hover (drives the connection handles).
+        let hovering_ok = editable
+            && self.tool == Tool::Select
+            && matches!(self.drag, Drag::None)
+            && self.editing_label.is_none()
+            && self.quick_add.is_none();
+        self.hover = if hovering_ok && resp.hovered() {
+            resp.hover_pos()
+                .and_then(|h| self.hover_target(src, world(h)))
+        } else if matches!(self.drag, Drag::Connect { .. }) {
+            self.hover
+        } else {
+            None
+        };
+
+        // Start of a gesture.
+        if resp.drag_started() {
+            let middle = ui.input(|i| i.pointer.button_down(PointerButton::Middle));
+            if middle || space || self.tool == Tool::Hand {
+                self.drag = Drag::Pan;
+            } else if secondary && !primary {
+                self.drag = Drag::None;
+            } else if let (Some(p), Tool::Select) = (press, self.tool) {
+                self.drag = self.begin_drag(src, world(p), mods, editable);
+            }
+        }
+
+        // Update during the gesture.
+        if resp.dragged() || resp.drag_stopped() {
+            let mut drag = std::mem::replace(&mut self.drag, Drag::None);
+            self.update_drag(&mut drag, src, resp, mods, cur.map(world));
+            self.drag = drag;
+        }
+
+        // End of the gesture: commit as exactly one action.
+        if resp.drag_stopped() {
+            let drag = std::mem::replace(&mut self.drag, Drag::None);
+            self.guides.clear();
+            self.finish_drag(drag, ui, rect, src, out);
+        }
+
+        // Clicks.
+        let now = ui.input(|i| i.time);
+        // A click made with the keyboard (Return on the focused canvas) has no pointer position
+        // and must neither take focus away from the label editor nor select anything.
+        let pointer_pos = resp.interact_pointer_pos();
+        if pointer_pos.is_some() && (resp.clicked() || resp.double_clicked()) {
+            resp.request_focus();
+        }
+        if resp.double_clicked() {
+            if let Some(p) = pointer_pos.filter(|_| editable) {
+                let w = world(p);
+                match self.hit_at(src, w) {
+                    Some(id) => {
+                        self.selection = vec![id];
+                        self.start_edit(id);
+                    }
+                    None if now - self.last_placed > 0.6 => {
+                        if let Some(item) = self.item_to_place(src, true) {
+                            out.push(CanvasAction::AddFromPalette {
+                                item,
+                                at: self.snap_point(w, mods),
+                                parent: None,
+                            });
+                        }
+                    }
+                    None => {}
+                }
+            }
+        } else if resp.clicked() {
+            if let Some(p) = pointer_pos {
+                let w = world(p);
+                let placing = editable
+                    && (self.armed.is_some() || self.tool == Tool::Shape)
+                    && self.tool != Tool::Hand;
+                if placing {
+                    if let Some(item) = self.item_to_place(src, true) {
+                        let parent = self.container_at(src, w, &HashSet::new());
+                        out.push(CanvasAction::AddFromPalette {
+                            item,
+                            at: self.snap_point(w, mods),
+                            parent,
+                        });
+                        self.last_placed = now;
+                    }
+                } else if self.tool == Tool::Select {
+                    match self.hit_at(src, w) {
+                        Some(h) if mods.shift => {
+                            if let Some(i) = self.selection.iter().position(|x| *x == h) {
+                                self.selection.remove(i);
+                            } else {
+                                self.selection.push(h);
+                            }
+                        }
+                        Some(h) => self.selection = vec![h],
+                        None if !mods.shift => self.selection.clear(),
+                        None => {}
+                    }
+                }
+            }
+        }
+
+        let over_handle = resp.hover_pos().is_some_and(|h| {
+            editable && matches!(self.drag, Drag::None) && self.handle_at(src, world(h)).is_some()
+        });
+        let cursor = match &self.drag {
+            Drag::Pan => egui::CursorIcon::Grabbing,
+            _ if space || self.tool == Tool::Hand => egui::CursorIcon::Grab,
+            Drag::Move { .. } => egui::CursorIcon::Move,
+            Drag::Connect { .. } | Drag::EdgeEnd { .. } => egui::CursorIcon::Crosshair,
+            _ if over_handle => egui::CursorIcon::Crosshair,
+            _ if editable && (self.armed.is_some() || self.tool == Tool::Shape) => {
+                egui::CursorIcon::Crosshair
+            }
+            _ => match (resp.hover_pos(), self.selection.len()) {
+                (Some(h), 1) if editable => self
+                    .el(src, self.selection[0])
+                    .filter(|e| e.kind != ElementClass::Edge)
+                    .and_then(|e| hit_handle(e.rect, world(h), HANDLE_PX / zoom))
+                    .map_or(egui::CursorIcon::Default, |h| match h {
+                        Handle::N | Handle::S => egui::CursorIcon::ResizeVertical,
+                        Handle::E | Handle::W => egui::CursorIcon::ResizeHorizontal,
+                        Handle::NW | Handle::SE => egui::CursorIcon::ResizeNwSe,
+                        Handle::NE | Handle::SW => egui::CursorIcon::ResizeNeSw,
+                    }),
+                _ => egui::CursorIcon::Default,
+            },
+        };
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(cursor);
+        }
+    }
+
+    // --- minimap ---------------------------------------------------------------------------
+
+    fn minimap_rect(&self, rect: egui::Rect) -> egui::Rect {
+        let size = egui::vec2(180.0, 120.0);
+        egui::Rect::from_min_size(rect.right_bottom() - size - egui::vec2(12.0, 12.0), size)
+    }
+
+    fn minimap_map(&self, src: &dyn CanvasSource, mm: egui::Rect) -> crate::minimap::MinimapMap {
+        let vis = self.camera.visible_world(self.viewport, 0.0);
+        crate::minimap::MinimapMap::new(
+            self.content_bounds(src),
+            vis,
+            (mm.width(), mm.height()),
+            6.0,
+        )
+    }
+
+    fn minimap_input(&mut self, r: &egui::Response, mm: egui::Rect, src: &dyn CanvasSource) {
+        if !(r.dragged() || r.clicked() || r.drag_started()) {
+            return;
+        }
+        if r.drag_started() {
+            self.drag = Drag::Minimap;
+        }
+        if let Some(p) = r.interact_pointer_pos() {
+            let map = self.minimap_map(src, mm);
+            let w = map.mini_to_world(p.x - mm.min.x, p.y - mm.min.y);
+            let half = Vec2::new(f64::from(self.viewport.0), f64::from(self.viewport.1))
+                / (2.0 * self.camera.zoom);
+            self.camera.origin = Point::new(w.x - half.x, w.y - half.y);
+        }
+    }
+}

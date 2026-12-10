@@ -1,17 +1,24 @@
 //! egui_kittest interaction tests for `CanvasView` (spec §8.2–§8.4).
 
 use alp_canvas::camera::Camera;
-use alp_canvas::{CanvasView, Tool};
-use alp_core::{demo, Doc, ElementId, UndoStack};
+use alp_canvas::{CanvasAction, CanvasView, DemoSource, Tool};
+use alp_core::ElementId;
 use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, TouchPhase};
 use egui_kittest::Harness;
 use kurbo::{Point, Rect};
 
+/// Undo key the test host uses to coalesce arrow-key nudges into one step.
+const NUDGE_KEY: u64 = 0x4E55_4447;
+
+/// A minimal host: applies every action the canvas emits to the demo document, as the app does.
 struct St {
     view: CanvasView,
-    doc: Doc,
-    undo: UndoStack,
+    src: DemoSource,
     origin: Pos2,
+    /// Every action emitted so far.
+    log: Vec<CanvasAction>,
+    /// Apply the next `SetRects` with the nudge undo key.
+    nudge: bool,
 }
 
 /// 3×3 grid of 160×80 shapes with 40 pt gaps; camera at zoom 1 with world (-100,-100) at the
@@ -19,16 +26,27 @@ struct St {
 fn setup() -> Harness<'static, St> {
     let st = St {
         view: CanvasView::default(),
-        doc: demo::grid(9),
-        undo: UndoStack::default(),
+        src: DemoSource::grid(9),
         origin: Pos2::ZERO,
+        log: Vec::new(),
+        nudge: false,
     };
     let mut h = Harness::builder()
         .with_size(egui::vec2(1000.0, 700.0))
         .build_ui_state(
             |ui, st: &mut St| {
                 st.origin = ui.available_rect_before_wrap().min;
-                st.view.show(ui, &mut st.doc, &mut st.undo);
+                let actions = st.view.show(ui, &st.src);
+                for a in actions {
+                    st.log.push(a.clone());
+                    let key =
+                        (st.nudge && matches!(a, CanvasAction::SetRects(_))).then_some(NUDGE_KEY);
+                    let created = st.src.apply(a, key);
+                    if !created.is_empty() {
+                        st.view.set_selection(created);
+                    }
+                    ui.ctx().request_repaint();
+                }
             },
             st,
         );
@@ -52,11 +70,11 @@ fn screen(h: &Harness<'_, St>, x: f64, y: f64) -> Pos2 {
 }
 
 fn id(h: &Harness<'_, St>, i: usize) -> ElementId {
-    h.state().doc.shapes().nth(i).unwrap().id
+    h.state().src.doc().shapes().nth(i).unwrap().id
 }
 
 fn rect_of(h: &Harness<'_, St>, i: usize) -> Rect {
-    h.state().doc.shapes().nth(i).unwrap().rect
+    h.state().src.doc().shapes().nth(i).unwrap().rect
 }
 
 fn button(h: &Harness<'_, St>, pos: Pos2, pressed: bool, mods: Modifiers) {
@@ -122,12 +140,16 @@ fn shift_click_toggles() {
 fn drag_moves_shape_as_exactly_one_undo_step() {
     let mut h = setup();
     let before = rect_of(&h, 0);
-    let rev0 = h.state().doc.rev();
+    let rev0 = h.state().src.doc().rev();
     drag(&mut h, (80.0, 40.0), (130.0, 70.0), Modifiers::NONE);
     assert_eq!(rect_of(&h, 0), before + kurbo::Vec2::new(50.0, 30.0));
-    assert_eq!(h.state().undo.len(), 1, "one drag = one undo step");
     assert_eq!(
-        h.state().doc.rev(),
+        h.state().src.undo_stack().len(),
+        1,
+        "one drag = one undo step"
+    );
+    assert_eq!(
+        h.state().src.doc().rev(),
         rev0 + 1,
         "document mutated once, on release"
     );
@@ -141,7 +163,7 @@ fn drag_moves_shape_as_exactly_one_undo_step() {
 #[test]
 fn drag_does_not_touch_document_until_release() {
     let mut h = setup();
-    let rev0 = h.state().doc.rev();
+    let rev0 = h.state().src.doc().rev();
     let (from, to) = (screen(&h, 80.0, 40.0), screen(&h, 130.0, 70.0));
     h.hover_at(from);
     button(&h, from, true, Modifiers::NONE);
@@ -149,13 +171,13 @@ fn drag_does_not_touch_document_until_release() {
     h.hover_at(to);
     h.run();
     assert_eq!(
-        h.state().doc.rev(),
+        h.state().src.doc().rev(),
         rev0,
         "live preview must not mutate the model"
     );
     button(&h, to, false, Modifiers::NONE);
     h.run();
-    assert_eq!(h.state().doc.rev(), rev0 + 1);
+    assert_eq!(h.state().src.doc().rev(), rev0 + 1);
 }
 
 #[test]
@@ -167,7 +189,11 @@ fn marquee_selects_intersecting_shapes() {
     let mut sel = h.state().view.selection.clone();
     sel.sort();
     assert_eq!(sel, vec![id(&h, 0), id(&h, 1)]);
-    assert_eq!(h.state().undo.len(), 0, "selection is not an undoable edit");
+    assert_eq!(
+        h.state().src.undo_stack().len(),
+        0,
+        "selection is not an undoable edit"
+    );
 }
 
 #[test]
@@ -189,7 +215,7 @@ fn resize_via_se_handle_is_one_undo_step() {
     let before = rect_of(&h, 0);
     drag(&mut h, (160.0, 80.0), (200.0, 120.0), Modifiers::NONE);
     assert_eq!(rect_of(&h, 0), Rect::new(0.0, 0.0, 200.0, 120.0));
-    assert_eq!(h.state().undo.len(), 1);
+    assert_eq!(h.state().src.undo_stack().len(), 1);
     key(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(rect_of(&h, 0), before);
 }
@@ -200,12 +226,12 @@ fn delete_removes_and_undo_restores_z_order() {
     click(&mut h, (280.0, 40.0), Modifiers::NONE);
     let victim = id(&h, 1);
     key(&mut h, Modifiers::NONE, Key::Delete);
-    assert_eq!(h.state().doc.len(), 8);
-    assert!(h.state().doc.get(victim).is_none());
+    assert_eq!(h.state().src.doc().len(), 8);
+    assert!(h.state().src.doc().get(victim).is_none());
     assert!(h.state().view.selection.is_empty());
     key(&mut h, Modifiers::COMMAND, Key::Z);
-    assert_eq!(h.state().doc.len(), 9);
-    assert_eq!(h.state().doc.index_of(victim), Some(1));
+    assert_eq!(h.state().src.doc().len(), 9);
+    assert_eq!(h.state().src.doc().index_of(victim), Some(1));
 }
 
 #[test]
@@ -234,10 +260,10 @@ fn shape_tool_click_places_a_shape() {
     h.state_mut().view.tool = Tool::Shape;
     h.run();
     click(&mut h, (800.0, 40.0), Modifiers::NONE);
-    assert_eq!(h.state().doc.len(), 10);
+    assert_eq!(h.state().src.doc().len(), 10);
     assert_eq!(h.state().view.selection.len(), 1);
     key(&mut h, Modifiers::COMMAND, Key::Z);
-    assert_eq!(h.state().doc.len(), 9);
+    assert_eq!(h.state().src.doc().len(), 9);
 }
 
 #[test]
@@ -280,13 +306,13 @@ fn scroll_pans_content_with_the_gesture() {
         "content should follow a downward scroll: {o0:?} -> {o1:?}"
     );
     assert_eq!(o1.x, o0.x);
-    assert_eq!(h.state().undo.len(), 0);
+    assert_eq!(h.state().src.undo_stack().len(), 0);
 }
 
 #[test]
 fn space_drag_pans_without_changing_the_document() {
     let mut h = setup();
-    let rev0 = h.state().doc.rev();
+    let rev0 = h.state().src.doc().rev();
     let o0 = h.state().view.camera.origin;
     h.key_down(Key::Space);
     h.run();
@@ -294,7 +320,7 @@ fn space_drag_pans_without_changing_the_document() {
     h.key_up(Key::Space);
     h.run();
     let st = h.state();
-    assert_eq!(st.doc.rev(), rev0);
+    assert_eq!(st.src.doc().rev(), rev0);
     assert!(st.view.selection.is_empty(), "panning must not select/move");
     assert!(
         (st.view.camera.origin.x - (o0.x - 100.0)).abs() < 1.0,
@@ -309,11 +335,11 @@ fn hand_tool_drag_pans() {
     let mut h = setup();
     h.state_mut().view.tool = Tool::Hand;
     h.run();
-    let rev0 = h.state().doc.rev();
+    let rev0 = h.state().src.doc().rev();
     let o0 = h.state().view.camera.origin;
     drag(&mut h, (80.0, 40.0), (60.0, 90.0), Modifiers::NONE);
     let st = h.state();
-    assert_eq!(st.doc.rev(), rev0);
+    assert_eq!(st.src.doc().rev(), rev0);
     assert!((st.view.camera.origin.x - (o0.x + 20.0)).abs() < 1.0);
     assert!((st.view.camera.origin.y - (o0.y - 50.0)).abs() < 1.0);
 }
@@ -329,11 +355,16 @@ fn arrow_keys_pan_when_nothing_is_selected_and_nudge_otherwise() {
     );
     click(&mut h, (80.0, 40.0), Modifiers::NONE);
     let r0 = rect_of(&h, 0);
+    h.state_mut().nudge = true;
     key(&mut h, Modifiers::NONE, Key::ArrowRight);
     assert_eq!(rect_of(&h, 0), r0 + kurbo::Vec2::new(1.0, 0.0));
     key(&mut h, Modifiers::SHIFT, Key::ArrowDown);
     assert_eq!(rect_of(&h, 0), r0 + kurbo::Vec2::new(1.0, 10.0));
-    assert_eq!(h.state().undo.len(), 1, "consecutive nudges coalesce");
+    assert_eq!(
+        h.state().src.undo_stack().len(),
+        1,
+        "consecutive nudges coalesce"
+    );
 }
 
 #[test]
@@ -364,7 +395,7 @@ fn zoom_shortcuts() {
     key(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::Num1);
     let st = h.state();
     let vis = st.view.camera.visible_world((1000.0, 700.0), 0.0);
-    let b = st.doc.bounds().unwrap();
+    let b = st.src.doc().bounds().unwrap();
     assert!(
         vis.contains(Point::new(b.x0, b.y0)) && vis.contains(Point::new(b.x1, b.y1)),
         "content framed: {vis:?} vs {b:?}"
@@ -376,8 +407,8 @@ fn duplicate_with_cmd_d_selects_the_copy_and_undoes() {
     let mut h = setup();
     click(&mut h, (80.0, 40.0), Modifiers::NONE);
     key(&mut h, Modifiers::COMMAND, Key::D);
-    assert_eq!(h.state().doc.len(), 10);
+    assert_eq!(h.state().src.doc().len(), 10);
     assert_eq!(h.state().view.selection, vec![id(&h, 9)]);
     key(&mut h, Modifiers::COMMAND, Key::Z);
-    assert_eq!(h.state().doc.len(), 9);
+    assert_eq!(h.state().src.doc().len(), 9);
 }

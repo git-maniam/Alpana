@@ -1,0 +1,273 @@
+//! The editor: glue between the [`DocumentEngine`], the infinite canvas and the palette and
+//! inspector panels.
+//!
+//! [`Editor`] owns all of them and knows no concrete diagram type: everything goes through the
+//! `DiagramKind` and `DiagramModel` traits. Each frame the app calls [`Editor::ui`]; the Code tab
+//! feeds text in with [`Editor::set_source`] and reads it with [`Editor::source`].
+
+mod actions;
+mod inspect;
+pub mod source;
+mod ui;
+
+use alp_canvas::CanvasView;
+use alp_core::{ElementId, PropKey, PropValue};
+use alp_render::text::{ApproxMeasurer, TextMeasurer};
+use alp_sync::{
+    ChangeReport, DocumentEngine, EngineError, EngineSettings, RegistryResolver, SourceChange,
+};
+use std::ops::Range;
+use std::sync::Arc;
+
+use crate::inspector::InspectorPanel;
+use crate::palette::PalettePanel;
+pub use source::{EngineSource, SourceCache};
+
+/// Why [`Editor::dispatch`] did nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EditorError {
+    /// The engine refused (the code has errors, the model rejected the command, ...).
+    Engine(EngineError),
+    /// A palette item id that the current palette does not contain.
+    UnknownItem(String),
+    /// The action needs elements that no longer exist.
+    NothingToDo,
+}
+
+impl std::fmt::Display for EditorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EditorError::Engine(e) => write!(f, "{e}"),
+            EditorError::UnknownItem(i) => write!(f, "unknown palette item {i:?}"),
+            EditorError::NothingToDo => write!(f, "nothing to do"),
+        }
+    }
+}
+
+impl std::error::Error for EditorError {}
+
+impl From<EngineError> for EditorError {
+    fn from(e: EngineError) -> Self {
+        EditorError::Engine(e)
+    }
+}
+
+/// The editor of one document. See the module docs.
+pub struct Editor {
+    pub(crate) engine: DocumentEngine,
+    pub(crate) cache: SourceCache,
+    /// The canvas view (camera, tool, selection, in-place label editor).
+    pub view: CanvasView,
+    pub(crate) palette_panel: PalettePanel,
+    pub(crate) inspector: InspectorPanel,
+    pub(crate) measurer: Arc<dyn TextMeasurer + Send + Sync>,
+    pub(crate) egui_measurer: bool,
+    /// Edge properties used by every new connection (from the palette's edge items).
+    pub(crate) default_edge: Vec<(PropKey, PropValue)>,
+    pub(crate) group_seq: u64,
+    pub(crate) store_layout: bool,
+    pub(crate) view_size: (f32, f32),
+    pub(crate) reveal: Option<(ElementId, Range<usize>)>,
+    /// The message of the last refused action, shown in the status bar. Cleared by the next
+    /// action that succeeds.
+    pub last_error: Option<String>,
+    /// Show the palette panel (left).
+    pub show_palette: bool,
+    /// Show the inspector panel (right).
+    pub show_inspector: bool,
+}
+
+impl Editor {
+    /// Open a document from the whole file text (body and layout block). Text is measured with
+    /// the approximate measurer until [`Editor::ui`] runs; use [`Editor::with_context`] to start
+    /// with the real fonts.
+    pub fn new(text: &str) -> Self {
+        Self::build(text, Arc::new(ApproxMeasurer), false)
+    }
+
+    /// [`Editor::new`] measuring text with the fonts of `ctx`, so the first auto-layout already
+    /// matches what the canvas paints.
+    pub fn with_context(ctx: &egui::Context, text: &str) -> Self {
+        Self::build(text, Arc::new(alp_canvas::EguiMeasurer::new(ctx)), true)
+    }
+
+    fn build(
+        text: &str,
+        measurer: Arc<dyn TextMeasurer + Send + Sync>,
+        egui_measurer: bool,
+    ) -> Self {
+        let engine = DocumentEngine::with_measurer(
+            Arc::new(RegistryResolver),
+            text,
+            EngineSettings::default(),
+            measurer.clone(),
+        );
+        let mut view = CanvasView::default();
+        view.request_fit_all();
+        Self {
+            engine,
+            cache: SourceCache::new(),
+            view,
+            palette_panel: PalettePanel::new(),
+            inspector: InspectorPanel::new(),
+            measurer,
+            egui_measurer,
+            default_edge: Vec::new(),
+            group_seq: 0,
+            store_layout: true,
+            view_size: (800.0, 600.0),
+            reveal: None,
+            last_error: None,
+            show_palette: true,
+            show_inspector: true,
+        }
+    }
+
+    /// Replace the whole document (File > Open): history, layout and selection are discarded.
+    pub fn open_text(&mut self, text: &str) {
+        let settings = self.engine_settings();
+        self.engine = DocumentEngine::with_measurer(
+            Arc::new(RegistryResolver),
+            text,
+            settings,
+            self.measurer.clone(),
+        );
+        self.view.selection.clear();
+        self.view.editing_label = None;
+        self.view.armed = None;
+        self.reveal = None;
+        self.last_error = None;
+        self.view.request_fit_all();
+    }
+
+    fn engine_settings(&self) -> EngineSettings {
+        // The engine exposes no getter; the only setting the app changes is the file preference,
+        // which `set_store_layout_in_file` keeps in sync through `set_settings`.
+        EngineSettings {
+            store_layout_in_file: self.store_layout,
+            ..EngineSettings::default()
+        }
+    }
+
+    /// The engine, read-only.
+    pub fn engine(&self) -> &DocumentEngine {
+        &self.engine
+    }
+
+    // ---- text -------------------------------------------------------------------------------
+
+    /// The editable text (preamble and diagram, without the layout block).
+    pub fn source(&self) -> &str {
+        self.engine.body()
+    }
+
+    /// The code changed in the Code tab. The canvas follows (reconciled); errors make it
+    /// read-only. Selected elements that no longer exist are dropped.
+    pub fn set_source(&mut self, text: &str, change: SourceChange) -> ChangeReport {
+        if text == self.engine.body() {
+            return ChangeReport::default();
+        }
+        let report = self.engine.replace_source(text.to_owned(), change);
+        if change == SourceChange::Open {
+            self.view.selection.clear();
+        }
+        self.after_change(&report, false);
+        report
+    }
+
+    /// Re-run the automatic layout on every element (Arrange > Auto-arrange, one undo step).
+    pub fn auto_arrange(&mut self) -> ChangeReport {
+        let report = self.engine.auto_arrange(&*self.measurer);
+        self.after_change(&report, false);
+        self.view.request_fit_all();
+        report
+    }
+
+    /// The diagram as SVG, drawn from the same scene as the canvas (no brand decoration, spec
+    /// F.11). `None` when there is nothing to draw.
+    pub fn export_svg(&mut self) -> Option<String> {
+        use alp_canvas::CanvasSource;
+        let src = self.cache.source(&self.engine, &*self.measurer);
+        let ids: Vec<ElementId> = src.elements().iter().map(|e| e.id).collect();
+        let bounds = src.bounds()?.inflate(16.0, 16.0);
+        let scene = src.scene(
+            &ids,
+            &std::collections::HashMap::new(),
+            alp_render::Lod::Full,
+        );
+        Some(alp_render::svg::to_svg(&scene, bounds))
+    }
+
+    /// True while the code has errors (the canvas is read-only).
+    pub fn has_errors(&self) -> bool {
+        self.engine.has_errors()
+    }
+
+    /// The text to write to disk (body followed by the layout block).
+    pub fn save_text(&self) -> String {
+        self.engine.save_text()
+    }
+
+    /// Record that [`Editor::save_text`] reached the disk.
+    pub fn mark_saved(&mut self) {
+        self.engine.mark_saved();
+    }
+
+    /// Unsaved changes in text or layout.
+    pub fn dirty(&self) -> bool {
+        self.engine.dirty()
+    }
+
+    /// The document title: the frontmatter title, else the diagram type's name, else "Untitled".
+    pub fn title(&self) -> String {
+        let pre = alp_mermaid_common::preamble::parse_preamble(self.engine.body());
+        pre.frontmatter
+            .and_then(|f| f.title)
+            .filter(|t| !t.trim().is_empty())
+            .or_else(|| self.engine.analysis().kind_name.map(str::to_owned))
+            .unwrap_or_else(|| "Untitled".to_owned())
+    }
+
+    /// Whether the layout block is written into saved files.
+    pub fn store_layout_in_file(&self) -> bool {
+        self.store_layout
+    }
+
+    /// Set the "store layout in file" preference.
+    pub fn set_store_layout_in_file(&mut self, on: bool) {
+        self.store_layout = on;
+        self.engine.set_settings(self.engine_settings());
+    }
+
+    // ---- selection and reveal -----------------------------------------------------------------
+
+    /// The selected elements.
+    pub fn selection(&self) -> &[ElementId] {
+        &self.view.selection
+    }
+
+    /// Select `ids` (unknown ids are dropped).
+    pub fn select(&mut self, ids: Vec<ElementId>) {
+        let ids = ids
+            .into_iter()
+            .filter(|i| self.engine.element(*i).is_some())
+            .collect();
+        self.view.set_selection(ids);
+    }
+
+    /// The statement to show in the Code tab after a "Reveal in Code" request: the element and
+    /// its byte range in [`Editor::source`]. Returns it once.
+    pub fn take_reveal(&mut self) -> Option<(ElementId, Range<usize>)> {
+        self.reveal.take()
+    }
+
+    /// Undo and redo availability, for menu items.
+    pub fn can_undo(&self) -> bool {
+        self.engine.can_undo() && !self.engine.has_errors()
+    }
+
+    /// See [`Editor::can_undo`].
+    pub fn can_redo(&self) -> bool {
+        self.engine.can_redo() && !self.engine.has_errors()
+    }
+}

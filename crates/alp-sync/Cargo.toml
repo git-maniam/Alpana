@@ -15,3 +15,11 @@ alp-diagrams = { version = "0.1.0", path = "../alp-diagrams" }
 alp-io = { version = "0.1.0", path = "../alp-io" }
 alp-mermaid-common = { version = "0.1.0", path = "../alp-mermaid-common" }
 serde_json = "1.0.157"
+alp-render = { version = "0.1.0", path = "../alp-render" }
+indexmap = { version = "2.14.2", features = ["serde"] }
+kurbo = { version = "0.13.1", features = ["serde"] }
+thiserror = "2.0.21"
+tracing = "0.1.44"
+
+[dev-dependencies]
+proptest = "1.12.0"

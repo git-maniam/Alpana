@@ -1,0 +1,1380 @@
+//! The schema-driven inspector panel (spec §7.5).
+//!
+//! The panel has two tabs. **Element** shows the fields of the selected elements, taken from
+//! the sections of an [`InspectorSchema`] whose `applies_to` contains the kind of every selected
+//! element; with several elements, equal values are shown as they are and differing values as
+//! "—", and one edit applies to all of them. **Diagram** shows the diagram itself: general
+//! fields, appearance (`theme`, `look`, `handDrawnSeed`, `layout`), the type's config keys and
+//! accessibility text.
+//!
+//! The panel never changes anything. Each commit (Return, focus loss, popup close, end of a
+//! drag) yields exactly one [`InspectorEdit`] in the returned list; the application turns it
+//! into a command. A field that is being edited when its target disappears (the selection changed
+//! or the tab switched) is committed on that frame, to the target it was started on.
+//!
+//! Colours come from [`Theme`] accessors only.
+
+use std::sync::Arc;
+
+use alp_core::model::{ElementKind, PropValue};
+use alp_core::schema::{Field, FieldType, InspectorSchema, InspectorSection};
+use alp_core::ElementId;
+use alp_mermaid_common::config::{
+    deep_get, v12_defaults, ConfigType, LAYOUTS, LOOKS, THEMES, TOP_LEVEL_KEYS,
+};
+use alp_render::Scene;
+use egui::{
+    Color32, DragValue, Id, Key, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
+    WidgetInfo,
+};
+use serde_json::Value;
+
+use crate::theme::Theme;
+
+/// What a field with several different values shows.
+pub const MIXED: &str = "—";
+
+/// Words that cannot be a Mermaid id in any diagram type we know (spec §5.2). Per-type words
+/// are the engine's business; this list only stops the obvious ones early.
+const RESERVED_IDS: &[&str] = &[
+    "end",
+    "graph",
+    "flowchart",
+    "subgraph",
+    "style",
+    "class",
+    "classDef",
+    "click",
+    "linkStyle",
+    "direction",
+    "default",
+];
+
+/// Longest identifier the inspector accepts, in characters.
+const MAX_ID_LEN: usize = 128;
+
+/// A change the user committed in the inspector.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InspectorEdit {
+    /// Set a property on every id in one step (`SetProperty`). `PropValue::None` resets it.
+    Element {
+        /// Targets: every selected element.
+        ids: Vec<ElementId>,
+        /// Property key from the schema.
+        key: String,
+        /// New value.
+        value: PropValue,
+    },
+    /// Set a diagram property that lives in the body (`direction`, `accTitle`, `accDescr`).
+    /// `PropValue::None` removes it.
+    Diagram {
+        /// Property key.
+        key: String,
+        /// New value.
+        value: PropValue,
+    },
+    /// Set (`Some`) or remove (`None`) a key of the frontmatter `config:` mapping. `path` is
+    /// relative to `config:` (`["theme"]`, `["flowchart", "curve"]`). Only non-default values are
+    /// ever `Some`: a value equal to the default is reported as `None` so the key is removed.
+    Config {
+        /// Key path below `config`.
+        path: Vec<String>,
+        /// The value, or `None` to remove the key.
+        value: Option<Value>,
+    },
+    /// Set or remove the frontmatter `title`.
+    Title(Option<String>),
+}
+
+/// The elements the inspector edits.
+pub struct InspectorSelection<'a> {
+    /// Selected elements.
+    pub ids: Vec<ElementId>,
+    /// The kind of each id, same length and order as `ids`.
+    pub kinds: Vec<ElementKind>,
+    /// Current value of a property of an element; `None` when unset.
+    pub values: &'a dyn Fn(ElementId, &str) -> Option<PropValue>,
+}
+
+/// One config key of the diagram type, as shown in the "Diagram config" section.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfigKeyView {
+    /// Key inside the type's config block (`curve`, `nodeSpacing`).
+    pub key: String,
+    /// What kind of value it takes.
+    pub ty: ConfigType,
+    /// The documented default, used as placeholder; values equal to it are not written.
+    pub default: Option<Value>,
+}
+
+/// Frontmatter and config of the diagram, as far as the inspector needs to know.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InspectorConfigView {
+    /// Key of the type's config block (`flowchart`, `sequence`, `class`, …).
+    pub kind_config_key: &'static str,
+    /// The keys of that block to offer, in display order.
+    pub kind_keys: Vec<ConfigKeyView>,
+    /// The whole frontmatter mapping as JSON: `title` at the top, settings under `config`.
+    pub frontmatter: Value,
+    /// Layout engines valid for this type (a subset of [`LAYOUTS`]); empty hides the field.
+    pub valid_layouts: Vec<String>,
+}
+
+impl Default for InspectorConfigView {
+    fn default() -> Self {
+        Self {
+            kind_config_key: "flowchart",
+            kind_keys: Vec::new(),
+            frontmatter: Value::Null,
+            valid_layouts: Vec::new(),
+        }
+    }
+}
+
+/// The shape catalogue of the type, for [`FieldType::ShapePicker`] fields.
+pub struct ShapeCatalogue<'a> {
+    /// All shapes as `(value, label)`, in display order.
+    pub shapes: &'a [(String, String)],
+    /// Icon scene of a shape value, drawn small; `None` draws a placeholder.
+    pub icon: &'a dyn Fn(&str) -> Option<Scene>,
+}
+
+/// Which tab of the inspector is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InspectorTab {
+    /// Properties of the selection.
+    #[default]
+    Element,
+    /// The diagram itself.
+    Diagram,
+}
+
+/// Checks a Mermaid identifier: letters (any script), digits and `_`, not starting with a digit,
+/// at most 128 characters, and not a reserved word.
+///
+/// # Errors
+/// A short message for the user when the text is not a valid identifier.
+pub fn validate_identifier(s: &str) -> Result<(), String> {
+    let mut chars = s.chars();
+    let Some(first) = chars.next() else {
+        return Err("An id cannot be empty".into());
+    };
+    if s.chars().count() > MAX_ID_LEN {
+        return Err(format!("At most {MAX_ID_LEN} characters"));
+    }
+    if !(first.is_alphabetic() || first == '_') {
+        return Err("Start with a letter or _".into());
+    }
+    if !chars.all(|c| c.is_alphanumeric() || c == '_') {
+        return Err("Use letters, digits and _ only".into());
+    }
+    if RESERVED_IDS.contains(&s) {
+        return Err(format!("\"{s}\" is a reserved word"));
+    }
+    Ok(())
+}
+
+/// Parses a hex colour (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`; the `#` may be omitted) and
+/// returns it normalised to lowercase with a leading `#`.
+///
+/// # Errors
+/// A short message when the text is not a hex colour.
+pub fn normalize_hex(s: &str) -> Result<String, String> {
+    let t = s.trim();
+    let digits = t.strip_prefix('#').unwrap_or(t);
+    if matches!(digits.len(), 3 | 4 | 6 | 8) && digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(format!("#{}", digits.to_ascii_lowercase()))
+    } else {
+        Err("Use a hex colour such as #ff8800".into())
+    }
+}
+
+/// Converts a normalised hex colour to a colour, for the swatch.
+fn hex_to_color(hex: &str) -> Option<Color32> {
+    let d = normalize_hex(hex).ok()?;
+    let d = &d[1..];
+    let n = |i: usize, w: usize| u8::from_str_radix(&d[i..i + w], 16).ok();
+    let dup = |i: usize| n(i, 1).map(|v| v * 17);
+    match d.len() {
+        3 => Some(Color32::from_rgb(dup(0)?, dup(1)?, dup(2)?)),
+        4 => Some(Color32::from_rgba_unmultiplied(
+            dup(0)?,
+            dup(1)?,
+            dup(2)?,
+            dup(3)?,
+        )),
+        6 => Some(Color32::from_rgb(n(0, 2)?, n(2, 2)?, n(4, 2)?)),
+        8 => Some(Color32::from_rgba_unmultiplied(
+            n(0, 2)?,
+            n(2, 2)?,
+            n(4, 2)?,
+            n(6, 2)?,
+        )),
+        _ => None,
+    }
+}
+
+/// Result of turning typed text into an edit: `Ok(None)` is "nothing to do", `Err` is a message
+/// for the user and no edit.
+type Finish = Arc<dyn Fn(&str) -> Result<Option<InspectorEdit>, String> + Send + Sync>;
+
+/// A text field that has focus: its buffer and how to commit it.
+struct Guard {
+    id: Id,
+    buf: String,
+    finish: Finish,
+}
+
+/// State of the inspector: the active tab and the text field being edited.
+#[derive(Default)]
+pub struct InspectorPanel {
+    tab: InspectorTab,
+    last_ids: Vec<ElementId>,
+    guard: Option<Guard>,
+}
+
+impl std::fmt::Debug for InspectorPanel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InspectorPanel")
+            .field("tab", &self.tab)
+            .field("editing", &self.guard.is_some())
+            .finish()
+    }
+}
+
+/// Everything one `show` call shares between its fields.
+struct Env<'a> {
+    /// Id of the ui the panel was shown in: every widget id derives from it, so two inspectors
+    /// can live in one window.
+    base: Id,
+    theme: &'a Theme,
+    shapes: &'a ShapeCatalogue<'a>,
+    edits: Vec<InspectorEdit>,
+    /// The field that had focus at the end of the previous frame.
+    prev: Option<Guard>,
+    /// The field that has focus now (becomes `prev` next frame).
+    next: Option<Guard>,
+    /// `prev` was committed or cancelled this frame.
+    prev_resolved: bool,
+}
+
+/// How a property edit is addressed.
+#[derive(Clone)]
+enum Target {
+    Elements(Vec<ElementId>),
+    Diagram,
+}
+
+impl Target {
+    fn edit(&self, key: &str, value: PropValue) -> InspectorEdit {
+        match self {
+            Target::Elements(ids) => InspectorEdit::Element {
+                ids: ids.clone(),
+                key: key.to_owned(),
+                value,
+            },
+            Target::Diagram => InspectorEdit::Diagram {
+                key: key.to_owned(),
+                value,
+            },
+        }
+    }
+}
+
+/// A property field: where it writes, its current value and whether the targets disagree.
+struct PropCtx {
+    target: Target,
+    key: String,
+    current: PropValue,
+    mixed: bool,
+    scope: Id,
+}
+
+impl InspectorPanel {
+    /// A panel on the Element tab with nothing being edited.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The tab the user chose (the Diagram tab is shown regardless while nothing is selected).
+    pub fn tab(&self) -> InspectorTab {
+        self.tab
+    }
+
+    /// Switches tab.
+    pub fn set_tab(&mut self, tab: InspectorTab) {
+        self.tab = tab;
+    }
+
+    /// Draws the inspector and returns the edits committed this frame, in order.
+    ///
+    /// `diagram` reads a diagram-level property (`direction`, `accTitle`, `accDescr`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        schema: &InspectorSchema,
+        sel: &InspectorSelection<'_>,
+        diagram: &dyn Fn(&str) -> Option<PropValue>,
+        config: &InspectorConfigView,
+        shapes: &ShapeCatalogue<'_>,
+        theme: &Theme,
+    ) -> Vec<InspectorEdit> {
+        if sel.ids != self.last_ids {
+            if !sel.ids.is_empty() {
+                self.tab = InspectorTab::Element;
+            }
+            self.last_ids.clone_from(&sel.ids);
+        }
+        let has_sel = !sel.ids.is_empty() && sel.ids.len() == sel.kinds.len();
+        let tab = if has_sel {
+            self.tab
+        } else {
+            InspectorTab::Diagram
+        };
+
+        let mut env = Env {
+            base: ui.scope_id(),
+            theme,
+            shapes,
+            edits: Vec::new(),
+            prev: self.guard.take(),
+            next: None,
+            prev_resolved: false,
+        };
+
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(has_sel, |ui| {
+                if ui
+                    .selectable_label(tab == InspectorTab::Element, "Element")
+                    .clicked()
+                {
+                    self.tab = InspectorTab::Element;
+                }
+            });
+            if ui
+                .selectable_label(tab == InspectorTab::Diagram, "Diagram")
+                .clicked()
+            {
+                self.tab = InspectorTab::Diagram;
+            }
+        });
+        ui.separator();
+
+        ScrollArea::vertical()
+            .id_salt("alp_inspector_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| match tab {
+                InspectorTab::Element => element_tab(ui, &mut env, schema, sel),
+                InspectorTab::Diagram => diagram_tab(ui, &mut env, schema, diagram, config),
+            });
+
+        // A field that was being edited but neither kept focus nor lost it in view (the selection
+        // or the tab changed under it) is committed to the target it was started on.
+        if let Some(g) = env.prev.take() {
+            let still_focused = env.next.as_ref().is_some_and(|n| n.id == g.id);
+            if !still_focused && !env.prev_resolved {
+                if let Ok(Some(e)) = (g.finish)(&g.buf) {
+                    env.edits.push(e);
+                }
+            }
+        }
+        self.guard = env.next.take();
+        env.edits
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Element tab
+
+fn element_tab(
+    ui: &mut Ui,
+    env: &mut Env<'_>,
+    schema: &InspectorSchema,
+    sel: &InspectorSelection<'_>,
+) {
+    let theme = *env.theme;
+    let mut kinds: Vec<&ElementKind> = Vec::new();
+    for k in &sel.kinds {
+        if !kinds.contains(&k) {
+            kinds.push(k);
+        }
+    }
+    let title = match (sel.ids.len(), kinds.as_slice()) {
+        (1, [k]) => capitalise(&k.0),
+        (n, [k]) => format!("{n} × {}", k.0),
+        (n, ks) => format!("{n} elements ({} kinds)", ks.len()),
+    };
+    ui.label(RichText::new(title).strong());
+
+    let sections: Vec<&InspectorSection> = schema
+        .sections
+        .iter()
+        .filter(|s| !s.applies_to.is_empty() && kinds.iter().all(|k| s.applies_to.contains(k)))
+        .collect();
+    if sections.is_empty() {
+        ui.label(RichText::new("No properties for this selection").color(theme.text_secondary()));
+        return;
+    }
+    for section in sections {
+        egui::CollapsingHeader::new(RichText::new(&section.title).strong())
+            .id_salt(("alp_insp_el_section", &section.title))
+            .default_open(true)
+            .show(ui, |ui| {
+                for field in &section.fields {
+                    let mut vals = sel
+                        .ids
+                        .iter()
+                        .map(|id| (sel.values)(*id, &field.key).unwrap_or(PropValue::None));
+                    let first = vals.next().unwrap_or(PropValue::None);
+                    let mixed = vals.any(|v| v != first);
+                    let pc = PropCtx {
+                        target: Target::Elements(sel.ids.clone()),
+                        key: field.key.clone(),
+                        current: first,
+                        mixed,
+                        scope: env
+                            .base
+                            .with(("alp_insp_el", &sel.ids, &section.title, &field.key)),
+                    };
+                    prop_field(ui, env, field, pc);
+                }
+            });
+    }
+}
+
+fn capitalise(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Diagram tab
+
+fn diagram_tab(
+    ui: &mut Ui,
+    env: &mut Env<'_>,
+    schema: &InspectorSchema,
+    diagram: &dyn Fn(&str) -> Option<PropValue>,
+    config: &InspectorConfigView,
+) {
+    let theme = *env.theme;
+    let fm_config = config.frontmatter.get("config");
+    let explicit =
+        |path: &[&str]| -> Option<Value> { fm_config.and_then(|c| deep_get(c, path)).cloned() };
+    let diagram_sections: Vec<&InspectorSection> = schema
+        .sections
+        .iter()
+        .filter(|s| s.applies_to.is_empty())
+        .collect();
+
+    // General: the title, then the schema's own diagram fields.
+    egui::CollapsingHeader::new(RichText::new("General").strong())
+        .id_salt("alp_insp_dg_general")
+        .default_open(true)
+        .show(ui, |ui| {
+            let title = config
+                .frontmatter
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let cur = title.clone();
+            let finish: Finish = Arc::new(move |buf| {
+                let t = buf.trim();
+                Ok((t != cur).then(|| InspectorEdit::Title((!t.is_empty()).then(|| t.to_owned()))))
+            });
+            labelled_text(
+                ui,
+                env,
+                env.base.with("alp_insp_dg_title"),
+                "Title",
+                None,
+                TextCore {
+                    display: title,
+                    hint: "Untitled".into(),
+                    multiline: false,
+                    mixed: false,
+                    finish,
+                },
+            );
+            for s in diagram_sections
+                .iter()
+                .filter(|s| s.title.eq_ignore_ascii_case("General"))
+            {
+                diagram_fields(ui, env, s, diagram);
+            }
+        });
+
+    // Appearance.
+    egui::CollapsingHeader::new(RichText::new("Appearance").strong())
+        .id_salt("alp_insp_dg_appearance")
+        .default_open(true)
+        .show(ui, |ui| {
+            let defaults = v12_defaults(config.kind_config_key);
+            let enum_opts = |list: &[&str]| -> Vec<(String, String)> {
+                list.iter()
+                    .map(|s| ((*s).to_owned(), (*s).to_owned()))
+                    .collect()
+            };
+            config_enum(
+                ui,
+                env,
+                "theme",
+                &enum_opts(THEMES),
+                explicit(&["theme"]),
+                Some(Value::from(defaults.theme)),
+                vec!["theme".into()],
+            );
+            config_enum(
+                ui,
+                env,
+                "look",
+                &enum_opts(LOOKS),
+                explicit(&["look"]),
+                Some(Value::from(defaults.look)),
+                vec!["look".into()],
+            );
+            let look = explicit(&["look"])
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_else(|| defaults.look.to_owned());
+            ui.add_enabled_ui(look == "handDrawn", |ui| {
+                config_text(
+                    ui,
+                    env,
+                    "handDrawnSeed",
+                    ConfigType::Number,
+                    explicit(&["handDrawnSeed"]),
+                    Some(Value::from(0)),
+                    vec!["handDrawnSeed".into()],
+                );
+            });
+            if !config.valid_layouts.is_empty() {
+                let valid: Vec<(String, String)> = config
+                    .valid_layouts
+                    .iter()
+                    .filter(|l| LAYOUTS.contains(&l.as_str()))
+                    .map(|l| (l.clone(), l.clone()))
+                    .collect();
+                config_enum(
+                    ui,
+                    env,
+                    "layout",
+                    &valid,
+                    explicit(&["layout"]),
+                    Some(Value::from(defaults.layout)),
+                    vec!["layout".into()],
+                );
+            }
+        });
+
+    // The type's own config block.
+    if !config.kind_keys.is_empty() {
+        egui::CollapsingHeader::new(RichText::new("Diagram config").strong())
+            .id_salt("alp_insp_dg_config")
+            .default_open(true)
+            .show(ui, |ui| {
+                for k in &config.kind_keys {
+                    let path = vec![config.kind_config_key.to_owned(), k.key.clone()];
+                    let p: Vec<&str> = path.iter().map(String::as_str).collect();
+                    let cur = explicit(&p);
+                    match k.ty {
+                        ConfigType::Enum(list) => {
+                            let opts: Vec<(String, String)> = list
+                                .iter()
+                                .map(|s| ((*s).to_owned(), (*s).to_owned()))
+                                .collect();
+                            config_enum(ui, env, &k.key, &opts, cur, k.default.clone(), path);
+                        }
+                        ConfigType::Map => {
+                            ui.label(
+                                RichText::new(format!("{}: object (edit in the code)", k.key))
+                                    .small()
+                                    .color(theme.text_secondary()),
+                            );
+                        }
+                        ty => config_text(ui, env, &k.key, ty, cur, k.default.clone(), path),
+                    }
+                }
+            });
+    }
+
+    // Other schema sections about the diagram (not General, not accessibility).
+    for s in diagram_sections
+        .iter()
+        .filter(|s| !s.title.eq_ignore_ascii_case("General"))
+    {
+        egui::CollapsingHeader::new(RichText::new(&s.title).strong())
+            .id_salt(("alp_insp_dg_section", &s.title))
+            .default_open(true)
+            .show(ui, |ui| diagram_fields(ui, env, s, diagram));
+    }
+
+    // Accessibility.
+    egui::CollapsingHeader::new(RichText::new("Accessibility").strong())
+        .id_salt("alp_insp_dg_acc")
+        .default_open(false)
+        .show(ui, |ui| {
+            for (key, label, multiline) in [
+                ("accTitle", "Accessible title", false),
+                ("accDescr", "Accessible description", true),
+            ] {
+                let current = diagram(key).unwrap_or(PropValue::None);
+                let pc = PropCtx {
+                    target: Target::Diagram,
+                    key: key.to_owned(),
+                    current,
+                    mixed: false,
+                    scope: env.base.with(("alp_insp_dg_acc", key)),
+                };
+                let field = Field {
+                    key: key.to_owned(),
+                    label: label.to_owned(),
+                    ty: if multiline {
+                        FieldType::MultilineText
+                    } else {
+                        FieldType::Text
+                    },
+                    help: None,
+                };
+                prop_field(ui, env, &field, pc);
+            }
+        });
+}
+
+/// Fields of a schema section that is about the diagram. The title is built in; a schema
+/// field named `title` is skipped so there is only one.
+fn diagram_fields(
+    ui: &mut Ui,
+    env: &mut Env<'_>,
+    section: &InspectorSection,
+    diagram: &dyn Fn(&str) -> Option<PropValue>,
+) {
+    for field in section.fields.iter().filter(|f| f.key != "title") {
+        let pc = PropCtx {
+            target: Target::Diagram,
+            key: field.key.clone(),
+            current: diagram(&field.key).unwrap_or(PropValue::None),
+            mixed: false,
+            scope: env.base.with(("alp_insp_dg", &section.title, &field.key)),
+        };
+        prop_field(ui, env, field, pc);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Property fields
+
+fn field_label(ui: &mut Ui, env: &Env<'_>, field: &Field) -> egui::Response {
+    let r = ui.label(
+        RichText::new(&field.label)
+            .small()
+            .color(env.theme.text_secondary()),
+    );
+    match &field.help {
+        Some(h) => r.on_hover_text(h),
+        None => r,
+    }
+}
+
+fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
+    match &field.ty {
+        FieldType::Text | FieldType::MultilineText => {
+            let multiline = matches!(field.ty, FieldType::MultilineText);
+            let current = normalise_text(&pc.current);
+            let finish = prop_text_finish(&pc, current.clone(), false);
+            labelled_text(
+                ui,
+                env,
+                pc.scope.with("text"),
+                &field.label,
+                field.help.as_deref(),
+                TextCore {
+                    display: current,
+                    hint: String::new(),
+                    multiline,
+                    mixed: pc.mixed,
+                    finish,
+                },
+            );
+        }
+        FieldType::Identifier => {
+            let current = normalise_text(&pc.current);
+            let finish = prop_text_finish(&pc, current.clone(), true);
+            labelled_text(
+                ui,
+                env,
+                pc.scope.with("id"),
+                &field.label,
+                field.help.as_deref(),
+                TextCore {
+                    display: current,
+                    hint: String::new(),
+                    multiline: false,
+                    mixed: pc.mixed,
+                    finish,
+                },
+            );
+        }
+        FieldType::Int { min, max } => int_field(ui, env, field, &pc, *min, *max),
+        FieldType::Bool => bool_field(ui, env, field, &pc),
+        FieldType::Enum(options) => {
+            let l = field_label(ui, env, field);
+            let cur = pc.current.as_str().map(str::to_owned);
+            let shown = if pc.mixed {
+                MIXED.to_owned()
+            } else {
+                cur.as_deref()
+                    .map(|v| {
+                        options
+                            .iter()
+                            .find(|(val, _)| val == v)
+                            .map_or(v, |(_, label)| label.as_str())
+                            .to_owned()
+                    })
+                    .unwrap_or_default()
+            };
+            if let Some(chosen) = combo(
+                ui,
+                pc.scope.with("enum"),
+                &field.label,
+                l.id,
+                &shown,
+                options,
+                if pc.mixed { None } else { cur.as_deref() },
+            ) {
+                env.edits
+                    .push(pc.target.edit(&pc.key, PropValue::Str(chosen)));
+            }
+        }
+        FieldType::Color => color_field(ui, env, field, &pc),
+        FieldType::ShapePicker => shape_field(ui, env, field, &pc),
+    }
+}
+
+fn normalise_text(v: &PropValue) -> String {
+    match v {
+        PropValue::Str(s) => s.clone(),
+        PropValue::Int(i) => i.to_string(),
+        PropValue::Num(n) => n.to_string(),
+        PropValue::Bool(b) => b.to_string(),
+        PropValue::None => String::new(),
+    }
+}
+
+/// How typed text becomes an edit of a property: empty text resets the property.
+fn prop_text_finish(pc: &PropCtx, current: String, identifier: bool) -> Finish {
+    let (target, key, mixed) = (pc.target.clone(), pc.key.clone(), pc.mixed);
+    Arc::new(move |buf| {
+        if mixed && (buf.is_empty() || buf == MIXED) {
+            return Ok(None);
+        }
+        if !mixed && buf == current {
+            return Ok(None);
+        }
+        let value = if identifier {
+            validate_identifier(buf)?;
+            PropValue::Str(buf.to_owned())
+        } else if buf.is_empty() {
+            PropValue::None
+        } else {
+            PropValue::Str(buf.to_owned())
+        };
+        Ok(Some(target.edit(&key, value)))
+    })
+}
+
+fn bool_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
+    if pc.mixed {
+        let r = ui
+            .add(egui::Button::new(format!("{MIXED} {}", field.label)))
+            .on_hover_text("Values differ; click to switch on for all");
+        if r.clicked() {
+            env.edits
+                .push(pc.target.edit(&pc.key, PropValue::Bool(true)));
+        }
+        return;
+    }
+    let mut on = matches!(pc.current, PropValue::Bool(true));
+    let r = ui.checkbox(&mut on, &field.label);
+    let r = match &field.help {
+        Some(h) => r.on_hover_text(h),
+        None => r,
+    };
+    if r.changed() {
+        env.edits.push(pc.target.edit(&pc.key, PropValue::Bool(on)));
+    }
+}
+
+fn int_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx, min: i64, max: i64) {
+    let l = field_label(ui, env, field);
+    let current = match &pc.current {
+        PropValue::Int(i) => *i,
+        PropValue::Num(n) => *n as i64,
+        _ => min.max(0).min(max),
+    };
+    let id = pc.scope.with("int");
+    let pending: Option<i64> = ui.data(|d| d.get_temp(id));
+    let mut v = pending.unwrap_or(current).clamp(min, max);
+    let show_dash = pc.mixed && pending.is_none();
+    let r = ui
+        .push_id(id, |ui| {
+            ui.add(
+                DragValue::new(&mut v)
+                    .range(min..=max)
+                    .update_while_editing(false)
+                    .custom_formatter(move |n, _| {
+                        if show_dash {
+                            MIXED.to_owned()
+                        } else {
+                            format!("{}", n as i64)
+                        }
+                    })
+                    .custom_parser(|s| s.trim().parse::<i64>().ok().map(|x| x as f64)),
+            )
+        })
+        .inner
+        .labelled_by(l.id);
+    let touched = if r.changed() { Some(v) } else { pending };
+    if r.dragged() || r.has_focus() || r.changed() {
+        if let Some(t) = touched {
+            ui.data_mut(|d| d.insert_temp(id, t));
+        }
+    }
+    if r.drag_stopped() || r.lost_focus() {
+        ui.data_mut(|d| d.remove_temp::<i64>(id));
+        if let Some(t) = touched {
+            if pc.mixed || t != current {
+                env.edits.push(pc.target.edit(&pc.key, PropValue::Int(t)));
+            }
+        }
+    }
+}
+
+fn combo(
+    ui: &mut Ui,
+    id: Id,
+    name: &str,
+    label_id: Id,
+    shown: &str,
+    options: &[(String, String)],
+    selected: Option<&str>,
+) -> Option<String> {
+    let mut chosen = None;
+    let width = ui.available_width();
+    let r = egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .width(width)
+        .show_ui(ui, |ui| {
+            for (value, label) in options {
+                let is_sel = selected == Some(value.as_str());
+                if ui.selectable_label(is_sel, label).clicked() && !is_sel {
+                    chosen = Some(value.clone());
+                }
+            }
+        });
+    r.response.widget_info(|| {
+        WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{name}: {shown}"))
+    });
+    let _ = label_id;
+    chosen
+}
+
+// ---------------------------------------------------------------------------------------------
+// Colour
+
+fn color_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
+    let theme = *env.theme;
+    let current = normalise_text(&pc.current);
+    let finish: Finish = {
+        let (target, key, mixed, cur) =
+            (pc.target.clone(), pc.key.clone(), pc.mixed, current.clone());
+        Arc::new(move |buf| {
+            if mixed && (buf.is_empty() || buf == MIXED) {
+                return Ok(None);
+            }
+            let t = buf.trim();
+            let value = if t.is_empty() {
+                PropValue::None
+            } else {
+                PropValue::Str(normalize_hex(t)?)
+            };
+            let same = match &value {
+                PropValue::Str(s) => !mixed && *s == cur,
+                _ => !mixed && cur.is_empty(),
+            };
+            Ok((!same).then(|| target.edit(&key, value)))
+        })
+    };
+
+    let label_resp = field_label(ui, env, field);
+    let picker_id = pc.scope.with("picker");
+    let mut swatch_resp = None;
+    ui.horizontal(|ui| {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), Sense::click());
+        resp.widget_info(|| {
+            WidgetInfo::labeled(egui::Role::Button, true, format!("{} swatch", field.label))
+        });
+        paint_swatch(
+            ui,
+            rect,
+            if pc.mixed {
+                None
+            } else {
+                hex_to_color(&current)
+            },
+            &theme,
+        );
+        swatch_resp = Some(resp);
+        let w = ui.available_width();
+        ui.scope(|ui| {
+            ui.set_max_width(w);
+            let core = TextCore {
+                display: current.clone(),
+                hint: "#rrggbb".into(),
+                multiline: false,
+                mixed: pc.mixed,
+                finish: finish.clone(),
+            };
+            text_core(ui, env, pc.scope.with("hex"), &core).labelled_by(label_resp.id);
+        });
+    });
+
+    // The picker popup commits when it closes.
+    if let Some(swatch) = swatch_resp {
+        let popup = egui::Popup::from_toggle_button_response(&swatch)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let popup_id = egui::Popup::default_response_id(&swatch);
+        let was_open: bool = ui
+            .data(|d| d.get_temp(picker_id.with("open")))
+            .unwrap_or(false);
+        popup.show(|ui| {
+            let mut c = ui
+                .data(|d| d.get_temp::<Color32>(picker_id))
+                .or_else(|| hex_to_color(&current))
+                .unwrap_or(Color32::WHITE);
+            if egui::color_picker::color_picker_color32(
+                ui,
+                &mut c,
+                egui::color_picker::Alpha::Opaque,
+            ) {
+                ui.data_mut(|d| d.insert_temp(picker_id, c));
+            }
+        });
+        let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+        ui.data_mut(|d| d.insert_temp(picker_id.with("open"), is_open));
+        if was_open && !is_open {
+            if let Some(c) = ui.data_mut(|d| d.remove_temp::<Color32>(picker_id)) {
+                let hex = format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+                if let Ok(Some(e)) = finish(&hex) {
+                    env.edits.push(e);
+                }
+            }
+        }
+    }
+}
+
+fn paint_swatch(ui: &Ui, rect: Rect, color: Option<Color32>, theme: &Theme) {
+    let p = ui.painter();
+    p.rect_stroke(
+        rect,
+        4.0,
+        Stroke::new(1.0, theme.border_strong()),
+        egui::StrokeKind::Inside,
+    );
+    let inner = rect.shrink(2.0);
+    match color {
+        Some(c) => {
+            p.rect_filled(inner, 3.0, c);
+        }
+        None => {
+            // "No colour" (or mixed): a diagonal slash.
+            p.line_segment(
+                [inner.left_bottom(), inner.right_top()],
+                Stroke::new(1.5, theme.text_secondary()),
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shape picker
+
+fn shape_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
+    let theme = *env.theme;
+    field_label(ui, env, field);
+    let value = pc.current.as_str().map(str::to_owned);
+    let name = if pc.mixed {
+        MIXED.to_owned()
+    } else {
+        value
+            .as_deref()
+            .map(|v| {
+                env.shapes
+                    .shapes
+                    .iter()
+                    .find(|(val, _)| val == v)
+                    .map_or(v, |(_, l)| l.as_str())
+                    .to_owned()
+            })
+            .unwrap_or_default()
+    };
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), Sense::click());
+    resp.widget_info(|| {
+        WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {name}", field.label))
+    });
+    let p = ui.painter();
+    p.rect_filled(
+        rect,
+        f32::from(crate::theme::CORNER_RADIUS),
+        if resp.hovered() {
+            theme.control_hover()
+        } else {
+            theme.control_fill()
+        },
+    );
+    p.rect_stroke(
+        rect,
+        f32::from(crate::theme::CORNER_RADIUS),
+        Stroke::new(1.0, theme.border()),
+        egui::StrokeKind::Inside,
+    );
+    let icon_rect = Rect::from_min_size(rect.min + egui::vec2(6.0, 4.0), egui::vec2(28.0, 20.0));
+    if !pc.mixed {
+        if let Some(v) = value.as_deref() {
+            paint_shape_icon(p, icon_rect, (env.shapes.icon)(v).as_ref(), &theme);
+        }
+    }
+    p.text(
+        Pos2::new(rect.left() + 42.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        &name,
+        egui::FontId::proportional(crate::theme::BODY_SIZE),
+        theme.text_primary(),
+    );
+    p.text(
+        Pos2::new(rect.right() - 8.0, rect.center().y),
+        egui::Align2::RIGHT_CENTER,
+        "▾",
+        egui::FontId::proportional(crate::theme::SMALL_SIZE),
+        theme.text_secondary(),
+    );
+
+    let mut chosen: Option<String> = None;
+    egui::Popup::from_toggle_button_response(&resp)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
+            ui.set_min_width(240.0);
+            let cols = 4usize;
+            egui::Grid::new(pc.scope.with("shape_grid"))
+                .spacing(egui::vec2(4.0, 4.0))
+                .show(ui, |ui| {
+                    for (i, (val, label)) in env.shapes.shapes.iter().enumerate() {
+                        let selected = !pc.mixed && value.as_deref() == Some(val.as_str());
+                        let (r, cell) =
+                            ui.allocate_exact_size(egui::vec2(56.0, 50.0), Sense::click());
+                        cell.widget_info(|| {
+                            WidgetInfo::selected(egui::Role::Button, true, selected, label)
+                        });
+                        if selected {
+                            ui.painter().rect_filled(r, 4.0, theme.selection_fill());
+                            ui.painter().rect_stroke(
+                                r,
+                                4.0,
+                                Stroke::new(1.5, theme.accent()),
+                                egui::StrokeKind::Inside,
+                            );
+                        } else if cell.hovered() {
+                            ui.painter().rect_filled(r, 4.0, theme.control_hover());
+                        }
+                        paint_shape_icon(
+                            ui.painter(),
+                            Rect::from_min_size(
+                                r.min + egui::vec2(8.0, 4.0),
+                                egui::vec2(40.0, 26.0),
+                            ),
+                            (env.shapes.icon)(val).as_ref(),
+                            &theme,
+                        );
+                        ui.painter().text(
+                            Pos2::new(r.center().x, r.bottom() - 4.0),
+                            egui::Align2::CENTER_BOTTOM,
+                            label,
+                            egui::FontId::proportional(crate::theme::SMALL_SIZE - 1.0),
+                            theme.text_secondary(),
+                        );
+                        if cell.clicked() && !selected {
+                            chosen = Some(val.clone());
+                        }
+                        if (i + 1) % cols == 0 {
+                            ui.end_row();
+                        }
+                    }
+                });
+        });
+    if let Some(c) = chosen {
+        env.edits.push(pc.target.edit(&pc.key, PropValue::Str(c)));
+    }
+}
+
+fn paint_shape_icon(painter: &egui::Painter, rect: Rect, scene: Option<&Scene>, theme: &Theme) {
+    match scene {
+        Some(s) if !s.is_empty() => crate::palette::paint_scene_icon(painter, rect, s),
+        _ => {
+            painter.rect_stroke(
+                rect.shrink2(egui::vec2(4.0, 3.0)),
+                3.0,
+                Stroke::new(1.5, theme.line_work()),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text editing core
+
+/// What a text field shows and how its text becomes an edit.
+struct TextCore {
+    /// Text shown when the field has no focus.
+    display: String,
+    /// Placeholder of an empty field.
+    hint: String,
+    multiline: bool,
+    /// The targets disagree: shown as "—", and an untouched field commits nothing.
+    mixed: bool,
+    finish: Finish,
+}
+
+/// Label above a text field, then the field.
+fn labelled_text(
+    ui: &mut Ui,
+    env: &mut Env<'_>,
+    id: Id,
+    label: &str,
+    help: Option<&str>,
+    core: TextCore,
+) {
+    let l = ui.label(
+        RichText::new(label)
+            .small()
+            .color(env.theme.text_secondary()),
+    );
+    if let Some(h) = help {
+        l.clone().on_hover_text(h);
+    }
+    let r = text_core(ui, env, id, &core);
+    r.labelled_by(l.id);
+}
+
+/// A text edit that commits once: on Return (single line) or focus loss, never on Esc. While
+/// focused its buffer lives in `env.next` so that a commit can still happen if the field
+/// disappears.
+fn text_core(ui: &mut Ui, env: &mut Env<'_>, id: Id, core: &TextCore) -> egui::Response {
+    let theme = *env.theme;
+    let mut buf = match env.prev.as_ref().filter(|g| g.id == id) {
+        Some(g) => g.buf.clone(),
+        None if core.mixed => MIXED.to_owned(),
+        None => core.display.clone(),
+    };
+    let edit = if core.multiline {
+        TextEdit::multiline(&mut buf).desired_rows(3)
+    } else {
+        TextEdit::singleline(&mut buf)
+    };
+    let r = ui.add(
+        edit.id(id)
+            .desired_width(f32::INFINITY)
+            .hint_text(core.hint.as_str()),
+    );
+    if r.gained_focus() && core.mixed {
+        buf.clear();
+    }
+    let verdict = (core.finish)(&buf);
+    if r.has_focus() {
+        env.next = Some(Guard {
+            id,
+            buf: buf.clone(),
+            finish: core.finish.clone(),
+        });
+        if let Err(msg) = &verdict {
+            ui.painter().rect_stroke(
+                r.rect,
+                f32::from(crate::theme::CORNER_RADIUS),
+                Stroke::new(1.5, theme.error()),
+                egui::StrokeKind::Outside,
+            );
+            ui.label(RichText::new(msg).small().color(theme.error()));
+        }
+    }
+    if r.lost_focus() {
+        let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
+        if env.prev.as_ref().is_some_and(|g| g.id == id) {
+            env.prev_resolved = true;
+        }
+        if !cancelled {
+            if let Ok(Some(e)) = verdict {
+                env.edits.push(e);
+            }
+        }
+    }
+    r
+}
+
+// ---------------------------------------------------------------------------------------------
+// Config fields
+
+/// `a == b` where numbers compare by value (`5` equals `5.0`).
+fn json_eq(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        _ => a == b,
+    }
+}
+
+fn json_number(n: f64) -> Option<Value> {
+    if n.fract() == 0.0 && n.abs() < 9.0e15 {
+        Some(Value::from(n as i64))
+    } else {
+        serde_json::Number::from_f64(n).map(Value::Number)
+    }
+}
+
+fn json_display(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// Edit for setting a config key to `new`: a value equal to `default` removes the key, and no
+/// edit is made when nothing changes.
+fn config_edit(
+    path: &[String],
+    new: Option<Value>,
+    explicit: Option<&Value>,
+    default: Option<&Value>,
+) -> Option<InspectorEdit> {
+    let new = match (new, default) {
+        (Some(v), Some(d)) if json_eq(&v, d) => None,
+        (v, _) => v,
+    };
+    let unchanged = match (&new, explicit) {
+        (None, None) => true,
+        (Some(a), Some(b)) => json_eq(a, b),
+        _ => false,
+    };
+    (!unchanged).then(|| InspectorEdit::Config {
+        path: path.to_vec(),
+        value: new,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn config_enum(
+    ui: &mut Ui,
+    env: &mut Env<'_>,
+    label: &str,
+    options: &[(String, String)],
+    explicit: Option<Value>,
+    default: Option<Value>,
+    path: Vec<String>,
+) {
+    let l = ui.label(
+        RichText::new(label)
+            .small()
+            .color(env.theme.text_secondary()),
+    );
+    let eff = explicit
+        .as_ref()
+        .or(default.as_ref())
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let shown = eff.clone().unwrap_or_default();
+    let id = env.base.with(("alp_insp_cfg_enum", &path));
+    if let Some(chosen) = combo(ui, id, label, l.id, &shown, options, eff.as_deref()) {
+        if let Some(e) = config_edit(
+            &path,
+            Some(Value::String(chosen)),
+            explicit.as_ref(),
+            default.as_ref(),
+        ) {
+            env.edits.push(e);
+        }
+    }
+}
+
+fn config_text(
+    ui: &mut Ui,
+    env: &mut Env<'_>,
+    label: &str,
+    ty: ConfigType,
+    explicit: Option<Value>,
+    default: Option<Value>,
+    path: Vec<String>,
+) {
+    if matches!(ty, ConfigType::Bool) {
+        let eff = explicit
+            .as_ref()
+            .or(default.as_ref())
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let mut on = eff;
+        if ui.checkbox(&mut on, label).changed() {
+            if let Some(e) = config_edit(
+                &path,
+                Some(Value::Bool(on)),
+                explicit.as_ref(),
+                default.as_ref(),
+            ) {
+                env.edits.push(e);
+            }
+        }
+        return;
+    }
+    let display = explicit.as_ref().map(json_display).unwrap_or_default();
+    let hint = default.as_ref().map(json_display).unwrap_or_default();
+    let (p, ex, de) = (path.clone(), explicit, default);
+    let finish: Finish = Arc::new(move |buf| {
+        let t = buf.trim();
+        let new = if t.is_empty() {
+            None
+        } else {
+            match ty {
+                ConfigType::Number => match t.parse::<f64>().ok().and_then(json_number) {
+                    Some(n) => Some(n),
+                    None => return Err("Enter a number".into()),
+                },
+                ConfigType::NumberOrString => Some(
+                    t.parse::<f64>()
+                        .ok()
+                        .and_then(json_number)
+                        .unwrap_or_else(|| Value::String(t.to_owned())),
+                ),
+                _ => Some(Value::String(buf.to_owned())),
+            }
+        };
+        Ok(config_edit(&p, new, ex.as_ref(), de.as_ref()))
+    });
+    labelled_text(
+        ui,
+        env,
+        env.base.with(("alp_insp_cfg_text", &path)),
+        label,
+        TOP_LEVEL_KEYS
+            .iter()
+            .find(|k| k.key == label)
+            .map(|k| k.notes),
+        TextCore {
+            display,
+            hint,
+            multiline: matches!(ty, ConfigType::MultilineString),
+            mixed: false,
+            finish,
+        },
+    );
+}

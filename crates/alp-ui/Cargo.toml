@@ -10,14 +10,19 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+alp-canvas = { version = "0.1.0", path = "../alp-canvas" }
+alp-core = { version = "0.1.0", path = "../alp-core" }
 alp-mermaid-common = { version = "0.1.0", path = "../alp-mermaid-common" }
+alp-render = { version = "0.1.0", path = "../alp-render" }
+alp-sync = { version = "0.1.0", path = "../alp-sync" }
 egui = "0.38.0"
+kurbo = "0.13.1"
+serde_json = "1.0.157"
 
 [dev-dependencies]
 eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts"] }
 egui_kittest = "0.38.0"
 proptest = "1.12.0"
-serde_json = "1.0.157"
 
 [build-dependencies]
 serde_json = "1.0.157"

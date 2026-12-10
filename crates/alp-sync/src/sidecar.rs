@@ -1,0 +1,213 @@
+//! Conversion between the in-memory [`LayoutSidecar`] (alp-core) and the on-disk
+//! [`LayoutBlock`] (alp-io, Appendix E).
+//!
+//! The block can carry more than the sidecar models (unknown fields, unknown `pos` entries, the
+//! writer's `$schema`). Those are kept in [`BlockExtras`] and written back unchanged, so a file
+//! written by a newer Alpana loses nothing when an older one saves it.
+
+use alp_core::LayoutSidecar;
+use alp_io::layout_block::{Camera, EdgeRoute, LayoutBlock, PosEntry};
+use indexmap::IndexMap;
+use kurbo::{Point, Rect};
+use serde_json::Value;
+use std::collections::{BTreeMap, HashSet};
+
+/// Parts of a decoded block that the sidecar does not represent.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BlockExtras {
+    /// `$schema` URL.
+    pub schema: Option<String>,
+    /// Unknown top-level fields.
+    pub extra: BTreeMap<String, Value>,
+    /// `pos` entries of an unknown shape.
+    pub unknown_pos: IndexMap<String, Value>,
+    /// Label position along a manual route, by edge key.
+    pub label_t: IndexMap<String, f64>,
+}
+
+/// The writer name stamped into blocks.
+pub fn app_name() -> String {
+    format!("Alpana {}", env!("CARGO_PKG_VERSION"))
+}
+
+/// Decode a block into a sidecar plus the parts the sidecar cannot hold.
+pub fn sidecar_from_block(block: &LayoutBlock) -> (LayoutSidecar, BlockExtras) {
+    let mut sc = LayoutSidecar::default();
+    let mut ex = BlockExtras {
+        schema: block.schema.clone(),
+        extra: block.extra.clone(),
+        ..BlockExtras::default()
+    };
+    for (key, entry) in &block.pos {
+        match entry {
+            PosEntry::Rect([x, y, w, h]) => {
+                // Stored as x, y, width, height; a negative size is repaired to zero.
+                let r = Rect::new(*x, *y, x + w.max(0.0), y + h.max(0.0));
+                sc.positions.insert(key.clone(), r);
+            }
+            PosEntry::Edge(route) => {
+                let pts: Vec<Point> = route
+                    .route
+                    .iter()
+                    .map(|[x, y]| Point::new(*x, *y))
+                    .collect();
+                sc.waypoints.insert(key.clone(), pts);
+                if let Some(t) = route.label_t {
+                    ex.label_t.insert(key.clone(), t);
+                }
+            }
+            PosEntry::Unknown(v) => {
+                ex.unknown_pos.insert(key.clone(), v.clone());
+            }
+        }
+    }
+    sc.collapsed = block.collapsed.iter().cloned().collect();
+    sc.locked = block.locked.iter().cloned().collect();
+    sc.z = block.z.clone();
+    sc.camera = block.camera.map(|c| (Point::new(c.x, c.y), c.zoom));
+    (sc, ex)
+}
+
+/// Build a block from a sidecar.
+///
+/// `keys` are the layout keys of the model's elements in source order. Entries are written in
+/// that order (so the output does not depend on the history of the sidecar) and entries whose
+/// key is not in `keys` are dropped. `None` keeps everything (used while the code has no valid
+/// model, so a broken edit never destroys the saved layout).
+pub fn block_from_sidecar(
+    sidecar: &LayoutSidecar,
+    extras: &BlockExtras,
+    kind: &str,
+    body: &str,
+    keys: Option<&[String]>,
+) -> LayoutBlock {
+    let mut block = LayoutBlock::new(kind, app_name());
+    block.schema = extras.schema.clone();
+    block.extra = extras.extra.clone();
+    let keep: Option<HashSet<&str>> = keys.map(|k| k.iter().map(String::as_str).collect());
+    let keeps = |k: &str| keep.as_ref().is_none_or(|s| s.contains(k));
+
+    let emit = |key: &str, block: &mut LayoutBlock| {
+        if block.pos.contains_key(key) {
+            return;
+        }
+        if let Some(r) = sidecar.positions.get(key) {
+            block.pos.insert(
+                key.to_owned(),
+                PosEntry::Rect([r.x0, r.y0, r.width(), r.height()]),
+            );
+        } else if let Some(w) = sidecar.waypoints.get(key) {
+            block.pos.insert(
+                key.to_owned(),
+                PosEntry::Edge(EdgeRoute {
+                    route: w.iter().map(|p| [p.x, p.y]).collect(),
+                    label_t: extras.label_t.get(key).copied(),
+                    extra: BTreeMap::new(),
+                }),
+            );
+        } else if let Some(v) = extras.unknown_pos.get(key) {
+            block
+                .pos
+                .insert(key.to_owned(), PosEntry::Unknown(v.clone()));
+        }
+    };
+    match keys {
+        Some(keys) => {
+            for k in keys {
+                emit(k, &mut block);
+            }
+        }
+        None => {
+            let all: Vec<&String> = sidecar
+                .positions
+                .keys()
+                .chain(sidecar.waypoints.keys())
+                .chain(extras.unknown_pos.keys())
+                .collect();
+            for k in all {
+                emit(k, &mut block);
+            }
+        }
+    }
+    block.collapsed = sidecar
+        .collapsed
+        .iter()
+        .filter(|k| keeps(k))
+        .cloned()
+        .collect();
+    block.locked = sidecar
+        .locked
+        .iter()
+        .filter(|k| keeps(k))
+        .cloned()
+        .collect();
+    block.z = sidecar.z.iter().filter(|k| keeps(k)).cloned().collect();
+    block.camera = sidecar.camera.map(|(p, zoom)| Camera {
+        x: p.x,
+        y: p.y,
+        zoom,
+    });
+    block.stamp(body);
+    block
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_keeps_everything_including_unknowns() {
+        let mut b = LayoutBlock::new("flowchart", "Alpana 0.0.1");
+        b.pos
+            .insert("a".into(), PosEntry::Rect([10.0, 20.0, 100.0, 40.0]));
+        b.pos.insert(
+            "a→b#0".into(),
+            PosEntry::Edge(EdgeRoute {
+                route: vec![[1.0, 2.0], [3.0, 4.0]],
+                label_t: Some(0.25),
+                extra: BTreeMap::new(),
+            }),
+        );
+        b.pos.insert(
+            "z".into(),
+            PosEntry::Unknown(serde_json::json!({"future": 1})),
+        );
+        b.collapsed = vec!["g".into()];
+        b.locked = vec!["a".into()];
+        b.z = vec!["a".into(), "g".into()];
+        b.camera = Some(Camera {
+            x: 5.0,
+            y: 6.0,
+            zoom: 2.0,
+        });
+        b.extra.insert("future".into(), serde_json::json!(true));
+        let (sc, ex) = sidecar_from_block(&b);
+        assert_eq!(sc.positions["a"], Rect::new(10.0, 20.0, 110.0, 60.0));
+        assert_eq!(sc.waypoints["a→b#0"].len(), 2);
+        let keys: Vec<String> = ["a", "a→b#0", "z", "g"].map(String::from).to_vec();
+        let mut back = block_from_sidecar(&sc, &ex, "flowchart", "flowchart TD\n", Some(&keys));
+        back.app = b.app.clone();
+        back.hash = String::new();
+        b.hash = String::new();
+        assert_eq!(back, b);
+    }
+
+    #[test]
+    fn prunes_unknown_keys_and_orders_by_model() {
+        let mut sc = LayoutSidecar::default();
+        sc.positions
+            .insert("b".into(), Rect::new(0.0, 0.0, 1.0, 1.0));
+        sc.positions
+            .insert("a".into(), Rect::new(0.0, 0.0, 2.0, 2.0));
+        sc.positions
+            .insert("gone".into(), Rect::new(0.0, 0.0, 3.0, 3.0));
+        sc.z = vec!["gone".into(), "a".into()];
+        let keys = vec!["a".to_owned(), "b".to_owned()];
+        let b = block_from_sidecar(&sc, &BlockExtras::default(), "k", "x", Some(&keys));
+        assert_eq!(b.pos.keys().collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(b.z, ["a"]);
+        let all = block_from_sidecar(&sc, &BlockExtras::default(), "k", "x", None);
+        assert_eq!(all.pos.len(), 3);
+        assert!(all.matches_body("x"));
+    }
+}

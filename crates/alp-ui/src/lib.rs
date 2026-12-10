@@ -1,5 +1,8 @@
 //! alp-ui: application chrome, theme and the code editor.
 
 pub mod code_editor;
+pub mod editor;
+pub mod inspector;
+pub mod palette;
 pub mod problems;
 pub mod theme;
