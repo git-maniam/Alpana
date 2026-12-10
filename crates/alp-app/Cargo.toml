@@ -1,0 +1,27 @@
+[package]
+name = "alp-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+alp-io = { version = "0.1.0", path = "../alp-io" }
+dirs = "7.0.0"
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts"] }
+egui = "0.38.0"
+muda = "0.22.2"
+rfd = "0.18.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+objc2 = "0.6"
+objc2-foundation = "0.3.2"

@@ -1,0 +1,29 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+env:
+  CARGO_TERM_COLOR: always
+  ALPANA_REQUIRE_ORACLE: "1"
+jobs:
+  ci:
+    strategy:
+      matrix:
+        os: [macos-14, macos-15-intel]   # arm64 and Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+        working-directory: tools/oracle
+      - run: npx puppeteer browsers install chrome-headless-shell
+        working-directory: tools/oracle
+      - run: cargo install cargo-deny --locked
+      - run: cargo xtask ci

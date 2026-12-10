@@ -1,0 +1,229 @@
+//! Build automation: `cargo xtask <bundle|check-minos|oracle|ci>`.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+const ARM: &str = "aarch64-apple-darwin";
+const X86: &str = "x86_64-apple-darwin";
+const MIN_ARM: &str = "11.0";
+const MIN_X86: &str = "10.12";
+const BUNDLE_ID: &str = "in.alpana.app";
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .to_path_buf()
+}
+
+fn run(cmd: &mut Command) -> Result<(), String> {
+    eprintln!("$ {cmd:?}");
+    let st = cmd.status().map_err(|e| format!("{cmd:?}: {e}"))?;
+    if st.success() {
+        Ok(())
+    } else {
+        Err(format!("{cmd:?} exited with {st}"))
+    }
+}
+
+fn out(cmd: &mut Command) -> Result<String, String> {
+    let o = cmd.output().map_err(|e| format!("{cmd:?}: {e}"))?;
+    if !o.status.success() {
+        return Err(format!("{cmd:?}: {}", String::from_utf8_lossy(&o.stderr)));
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+fn build_release(target: &str, min: &str) -> Result<PathBuf, String> {
+    run(Command::new("cargo")
+        .args(["build", "--release", "-p", "alp-app", "--target", target])
+        .env("MACOSX_DEPLOYMENT_TARGET", min)
+        .current_dir(root()))?;
+    Ok(root().join("target").join(target).join("release/alp-app"))
+}
+
+/// Minimum OS of a single-arch Mach-O: LC_BUILD_VERSION `minos` or LC_VERSION_MIN_MACOSX `version`.
+fn minos(bin: &Path, arch: &str) -> Result<String, String> {
+    let text = out(Command::new("otool").args(["-arch", arch, "-l"]).arg(bin))?;
+    let mut lines = text.lines().map(str::trim);
+    while let Some(l) = lines.next() {
+        if l == "cmd LC_BUILD_VERSION" {
+            for l in lines.by_ref() {
+                if let Some(v) = l.strip_prefix("minos ") {
+                    return Ok(v.into());
+                }
+            }
+        }
+        if l == "cmd LC_VERSION_MIN_MACOSX" {
+            for l in lines.by_ref() {
+                if let Some(v) = l.strip_prefix("version ") {
+                    return Ok(v.into());
+                }
+            }
+        }
+    }
+    Err(format!("no minimum-OS load command in {}", bin.display()))
+}
+
+fn check_minos(bin: &Path) -> Result<(), String> {
+    let mut bad = vec![];
+    for (arch, want) in [("arm64", MIN_ARM), ("x86_64", MIN_X86)] {
+        let got = minos(bin, arch)?;
+        println!("{arch}: minos {got} (want {want})");
+        if got != want {
+            bad.push(format!("{arch}: {got} != {want}"));
+        }
+    }
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(bad.join("; "))
+    }
+}
+
+fn universal() -> Result<PathBuf, String> {
+    let a = build_release(ARM, MIN_ARM)?;
+    let x = build_release(X86, MIN_X86)?;
+    let dir = root().join("target/universal");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let o = dir.join("alp-app");
+    run(Command::new("lipo")
+        .args(["-create"])
+        .arg(&a)
+        .arg(&x)
+        .arg("-output")
+        .arg(&o))?;
+    Ok(o)
+}
+
+fn version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+fn info_plist() -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Alpana</string>
+<key>CFBundleDisplayName</key><string>Alpana</string>
+<key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
+<key>CFBundleExecutable</key><string>alpana</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>{v}</string>
+<key>CFBundleVersion</key><string>{v}</string>
+<key>LSMinimumSystemVersion</key><string>10.12</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+<key>CFBundleDocumentTypes</key><array>
+<dict><key>CFBundleTypeName</key><string>Mermaid Diagram</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSItemContentTypes</key><array><string>in.alpana.mermaid</string></array></dict>
+</array>
+<key>UTExportedTypeDeclarations</key><array>
+<dict><key>UTTypeIdentifier</key><string>in.alpana.mermaid</string>
+<key>UTTypeDescription</key><string>Mermaid Diagram</string>
+<key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>mmd</string><string>mermaid</string></array></dict></dict>
+</array>
+</dict></plist>
+"#,
+        v = version()
+    )
+}
+
+fn bundle() -> Result<PathBuf, String> {
+    let bin = universal()?;
+    check_minos(&bin)?;
+    let app = root().join("target/bundle/Alpana.app");
+    let _ = std::fs::remove_dir_all(&app);
+    let macos = app.join("Contents/MacOS");
+    let res = app.join("Contents/Resources");
+    std::fs::create_dir_all(&macos).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&res).map_err(|e| e.to_string())?;
+    std::fs::copy(&bin, macos.join("alpana")).map_err(|e| e.to_string())?;
+    std::fs::write(app.join("Contents/Info.plist"), info_plist()).map_err(|e| e.to_string())?;
+    // Rounded-square icon on every macOS version (ADR-0006).
+    let iconset = root().join("resources/brand/icon/AppIcon.iconset");
+    run(Command::new("iconutil")
+        .args(["-c", "icns"])
+        .arg(&iconset)
+        .arg("-o")
+        .arg(res.join("AppIcon.icns")))?;
+    // Ad-hoc sign by default; set ALPANA_SIGN_IDENTITY for Developer ID.
+    let id = std::env::var("ALPANA_SIGN_IDENTITY").unwrap_or_else(|_| "-".into());
+    run(Command::new("codesign")
+        .args(["--force", "--deep", "-s", &id])
+        .arg(&app))?;
+    println!("bundled {}", app.display());
+    Ok(app)
+}
+
+fn oracle() -> Result<(), String> {
+    let dir = root().join("tools/oracle");
+    if !dir.join("node_modules").exists() {
+        if std::env::var("ALPANA_REQUIRE_ORACLE").is_ok() {
+            return Err("oracle not installed (tools/oracle: npm ci)".into());
+        }
+        println!("SKIP: oracle not installed");
+        return Ok(());
+    }
+    run(Command::new("cargo")
+        .args(["test", "--workspace", "--", "--ignored", "oracle"])
+        .current_dir(root()))
+}
+
+fn ci() -> Result<(), String> {
+    let r = root();
+    run(Command::new("cargo")
+        .args(["fmt", "--check"])
+        .current_dir(&r))?;
+    run(Command::new("cargo")
+        .args([
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ])
+        .current_dir(&r))?;
+    run(Command::new("cargo")
+        .args(["test", "--workspace"])
+        .current_dir(&r))?;
+    if Command::new("cargo")
+        .arg("deny")
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
+        run(Command::new("cargo")
+            .args(["deny", "check"])
+            .current_dir(&r))?;
+    } else {
+        eprintln!("SKIP: cargo-deny not installed");
+    }
+    oracle()?;
+    let bin = universal()?;
+    check_minos(&bin)
+}
+
+fn main() -> ExitCode {
+    let cmd = std::env::args().nth(1).unwrap_or_default();
+    let res = match cmd.as_str() {
+        "bundle" => bundle().map(|_| ()),
+        "check-minos" => universal().and_then(|b| check_minos(&b)),
+        "oracle" => oracle(),
+        "ci" => ci(),
+        _ => Err("usage: cargo xtask <bundle|check-minos|oracle|ci>".into()),
+    };
+    match res {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -4,22 +4,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Alpana is a native macOS diagramming app written in Rust. It has an infinite canvas, and every diagram on it is stored as Mermaid text. **No Rust code exists yet.** The repo holds:
+Alpana is a native macOS diagramming app written in Rust: an infinite canvas where every diagram is stored as Mermaid text. **Milestone M0 (foundations) is done**: the workspace, `xtask`, the CI gates and a window with a plain text editor and open/save. Later milestones follow [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md) and the spec's §17 order.
 
-- [Alpana_Specification.md](Alpana_Specification.md), the build brief (~3,000 lines, written for an AI coding assistant).
-- [Alpana_AppIcon/](Alpana_AppIcon/), the app icon: SVG masters, iconsets, `.icns` files and a Python generator.
+- [Alpana_Specification.md](Alpana_Specification.md) is the build brief (~3,000 lines). Read its "How to use this document" section and §1–§4 first, then grep headings (`grep -n '^#' Alpana_Specification.md`) and read only what you need.
+- [resources/brand/icon/](resources/brand/icon/) holds the app icon (SVG masters, iconsets, `.icns`, Python generator).
+- [docs/adr/](docs/adr/) holds ADRs 0001–0006.
 
-Before starting work, read the spec's "How to use this document" section and §1–§4. Build in the milestone order of §17 (M0 Foundations → M9 Release); each milestone must pass its exit criteria before the next begins. Within a diagram type, follow the order in §17.1: corpus → parser → serializer/oracle → CST minimal edits → scene + layout → palette/inspector → UI tests. The spec is long, so grep its headings (`grep -n '^#' Alpana_Specification.md`) and read only the sections you need.
+Pause after each milestone and wait for the user's review. Commit and push straight to `main`.
 
 ## Commands
 
-The Cargo workspace doesn't exist yet. These are the commands the spec prescribes (§3.4, §15.6, §16):
+Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/rustup/bin` first on `PATH`; Homebrew's own `rust` has no x86_64 target). `rust-toolchain.toml` pins 1.100.1 and both Darwin targets.
 
-- CI gates: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo deny`, `cargo test`.
-- Snapshot tests use `insta`; benchmarks use `criterion` (CI fails on a regression over 15 %); parser fuzzing uses `cargo-fuzz`.
-- Packaging: `cargo xtask bundle` builds a Universal 2 binary, then signs and notarizes `Alpana.app`.
-- Oracle: every serializer output must render with a pinned `mmdc` (`@mermaid-js/mermaid-cli`). This runs in CI only.
-- Icon regeneration: `python3 Alpana_AppIcon/source/build_icons.py` (needs pycairo, Pillow and NumPy) writes into `Alpana_AppIcon/`. For release `.icns` files, run `iconutil -c icns AppIcon.iconset` on a Mac. Per Appendix F.6, the icon folder is meant to move to `resources/brand/icon/` once the workspace exists.
+- `cargo xtask ci`: fmt --check, clippy -D warnings, test, cargo-deny (skipped if not installed), oracle, then the Universal build and `minos` check. The same gates run in `.github/workflows/ci.yml`.
+- `cargo xtask bundle`: builds the arm64 (min macOS 11.0) and x86_64 (min 10.12) slices, runs `lipo`, builds `AppIcon.icns` with `iconutil`, writes `Info.plist`, and ad-hoc signs `target/bundle/Alpana.app`. Set `ALPANA_SIGN_IDENTITY` for a Developer ID.
+- `cargo xtask check-minos`: verifies each slice's minimum macOS.
+- `cargo xtask oracle`: runs the `#[ignore = "oracle"]` tests that render with the pinned `mmdc`. Setup: `cd tools/oracle && npm ci --ignore-scripts && npx puppeteer browsers install chrome-headless-shell`. Without it the tests SKIP; `ALPANA_REQUIRE_ORACLE=1` makes that a failure.
+- Single test: `cargo test -p <crate> <name>`. Snapshots use `insta`, benchmarks `criterion`, fuzzing `cargo-fuzz` (from M1/M2).
+- Icon regeneration: `python3 resources/brand/icon/source/build_icons.py` needs pycairo, Pillow and NumPy.
+- Finder-open and Dock-icon checks need a real bundle: `open -a "$PWD/target/bundle/Alpana.app" file.mmd`.
 
 ## Ground rules
 

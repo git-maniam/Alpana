@@ -28,3 +28,6 @@ rustc-ice-*.txt
 
 # Python bytecode
 __pycache__/
+
+# Oracle
+node_modules/
