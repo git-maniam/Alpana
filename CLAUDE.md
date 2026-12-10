@@ -4,32 +4,67 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Alpana is a native macOS diagramming app (Rust) with an infinite canvas that reads and writes Mermaid. **No code exists yet.** The repo holds only the build brief, [Alpana_Specification.md](Alpana_Specification.md), and the app icons (`AppIcon.svg`, `AppIcon-small.svg`). The spec is written as instructions for an AI coding assistant; read its "How to use this document" section and §1–§4 before starting any work.
+Alpana is a native macOS diagramming app written in Rust. It has an infinite canvas, and every diagram on it is stored as Mermaid text. **No Rust code exists yet.** The repo holds:
 
-**The spec file is truncated.** It ends mid-sentence in §12.6 (State diagram). §12.7–12.33, §13–§18 (theming, preferences, NFRs, testing, **milestones**, risks) and Appendices A–F are referenced throughout but are missing. Ask the user for the missing sections rather than inventing them, especially §17 (build order and acceptance tests), §16 (CI and testing), Appendix E (layout-metadata JSON schema) and Appendix F (brand rules).
+- [Alpana_Specification.md](Alpana_Specification.md), the build brief (~3,000 lines, written for an AI coding assistant).
+- [Alpana_AppIcon/](Alpana_AppIcon/), the app icon: SVG masters, iconsets, `.icns` files and a Python generator.
 
-## Ground rules from the spec
-
-- The official Mermaid docs (v12.3, mermaid.js.org) are the source of truth for syntax. Where the spec and the docs disagree, the docs win. Flag the discrepancy and update the spec.
-- Every Mermaid file the app writes must render in `mmdc` (`@mermaid-js/mermaid-cli`). CI is meant to enforce this.
-- Don't change the UI toolkit (egui/eframe with the **glow/OpenGL** backend) or the rendering approach without recording an ADR in `docs/adr/NNNN-title.md`. ADR-0001 to ADR-0005 are required (toolkit, min-macOS policy, parser approach, layout-metadata storage, CST/minimal-edit strategy).
-- **Minimum macOS is 10.12 Sierra (Intel) / 11 (Apple Silicon), shipped as a Universal 2 binary.** Before adding a crate, check its minimum macOS. If a newer release drops 10.12, pin the last compatible version and record it in an ADR. Don't use Metal-only APIs; `wgpu` is allowed only behind a feature flag for 10.15+.
-- MUST / SHOULD / MAY in the spec mean required for release / expected unless documented / optional.
-
-## Planned architecture (spec §4–§5, §10)
-
-A Cargo workspace with crates under `crates/`, layered top to bottom: `alp-app` (bin, macOS shell) → `alp-ui` → `alp-canvas` + `alp-sync` → `alp-core` → `alp-diagrams` → `alp-mermaid-common` / `alp-layout` / `alp-render` → `alp-io` / `alp-export`. `alp-testkit` holds the corpus, the round-trip harness and the `mmdc` oracle. Top-level dirs: `corpus/` (Mermaid samples per type), `resources/`, `docs/adr/`, `xtask/` (`cargo xtask bundle` builds both archs, runs `lipo`, assembles, signs and notarizes `Alpana.app`). Pin the toolchain in `rust-toolchain.toml`.
-
-Key cross-cutting ideas:
-
-- **One module per diagram type (33 types) implementing the `DiagramKind` trait** (§5.3), registered in a `DiagramRegistry`. Each module owns its model, parser, serializer, palette, inspector schema and layout/scene adapters. Shared code must never special-case a diagram type. Build the shared infrastructure once, then add types one at a time. Each type declares an editing paradigm (FreeGraph / Structured / Hierarchy / DataChart, §5.4) that drives canvas behaviour.
-- **Code is the source of truth for semantics; the layout sidecar is the source of truth for geometry.** Positions are not Mermaid, so moves and resizes touch only the sidecar. It's stored in the `.mmd` as a trailing `%% @alpana v1 … %% @end` comment block (deflate + base64, §11.4).
-- **Canvas → code uses minimal text edits.** Parsers build a lossless CST with trivia. Each element maps to its CST spans (`SpanMap`), and a canvas edit rewrites only the affected spans, so hand-written formatting and comments stay byte-for-byte identical. After every edit, re-parse and assert that the model matches. Debug builds panic on a mismatch; release builds fall back to canonical regeneration of the body.
-- **Code → canvas**: debounce 150 ms, parse on a worker, then reconcile: match elements by Mermaid id, then by (kind, endpoints, label), then by ordinal. Matched elements keep their geometry; new ones are incrementally auto-laid out. If more than 50 % of elements are new, run a full layout. If the code doesn't parse, the canvas shows the last valid model and is read-only.
-- **Threading**: the model is mutated only on the UI thread, through `Command`s whose `apply` returns the inverse (undo). Workers get `Arc<Model>` snapshots. Every job carries a generation number, and stale results are discarded.
-- Canonical serializer output must be deterministic (4-space indent, fixed statement ordering, §10.2). Internal `ElementId`s are never written to Mermaid. Generated Mermaid ids must avoid each type's reserved words.
-- Mermaid `click` JavaScript callbacks are kept as data and never executed.
+Before starting work, read the spec's "How to use this document" section and §1–§4. Build in the milestone order of §17 (M0 Foundations → M9 Release); each milestone must pass its exit criteria before the next begins. Within a diagram type, follow the order in §17.1: corpus → parser → serializer/oracle → CST minimal edits → scene + layout → palette/inspector → UI tests. The spec is long, so grep its headings (`grep -n '^#' Alpana_Specification.md`) and read only the sections you need.
 
 ## Commands
 
-None yet. The workspace hasn't been created. Once it exists, the planned tooling is standard `cargo build` / `cargo test` (with `insta` snapshots, `proptest`, `criterion`) plus `cargo xtask bundle` for packaging.
+The Cargo workspace doesn't exist yet. These are the commands the spec prescribes (§3.4, §15.6, §16):
+
+- CI gates: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo deny`, `cargo test`.
+- Snapshot tests use `insta`; benchmarks use `criterion` (CI fails on a regression over 15 %); parser fuzzing uses `cargo-fuzz`.
+- Packaging: `cargo xtask bundle` builds a Universal 2 binary, then signs and notarizes `Alpana.app`.
+- Oracle: every serializer output must render with a pinned `mmdc` (`@mermaid-js/mermaid-cli`). This runs in CI only.
+- Icon regeneration: `python3 Alpana_AppIcon/source/build_icons.py` (needs pycairo, Pillow and NumPy) writes into `Alpana_AppIcon/`. For release `.icns` files, run `iconutil -c icns AppIcon.iconset` on a Mac. Per Appendix F.6, the icon folder is meant to move to `resources/brand/icon/` once the workspace exists.
+
+## Ground rules
+
+- The official Mermaid docs (v12.3, URLs in Appendix D) are the source of truth for syntax. Where the spec and the docs disagree, the docs win; flag the discrepancy and update the spec.
+- Don't change the UI toolkit (egui/eframe on the **glow/OpenGL** backend) or the rendering approach without an ADR in `docs/adr/NNNN-title.md`. ADRs 0001–0006 are required in M0.
+- **Minimum macOS: 10.12 Sierra (Intel), 11 (Apple Silicon); ship a Universal 2 binary.** Before adding a crate, check its minimum macOS. If a newer release drops 10.12, pin the last compatible version and record it in an ADR. No Metal-only APIs; `wgpu` only behind a feature flag for 10.15+.
+- `unsafe` is allowed only in `alp-app`'s `objc2` integration module, and every block needs a `// SAFETY:` comment.
+- Each diagram module has a `README.md` that links its official docs page and lists supported and unsupported features.
+- Treat all opened and pasted Mermaid as untrusted:
+  - Never execute `click` callbacks.
+  - Open links only on ⌘-click, after a confirmation, and only for http/https/mailto.
+  - Parsers cap recursion depth at 1,000 and input size at 10 MB.
+  - No network access by default and no telemetry.
+- Use brand colours only through semantic tokens. `resources/brand/tokens.json` is the source of truth and generates `alp-ui/src/theme/brand.rs`; no hard-coded hex values anywhere else.
+- Exported files never contain brand decoration (Appendix F.11).
+- UI strings live in Fluent (`fluent-rs`) files. Mermaid keywords and the name "Alpana" are never translated.
+- Cultural and brand rules (Appendix F.1, F.5, F.9):
+  - Call the icon a **kolam** (Hrudaya Kamalam), never "an Alpana".
+  - Don't describe Alpana as a type of rangoli.
+  - Motifs are nature and geometric only: no religious or political symbols.
+
+## Planned architecture (spec §4–§5, §10–§11)
+
+The crates live under `crates/`, layered top to bottom:
+
+1. `alp-app` (bin, macOS shell)
+2. `alp-ui`
+3. `alp-canvas` and `alp-sync`
+4. `alp-core`
+5. `alp-diagrams`
+6. `alp-mermaid-common`, `alp-layout` and `alp-render`
+7. `alp-io` and `alp-export`
+
+`alp-testkit` holds the corpus, the round-trip harness and the `mmdc` oracle. Other top-level dirs: `corpus/<diagram-type>/` (every example from that type's official docs page plus edge cases, each with an `expected.json`), `resources/`, `docs/adr/` and `xtask/`.
+
+The ideas that span several crates:
+
+- **33 diagram types, one module each, all implementing `DiagramKind`** (§5.3) and registered in a `DiagramRegistry`. Shared code must never special-case a type. Each type declares an editing paradigm that drives canvas behaviour (§5.4): FreeGraph, Structured, Hierarchy or DataChart.
+- **Code is the source of truth for semantics; the layout sidecar is the source of truth for geometry.** Moving or resizing an element changes only the sidecar. Exceptions where position is semantic: Grid Layout cells, Block column spans and DataChart values.
+- **Where the sidecar is saved:** as the last lines of the `.mmd` file, in a comment block `%% @alpana v1 … %% @end` (deflate + base64). The format is in Appendix E. A `hash` field detects edits made outside the app.
+- **Canvas → code: minimal text edits.** Parsers build a lossless CST that keeps whitespace and comments. Each element maps to its CST spans (`SpanMap`), and an edit rewrites only those spans, so the rest of the file stays byte-identical. After each edit, re-parse and assert the model matches; on mismatch, debug builds panic and release builds fall back to canonical regeneration.
+- **Code → canvas: debounce, parse, reconcile.** Wait 150 ms after the last keystroke, then parse on a worker. Match old and new elements by Mermaid id, then by (kind, endpoints, label), then by ordinal. Matched elements keep their geometry. New elements get incremental auto-layout, or a full layout if more than 50 % are new. Invalid code leaves the canvas read-only, showing the last valid model.
+- **Threading and undo:** only the UI thread changes the model, through serializable `Command`s whose `apply` returns the inverse (that's how undo works). Workers get `Arc` snapshots. Every job carries a generation number, and stale results are discarded.
+- **Canonical serializer** (§10.2): deterministic output, 4-space indent, a fixed statement order. Internal `ElementId`s are never written to Mermaid. Generated ids avoid each type's reserved words.
+- **Release-gate invariants** (§16.3):
+  - An unchanged document re-saves byte-identical.
+  - One canvas edit changes only the affected lines.
+  - Every serializer output passes `mmdc`.
