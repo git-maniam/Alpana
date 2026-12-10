@@ -7,12 +7,24 @@ mod command;
 pub mod demo;
 mod doc;
 pub mod kind;
+pub mod layout;
+pub mod model;
+pub mod schema;
 mod undo;
 
 pub use command::{CmdError, Command};
 pub use doc::{Doc, ElementId, Shape, ShapeKind};
 pub use kind::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, MermaidVersion, ParseOutcome,
-    Since, SyntaxStatus,
+    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, MermaidVersion, ParseInput,
+    ParseOutcome, ParseOutput, Since, SyntaxStatus, Template,
+};
+pub use layout::{Geometry, LayoutOptions, LayoutSidecar, SceneContext, TextMeasurerRef};
+pub use model::{
+    DiagramModel, EdgeEnd, ElementKind, ElementRef, ModelCommand, ModelError, PropKey, PropValue,
+    SerializeStyle, SpanMap,
+};
+pub use schema::{
+    Field, FieldType, InspectorSchema, InspectorSection, Palette, PaletteAction, PaletteItem,
+    PaletteSection,
 };
 pub use undo::UndoStack;

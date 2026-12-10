@@ -2,6 +2,7 @@
 //! No UI toolkit types appear here.
 
 pub mod svg;
+pub mod text;
 
 use kurbo::{BezPath, Point, Rect};
 

@@ -4,18 +4,21 @@
 //! This is pure and runs on the worker thread. Diagram-specific parsing joins in per kind
 //! through `DiagramKind::parse` as each type is implemented.
 
-use alp_core::kind::{DiagramTypeId, ParseOutcome};
+use alp_core::kind::{DiagramTypeId, ParseInput, ParseOutcome};
+use alp_core::DiagramModel;
 use alp_diagrams::{registry, Detection};
 use alp_mermaid_common::config::{ConfigSources, EffectiveConfig};
+use alp_mermaid_common::cst::Cst;
 use alp_mermaid_common::lex::{highlight_all, LexConfig, LineComment};
 use alp_mermaid_common::preamble::parse_preamble;
 use alp_mermaid_common::{Diagnostic, HighlightSpan, Severity};
+use std::sync::Arc;
 
 /// Mermaid's default `maxTextSize` (spec §9.1).
 pub const MAX_TEXT_SIZE: usize = 50_000;
 
 /// What the pipeline learned about one version of the text.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub struct Analysis {
     /// Everything found, sorted by position.
     pub diagnostics: Vec<Diagnostic>,
@@ -25,6 +28,22 @@ pub struct Analysis {
     pub kind_name: Option<&'static str>,
     /// Highlight spans, absolute byte offsets into the analysed text.
     pub highlight: Vec<HighlightSpan>,
+    /// The semantic model, when the type has a parser and the source parsed.
+    pub model: Option<Arc<dyn DiagramModel>>,
+    /// The lossless syntax tree of the analysed text (preamble included).
+    pub cst: Option<Arc<Cst>>,
+    /// Statements understood but not modelled.
+    pub passthrough: Vec<alp_mermaid_common::Span>,
+}
+
+impl std::fmt::Debug for Analysis {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Analysis")
+            .field("kind", &self.kind)
+            .field("diagnostics", &self.diagnostics.len())
+            .field("has_model", &self.model.is_some())
+            .finish()
+    }
 }
 
 impl Analysis {
@@ -90,6 +109,9 @@ pub fn analyze(body: &str) -> Analysis {
     let mut kind = None;
     let mut kind_name = None;
     let mut cfg_kind: Option<&'static dyn alp_core::kind::DiagramKind> = None;
+    let mut model = None;
+    let mut cst = None;
+    let mut passthrough = Vec::new();
 
     match first_statement(body, pre.body_start) {
         None => diagnostics.push(Diagnostic::new(
@@ -105,6 +127,7 @@ pub fn analyze(body: &str) -> Analysis {
                 .unwrap_or(first.text.len());
             let header_span = first.start..first.start + word_end;
             let mut detection = reg.detect(first.text, None);
+            let mut effective: Option<EffectiveConfig> = None;
             if let Detection::Known { id, .. } = &detection {
                 if let Some(k) = reg.get(*id) {
                     let fm = pre
@@ -120,6 +143,7 @@ pub fn analyze(body: &str) -> Analysis {
                         &k.defaults(),
                     );
                     detection = reg.detect(first.text, Some(eff.layout()));
+                    effective = Some(eff);
                 }
             }
             match detection {
@@ -128,16 +152,40 @@ pub fn analyze(body: &str) -> Analysis {
                     cfg_kind = reg.get(id);
                     if let Some(k) = cfg_kind {
                         kind_name = Some(k.display_name());
-                        if let ParseOutcome::NotYetImplemented = k.parse(body) {
-                            diagnostics.push(Diagnostic::new(
-                                Severity::Info,
-                                header_span,
-                                "kind-not-implemented",
-                                format!(
-                                    "Recognised as a {} diagram. Canvas editing for this type is not implemented yet; the code is kept as written.",
-                                    k.display_name()
-                                ),
-                            ));
+                        let eff = effective.take().unwrap_or_else(|| {
+                            EffectiveConfig::resolve(
+                                ConfigSources {
+                                    frontmatter: &serde_json::Value::Null,
+                                    directives: &pre.directive_config,
+                                    site: &serde_json::Value::Null,
+                                },
+                                &k.defaults(),
+                            )
+                        });
+                        let input = ParseInput {
+                            src: body,
+                            body_start: first.start,
+                            preamble: &pre,
+                            config: &eff,
+                        };
+                        match k.parse(&input) {
+                            ParseOutcome::NotYetImplemented => {
+                                diagnostics.push(Diagnostic::new(
+                                    Severity::Info,
+                                    header_span,
+                                    "kind-not-implemented",
+                                    format!(
+                                        "Recognised as a {} diagram. Canvas editing for this type is not implemented yet; the code is kept as written.",
+                                        k.display_name()
+                                    ),
+                                ));
+                            }
+                            ParseOutcome::Parsed(out) => {
+                                diagnostics.extend(out.diagnostics);
+                                model = out.model.map(Arc::from);
+                                cst = out.cst.map(Arc::new);
+                                passthrough = out.passthrough;
+                            }
                         }
                     }
                 }
@@ -184,6 +232,9 @@ pub fn analyze(body: &str) -> Analysis {
         kind,
         kind_name,
         highlight,
+        model,
+        cst,
+        passthrough,
     }
 }
 

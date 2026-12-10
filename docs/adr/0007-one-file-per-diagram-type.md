@@ -55,5 +55,9 @@ loading of any kind.
 ## Limits
 
 - A file can become large (Flowchart most likely). If one passes about 3,000 lines, ask first
-  before splitting it. A split keeps the same public path, for example `flowchart.rs` plus a
-  private `flowchart/` folder; it does not change the registry contract.
+  before splitting it. A split keeps the same public path: the type's `<kind>.rs` stays the entry
+  point (header docs, `KIND`, the trait impl) and the bulk moves into private submodules in a
+  `<kind>/` folder next to it. It does not change the registry contract.
+- **Flowchart (decided at M3, after asking):** `flowchart.rs` plus a private `flowchart/` folder
+  with `model`, `parser`, `serialize`, `edits`, `scene`, `palette` and `shapes`. Other types stay
+  single-file until they cross the threshold.

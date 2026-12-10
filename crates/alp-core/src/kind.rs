@@ -4,12 +4,20 @@
 //! and exports a `KIND` constant. Shared code never names a concrete kind and never matches on a
 //! [`DiagramTypeId`]; everything that differs between types is read from trait methods.
 //!
-//! Only the metadata half of the §5.3 trait exists today. The rest arrives with the milestone
-//! that needs it (see the `M3+` markers on the trait).
+//! The metadata half of the trait is required; everything else has a default so a type only
+//! implements what it supports. Flowchart (M3) is the first to implement the whole trait.
 
 use std::fmt;
 
-use alp_mermaid_common::{Diagnostic, KindDefaults};
+use crate::layout::{Geometry, LayoutOptions, SceneContext, TextMeasurerRef};
+use crate::model::{DiagramModel, ModelCommand};
+use crate::schema::{InspectorSchema, Palette};
+use alp_mermaid_common::config::EffectiveConfig;
+use alp_mermaid_common::cst::Cst;
+use alp_mermaid_common::diag::Span;
+use alp_mermaid_common::preamble::Preamble;
+use alp_mermaid_common::{Diagnostic, KindDefaults, TextEdit};
+use alp_render::Scene;
 
 /// Identifier of a diagram type: the file stem of its module in `alp-diagrams` (`"flowchart"`,
 /// `"grid_layout"`, ...).
@@ -145,16 +153,12 @@ impl fmt::Display for Since {
 }
 
 /// Result of [`DiagramKind::parse`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+
 pub enum ParseOutcome {
     /// The kind has no parser yet (everything before its milestone).
     NotYetImplemented,
-    /// The source was parsed; `diagnostics` holds errors and warnings with spans.
-    Parsed {
-        /// Errors and warnings found while parsing.
-        diagnostics: Vec<Diagnostic>,
-        // M3+: model: Option<Box<dyn DiagramModel>>, passthrough: Vec<Span>
-    },
+    /// The source was parsed.
+    Parsed(ParseOutput),
 }
 
 /// One implementation per diagram type (spec §5.3, ADR-0004, ADR-0007).
@@ -220,22 +224,102 @@ pub trait DiagramKind: Send + Sync + 'static {
             .is_some_and(|token| self.header_keywords().contains(&token))
     }
 
-    /// Parses `src`. Default: [`ParseOutcome::NotYetImplemented`].
-    fn parse(&self, src: &str) -> ParseOutcome {
-        let _ = src;
+    /// Parses the document body. Default: [`ParseOutcome::NotYetImplemented`].
+    fn parse(&self, input: &ParseInput<'_>) -> ParseOutcome {
+        let _ = input;
         ParseOutcome::NotYetImplemented
     }
 
-    // M3+: templates() -> &'static [Template]
-    // M3+: new_model(&self, t: &Template) -> Box<dyn DiagramModel>
-    // M3+: parse() returns ParseOutput { model, diagnostics, passthrough } with SourceText and
-    //      EffectiveConfig inputs (ParseOutcome is the M2 placeholder)
-    // M3+: palette() -> Palette
-    // M3+: inspector_schema() -> InspectorSchema
-    // M3+: config_schema() -> ConfigSchema
-    // M3+: auto_layout(&self, m: &dyn DiagramModel, opts: &LayoutOptions) -> Geometry
-    // M3+: build_scene(&self, m: &dyn DiagramModel, g: &Geometry, theme: &Theme) -> Scene
-    // M3+: plan_edits(before, cst, cmd) -> Vec<TextEdit>  (ADR-0004)
+    /// Starter diagrams for the New Diagram gallery. Default: none.
+    fn templates(&self) -> &'static [Template] {
+        &[]
+    }
+
+    /// Minimal text edits that realise `cmd` on the source `cst` was built from (spec §10.3).
+    /// `None` means "no minimal edit known": the engine falls back to canonical regeneration of
+    /// the body. Edits are byte ranges into `cst.text` and must not overlap.
+    fn plan_edits(
+        &self,
+        before: &dyn DiagramModel,
+        cst: &Cst,
+        cmd: &ModelCommand,
+    ) -> Option<Vec<TextEdit>> {
+        let _ = (before, cst, cmd);
+        None
+    }
+
+    /// The palette. Default: empty.
+    fn palette(&self) -> Palette {
+        Palette::default()
+    }
+
+    /// The inspector schema. Default: empty.
+    fn inspector_schema(&self) -> InspectorSchema {
+        InspectorSchema::default()
+    }
+
+    /// Automatic layout of all elements, or only `opts.place` when it is non-empty.
+    /// Default: no geometry.
+    fn auto_layout(&self, model: &dyn DiagramModel, opts: &LayoutOptions<'_>) -> Geometry {
+        let _ = (model, opts);
+        Geometry::default()
+    }
+
+    /// Recompute edge routes and label positions after rectangles changed (a node was dragged).
+    /// Default: nothing.
+    fn reroute(
+        &self,
+        model: &dyn DiagramModel,
+        geometry: &mut Geometry,
+        measurer: TextMeasurerRef<'_>,
+    ) {
+        let _ = (model, geometry, measurer);
+    }
+
+    /// Turn model and geometry into drawable primitives. Default: empty scene.
+    fn build_scene(
+        &self,
+        model: &dyn DiagramModel,
+        geometry: &Geometry,
+        cx: &SceneContext<'_>,
+    ) -> Scene {
+        let _ = (model, geometry, cx);
+        Scene::new()
+    }
+}
+
+/// A starter diagram.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Template {
+    /// Name in the gallery.
+    pub name: &'static str,
+    /// Mermaid body text.
+    pub source: &'static str,
+}
+
+/// Everything a parser needs.
+pub struct ParseInput<'a> {
+    /// The text after the layout block was removed: preamble and body together.
+    pub src: &'a str,
+    /// Byte offset where the body (the first statement after the preamble) starts. Spans in the
+    /// output are absolute offsets into `src`.
+    pub body_start: usize,
+    /// The parsed preamble.
+    pub preamble: &'a Preamble,
+    /// Effective configuration (theme, look, layout, type-scoped keys).
+    pub config: &'a EffectiveConfig,
+}
+
+/// The result of a successful or partial parse.
+pub struct ParseOutput {
+    /// The model; `None` when the source has errors that prevent building one.
+    pub model: Option<Box<dyn DiagramModel>>,
+    /// The lossless syntax tree of `src` (the whole text, preamble included).
+    pub cst: Option<Cst>,
+    /// Errors and warnings with spans.
+    pub diagnostics: Vec<Diagnostic>,
+    /// Statements understood syntactically but not modelled (kept verbatim).
+    pub passthrough: Vec<Span>,
 }
 
 #[cfg(test)]
