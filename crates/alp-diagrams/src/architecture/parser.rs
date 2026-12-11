@@ -11,7 +11,7 @@
 
 use super::model::{nk, Align, Architecture, Edge, End, Group, Icon, Junction, Meta, Named, Service};
 use super::syntax::{
-    icon_len, id_len, is_word, quoted_len, title_len, title_value, AlignDir, Port, BUILTIN_ICONS, HEADER,
+    icon_len, id_len, id_lex_problem, is_word, quoted_len, title_len, title_value, AlignDir, Port, BUILTIN_ICONS, HEADER,
     MAX_VALUE, RESERVED,
 };
 use alp_core::{ElementId, ParseInput, ParseOutcome, ParseOutput};
@@ -194,6 +194,9 @@ fn decl_id<'a>(c: &mut Cur<'a>) -> Res<(&'a str, Span)> {
     long(&span)?;
     if RESERVED.contains(&id) {
         return Err(err(span, "reserved-id", format!("`{id}` is a keyword and cannot be an id.")));
+    }
+    if let Some(why) = id_lex_problem(id) {
+        return Err(err(span, "id-split", format!("`{id}` cannot be an id: {why}")));
     }
     Ok((id, span))
 }

@@ -17,7 +17,10 @@
 //! built-ins is a warning (Mermaid draws a placeholder).
 //! Canvas: layered placement with groups as clusters and edges routed from their ports (M-HLD
 //! step 3; step 5 seeds placement from ports and `align`). Editing commands arrive in step 4.
-//! Unsupported: a statement on the header line; `title` used as an id.
+//! Unsupported: a statement on the same line as the header (Mermaid accepts it).
+//! Oracle findings (`mmdc` 12.2): ids starting with a capital L, R, T or B, or with `title`, are
+//! split by Mermaid's lexer and rejected (`id-split`); ids starting with a digit are fine; a text
+//! icon is `service x "λ"`, not `("λ")`; an edge to a group crashes the renderer (`edge-to-group`).
 //! Known gaps: Mermaid's built-in icons (`cloud`, `database`, `disk`, `internet`, `server`) draw
 //! the placeholder on the canvas until they are bundled (step 5).
 //! Limits: input of at most 10 MB, 4,096 bytes per id, icon or title.

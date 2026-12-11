@@ -932,7 +932,7 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 
 **Gotchas found so far:**
 - Text icons are `service x "λ"[T]` (a bare STRING in the 12.3 grammar), not `("λ")`.
-- Unverified lexer cases to settle with `mmdc`: ids starting with a capital L/R/T/B or a digit, and `title…` ids.
+- Settled with `mmdc` 12.2 (Node 26 installed via Homebrew; oracle set up in `tools/oracle`): ids starting with a capital L/R/T/B or with `title` are rejected (now the `id-split` error, unit-tested; mmdc draws an error diagram with exit 0, which the oracle does not yet detect: add the SVG check in step 9, §11.3), digit-first ids are fine, text icons are `service x "λ"`, an edge to a group crashes the renderer. `mmdc` exits 0 on a syntax error (it draws an error diagram): check the SVG for "Syntax error". Oracle green for every architecture file.
 - Built-in icons (`cloud`, `database`, `disk`, `internet`, `server`) show the `?` placeholder until bundled (step 5).
 - `cargo-deny` isn't installed locally (CI runs it).
 - Packs are gzip, not zstd.

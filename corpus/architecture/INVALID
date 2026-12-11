@@ -1,0 +1,4 @@
+# Files mmdc 12.3.0 fails on (non-zero exit): `file<TAB>code` of the error our parser must report.
+# mmdc draws an error diagram with exit 0 for ids starting with a capital L/R/T/B or `title`;
+# those are covered by unit tests (`id-split`) until the oracle checks SVGs (spec §11.3, step 9).
+x-edge-to-group.mmd	edge-to-group

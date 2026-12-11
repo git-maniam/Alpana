@@ -189,10 +189,23 @@ pub fn title_token(text: &str) -> String {
     }
 }
 
+/// Why Mermaid 12.3's lexer splits an id that the `ID` terminal alone would accept, if it does
+/// (checked with `mmdc`): the port terminal `L|R|T|B` comes before `ID`, so `Lambda` lexes as
+/// `L` + `ambda`, and the `TITLE` terminal matches the start of `titled`.
+pub fn id_lex_problem(id: &str) -> Option<&'static str> {
+    if id.len() > 1 && matches!(id.as_bytes()[0], b'L' | b'R' | b'T' | b'B') {
+        return Some("Mermaid reads a leading capital L, R, T or B as a side; start the id with another letter or a lower-case one.");
+    }
+    if id.starts_with("title") {
+        return Some("Mermaid reads an id starting with `title` as a diagram title.");
+    }
+    None
+}
+
 /// True when `id` can be written as an element id (used by the edit planner, step 4).
 #[allow(dead_code)]
 pub fn is_valid_id(id: &str) -> bool {
-    !id.is_empty() && id_len(id) == id.len() && !RESERVED.contains(&id)
+    !id.is_empty() && id_len(id) == id.len() && !RESERVED.contains(&id) && id_lex_problem(id).is_none()
 }
 
 #[cfg(test)]

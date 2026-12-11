@@ -124,6 +124,12 @@ fn mermaid_database_errors() {
     has("architecture-beta\n    group g\n    service a\n    align row a g\n", "bad-align");
     has("architecture-beta\n    service a\n    service b\n    align row a a b\n", "bad-align");
     has("architecture-beta\n    service in\n", "reserved-id");
+    // Settled with mmdc 12.2 (probes): these ids are split by Mermaid's lexer.
+    has("architecture-beta\n    service Lambda(server)[L]\n", "id-split");
+    has("architecture-beta\n    group Region[R]\n", "id-split");
+    has("architecture-beta\n    service titled\n", "id-split");
+    // ... and these are fine.
+    assert!(codes("architecture-beta\n    service 1db\n    service trueValue\n    service lambda\n    service api-gw\n").is_empty());
     has("architecture-beta\n    service a\n    service b\n    a:X -- L:b\n", "syntax");
     has("architecture-beta\n    service a\n    service b\n    a:R - L:b\n", "syntax");
     has("architecture-beta\n    service a(cloud)[A] extra\n", "syntax");
