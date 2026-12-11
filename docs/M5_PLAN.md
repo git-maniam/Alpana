@@ -1,5 +1,7 @@
 # M5 plan: the Structured family
 
+**Status: done.** See [Outcome](#8-outcome).
+
 Scope (spec §17): Sequence, ZenUML, GitGraph, Gantt, Timeline, User Journey, Kanban, Event Modeling and Packet, on slot-based canvas tools (§5.4). Exit: acceptance 1–4 of §16.3 for these nine types. Worker brief: [M4_PLAN.md](M4_PLAN.md) §8. Kind steps: M4_PLAN §6 steps 1–9.
 
 ## 0. Decisions
@@ -124,3 +126,17 @@ Every kind follows M4_PLAN §6 steps 1–9, wraps every planner in `checked_plan
 | Packet/Event Modeling renumbering touches many lines | Acceptable under acceptance 4; diff tests assert the exact set. |
 | Missing theme variables | U-C2 fills all five themes first; workers report gaps. |
 | Merge conflicts in shared files | Ownership table; wave 0 first; no registry edits. |
+
+## 8. Outcome
+
+**Shipped:** the nine Structured kinds (Sequence, ZenUML, GitGraph, Gantt, Timeline, User Journey, Kanban, Event Modeling, Packet), each a `<kind>.rs` entry point plus a private `<kind>/` folder, all with derived geometry; the contracts of [ADR-0012](adr/0012-structured-canvas-contracts.md); the shared helpers of §3; the "Threshold and floor" UI ([UI_DIRECTION.md](UI_DIRECTION.md)). Spec §5.3–§5.7, §12 and Appendix G carry the oracle findings (§1 items 1–11 are resolved there; item 12 was fixed by U-C1).
+
+**Deviations from this plan:**
+- Packet is a folder, not a single file, and an East resize shifts the later fields (`+n` lines keep their text, absolute ranges are rewritten) instead of refusing overlaps.
+- ZenUML's oracle is weak: `mmdc` never fails on ZenUML syntax errors, so `INVALID` is empty and a self-check (canonical output re-parses with zero diagnostics) stands in.
+- Gantt has no "Convert to fixed start date?" dialog: dragging a task whose start is `after X` is refused with a reason.
+- GitGraph's ⌥-drag cherry-pick is a `connector` property (`merge` or `cherry-pick`) chosen from the palette connectors; drag-to-empty creating a branch is deferred.
+- Where Mermaid accepts input the spec called an error (Journey scores, Gantt duplicate ids, Event Modeling unknown references), the kind warns instead.
+- Edits that fall back to canonical regeneration are listed in each kind's `//!` header.
+
+**Known gaps:** the deferrals and canvas gaps in spec G.1, and the oracle harness not flagging error SVGs (G.2).

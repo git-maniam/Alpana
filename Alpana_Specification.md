@@ -12,7 +12,7 @@
 | Primary file format | Mermaid text (`.mmd`, `.mermaid`), plus Markdown fenced blocks (`.md`) |
 | Mermaid reference version | Mermaid **v12.3** documentation at https://mermaid.js.org (retrieved 2026-12-10). A v13 beta exists; see §17.4 |
 | App icon | Hrudaya Kamalam kolam, in `resources/brand/icon/` (Appendix F.6) |
-| Document status | Draft v1.2 — the build brief, kept in sync with the implementation through M4; deviations from v1.1 are listed in Appendix G |
+| Document status | Draft v1.2 — the build brief, kept in sync with the implementation through M5; deviations from v1.1 are listed in Appendix G |
 
 ---
 
@@ -367,6 +367,13 @@ pub trait DiagramKind: Send + Sync + 'static {
     // since() -> Since, docs_url(), grid_capable(), and parse(src) -> ParseOutcome.
     /// Minimal text edits for a command (§10.3); `None` falls back to canonical regeneration.
     fn plan_edits(&self, before: &dyn DiagramModel, cst: &Cst, cmd: &ModelCommand) -> Option<Vec<TextEdit>>;
+    // Structured kinds (derived geometry, ADR-0012); every default keeps FreeGraph behaviour.
+    /// Rewrites a command made at canvas point `at` (palette drop, connector release) so it lands in the slot there.
+    fn slot_command(&self, m: &dyn DiagramModel, g: &Geometry, cmd: &ModelCommand, at: Point, tm: TextMeasurerRef<'_>) -> Option<ModelCommand>; // default None
+    /// The line where `moving` (or a palette item, `None`) would land at `at`.
+    fn slot_indicator(&self, m: &dyn DiagramModel, g: &Geometry, moving: Option<ElementId>, at: Point) -> Option<(Point, Point)>; // default None
+    /// Which axes an element drags on and which sides resize.
+    fn element_behaviour(&self, m: &dyn DiagramModel, id: ElementId) -> ElementBehaviour; // default: nodes Free + all sides, edges Locked
 }
 
 pub trait DiagramModel: Send + Sync {
@@ -386,6 +393,8 @@ pub struct ParseOutput {
 }
 ```
 
+`ChangeReport` (the result of a command) carries `refused: Option<String>`: the reason when a command made by `placement_command` or `slot_command` is rejected with `ModelError::Invalid`. The status bar shows it and the shapes snap back.
+
 A **registry** (`DiagramRegistry`) holds all 33 kinds. Detection (§9.6) asks each kind in turn. Each kind is one file registered with one line (`register_kinds!`, ADR-0007), so a new diagram type changes no shared code.
 
 ## 5.4 Editing paradigms
@@ -401,10 +410,13 @@ Not every Mermaid diagram is a free graph. Each type declares one paradigm, whic
 
 Every paradigm still uses the same infinite canvas (pan, zoom, select, copy/paste, undo) and the same two-way code sync.
 
+Structured kinds compute every position from the model (`derived_geometry()`), so a drag reaches the model only through `placement_command` and a palette drop or connector release through `slot_command` (ADR-0012). `element_behaviour` returns an `ElementBehaviour { drag: DragAxis, resize: ResizeEdges }`: `DragAxis` is `Free`, `Horizontal`, `Vertical` or `Locked`; `ResizeEdges` is a flag set of N, E, S and W. The canvas constrains the move delta to the allowed axes and offers only the allowed resize handles. An edge that is not `Locked` (a message row, a Gantt bar) can be dragged by its body and takes its rectangle from `Geometry::rects`.
+
 ## 5.5 Commands and undo
 
 - All changes go through `Command` values (`AddElement`, `RemoveElements`, `MoveElements`, `ResizeElement`, `SetProperty`, `Connect`, `Reconnect`, `Reparent`, `Reorder`, `SetDiagramConfig`, `ReplaceSource`, `Batch(Vec<Command>)` and so on).
 - `apply` returns the inverse command; the `UndoStack` stores them. Undo/redo works across canvas and code edits: a code edit is recorded as one `ReplaceSource` per debounced burst (coalesced like a text editor's typing undo).
+- `CanvasAction::Connect { from, to, at }` carries the release point `at` in world coordinates, so a Structured kind can read the row or time from it. `Reorder { id, before }` also accepts a `before` that names a sibling of the same kind in another container (a Kanban card to another column, a Timeline period to another section); `Reparent` moves to the end of the container.
 - Drag operations coalesce into one undo step (mouse-down to mouse-up).
 - Undo history is per document, capped at 500 steps (configurable).
 - Model changes are one serde `ModelCommand` enum shared by all types, with generic property keys taken from each type's inspector schema; moves and resizes are a separate `LayoutCommand` that only touches the sidecar. Because code is the source of truth, an undo entry stores the **inverse text edits plus the inverse sidecar change** rather than an inverse model command (ADR-0004).
@@ -426,7 +438,7 @@ pub struct LayoutSidecar {
 pub enum LayoutKey { Id(String) /* mermaid id */, Ordinal { kind: &'static str, index: u32 } }
 ```
 
-Elements without a Mermaid id use `Ordinal` keys: sequence messages and gantt tasks the n-th of their kind, and flowchart edges `from→to#k` (`k` = index among parallel edges between the same endpoints), which survives inserting other edges. The sidecar is written into the `.mmd` file as a trailing comment (§11.4) or kept in memory only, depending on Preferences.
+Elements without a Mermaid id use `Ordinal` keys: flowchart edges `from→to#k` (`k` = index among parallel edges between the same endpoints), which survives inserting other edges. Kinds with derived geometry (all nine Structured kinds) store only the camera, so they need no ordinal keys. The sidecar is written into the `.mmd` file as a trailing comment (§11.4) or kept in memory only, depending on Preferences.
 
 ---
 
@@ -636,10 +648,7 @@ A modal sheet (⌘N) or start window, 880 × 620 pt. The header carries a thin c
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ ● ● ●   order-flow.mmd — Flowchart                                  ⌄ Edited │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ [Canvas ⌘1] [Mermaid Code ⌘2] [Preview ⌘3]   ▢ Split   │ ↶ ↷ │ ✥ ▭ ⟶ T │ ⚙  │
-│                                                         │ Auto-arrange ▾ │ 100%▾│
+│ ● ● ●  order-flow.mmd  Canvas  Code  Select Hand  Fit 100%  Auto-arrange Export │
 ├────────────┬─────────────────────────────────────────────────┬───────────────┤
 │ PALETTE    │                                                 │ INSPECTOR     │
 │ 🔍 shapes… │                                                 │ ┌───────────┐ │
@@ -657,21 +666,22 @@ A modal sheet (⌘N) or start window, 880 × 620 pt. The header carries a thin c
 │  ⇢ Dotted  │                                                 │ Click URL …   │
 │  ⟹ Thick   │                                                 │               │
 ├────────────┴─────────────────────────────────────────────────┴───────────────┤
-│ Flowchart · TD · 12 nodes · 14 edges · ✓ Valid Mermaid 12.x   ⓘ 0  ⚠ 0  ✖ 0 │
+│ Flowchart    TD    12 nodes    14 edges            ✓ Valid Mermaid   ▦  ▭  ◐   │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
+
+The visual direction (threshold band, bindu, pulli floor, type roles, tokens) is specified in [docs/UI_DIRECTION.md](docs/UI_DIRECTION.md), which wins over the sketch above and the table below where they differ.
 
 Regions:
 
 | Region | Default size | Behaviour |
 |---|---|---|
-| Title bar | native | Document name, diagram type, edited state. Proxy icon for the file (⌘-click shows the path) |
-| Toolbar | 44 pt | Tabs, Split toggle, Undo/Redo, tools (Select V, Hand H, Shape S, Connector C, Text T), Auto-arrange menu, zoom menu, Diagram settings (⚙ opens the Diagram inspector) |
-| Palette (left) | 220 pt, resizable 160–360, collapsible (⌥⌘1) | Diagram-specific (§7.4). Search field at the top. Sections collapsible. Items are draggable |
+| Threshold band (title bar and toolbar merged) | 40 pt, earth fill | Document name with an edited dot, Canvas and Code tabs, tools (Select V, Hand H), Fit, Actual Size, zoom readout, Auto-arrange, Export, Palette and Inspector toggles. A 4 pt vermilion bindu marks the current tab and tool. Traffic lights sit in the band; dragging an empty part moves the window |
+| Palette (left) | 232 pt, resizable 180–380, collapsible (⌥⌘1) | Diagram-specific (§7.4). Search field at the top. Sections collapsible. Items are draggable |
 | Canvas / Code / Preview (centre) | flexible | The tab content. In **Split** mode the canvas is on the left and the code editor on the right (or top/bottom, user choice); both are live |
 | Inspector (right) | 280 pt, resizable 240–420, collapsible (⌥⌘0) | Two sub-tabs: **Element** (selection) and **Diagram** (diagram-level config). Schema-driven (§7.5) |
 | Minimap | 180 × 120 pt, bottom-right of canvas, toggle ⇧⌘M | Shows the whole diagram's bounds and the viewport rectangle; drag to pan |
-| Status bar | 22 pt | Type, direction, counts, validity, target Mermaid version, diagnostics counters (clicking opens the Problems panel) |
+| Status bar | 24 pt | Left: kind, direction, element count, then status or the last error. Right: a validity chip ("Valid Mermaid", or the error and warning counts; clicking opens the Problems panel), then Snap to grid, Minimap and Appearance (Auto, Light, Dark) controls |
 
 ## 7.4 Palette
 
@@ -748,6 +758,8 @@ Switching tabs MUST be instant (< 16 ms) — the code is always up to date in me
 - **Large diagram:** above 2,000 elements, auto-layout runs with progress in the status bar and can be cancelled.
 
 ## 7.9 Visual design of the app chrome
+
+The visual direction ("Threshold and floor") lives in [docs/UI_DIRECTION.md](docs/UI_DIRECTION.md): the earthen threshold band, the vermilion bindu, round pulli dots on the canvas floor, lime-washed stone docks, and the type roles (title, heading, body, label, code). Its tokens are in `resources/brand/tokens.json`. The bullets below that it contradicts are superseded.
 
 - Follow macOS Human Interface Guidelines: system font (San Francisco on 10.11+), 13 pt body, 11 pt secondary, standard control sizes, translucent sidebars where supported.
 - Light and dark appearances. The brand accent is **Sindoor Vermilion** `#C8372D` (Appendix F.3); the Preferences option "Use system accent colour" (default off) switches to the system accent on 10.14+.
@@ -1242,13 +1254,14 @@ swimlane-beta LR
 
 - **Participants:** `participant A`, `actor A`, `participant A as Alice`, typed participants `participant A@{ "type": "boundary" | "control" | "entity" | "database" | "collections" | "queue" }`, inline alias `@{ "type": "…", "alias": "…" }`, combined with `as`. Creation/destruction: `create participant B`, `create actor B`, `destroy B` (before the message that creates/destroys).
 - **Boxes:** `box [color] [Label] … end` grouping participants (`box Aqua Group`, `box rgb(…) …`, `box transparent …`).
-- **Messages:** `A->>B: text`. Arrow table in Appendix B.2: `->`, `-->`, `->>`, `-->>`, `<<->>`, `<<-->>`, `-x`, `--x`, `-)`, `--)`, half-arrows (v11.12.3+), central connections `A->>()B`, `A()->>B`, `A()->>()B` (v11.12.3+). Activation shorthand `+`/`-` after the arrow.
+- **Messages:** `A->>B: text`. Arrow table in Appendix B.2: `->`, `-->`, `->>`, `-->>`, `<<->>`, `<<-->>`, `-x`, `--x`, `-)`, `--)`, half-arrows `-|\`, `-|/`, `/|-`, `\|-` and stick arrows with doubled characters `-\\`, `-//`, `//-`, `\\-` (v11.12.3+), central connections `A->>()B`, `A()->>B`, `A()->>()B` (v11.12.3+; `()` together with `+`/`-` is rejected). Activation shorthand `+`/`-` after the arrow.
 - **Activations:** `activate A`, `deactivate A`, stacked.
 - **Notes:** `Note right of A: text`, `Note left of A: …`, `Note over A,B: …`.
 - **Fragments:** `loop text … end`, `alt text … else text … end`, `opt text … end`, `par text … and text … end`, `critical text … option text … end`, `break text … end`, `rect <color> … end` (background highlight). Fragments nest.
-- **Numbering:** `autonumber`, `autonumber <start> <increment>` (decimals to hundredths, v11.15+), `autonumber off`.
+- **Numbering:** `autonumber`, `autonumber <start> <increment>` (at most two decimals, v11.15+), `autonumber off`.
 - **Links/menus:** `link A: Label @ https://…`, `links A: {"Label": "url", …}`.
 - Line breaks `<br>`; entity codes; `%%` comments; math `$$…$$`.
+- `;` separates statements (write `#59;` for a literal one). `#` starts a comment in message, note and fragment text. A line that starts with a keyword is that statement.
 
 **Model:** `Sequence { participants: Vec<Participant>, boxes, statements: Vec<Stmt> }` where `Stmt` = Message | Note | Activate | Deactivate | Create | Destroy | Fragment{kind, label, branches: Vec<(label, Vec<Stmt>)>} | Rect{color, body} | Autonumber | Link.
 
@@ -1260,7 +1273,7 @@ swimlane-beta LR
 - Drag a participant header horizontally to reorder participants (reorders declarations; if participants were implicit, explicit `participant` lines are inserted at the top to fix the order).
 - **Create a message:** drag from one lifeline to another (or to itself for a self-message). The vertical drop position decides the insertion index between existing statements (an insertion line shows the target row). The message label editor opens.
 - Drag an existing message up/down to reorder it; drag an end to another lifeline to change sender/receiver.
-- Drop a fragment from the palette and drag its bottom edge to enclose rows; or select messages and choose "Surround with ▸ Loop/Alt/…" (⌥⌘L). `alt`/`par`/`critical` branches are added with the "+ branch" button on the fragment's divider.
+- Drop a fragment from the palette at a row and drag its bottom edge to enclose rows. Branches of `alt`/`par`/`critical` are added by dropping a branch inside the fragment. "Surround with" and moving a branch on its own are deferred (Appendix G.1).
 - Activations are drawn as bars; toggling "Activate receiver" on a message writes `+`/`-`.
 - Notes: drop on a lifeline (right of / left of by drop side) or across two lifelines (`over A,B`).
 - Geometry is entirely computed (no free positions) — the layout sidecar stores nothing except camera.
@@ -1269,7 +1282,9 @@ swimlane-beta LR
 
 **Config keys (`sequence`):** `mirrorActors`, `showSequenceNumbers`, `actorMargin`, `width`, `height`, `boxMargin`, `boxTextMargin`, `noteMargin`, `messageMargin`, `messageAlign` (left|center|right), `rightAngles`, `wrap`, `wrapPadding`, `hideUnusedParticipants`, `activationWidth`, `diagramMarginX`, `diagramMarginY`, `bottomMarginAdj`, `useMaxWidth`, `actorFontSize/Family/Weight`, `noteFontSize/Family/Weight`, `messageFontSize/Family/Weight`, `forceMenus`.
 
-**Validation:** `end` closes the innermost fragment; unmatched → error; `else` only inside `alt`; `and` only in `par`; `option` only in `critical`; `deactivate` of a non-active participant → warning; `destroy` must be immediately followed by a message to/from that participant.
+**Validation:** `end` closes the innermost fragment; unmatched → error; `else` only inside `alt`; `and` only in `par`; `option` only in `critical`; `activate` or `deactivate` of an unknown participant → error; `deactivate` of a non-active participant → warning `inactive-participant`; `destroy` must be immediately followed by a message to/from that participant; `create` must be followed by a message *to* the created participant; a `box` inside a fragment → error.
+
+**Verified against `mmdc` 12.3.0:** `deactivate` of a non-active participant is a hard error in Mermaid (we warn so the canvas stays editable); `activate` or `deactivate` of an unknown participant crashes it; a `box` inside a fragment renders broken.
 
 **Example output:**
 
@@ -1418,17 +1433,17 @@ erDiagram
 
 **Identity:** `journey`. Config key `journey`. Docs: `/syntax/userJourney.html`.
 
-**Syntax:** `title <text>`; `section <name>`; tasks `Task name: <score 1–5>: <actor>, <actor>`.
+**Syntax:** `title <text>` (anywhere; the last one wins); `section <name>`; tasks `Task name: <score>: <actor>, <actor>`; `#` and `%%` comment lines. Tasks may come before the first section and may have no actors. A name that starts like a statement (`title x`, `section x`) cannot be a task.
 
 **Palette:** Section, Task, Actor.
 
-**Canvas behaviour (Structured):** sections are column groups across the top; tasks are columns in order; each task shows a face whose vertical position is the score (1 low … 5 high). **Drag the face up/down** to change the score (snaps to integers). Drag a task horizontally to reorder or move it into another section. Actors appear in a legend with colours; drag an actor chip onto a task to add it.
+**Canvas behaviour (Structured):** sections are column groups across the top; tasks are columns in order; each task shows a face whose vertical position is the score (1 low … 5 high). **Drag a task** up/down to change its score (the face moves with the task; snaps to integers 1–5) and sideways to reorder it or move it into another section. Actors appear in a legend with colours; drag an actor chip onto a task to add it.
 
-**Inspector:** task name, score (1–5 slider), actors (token list); section name; title.
+**Inspector:** task name, score, actors (token list); section name; title.
 
 **Config keys (`journey`):** `diagramMarginX`, `diagramMarginY`, `leftMargin`, `width`, `height`, `boxMargin`, `boxTextMargin`, `noteMargin`, `messageMargin`, `messageAlign`, `bottomMarginAdj`, `rightAngles`, `taskFontSize`, `taskFontFamily`, `taskMargin`, `activationWidth`, `textPlacement`, `actorColours`, `sectionFills`, `sectionColours`, `useMaxWidth`.
 
-**Validation:** score must be an integer 1–5; a task needs at least one actor.
+**Validation:** the score is any JavaScript number (0, 7, 3.5, -2 and NaN are accepted by Mermaid); outside 1–5 or not an integer → warning, drawn off the scale. Text after a second colon is ignored (warning). `;` is rejected.
 
 **Example output:**
 
@@ -1454,18 +1469,25 @@ journey
 
 **Canvas behaviour (Structured):** a time axis (scale follows `axisFormat`/`tickInterval`, zoomable), sections as row groups, one row per task.
 
-- Drag a bar horizontally → changes its start. If the task's start is `after X`, ask: "Convert to a fixed start date?" with Convert / Cancel. Cancel snaps the bar back.
+- Drag a bar horizontally → changes its start. If the task's start is `after X` (or it follows the previous task), the drag is refused with a reason in the status bar and the bar snaps back; change the start in the inspector.
 - Drag a bar's right edge → changes duration (or end date if it had one), snapping to the tick unit; weekends/excluded days are shaded and skipped when `excludes` applies.
 - Drag a bar vertically → reorder or move to another section.
 - Drag from a bar's end handle to another bar → `after` dependency (arrow drawn).
 - Milestones are diamonds; vertical markers span the whole chart.
-- Dates are computed with the same semantics as Mermaid (excludes, `after` with several ids = latest end, `until`).
+- Dates are computed with the same semantics as Mermaid (excludes, `after` with several ids = latest end, `until`), in UTC (Mermaid uses the browser's zone).
 
 **Inspector:** task name, id, tags (checkboxes), start (date picker | after…), end (date | duration | until…), click; diagram: dateFormat, axisFormat, tickInterval, weekday, excludes editor, todayMarker, displayMode.
 
 **Config keys (`gantt`):** `titleTopMargin`, `barHeight`, `barGap`, `topPadding`, `rightPadding`, `leftPadding`, `gridLineStartPadding`, `fontSize`, `sectionFontSize`, `numberSectionStyles`, `axisFormat`, `tickInterval`, `topAxis`, `displayMode` (`compact`), `weekday`, `useMaxWidth`.
 
-**Validation:** dates must match `dateFormat`; unknown `after` ids are errors; circular `after` chains are errors; duplicate task ids are errors.
+**Validation:** dates must match `dateFormat`; a circular `after` chain → error; an unknown `after`/`until` id → warning; a duplicate task id → warning; a duration that does not parse → warning.
+
+**Verified against `mmdc` 12.3.0:**
+
+- The `topAxis` statement fails in 12.3.0 ("yy.TopAxis is not a function"); the `topAxis` config key works.
+- An unknown `after`/`until` id makes the task start today. A circular `after` renders `NaN` positions. Duplicate ids are accepted. A bad duration renders a zero-length bar.
+- `tickInterval 1decade` is ignored. An uppercase `GANTT` header is not detected as Gantt.
+- Duration units are `ms s m h d w M y`.
 
 **Example output:**
 
@@ -1649,22 +1671,23 @@ Staff --> Checkout
 
 ## 12.14 GitGraph
 
-**Identity:** `gitGraph` optionally followed by an orientation `LR:` (default), `TB:` or `BT:` (v11+). Config key `gitGraph`. Docs: `/syntax/gitgraph.html`.
+**Identity:** `gitGraph` optionally followed by an orientation `LR:` (default), `TB:` or `BT:` (v11+). The colon is required: `gitGraph LR:`. `gitGraph:` alone is also valid. Config key `gitGraph`. Docs: `/syntax/gitgraph.html`.
 
-**Syntax:** `commit [id: "…"] [type: NORMAL|REVERSE|HIGHLIGHT] [tag: "…"]`; `branch <name> [order: <n>]`; `checkout <name>` (or `switch <name>`); `merge <name> [id: "…"] [tag: "…"] [type: …]`; `cherry-pick id: "<commit id>" [parent: "<parent id>"]` (parent required when cherry-picking a merge commit). Branch names may be quoted if they contain special characters.
+**Syntax:** `commit [id: "…"] [msg: "…"] [type: NORMAL|REVERSE|HIGHLIGHT] [tag: "…"]` (`msg` is accepted only on `commit`); `branch <name> [order: <n>]`; `checkout <name>` (`switch <name>` is identical); `merge <name> [id: "…"] [tag: "…"] [type: …]`; `cherry-pick id: "<commit id>" [parent: "<parent id>"] [tag: "…"]` (`parent` is required when cherry-picking a merge commit). Attribute keys take no space before the colon (`order: 2`, not `order : 2`); `type` words are upper case; strings use single or double quotes without escapes and a bare id is a syntax error. A branch name may be bare when it starts with a letter or `_`, continues with letters, digits and `_ - . /`, ends with a letter, digit, `_` or `-`, and is not a keyword; otherwise quote it.
 
 **Palette:** Commit, Highlight commit, Reverse commit, Tag, Branch, Checkout, Merge, Cherry-pick.
 
 **Canvas behaviour (Structured):** branches are horizontal lanes (vertical for TB/BT), commits are dots in chronological order (or parallel columns when `parallelCommits: true`).
 
-- Click "+" at the end of a branch lane (or drop a Commit onto a lane) → appends `checkout <branch>` (if needed) and `commit` at the right point of the history.
-- Drag from a commit dot to empty space below its lane → creates a new branch from that commit.
-- Drag a branch's head commit onto another branch lane → creates `merge`.
-- ⌥-drag a commit onto another branch lane → `cherry-pick`.
+- Drop a Commit onto a lane → inserts `checkout <branch>` (if needed) and `commit` at the right point of the history; drop a Branch onto a lane to fork there.
+- Drag from a commit onto a lane → `merge` or `cherry-pick`, as the connector chosen in the palette says (Merge is the default). The ⌥-drag gesture is not used, because ⌥-drag duplicates elsewhere.
+- Drag-to-empty-space to create a branch is deferred (use the Branch palette item).
 - Drag commits along the history to reorder (only when this keeps a valid history; otherwise the drop is refused with a reason).
 - The model is a statement list; the canvas replays it like Mermaid does (current branch pointer, commit ordering) to place dots, so invalid sequences (merging a branch into itself, checkout of an unknown branch, duplicate commit ids) are caught and shown as diagnostics.
 
-**Inspector:** commit (id, type, tag), branch (name, order), merge (source branch, id, tag, type), cherry-pick (commit, parent); diagram: orientation, main branch name, config.
+**Inspector:** commit (id, message, type, tag), branch (name, order), merge (source branch, id, tag, type), cherry-pick (commit, parent); a `connector` property on a commit-to-lane connection switches it between `merge` and `cherry-pick`; diagram: orientation, main branch name, config.
+
+**Verified against `mmdc` 12.3.0:** the grammar facts above; Mermaid does not draw `msg`; mmdc draws a syntax-error SVG with exit 0 for malformed input (Appendix G.2).
 
 **Config keys (`gitGraph`):** `showBranches` (true), `showCommitLabel` (true), `mainBranchName` (`main`), `mainBranchOrder` (0), `rotateCommitLabel` (true), `parallelCommits` (false), `titleTopMargin`, `diagramPadding`, `useMaxWidth`. Theme variables `git0`…`git7`, `gitBranchLabel0`…`gitBranchLabel7`, `gitInv0`…`gitInv7`, `commitLabelColor`, `commitLabelBackground`, `commitLabelFontSize`, `tagLabelColor`, `tagLabelBackground`, `tagLabelBorder`, `tagLabelFontSize`.
 
@@ -1765,11 +1788,11 @@ mindmap
 
 **Identity:** `timeline [LR|TD]` (direction v11.14+; LR default). Config key `timeline`. Docs: `/syntax/timeline.html`.
 
-**Syntax:** `title <text>`; `section <name>` (groups following periods until the next section); `<time period> : <event> [: <event> …]`; continuation lines starting with `:` add more events to the previous period. Text is free-form (not only numbers); `<br>` forces line breaks.
+**Syntax:** `title <text>`; `section <name>` (groups following periods until the next section); `<time period> : <event> [: <event> …]`; continuation lines starting with `:` add more events to the previous period. Text is free-form (not only numbers); `<br>` forces line breaks (also in section names). Events split at `: ` (a colon followed by a space). A period cannot contain `#` or `:` and cannot start with `title`, `section`, `timeline` or `acc`; a section name cannot contain `:`. `timeline TB` is not a direction: Mermaid reads `TB` as a period on the header line, so only `LR` and `TD` are accepted.
 
 **Palette:** Section, Time period, Event.
 
-**Canvas behaviour (Structured):** periods are columns (LR) or rows (TD) in order; events are stacked cards under each period. Drag periods to reorder; drag events between periods or reorder them within a period; drag periods into another section. Double-click to edit. Section colours follow `cScale0…11` unless `disableMulticolor`.
+**Canvas behaviour (Structured):** periods are columns (LR) or rows (TD) in order; events are stacked cards under each period. Drag periods to reorder; drag events between periods or reorder them within a period; drag periods into another section. Double-click to edit. Section `i` uses `cScale[i % 12]`. `disableMulticolor` matters only when there are no sections (one colour per period otherwise). Mermaid does not draw periods that come before the first section when sections exist; Alpana keeps them, draws them dashed and warns.
 
 **Inspector:** period text, events list, section name; diagram: title, direction, disable multicolor.
 
@@ -1792,7 +1815,7 @@ timeline
 
 ## 12.18 ZenUML
 
-**Identity:** `zenuml`. ZenUML is a different syntax for sequence diagrams. In Mermaid it is **not bundled**: it is an external diagram (`@mermaid-js/mermaid-zenuml`) that a host must register. The app MUST show an info note in the Diagram inspector: "ZenUML renders only where the ZenUML plug-in is registered (for example mermaid.live). GitHub and some other hosts may not render it." Docs: `/syntax/zenuml.html`.
+**Identity:** `zenuml`. ZenUML is a different syntax for sequence diagrams. In Mermaid it is an external diagram (`@mermaid-js/mermaid-zenuml`) that a host must register; the pinned `mmdc` registers it, so it renders there. The app MUST show an info note in the Diagram inspector: "ZenUML renders only where the ZenUML plug-in is registered (for example mermaid.live). GitHub and some other hosts may not render it." Docs: `/syntax/zenuml.html`.
 
 **Syntax:** `title <text>`; participants declared implicitly or explicitly (`Bob`, `Alice` on their own lines, in display order); annotators `@Actor Alice`, `@Database Bob` (the docs show the full annotator icon set; accept any `@Name` annotator and keep unknown ones); aliases `A as Alice`; messages: sync `A.method(args)` with nested block `{ … }`, async `Alice->Bob: text`, creation `new A1(args)`, reply `a = A.method()`, `Type a = A.method()`, `return x` inside a block, `@return` / `@reply` before an async message; comments `// text` (rendered above the next message, markdown allowed); fragments `while(cond) {…}`, `for(…)`, `forEach(…)`, `loop(…)`, `if(c) {…} else if(c) {…} else {…}`, `opt {…}`, `par {…}`, `try {…} catch {…} finally {…}`.
 
@@ -1801,6 +1824,8 @@ timeline
 **Canvas behaviour (Structured):** same lifeline canvas as Sequence (§12.4), but nesting is by block: dropping a sync message inside an activation of the receiver nests it in the caller's `{ }` block. Code is written with 4-space indentation inside blocks.
 
 **Inspector:** participant (name, alias, annotator), message (kind, from, to, method/text, args, assigned variable and type), fragment (kind, condition).
+
+**Oracle limits:** `mmdc` never fails on ZenUML syntax errors: it prints ANTLR errors to stderr, draws an error SVG and exits 0. The corpus therefore has no `INVALID` list; instead the canonical output of every corpus file is self-checked by re-parsing it with zero diagnostics. A participant line (`@Actor`) after the first message is the diagnostic `late-declaration`. Expressions, arguments and conditions are kept as opaque text.
 
 **Example output:**
 
@@ -1910,19 +1935,21 @@ block
 
 ## 12.22 Packet diagram
 
-**Identity:** `packet` (accept and preserve `packet-beta`). Config key `packet`. v11+. Docs: `/syntax/packet.html`.
+**Identity:** `packet` (accept and preserve `packet-beta`; the plain `packet` header works in 12.3). Config key `packet`. v11+. Docs: `/syntax/packet.html`.
 
-**Syntax:** optional `title <text>` (or frontmatter `title`); fields `start: "Name"` (single bit), `start-end: "Name"` (range), or `+<count>: "Name"` (relative to the end of the previous field, v11.7); mixing allowed; `%%` comments may trail a line.
+**Syntax:** optional `title <text>` (or frontmatter `title`; a `title` statement may appear anywhere and the last one wins); fields `start: "Name"` (single bit), `start-end: "Name"` (range), or `+<count>: "Name"` (relative to the end of the previous field, v11.7); mixing allowed; `%%` comments may trail a line.
 
 **Palette:** Field (1 bit), Field (8 bits), Field (16 bits), Field (32 bits), Field (custom).
 
-**Canvas behaviour (Structured):** rows of `bitsPerRow` bits with bit numbers. Fields are boxes over their bit range. Drag a field's right edge to change its width (snaps to bits, pushes later fields when they use `+n`, refuses overlaps with absolute ranges); drag a field to reorder (rewrites ranges); drop a new field after the last one. Gaps and overlaps are shown in red.
+**Canvas behaviour (Structured):** rows of `bitsPerRow` bits with bit numbers. Fields are boxes over their bit range. Drag a field's end-bit edge (east, or west for descending order) to change its width (snaps to bits). Later fields shift: `+n` lines keep their text, absolute ranges are rewritten. Drag a field to reorder (rewrites the ranges of every field after the move); drop a new field on a row to insert it, or after the last one. Deleting a field closes the gap. A wrapped field is drawn as one box per row; only its last box is a hit target (Appendix G.1).
 
 **Inspector:** name, start bit, end bit / bit count, notation (absolute or `+n`); diagram: title, bits per row, show bits, bit order.
 
 **Config keys (`packet`):** `bitsPerRow` (32), `bitWidth`, `rowHeight`, `paddingX`, `paddingY`, `showBits`, `bitOrder` (`ascending` | `descending`, v12.0), `useMaxWidth`.
 
-**Validation:** fields must be contiguous and non-overlapping; declared lowest bit first (`0-7`, never `7-0`).
+**Validation (parse errors, because `mmdc` 12.3.0 rejects them):** the first field must start at bit 0 and fields must be contiguous and non-overlapping (`not-contiguous`, so gaps and overlaps cannot be shown); declared lowest bit first (`7-0` is `bad-range`); `+0` is `zero-bits`. Alpana also rejects more than 65,536 bits (`bit-too-large`).
+
+**Verified against `mmdc` 12.3.0:** `bitOrder: descending` mirrors each row. `#` comments, semicolons and leading zeros are rejected. A syntax error draws an error SVG and exits 0 (Appendix G.2).
 
 **Example output:**
 
@@ -1942,15 +1969,17 @@ packet
 
 **Identity:** `kanban`. Config key `kanban`. Docs: `/syntax/kanban.html`.
 
-**Syntax:** columns `columnId[Column Title]` (or bare `Todo`, or `[In progress]`); tasks indented under a column `taskId[Task description]` (id optional: `[Create docs]`); task metadata `@{ assigned: 'knsv', ticket: MC-2037, priority: 'Very High' | 'High' | 'Low' | 'Very Low' }`.
+**Syntax:** columns `columnId[Column Title]` (or bare `Todo`, or `[In progress]`); tasks indented under a column `taskId[Task description]` (id optional: `[Create docs]`); task metadata `@{ assigned: 'knsv', ticket: MC-2037, priority: 'Very High' | 'High' | 'Low' | 'Very Low' }`. The `@{` must directly follow the closing bracket. A plain title cannot contain `(`, `)`, `]` or `}`; quote it (`["Fix (urgent)"]`).
 
 **Palette:** Column, Task, Task with metadata.
 
-**Canvas behaviour (Structured):** a classic board. Drag cards between and within columns (moves/reorders the indented lines); drag column headers to reorder columns; "+ Add task" at the bottom of each column; priority shown as a coloured stripe; ticket shown as a link when `ticketBaseUrl` is set (⌘-click opens it after confirmation). Columns lay out left to right; the board is placed at the canvas origin.
+**Canvas behaviour (Structured):** a classic board. Drag cards between and within columns (moves/reorders the indented lines); drag column headers to reorder columns; "+ Add task" at the bottom of each column; priority shown as a coloured stripe (Very High, High, Low, Very Low; `Medium` or any other value draws none); ticket drawn underlined when `ticketBaseUrl` is set (the link is recorded only and never opened). Columns lay out left to right; the board is placed at the canvas origin.
 
 **Inspector:** column id, title; task id, description, assigned, ticket, priority.
 
 **Config keys (`kanban`):** `ticketBaseUrl` (with `#TICKET#` placeholder), `padding`, `sectionWidth`, `useMaxWidth`.
+
+**Validation:** `priority` accepts any value (unknown values draw no stripe). A duplicate id renders in Mermaid, so it is a warning.
 
 **Example output:**
 
@@ -2040,7 +2069,7 @@ radar-beta
 
 **Syntax:** two interchangeable notations — compact and relaxed.
 
-- **Time frames:** `tf <nn> <type> <EntityId> [extras]` or `timeframe <nn> <type> <EntityId>`. Frame numbers are unique across the timeline (any order; uniqueness matters). Types: `ui`; `pcr`/`processor`; `cmd`/`command`; `rmo`/`readmodel`; `evt`/`event`.
+- **Time frames:** `tf <nn> <type> <EntityId> [extras]` or `timeframe <nn> <type> <EntityId>`. A frame number has one to three digits and is only an id: frames are laid out in source order, whatever their numbers. Statements may span several lines. Types: `ui`; `pcr`/`processor`; `cmd`/`command`; `rmo`/`readmodel`; `evt`/`event`.
 - **Reset frame:** `rf <nn> …` / `resetframe <nn> …` stops the inferred relation from the previous frame.
 - **Explicit relations:** `->> <nn>` (repeatable): `tf 01 rmo CartUI ->> 02 ->> 03`.
 - **Inline data:** `{ description: string }` on the frame line, optionally prefixed with a type in backticks: `` `json`{ "name": "foo" } ``.
@@ -2052,11 +2081,11 @@ radar-beta
 
 **Palette:** UI, Processor, Command, Read model, Event, Reset frame, Relation, Data block.
 
-**Canvas behaviour (Structured):** horizontal timeline; three default swimlanes (UI/Automation, Command/Read Model, Events) plus one per namespace × type. Dropping an entity in a lane at a timeline position creates a frame with the next free number and places its line in timeline order. Inferred relations are drawn as arrows between consecutive frames (dashed when inferred, solid when explicit). Drag from one frame to an earlier one to add `->> nn`. Toggle "reset" on a frame to break the inference. Notation preference: compact (default) or relaxed; the serializer keeps whichever the file uses.
+**Canvas behaviour (Structured):** horizontal timeline; three default swimlanes (UI/Automation, Command/Read Model, Events) plus one per namespace × type. Dropping an entity in a lane at a timeline position creates a frame with the next free number and inserts its line before the frame to the right of the drop point. Drag a frame horizontally to reorder it; dragging it to another lane is deferred (set the namespace in the inspector). Inferred relations are drawn as arrows between consecutive frames (dashed when inferred, solid when explicit). Drag from one frame to an earlier one to add `->> nn`. Toggle "reset" on a frame to break the inference. Notation preference: compact (default) or relaxed; the serializer keeps whichever the file uses.
 
 **Inspector:** frame number (unique, validated), type, namespace, entity, reset, inline data (code editor) or data block reference, explicit relations; data block editor.
 
-**Validation:** duplicate frame numbers are errors; `->>` targets must exist.
+**Validation:** duplicate frame numbers → error (the only input `mmdc` 12.3.0 rejects); an unknown `->>` or `[[ref]]` target → warning (Mermaid draws it anyway). `title`, `accTitle` and `accDescr` in the body are syntax errors in 12.3. A syntax error draws an error SVG and exits 0 (Appendix G.2).
 
 **Example output:**
 
@@ -2547,7 +2576,7 @@ Mermaid adds diagram types and syntax often (the docs already show a **v13 beta*
 | R2 | Canvas rendering will never be pixel-identical to Mermaid | Set expectations in the UI ("canvas preview"); optional official Preview tab on 10.15+; oracle tests ensure the exported code is valid |
 | R3 | Positions are not part of Mermaid, so other tools ignore the user's layout | Layout-metadata comment; Grid Layout and Block types for diagrams where placement must survive in any renderer; C4 statement-order sync |
 | R4 | Beta syntaxes (`-beta` keywords) may change incompatibly | Version-aware serializer; per-type `since`/`until` tables; corpus refresh job |
-| R5 | ZenUML is an external plug-in not available on every host | Inspector note; offer "Convert to sequenceDiagram" (MAY) |
+| R5 | ZenUML is an external plug-in not available on every host (the pinned `mmdc` registers it) | Inspector note; offer "Convert to sequenceDiagram" (MAY) |
 | R6 | Minimal-edit engine complexity | Assert-and-fallback strategy (§10.3); round-trip tests on every corpus file |
 | R7 | Large diagrams exceed Mermaid's `maxTextSize`/`maxEdges` defaults | Warnings in the status bar and Problems panel |
 | R8 | Fine kolam line work can blur at small icon sizes | Simplified 2-stroke artwork for ≤ 64 px (F.6); check in Finder list view and Spotlight |
@@ -2666,8 +2695,8 @@ Agentflow semantics: `-->` sequence, `-.-` reference, `--x` failure.
 | `-x` / `--x` | Solid / dotted with cross |
 | `-)` / `--)` | Solid / dotted with open (async) arrow |
 | `-\|\` `--\|\` `-\|/` `--\|/` | Half arrowheads (top / bottom), solid / dotted (v11.12.3+) |
-| `/\|-` `/\|--` `\\-` `\\--` | Reverse half arrowheads (v11.12.3+) |
-| `-\\` `--\\` `-//` `--//` `//-` `//--` | Stick half arrowheads (v11.12.3+) |
+| `/\|-` `/\|--` `\\|-` `\\|--` | Reverse half arrowheads (v11.12.3+) |
+| `-\\` `--\\` `-//` `--//` `//-` `//--` `\\-` `\\--` | Stick half arrowheads, characters doubled (v11.12.3+) |
 | `A->>()B`, `A()->>B`, `A()->>()B` | Central lifeline connections (v11.12.3+) |
 | `A->>+B`, `B-->>-A` | Activate / deactivate shorthand |
 
@@ -2735,7 +2764,7 @@ Line: `--` identifying (solid), `..` non-identifying (dashed). Word forms: see �
 | Nudge 1 pt / 10 pt | Arrow / ⇧ + arrow |
 | Duplicate | ⌘D |
 | Group into container / Ungroup | ⌘G / ⇧⌘G |
-| Surround with fragment (Sequence) | ⌥⌘L |
+| Surround with fragment (Sequence; deferred, Appendix G.1) | ⌥⌘L |
 | Auto-arrange | ⇧⌘L |
 | Zoom in / out / 100 % / fit / selection | ⌘+ / ⌘− / ⌘0 / ⇧⌘1 / ⇧⌘2 |
 | Pan | Space + drag, two-finger scroll |
@@ -3029,10 +3058,18 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 | Grid Layout | A wrapper kind: it parses with its base kind (Flowchart or Agentflow editable through inline `@{ row, column }`; other bases drawn read-only from `config.grid.placements`) and routes with the free orthogonal router | ADR-0010 (§12.2) |
 | Layout defaults | Orthogonal edge routing is the default. Brandes–Köpf coordinates exist and are opt-in (Use Case uses them): with clusters they can place an edge inside a cluster box. Route ends snap to the real shape outline | ADR-0011 (§10.5) |
 | Kind folders | Class, State, ER, Use Case and Block are a `<kind>.rs` file plus a private `<kind>/` folder (each exceeds about 1,500 lines) | ADR-0007 |
+| Structured canvas | `DiagramKind::{slot_command, slot_indicator, element_behaviour}`, `CanvasAction::Connect { at }`, `ChangeReport::refused` and cross-container `Reorder`. All nine Structured kinds use derived geometry, so the sidecar stores only the camera | ADR-0012 (§5.3–§5.5, §5.7) |
+| Structured kind folders | Sequence, ZenUML, GitGraph, Gantt, Timeline, Journey, Kanban, Event Modeling and Packet are each a `<kind>.rs` file plus a private `<kind>/` folder. Shared drawing is in `alp-render::{lifeline, bands, mermaid_theme}`, shared parsing helpers in `alp-mermaid-common::{indent, meta}` | ADR-0007, M5_PLAN §3 |
+| Gantt refusal | Dragging a bar whose start is `after X` (or follows the previous task) is refused with a reason; there is no "Convert to a fixed start date?" dialog | ADR-0012 (§12.9) |
+| GitGraph connectors | A `connector` property (`merge` or `cherry-pick`) set from the palette connectors replaces the ⌥-drag cherry-pick | §12.14 |
+| UI direction | "Threshold and floor": 40 pt earth band merged with the title bar, bindu, pulli floor, stone docks, type roles. Supersedes `docs/UI_OVERHAUL.md` §F | docs/UI_DIRECTION.md (§7.3, §7.9) |
+| Deferred, M5 kinds | Sequence: box membership by drag, a box inside a fragment, palette items for `autonumber`, `title`, `link` and `create`/`destroy`, "Surround with" (⌥⌘L), moving a branch on its own, moving the message after a `create`/`destroy`, math and markdown in text, `mirrorActors`/`wrap`/other layout keys. ZenUML: re-nesting by drag into a call without a block, assignment-type editing, markdown in comments, comment elements, `group`/`ref`/dividers, stereotype and width fields, several statements on a line, `{` on the next line, activation bars for calls without a block, moving head participants by drag. GitGraph: drag-to-empty creates a branch, lane reorder by drag, rotated labels, per-branch theme variables. Gantt: date picker, live today line, `click` through the canvas, ids outside `[\w-]`. Timeline: styling and `Connect`. Journey: editing `accTitle`/`accDescr` and styling through the canvas. Kanban: `:::class`, `::icon(…)`, the `)`, `))`, `-)` and `(-` openers, markdown strings, multi-line titles, nested block metadata. Event Modeling: a code editor for data blocks, dragging a frame to another lane, editing `entity`, `note` and `gwt` on the canvas. Packet: none beyond the hit-target gap below | each kind's `//!` header |
+| Known canvas gaps, M5 | Only the last row segment of a wrapped Packet field is hit-testable (`Geometry::rects` holds one rectangle per element). `Geometry` bounds exclude Event Modeling lane headers, so fit and export cut them off. The `alp-render::lifeline` helpers lack activation-aware message endpoints and a header for a created participant. Kanban's "+ Add task" slot is drawn only; a task is added from the palette. | §12.4, §12.22, §12.23, §12.26 |
 
 ## G.2 Status against the milestone table (§17)
 
 - **M0 done.** Verified: Universal binary with correct `minos`, bundle, icon, Finder open, atomic save, oracle. Not yet verified: a run on a real macOS 10.12 machine; the GitHub Actions workflow on hosted runners; `cargo-deny` (skipped when not installed).
+- **M5 done.** All nine Structured types have a parser, canonical serializer, minimal-edit planner, scene, derived-geometry layout, slot-based canvas gestures, palette, inspector schema and corpus: Sequence, ZenUML, GitGraph, Gantt, Timeline, User Journey, Kanban, Event Modeling and Packet (19 of 33 kinds now have a parser). Plus the contracts of ADR-0012, the shared `alp-render` helpers (`lifeline`, `bands`, `mermaid_theme`) and `alp-mermaid-common::{indent, meta}`, and the "Threshold and floor" UI. Conformance, oracle and `journey_<kind>` tests cover acceptance 1–4 for each kind. Gaps: the deferrals and canvas gaps of G.1; Packet's resize shifts later fields (it does not refuse); ZenUML's oracle is weak (below); the kinds that fall back to canonical regeneration are listed in each `//!` header. Corrections to the spec found against Mermaid 12.3.0 are in §12.4, §12.8, §12.9, §12.14, §12.17, §12.18, §12.22, §12.23 and §12.26. Known oracle gaps: (1) `mmdc` exits 0 and draws an error SVG for syntax errors in several kinds (Packet, Kanban, Event Modeling, GitGraph, ZenUML), and the oracle harness (`tools/oracle/render.mjs`, `alp-testkit`) does not yet flag an SVG that contains "Syntax error", so `INVALID` lists hold only the rejections `mmdc` reports as failures; (2) ZenUML never fails in `mmdc`, so a self-check (canonical output re-parses with zero diagnostics) stands in; (3) the oracle proves Gantt syntax only, not date arithmetic, which is covered by unit tests in UTC.
 - **M4 done.** All nine types have a parser, canonical serializer, minimal-edit planner, scene, layout, palette, inspector schema and a corpus: Grid Layout, Swimlanes, Agentflow, Class, State, ER, Requirement, Use Case and Block. Plus the shared graph crate, Brandes–Köpf and orthogonal routing, lane partitions, a free orthogonal router, a New Diagram gallery (File > New Diagram…, ⌘N) and the conformance and oracle suites that cover acceptance 2–4 for every kind. Exit evidence: `cargo xtask ci` passes with the oracle (every canonical output of every corpus document of the nine types renders in `mmdc` 12.3 wherever the original does, and the `INVALID` lists equal exactly what `mmdc` rejects); per-type journeys run as egui_kittest tests (`alp-ui/tests/journey_*.rs`); layout: 500 nodes in 15 ms with the new options. Gaps: the gallery shows text previews (no live thumbnails, no Recent, no Paste from Clipboard, no per-type Blank/Example/Tutorial radios); Class members table editor and member dragging, Use Case icon and business actors (drawn as plain figures), Block drag into an exact cell, Grid Layout placement-map writes, line hops and "Normalise grid", Agentflow "Global block" palette item and extra-metadata editor are deferred; Reparent, Batch and several rarer edits fall back to canonical regeneration (each kind's `//!` header lists them); Grid Layout takes the Flowchart palette whatever its base; `DiagramModel::validate` warnings reach Problems only for Agentflow; Mermaid 12.3's grid renderer does not exist yet, so the oracle can only confirm Grid Layout syntax. Corrections to the spec found against Mermaid 12.3.0: Agentflow header is `agentflow-beta` (§12.33); Requirement values are lowercase (§12.12); `layout: grid` falls back to dagre (§12.2); ER relationship labels are mandatory (§12.7); Class rejects trailing `%%` comments, `;`, `class A,B c` and members inside namespaces (§12.5); State rejects a trailing empty region and keeps statement order in the canonical form (§12.6); Use Case spells include and extend `A ..> : include B`, and `actor A, B`, `Id@{…}` assignments and single-quoted strings are valid (§12.13); Block ids cannot contain `-`, `:` or `=`, labels must be quoted and `~~~` is a block id (§12.21).
 - **M3 done.** Flowchart end to end: parser (all 53 Appendix A shapes plus icon/image, all B.1 operators, `&` and chains, edge ids and `@{ }`, subgraphs, styling, click, passthrough; 116 corpus files parse without diagnostics), canonical serializer, `plan_edits`, scene builder (themes default, dark, forest, neutral, redux-color; classic and neo stroke weights), layered layout with incremental placement, palette, schema-driven inspector, connection handles, quick-add, in-place label editing, selection-to-code reveal, and the Canvas, Code and Problems views driven by one `DocumentEngine`. Exit criteria: journeys §2.3 and §2.4 and the error journey run as egui_kittest tests (`alp-ui/tests/journeys.rs`); every canonical serializer output of the 116 flowchart corpus documents renders in `mmdc` (`serializer_output_renders_in_mmdc`, oracle); canvas edits change only the affected lines (`alp-sync/tests/flowchart.rs`, `flowchart/tests.rs`); layout property tests (no overlaps, downstream flow, containment, determinism, 500 nodes in about 22 ms). Polish after M3: the palette and shape picker draw real stroke icons from the kind (`DiagramKind::icon_scene`), edge labels slide along their edge to avoid other edges and nodes (`flowchart/labels.rs`), and the toolbar keeps view toggles in a View menu with zoom and element count in the status bar. Gaps: `look: handDrawn` and per-theme fine detail are not drawn, icon and image nodes draw placeholders, markdown labels draw as plain text, edges between clusters can cross other members, Duplicate copies nodes only, inspector per-type config keys are empty, edge waypoints are stored but not applied to routes, analysis of Code tab edits runs on the UI thread after the 150 ms debounce (the worker is not used by the app yet), and the spec journey's `n1["Receive order"]` ids are not generated (ids are `A`, `B`, …).
 - **M2 done.** Exit criterion met: all 594 corpus files (official Mermaid 12.3 docs examples plus hand-written preamble edge cases) split losslessly, setting a frontmatter value to its own value changes at most one line, and every file in a type's folder is detected as that type. Gaps against §9: auto-completion (§9.4), Format Document (§9.7), per-type lexers (one generic lexer is used; leading arrow decorations such as `o--o` are not recognised), the ⌘. quick-fix menu (fixes apply from the Problems panel), the code buffer's undo is not yet part of the document undo stack (ADR-0008), and the editor was only checked on screen on the latest macOS. Corpus: no examples exist for Grid Layout in the 12.3 docs. The preamble YAML edit helper handles block mappings only (flow mappings, tab indentation and paths into sequences return no edit).

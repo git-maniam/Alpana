@@ -637,6 +637,10 @@ impl CanvasView {
             PendingFit::All => {
                 if let Some(b) = self.content_bounds(src) {
                     self.camera.fit(b, self.viewport, 48.0);
+                    // A tiny diagram should not open magnified: cap at 100 %, keeping it centred.
+                    if self.camera.zoom > 1.0 {
+                        self.camera.set_zoom_about(centre, 1.0);
+                    }
                 }
             }
             PendingFit::Selection => {

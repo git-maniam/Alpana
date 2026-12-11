@@ -280,9 +280,10 @@ pub fn paint_icon(p: &Painter, icon: ToolIcon, r: Rect, s: Stroke) {
             boxr(0.3, 0.3, 0.7, 0.7);
         }
         ToolIcon::ActualSize => {
-            // A "1" with a base: 1:1 scale.
-            poly(&[at(0.3, 0.3), at(0.5, 0.1), at(0.5, 0.9)], false);
-            line(at(0.3, 0.9), at(0.7, 0.9));
+            // A magnifier with a dot at its centre: 100 % zoom.
+            p.circle_stroke(at(0.42, 0.42), r.width() * 0.4, s);
+            line(at(0.7, 0.7), at(1.0, 1.0));
+            dot(at(0.42, 0.42));
         }
         ToolIcon::Arrange => {
             boxr(0.3, 0.0, 0.7, 0.28);

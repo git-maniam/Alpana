@@ -61,34 +61,6 @@ pub fn dock_frame(theme: &Theme) -> Frame {
         .inner_margin(Margin::symmetric(S5 as i8, 10))
 }
 
-/// Transparent frame for a side or bottom panel that hosts a floating card: it only keeps the
-/// 8 pt gutter between the card and the window edges.
-// Not `#[deprecated]` (nor are `floating_card`, `round_corner_mask` and `vdivider`): the editor
-// and the app still use them and clippy runs with `-D warnings`. WP-5 deletes them.
-pub fn gutter_frame() -> Frame {
-    Frame::NONE.inner_margin(Margin::same(S4 as i8))
-}
-
-/// The surface of a floating panel: `card_bg`, 12 pt radius, 12 pt padding, soft shadow.
-pub fn floating_card_frame(theme: &Theme) -> Frame {
-    Frame::new()
-        .fill(theme.card_bg())
-        .corner_radius(CornerRadius::same(RADIUS_LG))
-        .inner_margin(Margin::same(S5 as i8))
-        .shadow(theme.shadow(2))
-}
-
-/// Shows `add_contents` on a floating card that fills the rest of the panel it sits in. Use it
-/// inside a panel whose frame is [`gutter_frame`].
-pub fn floating_card<R>(ui: &mut Ui, theme: &Theme, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
-    floating_card_frame(theme)
-        .show(ui, |ui| {
-            ui.set_min_size(ui.available_size());
-            add_contents(ui)
-        })
-        .inner
-}
-
 /// Raised card: `card_bg`, 12 pt radius, 8 pt margin and a soft shadow that grows when hovered.
 /// Selected cards get a 1.5 pt accent border over an `accent_soft` wash. Resting cards have no
 /// border.
@@ -131,19 +103,6 @@ pub fn hairline(ui: &mut Ui, theme: &Theme) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::empty());
     if ui.is_rect_visible(rect) {
         ui.painter().rect_filled(rect, 0.0, theme.separator());
-    }
-}
-
-/// A quiet vertical rule of height `h` in `separator`, with 6 pt of air on each side, for
-/// horizontal bars.
-pub fn vdivider(ui: &mut Ui, theme: &Theme, h: f32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(13.0, h), Sense::empty());
-    if ui.is_rect_visible(rect) {
-        let x = rect.center().x;
-        ui.painter().line_segment(
-            [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
-            Stroke::new(1.0, theme.separator()),
-        );
     }
 }
 
@@ -349,19 +308,6 @@ fn tab_color(
     }
 }
 
-/// Segmented control on a panel. Kept for callers written before the "Threshold and floor"
-/// redesign; it is [`bindu_tabs`] on [`Surface::Panel`].
-pub fn segmented(
-    ui: &mut Ui,
-    theme: &Theme,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    items: &[(Option<ToolIcon>, &str)],
-    selected: usize,
-    icon_only: bool,
-) -> Option<usize> {
-    bindu_tabs(ui, theme, Surface::Panel, id, items, selected, icon_only)
-}
-
 /// Height of [`primary_button`] and [`secondary_button`].
 pub const BUTTON_H: f32 = 28.0;
 /// Minimum width of [`primary_button`].
@@ -513,43 +459,6 @@ pub fn focus_ring(painter: &Painter, rect: Rect, theme: &Theme) {
     );
 }
 
-/// Paints the four slivers between the square corners of `rect` and a rounded rectangle of
-/// `radius`, in `color` (the surface behind). Draw it over content that paints square corners
-/// itself (the code editor) to round it without touching its internals.
-pub fn round_corner_mask(painter: &Painter, rect: Rect, radius: f32, color: Color32) {
-    use egui::pos2;
-    let corners = [
-        (
-            rect.left_top(),
-            pos2(rect.left() + radius, rect.top() + radius),
-            180.0,
-        ),
-        (
-            rect.right_top(),
-            pos2(rect.right() - radius, rect.top() + radius),
-            270.0,
-        ),
-        (
-            rect.right_bottom(),
-            pos2(rect.right() - radius, rect.bottom() - radius),
-            0.0,
-        ),
-        (
-            rect.left_bottom(),
-            pos2(rect.left() + radius, rect.bottom() - radius),
-            90.0,
-        ),
-    ];
-    for (corner, centre, start_deg) in corners {
-        let mut pts = vec![corner];
-        for i in 0..=8 {
-            let a = (start_deg + 90.0 * i as f32 / 8.0).to_radians();
-            pts.push(centre + vec2(a.cos(), a.sin()) * radius);
-        }
-        painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -576,42 +485,6 @@ mod tests {
                 },
                 state,
             )
-    }
-
-    #[test]
-    fn segmented_has_one_labelled_button_per_segment_and_reports_clicks() {
-        let items = [
-            (Some(ToolIcon::Canvas), "Canvas"),
-            (Some(ToolIcon::Code), "Code"),
-        ];
-        let mut h = harness(0usize, move |ui, sel: &mut usize| {
-            if let Some(i) = segmented(ui, &theme(), "tabs", &items, *sel, false) {
-                *sel = i;
-            }
-        });
-        h.run();
-        assert_eq!(h.get_all_by_label("Canvas").count(), 1);
-        h.get_by_label("Code").click();
-        h.run();
-        assert_eq!(*h.state(), 1);
-    }
-
-    #[test]
-    fn icon_only_segments_are_named_by_their_tooltip_text() {
-        let items = [
-            (Some(ToolIcon::Select), "Select (V)"),
-            (Some(ToolIcon::Hand), "Hand (H)"),
-        ];
-        let mut h = harness(0usize, move |ui, sel: &mut usize| {
-            if let Some(i) = segmented(ui, &theme(), "tools", &items, *sel, true) {
-                *sel = i;
-            }
-        });
-        h.run();
-        h.get_by_label("Hand (H)").click();
-        h.run();
-        assert_eq!(*h.state(), 1);
-        assert_eq!(h.get_all_by_label("Select (V)").count(), 1);
     }
 
     #[test]
@@ -677,7 +550,6 @@ mod tests {
             pill(ui, &t, "Beta", t.text_primary(), t.accent_soft());
             empty_state(ui, &t, ToolIcon::Check, "No problems", "All clear.");
             hairline(ui, &t);
-            vdivider(ui, &t, 16.0);
         });
         h.run();
         assert!(h.query_by_label("Beta").is_some());
@@ -761,9 +633,5 @@ mod tests {
         assert_eq!(bar.fill, t.panel_bg());
         assert_eq!(bar.inner_margin, Margin::symmetric(16, 8));
         assert_eq!(panel_frame(&t).fill, t.panel_bg());
-        let card = floating_card_frame(&t);
-        assert_eq!(card.fill, t.card_bg());
-        assert_eq!(card.corner_radius, CornerRadius::same(12));
-        assert_eq!(gutter_frame().inner_margin, Margin::same(8));
     }
 }
