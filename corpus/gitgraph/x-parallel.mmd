@@ -1,0 +1,18 @@
+---
+config:
+  gitGraph:
+    parallelCommits: true
+    showBranches: false
+---
+gitGraph TB:
+    commit
+    branch a
+    commit
+    commit
+    checkout main
+    branch b
+    commit
+    checkout main
+    commit
+    merge a
+    merge b

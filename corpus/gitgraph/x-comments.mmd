@@ -1,0 +1,12 @@
+%% leading comment
+gitGraph
+    %% before the first commit
+    commit id: "a" %% trailing
+    %% between
+    branch dev %% after a branch
+    checkout dev
+    commit %% anonymous
+    %% before the checkout
+    checkout main
+    merge dev tag: "v1" %% merged
+    %% the end

@@ -1,0 +1,17 @@
+# Originals that mmdc 12.3.0 rejects (file<TAB>code). The 35 documented examples all render.
+# mmdc exits cleanly on a GitGraph syntax error (it draws an error diagram), so only Mermaid's
+# runtime errors, which the replay reproduces, are listed. Syntax errors are unit tests.
+x-invalid-merge-self.mmd	merge-self
+x-invalid-merge-fast-forward.mmd	merge-self
+x-invalid-merge-same-head.mmd	merge-same-head
+x-invalid-merge-no-commits.mmd	merge-no-commits
+x-invalid-merge-duplicate-id.mmd	merge-duplicate-id
+x-invalid-unknown-branch.mmd	unknown-branch
+x-invalid-checkout-before-branch.mmd	unknown-branch
+x-invalid-branch-exists.mmd	branch-exists
+x-invalid-branch-main.mmd	branch-exists
+x-invalid-cherry-pick-same-branch.mmd	cherry-pick-same-branch
+x-invalid-cherry-pick-unknown.mmd	cherry-pick-unknown-commit
+x-invalid-cherry-pick-no-id.mmd	cherry-pick-unknown-commit
+x-invalid-cherry-pick-needs-parent.mmd	cherry-pick-needs-parent
+x-invalid-cherry-pick-bad-parent.mmd	cherry-pick-bad-parent

@@ -1,0 +1,15 @@
+---
+title: Metro
+config:
+  gitGraph:
+    mainBranchName: 'trunk'
+    showCommitLabel: true
+---
+%%{init: {'theme': 'base'}}%%
+gitGraph
+    commit id: "a"
+    branch line2
+    commit id: "b"
+    checkout trunk
+    commit id: "c"
+    merge line2
