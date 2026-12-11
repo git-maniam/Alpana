@@ -12,6 +12,7 @@ use alp_sync::pipeline::Analysis;
 use alp_sync::{Debounce, SourceChange};
 use alp_ui::code_editor::{CodeEditor, CodeEditorCtx};
 use alp_ui::editor::Editor;
+use alp_ui::gallery::{Gallery, GalleryEvent};
 use alp_ui::problems::{ProblemAction, ProblemsPanel};
 use alp_ui::theme::{AppearancePreference, Theme};
 use muda::accelerator::{Accelerator, Code, Modifiers};
@@ -89,6 +90,8 @@ struct App {
     _menu: Menu,
     menu_rx: std::sync::mpsc::Receiver<MenuEvent>,
     last_title: String,
+    /// The New Diagram gallery, while it is open (it replaces the central area).
+    gallery: Option<Gallery>,
 }
 
 fn accel(mods: Modifiers, code: Code) -> Option<Accelerator> {
@@ -109,7 +112,7 @@ fn build_menu() -> (Menu, Ids) {
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::quit(None),
     ]);
-    let new = MenuItem::new("New", true, accel(Modifiers::META, Code::KeyN));
+    let new = MenuItem::new("New Diagram…", true, accel(Modifiers::META, Code::KeyN));
     let open = MenuItem::new("Open…", true, accel(Modifiers::META, Code::KeyO));
     let save = MenuItem::new("Save", true, accel(Modifiers::META, Code::KeyS));
     let save_as = MenuItem::new(
@@ -215,6 +218,7 @@ impl App {
     }
 
     fn load(&mut self, text: &str, file: FileInfo) {
+        self.gallery = None;
         self.editor.open_text(text);
         self.file = file;
         self.sync_buffer();
@@ -236,6 +240,19 @@ impl App {
                 self.status = format!("Opened {}", p.display());
             }
             Err(e) => self.status = format!("Cannot open {}: {e}", p.display()),
+        }
+    }
+
+    /// Show the New Diagram gallery (File > New Diagram, ⌘N, launch).
+    fn open_gallery(&mut self) {
+        self.gallery = Some(Gallery::new(alp_diagrams::registry().all()));
+    }
+
+    fn gallery_event(&mut self, ev: GalleryEvent) {
+        match ev {
+            GalleryEvent::Create { text, .. } => self.load(&text, FileInfo::untitled()),
+            GalleryEvent::OpenFile => self.open_dialog(),
+            GalleryEvent::Cancel => self.gallery = None,
         }
     }
 
@@ -336,7 +353,7 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         while let Ok(ev) = self.menu_rx.try_recv() {
             if ev.id == self.ids.new {
-                self.load(DEFAULT_TEXT, FileInfo::untitled());
+                self.open_gallery();
             } else if ev.id == self.ids.open {
                 self.open_dialog();
             } else if ev.id == self.ids.save {
@@ -496,6 +513,16 @@ impl eframe::App for App {
                 });
         }
 
+        if let Some(gallery) = self.gallery.as_mut() {
+            let ev = egui::CentralPanel::default()
+                .show(ui, |ui| gallery.show(ui, &theme))
+                .inner;
+            if let Some(ev) = ev {
+                self.gallery_event(ev);
+            }
+            return;
+        }
+
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Canvas => {
                 self.editor.ui_with_theme(ui, &theme);
@@ -626,11 +653,85 @@ fn main() -> eframe::Result<()> {
                 _menu: menu,
                 menu_rx,
                 last_title: String::new(),
+                gallery: None,
             };
             if let Some(p) = initial {
                 app.open_path(p);
+            } else if std::env::var_os("ALPANA_TAB").is_none() {
+                // Launch window: the gallery. `ALPANA_TAB` is a dev switch that skips it.
+                app.open_gallery();
             }
             Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alp_ui::gallery::Filter;
+
+    fn gallery() -> Gallery {
+        Gallery::new(alp_diagrams::registry().all())
+    }
+
+    fn pick(g: &mut Gallery, name: &str) -> GalleryEvent {
+        let i = g
+            .entries()
+            .iter()
+            .position(|e| e.name() == name)
+            .unwrap_or_else(|| panic!("{name} in the registry"));
+        g.select(Some(i));
+        g.create_event().expect("an entry is selected")
+    }
+
+    #[test]
+    fn gallery_lists_every_registered_kind_in_categories() {
+        let g = gallery();
+        let all = alp_diagrams::registry().all().len();
+        assert_eq!(g.entries().len(), all);
+        let shown: usize = g.groups().iter().map(|(_, ids)| ids.len()).sum();
+        assert_eq!(shown, all, "every kind is in exactly one category group");
+    }
+
+    #[test]
+    fn gallery_search_finds_class_by_synonym_and_filters_by_category() {
+        let mut g = gallery();
+        g.set_query("uml");
+        let names: Vec<&str> = g
+            .groups()
+            .iter()
+            .flat_map(|(_, ids)| ids.iter().map(|i| g.entries()[*i].name()))
+            .collect();
+        assert!(names.contains(&"Class"), "{names:?}");
+        g.set_query("");
+        g.set_filter(Filter::Category(alp_core::GalleryCategory::Planning));
+        assert_eq!(g.groups().len(), 1);
+    }
+
+    #[test]
+    fn creating_a_card_yields_text_that_the_pipeline_detects_as_that_type() {
+        let mut g = gallery();
+        for i in 0..g.entries().len() {
+            g.select(Some(i));
+            let Some(GalleryEvent::Create { kind, text }) = g.create_event() else {
+                panic!("create event");
+            };
+            let a = alp_sync::pipeline::analyze(&text);
+            assert!(
+                a.kind == Some(kind) || kind.as_str() == "grid_layout",
+                "{kind}: detected as {:?} from {text:?}",
+                a.kind
+            );
+        }
+    }
+
+    #[test]
+    fn picking_swimlanes_opens_a_swimlane_document() {
+        let mut g = gallery();
+        let GalleryEvent::Create { text, .. } = pick(&mut g, "Swimlanes") else {
+            panic!("create event");
+        };
+        assert!(text.starts_with("swimlane-beta"), "{text:?}");
+    }
 }

@@ -1,0 +1,322 @@
+//! egui_kittest tests for the New Diagram gallery, against stub kinds. The registry-backed checks
+//! (every real kind has a card, "uml" finds Class, Swimlanes opens `swimlane-beta`) live in
+//! `alp-app`, which is the crate that links the registry.
+
+use alp_core::{
+    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus, Template,
+};
+use alp_mermaid_common::KindDefaults;
+use alp_ui::gallery::{starter_text, Filter, Gallery, GalleryEvent};
+use alp_ui::theme::{Appearance, Theme};
+use egui::vec2;
+use egui_kittest::kittest::Queryable;
+use egui_kittest::Harness;
+
+struct Stub {
+    id: &'static str,
+    name: &'static str,
+    category: GalleryCategory,
+    status: SyntaxStatus,
+    keywords: &'static [&'static str],
+    synonyms: &'static [&'static str],
+    templates: &'static [Template],
+}
+
+impl DiagramKind for Stub {
+    fn id(&self) -> DiagramTypeId {
+        DiagramTypeId(self.id)
+    }
+    fn display_name(&self) -> &'static str {
+        self.name
+    }
+    fn category(&self) -> GalleryCategory {
+        self.category
+    }
+    fn status(&self) -> SyntaxStatus {
+        self.status
+    }
+    fn paradigm(&self) -> EditingParadigm {
+        EditingParadigm::FreeGraph
+    }
+    fn header_keywords(&self) -> &'static [&'static str] {
+        self.keywords
+    }
+    fn synonyms(&self) -> &'static [&'static str] {
+        self.synonyms
+    }
+    fn templates(&self) -> &'static [Template] {
+        self.templates
+    }
+    fn defaults(&self) -> KindDefaults {
+        KindDefaults {
+            config_key: "stub",
+            theme: "default",
+            look: "classic",
+            layout: "dagre",
+        }
+    }
+    fn since(&self) -> Since {
+        Since::new(1, 0, 0)
+    }
+    fn docs_url(&self) -> &'static str {
+        "https://example.invalid/stub"
+    }
+}
+
+static FLOW: Stub = Stub {
+    id: "flow",
+    name: "Flowchart",
+    category: GalleryCategory::FlowAndProcess,
+    status: SyntaxStatus::Stable,
+    keywords: &["flowchart", "graph"],
+    synonyms: &["flow"],
+    templates: &[
+        Template {
+            name: "Decision",
+            source: "flowchart TD\n    A --> B\n",
+        },
+        Template {
+            name: "Phases",
+            source: "flowchart LR\n    subgraph s\n    end\n",
+        },
+    ],
+};
+static LANES: Stub = Stub {
+    id: "lanes",
+    name: "Swimlanes",
+    category: GalleryCategory::FlowAndProcess,
+    status: SyntaxStatus::Beta,
+    keywords: &["swimlane-beta"],
+    synonyms: &[],
+    templates: &[],
+};
+static CLASS: Stub = Stub {
+    id: "class",
+    name: "Class",
+    category: GalleryCategory::SoftwareDesign,
+    status: SyntaxStatus::Stable,
+    keywords: &["classDiagram"],
+    synonyms: &["uml", "objects"],
+    templates: &[Template {
+        name: "Inheritance",
+        source: "classDiagram\n    A <|-- B\n",
+    }],
+};
+static GANTT: Stub = Stub {
+    id: "gantt",
+    name: "Gantt",
+    category: GalleryCategory::Planning,
+    status: SyntaxStatus::Stable,
+    keywords: &["gantt"],
+    synonyms: &["schedule"],
+    templates: &[],
+};
+static MIND: Stub = Stub {
+    id: "mind",
+    name: "Mindmap",
+    category: GalleryCategory::ThinkingAndStrategy,
+    status: SyntaxStatus::Stable,
+    keywords: &["mindmap"],
+    synonyms: &[],
+    templates: &[],
+};
+
+fn kinds() -> Vec<&'static dyn DiagramKind> {
+    vec![&FLOW, &LANES, &CLASS, &GANTT, &MIND]
+}
+
+struct App {
+    gallery: Gallery,
+    events: Vec<GalleryEvent>,
+}
+
+fn harness() -> Harness<'static, App> {
+    Harness::builder()
+        .with_size(vec2(900.0, 640.0))
+        .with_step_dt(0.02)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, app: &mut App| {
+                let theme = Theme::new(Appearance::Light);
+                if let Some(ev) = app.gallery.show(ui, &theme) {
+                    app.events.push(ev);
+                }
+            },
+            App {
+                gallery: Gallery::new(&kinds()),
+                events: vec![],
+            },
+        )
+}
+
+fn names_shown(g: &Gallery) -> Vec<&'static str> {
+    g.groups()
+        .iter()
+        .flat_map(|(_, ids)| ids.iter().map(|i| g.entries()[*i].name()))
+        .collect()
+}
+
+#[test]
+fn renders_one_card_per_kind() {
+    let mut h = harness();
+    h.run();
+    for k in kinds() {
+        assert!(
+            h.query_by_label(k.display_name()).is_some(),
+            "{} has a card",
+            k.display_name()
+        );
+    }
+    assert_eq!(h.state().gallery.entries().len(), 5);
+}
+
+#[test]
+fn groups_follow_category_order_and_skip_empty_ones() {
+    let g = Gallery::new(&kinds());
+    let cats: Vec<_> = g.groups().iter().map(|(c, _)| *c).collect();
+    assert_eq!(
+        cats,
+        [
+            GalleryCategory::FlowAndProcess,
+            GalleryCategory::SoftwareDesign,
+            GalleryCategory::Planning,
+            GalleryCategory::ThinkingAndStrategy,
+        ]
+    );
+    let mut g = g;
+    g.set_filter(Filter::Category(GalleryCategory::Planning));
+    assert_eq!(names_shown(&g), ["Gantt"]);
+}
+
+#[test]
+fn search_matches_name_synonym_keyword_and_category() {
+    let mut g = Gallery::new(&kinds());
+    for (q, want) in [
+        ("uml", vec!["Class"]),
+        ("UML", vec!["Class"]),
+        ("swimlane-beta", vec!["Swimlanes"]),
+        ("schedule", vec!["Gantt"]),
+        ("planning", vec!["Gantt"]),
+        ("graph", vec!["Flowchart"]),
+        ("class obj", vec!["Class"]),
+        (
+            "",
+            vec!["Flowchart", "Swimlanes", "Class", "Gantt", "Mindmap"],
+        ),
+        ("zzz", vec![]),
+    ] {
+        g.set_query(q);
+        assert_eq!(names_shown(&g), want, "query {q:?}");
+    }
+}
+
+#[test]
+fn typing_in_the_search_box_filters_the_cards() {
+    let mut h = harness();
+    h.run();
+    h.get_by_role(egui::accesskit::Role::TextInput)
+        .type_text("uml");
+    h.run();
+    assert_eq!(h.state().gallery.query(), "uml");
+    assert!(h.query_by_label("Class").is_some());
+    assert!(h.query_by_label("Gantt").is_none());
+    h.state_mut().gallery.set_query("zzz");
+    h.run();
+    assert!(h.query_by_label("No matching diagram types").is_some());
+}
+
+#[test]
+fn badges_beta_and_code_only() {
+    let g = Gallery::new(&kinds());
+    let lanes = g.entries().iter().find(|e| e.name() == "Swimlanes");
+    assert!(lanes.is_some_and(|e| e.is_beta()));
+    // The stubs have no parser, so every entry is code only.
+    assert!(g.entries().iter().all(|e| e.is_code_only()));
+    assert!(!g
+        .entries()
+        .iter()
+        .any(|e| e.name() == "Gantt" && e.is_beta()));
+}
+
+#[test]
+fn starter_text_uses_template_or_header() {
+    assert_eq!(starter_text(&FLOW, 0), "flowchart TD\n    A --> B\n");
+    assert_eq!(
+        starter_text(&FLOW, 1),
+        "flowchart LR\n    subgraph s\n    end\n"
+    );
+    assert_eq!(starter_text(&FLOW, 99), starter_text(&FLOW, 1), "clamped");
+    assert_eq!(starter_text(&LANES, 0), "swimlane-beta\n");
+}
+
+#[test]
+fn create_button_needs_a_selection_and_uses_the_chosen_template() {
+    let mut h = harness();
+    h.run();
+    assert!(h.state().gallery.create_event().is_none());
+    h.get_by_label("Flowchart").click();
+    h.run();
+    h.get_by_label("Phases").click();
+    h.run();
+    assert_eq!(h.state().gallery.template(), 1);
+    h.get_by_label("Create").click();
+    h.run();
+    assert_eq!(
+        h.state().events,
+        [GalleryEvent::Create {
+            kind: DiagramTypeId("flow"),
+            text: "flowchart LR\n    subgraph s\n    end\n".into()
+        }]
+    );
+}
+
+#[test]
+fn double_click_creates_with_the_first_template_and_a_blank_type_gets_its_header() {
+    let mut h = harness();
+    h.run();
+    for _ in 0..2 {
+        h.get_by_label("Swimlanes").click();
+        h.step();
+    }
+    h.run();
+    assert_eq!(
+        h.state().events,
+        [GalleryEvent::Create {
+            kind: DiagramTypeId("lanes"),
+            text: "swimlane-beta\n".into()
+        }]
+    );
+}
+
+#[test]
+fn selecting_another_card_resets_the_template() {
+    let mut g = Gallery::new(&kinds());
+    g.select(Some(0));
+    g.set_template(1);
+    g.select(Some(0));
+    assert_eq!(g.template(), 1, "re-selecting keeps it");
+    g.select(Some(2));
+    assert_eq!(g.template(), 0);
+    g.select(Some(99));
+    assert_eq!(g.selected(), None);
+}
+
+#[test]
+fn cancel_open_file_and_escape() {
+    let mut h = harness();
+    h.run();
+    h.get_by_label("Cancel").click();
+    h.run();
+    h.get_by_label("Open File…").click();
+    h.run();
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert_eq!(
+        h.state().events,
+        [
+            GalleryEvent::Cancel,
+            GalleryEvent::OpenFile,
+            GalleryEvent::Cancel
+        ]
+    );
+}
