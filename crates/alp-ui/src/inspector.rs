@@ -29,8 +29,10 @@ use egui::{
 };
 use serde_json::Value;
 
-use crate::theme::chrome::{empty_state, focus_ring, hairline, ANIM_TIME};
-use crate::theme::{Theme, BODY_SIZE, CORNER_RADIUS, RADIUS_SM, S1, S2, SMALL_SIZE, TITLE_SIZE};
+use crate::theme::chrome::{
+    bindu, empty_state, focus_ring, hairline, Surface, ANIM_TIME, BINDU_SIZE, TAB_H,
+};
+use crate::theme::{font, Role, Theme, BODY_SIZE, CORNER_RADIUS, S1, S2, S3};
 use crate::toolbar::{paint_icon, ToolIcon};
 
 /// What a field with several different values shows.
@@ -348,8 +350,6 @@ impl InspectorPanel {
         if let Some(clicked) = tab_switch(ui, theme, tab, has_sel) {
             self.tab = clicked;
         }
-        ui.add_space(S2);
-        hairline(ui, theme);
 
         ScrollArea::vertical()
             .id_salt("alp_inspector_scroll")
@@ -395,14 +395,16 @@ fn element_tab(
         (n, [k]) => format!("{n} × {}", k.0),
         (n, ks) => format!("{n} elements ({} kinds)", ks.len()),
     };
-    ui.add_space(S2);
-    ui.label(
-        RichText::new(title)
-            .size(TITLE_SIZE)
-            .strong()
-            .color(theme.text_primary()),
-    );
-    ui.add_space(S2);
+    // Single selection: the kind is the title and the element's id sits on the right; with
+    // several elements the title counts them and nothing sits on the right.
+    let id_hint = match sel.ids.as_slice() {
+        [one] => match (sel.values)(*one, "id") {
+            Some(PropValue::Str(s)) if !s.is_empty() => Some(s),
+            _ => None,
+        },
+        _ => None,
+    };
+    title_row(ui, &theme, &title, id_hint.as_deref());
     hairline(ui, &theme);
 
     let sections: Vec<&InspectorSection> = schema
@@ -452,6 +454,40 @@ fn element_tab(
             },
         );
     }
+}
+
+/// Height of the title row of the Element tab.
+const TITLE_ROW_H: f32 = 36.0;
+
+/// The Element tab's title row: `title` (rounded 15 pt) on the left, `kind` right-aligned in
+/// label style.
+fn title_row(ui: &mut Ui, theme: &Theme, title: &str, kind: Option<&str>) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), TITLE_ROW_H),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(title)
+                        .font(font(ui.ctx(), Role::Title))
+                        .color(theme.text_primary()),
+                )
+                .truncate(),
+            );
+            if let Some(k) = kind {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(k)
+                                .font(font(ui.ctx(), Role::Label))
+                                .color(theme.text_secondary()),
+                        )
+                        .truncate(),
+                    );
+                });
+            }
+        },
+    );
 }
 
 fn capitalise(s: &str) -> String {
@@ -694,10 +730,13 @@ fn diagram_fields(
 /// Width of the label column of a [`field_row`].
 const LABEL_COL_W: f32 = 84.0;
 /// Height of a single-line control.
-const CONTROL_H: f32 = 28.0;
+const CONTROL_H: f32 = 24.0;
+/// Height of the header of a section.
+const SECTION_H: f32 = 24.0;
 
-/// A labelled control. Side by side (84 pt label column, 24 pt row) unless `stacked`, which puts
-/// the label above the control. `add` receives the label's id for `labelled_by`.
+/// A labelled control. Side by side (84 pt right-aligned label column, 8 pt gap, 24 pt row)
+/// unless `stacked`, which puts the label above the control. `add` receives the label's id for
+/// `labelled_by`.
 fn field_row<R>(
     ui: &mut Ui,
     theme: &Theme,
@@ -710,7 +749,7 @@ fn field_row<R>(
         let l = ui.add(
             egui::Label::new(
                 RichText::new(label)
-                    .size(SMALL_SIZE)
+                    .font(font(ui.ctx(), Role::Label))
                     .color(theme.text_secondary()),
             )
             .truncate(),
@@ -731,7 +770,7 @@ fn field_row<R>(
             let l = ui
                 .allocate_ui_with_layout(
                     egui::vec2(LABEL_COL_W, CONTROL_H),
-                    egui::Layout::left_to_right(egui::Align::Center),
+                    egui::Layout::right_to_left(egui::Align::Center),
                     make_label,
                 )
                 .inner;
@@ -742,10 +781,10 @@ fn field_row<R>(
     .inner
 }
 
-/// Text field look inside the current scope: `control_bg` fill, `border` outline, radius 4. The
+/// Field look inside the current scope: `control_bg` fill, `border` outline, radius 5. The
 /// focus indicator is drawn by [`focus_ring`], not by egui.
 fn style_text_field(ui: &mut Ui, theme: &Theme) {
-    let radius = CornerRadius::same(RADIUS_SM);
+    let radius = CornerRadius::same(CORNER_RADIUS);
     let v = ui.visuals_mut();
     v.extreme_bg_color = theme.control_bg();
     v.selection.stroke = Stroke::NONE;
@@ -755,11 +794,51 @@ fn style_text_field(ui: &mut Ui, theme: &Theme) {
         (&mut v.widgets.active, theme.border_strong()),
     ] {
         w.corner_radius = radius;
+        w.bg_fill = theme.control_bg();
+        w.weak_bg_fill = theme.control_bg();
         w.bg_stroke = Stroke::new(1.0, stroke);
     }
 }
 
-/// A collapsible section: bold title, a chevron, no indent, a hairline above the next section.
+/// Combo box look inside the current scope: `control_fill` with no border, radius 5; the
+/// hover and pressed fills come from the theme.
+fn style_combo(ui: &mut Ui, theme: &Theme) {
+    let radius = CornerRadius::same(CORNER_RADIUS);
+    ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
+    let v = ui.visuals_mut();
+    for (w, fill) in [
+        (&mut v.widgets.inactive, theme.control_fill()),
+        (&mut v.widgets.hovered, theme.control_hover()),
+        (&mut v.widgets.active, theme.control_active()),
+        (&mut v.widgets.open, theme.control_active()),
+    ] {
+        w.corner_radius = radius;
+        w.bg_fill = fill;
+        w.weak_bg_fill = fill;
+        w.bg_stroke = Stroke::NONE;
+    }
+}
+
+/// Checkbox look inside the current scope: 14 pt box, radius 3, `border_strong` outline,
+/// `text_primary` check mark (never the accent).
+fn style_checkbox(ui: &mut Ui, theme: &Theme) {
+    ui.spacing_mut().icon_width = 14.0;
+    ui.spacing_mut().icon_width_inner = 8.0;
+    let v = ui.visuals_mut();
+    for w in [
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+    ] {
+        w.corner_radius = CornerRadius::same(3);
+        w.bg_fill = theme.control_bg();
+        w.bg_stroke = Stroke::new(1.0, theme.border_strong());
+        w.fg_stroke = Stroke::new(1.5, theme.text_primary());
+    }
+}
+
+/// A collapsible section: a 24 pt header (semibold 12 pt, `text_primary`, chevron), 6 pt above
+/// it, a hairline after the section, no indent.
 fn section(
     ui: &mut Ui,
     theme: &Theme,
@@ -769,12 +848,14 @@ fn section(
     body: impl FnOnce(&mut Ui),
 ) {
     let chevron = theme.text_secondary();
+    ui.add_space(S3);
     ui.scope(|ui| {
         ui.spacing_mut().indent = 0.0;
+        ui.spacing_mut().icon_spacing = 6.0;
+        ui.spacing_mut().interact_size.y = SECTION_H;
         egui::CollapsingHeader::new(
             RichText::new(title)
-                .size(BODY_SIZE)
-                .strong()
+                .font(font(ui.ctx(), Role::Heading))
                 .color(theme.text_primary()),
         )
         .id_salt(id_salt)
@@ -797,8 +878,13 @@ fn section(
     hairline(ui, theme);
 }
 
-/// Element | Diagram switch spanning the panel width. One button per tab; Element is disabled
-/// when nothing is selected. Returns the clicked tab.
+/// Horizontal padding of an inspector tab.
+const TAB_PAD: f32 = 10.0;
+
+/// Element | Diagram tabs, left-aligned, with a bindu under the current one and a hairline
+/// across the panel. One button per tab labelled with its text; Element is disabled when
+/// nothing is selected (the shared `bindu_tabs` has no per-tab enabled state, so the panel
+/// draws its own with the same metrics). Returns the clicked tab.
 fn tab_switch(
     ui: &mut Ui,
     theme: &Theme,
@@ -809,83 +895,76 @@ fn tab_switch(
         (InspectorTab::Element, "Element", element_enabled),
         (InspectorTab::Diagram, "Diagram", true),
     ];
-    let size = egui::vec2(ui.available_width(), CONTROL_H + 4.0);
-    let (track, _) = ui.allocate_exact_size(size, Sense::hover());
-    // Recessed rounded track; the raised thumb below slides to the selected segment.
-    ui.painter().rect_filled(
-        track,
-        CornerRadius::same(CORNER_RADIUS + 2),
-        theme.panel_bg_alt(),
-    );
-    let inner = track.shrink(2.0);
-    let w = inner.width() / 2.0;
+    let surface = Surface::Panel;
+    let font = font(ui.ctx(), Role::HeadingLarge);
     let radius = CornerRadius::same(CORNER_RADIUS);
-    let sel_i = usize::from(current == InspectorTab::Diagram);
-    // The tab follows the selection on its own, so the thumb snaps instead of sliding.
-    let thumb_x = inner.min.x + w * sel_i as f32;
-    let thumb = Rect::from_min_size(
-        egui::pos2(thumb_x, inner.min.y),
-        egui::vec2(w, inner.height()),
-    );
-    ui.painter().add(theme.shadow(1).as_shape(thumb, radius));
-    ui.painter().rect_filled(thumb, radius, theme.card_bg());
     let mut clicked = None;
-    for (i, (tab, label, enabled)) in tabs.into_iter().enumerate() {
-        let rect = Rect::from_min_size(
-            inner.min + egui::vec2(w * i as f32, 0.0),
-            egui::vec2(w, inner.height()),
-        );
-        let sense = if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
-        let resp = ui.interact(rect, ui.scope_id().with(("alp_insp_tab", label)), sense);
-        let selected = current == tab;
-        resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, selected, label));
-        let hover = ui.ctx().animate_bool_with_time(
-            resp.id.with("hover"),
-            resp.hovered() && enabled && !selected,
-            ANIM_TIME,
-        );
-        if hover > 0.0 {
-            ui.painter()
-                .rect_filled(rect, radius, theme.control_hover().gamma_multiply(hover));
+    let mut sel_rect = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for (tab, label, enabled) in tabs {
+            let galley =
+                ui.painter()
+                    .layout_no_wrap(label.to_owned(), font.clone(), Color32::PLACEHOLDER);
+            let size = egui::vec2(TAB_PAD * 2.0 + galley.size().x, TAB_H);
+            let sense = if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            };
+            let (rect, resp) = ui.allocate_exact_size(size, sense);
+            let selected = current == tab;
+            if selected {
+                sel_rect = Some(rect);
+            }
+            resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, selected, label));
+            let hover = ui.ctx().animate_bool_with_time(
+                resp.id.with("hover"),
+                resp.hovered() && enabled && !selected,
+                ANIM_TIME,
+            );
+            if resp.is_pointer_button_down_on() && enabled {
+                ui.painter()
+                    .rect_filled(rect, radius, surface.pressed_fill(theme));
+            } else if hover > 0.0 {
+                ui.painter().rect_filled(
+                    rect,
+                    radius,
+                    surface.hover_fill(theme).gamma_multiply(hover),
+                );
+            }
+            let color = if !enabled {
+                surface.muted(theme).gamma_multiply(0.5)
+            } else if selected || resp.hovered() {
+                surface.text(theme)
+            } else {
+                surface.muted(theme)
+            };
+            let pos = egui::pos2(
+                rect.left() + TAB_PAD,
+                rect.center().y - galley.size().y / 2.0,
+            );
+            ui.painter().galley(pos, galley, color);
+            if resp.has_focus() {
+                focus_ring(ui.painter(), rect, theme);
+            }
+            if resp.clicked() {
+                clicked = Some(tab);
+            }
         }
-        let color = if !enabled {
-            theme.text_secondary().gamma_multiply(0.5)
-        } else if selected || resp.hovered() {
-            theme.text_primary()
-        } else {
-            theme.text_secondary()
-        };
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            egui::FontId::proportional(BODY_SIZE),
-            color,
-        );
-        if resp.has_focus() {
-            focus_ring(ui.painter(), rect, theme);
+        if let Some(r) = sel_rect {
+            // The tab follows the selection on its own, so the bindu snaps instead of sliding.
+            let y = r.bottom() - 3.0 - BINDU_SIZE / 2.0;
+            bindu(
+                ui.painter(),
+                egui::pos2(r.center().x, y),
+                surface.bindu(theme),
+            );
         }
-        if resp.clicked() {
-            clicked = Some(tab);
-        }
-    }
+    });
+    ui.add_space(S1);
+    hairline(ui, theme);
     clicked
-}
-
-fn field_label(ui: &mut Ui, env: &Env<'_>, field: &Field) -> egui::Response {
-    let r = ui.label(
-        RichText::new(&field.label)
-            .small()
-            .color(env.theme.text_secondary()),
-    );
-    match &field.help {
-        Some(h) => r.on_hover_text(h),
-        None => r,
-    }
 }
 
 fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
@@ -954,6 +1033,7 @@ fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
                 |ui, label_id| {
                     combo(
                         ui,
+                        &theme,
                         pc.scope.with("enum"),
                         &field.label,
                         label_id,
@@ -1017,7 +1097,13 @@ fn bool_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
         return;
     }
     let mut on = matches!(pc.current, PropValue::Bool(true));
-    let r = ui.checkbox(&mut on, &field.label);
+    let theme = *env.theme;
+    let r = ui
+        .scope(|ui| {
+            style_checkbox(ui, &theme);
+            ui.checkbox(&mut on, &field.label)
+        })
+        .inner;
     let r = match &field.help {
         Some(h) => r.on_hover_text(h),
         None => r,
@@ -1049,8 +1135,10 @@ fn int_control(ui: &mut Ui, env: &mut Env<'_>, pc: &PropCtx, min: i64, max: i64,
     let pending: Option<i64> = ui.data(|d| d.get_temp(id));
     let mut v = pending.unwrap_or(current).clamp(min, max);
     let show_dash = pc.mixed && pending.is_none();
+    let theme = *env.theme;
     let r = ui
         .push_id(id, |ui| {
+            style_text_field(ui, &theme);
             ui.add(
                 DragValue::new(&mut v)
                     .range(min..=max)
@@ -1083,8 +1171,10 @@ fn int_control(ui: &mut Ui, env: &mut Env<'_>, pc: &PropCtx, min: i64, max: i64,
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn combo(
     ui: &mut Ui,
+    theme: &Theme,
     id: Id,
     name: &str,
     label_id: Id,
@@ -1094,17 +1184,32 @@ fn combo(
 ) -> Option<String> {
     let mut chosen = None;
     let width = ui.available_width();
-    let r = egui::ComboBox::from_id_salt(id)
-        .selected_text(shown)
-        .width(width)
-        .show_ui(ui, |ui| {
-            for (value, label) in options {
-                let is_sel = selected == Some(value.as_str());
-                if ui.selectable_label(is_sel, label).clicked() && !is_sel {
-                    chosen = Some(value.clone());
-                }
-            }
-        });
+    let r = ui
+        .scope(|ui| {
+            style_combo(ui, theme);
+            let chevron = theme.text_secondary();
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(shown)
+                .width(width)
+                .icon(move |ui, rect, _, _| {
+                    let r = Rect::from_center_size(rect.center(), egui::vec2(10.0, 10.0));
+                    paint_icon(
+                        ui.painter(),
+                        ToolIcon::ChevronDown,
+                        r,
+                        Stroke::new(1.3, chevron),
+                    );
+                })
+                .show_ui(ui, |ui| {
+                    for (value, label) in options {
+                        let is_sel = selected == Some(value.as_str());
+                        if ui.selectable_label(is_sel, label).clicked() && !is_sel {
+                            chosen = Some(value.clone());
+                        }
+                    }
+                })
+        })
+        .inner;
     r.response.widget_info(|| {
         WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{name}: {shown}"))
     });
@@ -1241,7 +1346,6 @@ fn paint_swatch(ui: &Ui, rect: Rect, color: Option<Color32>, theme: &Theme) {
 
 fn shape_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
     let theme = *env.theme;
-    field_label(ui, env, field);
     let value = pc.current.as_str().map(str::to_owned);
     let name = if pc.mixed {
         MIXED.to_owned()
@@ -1258,40 +1362,56 @@ fn shape_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
             })
             .unwrap_or_default()
     };
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), Sense::click());
-    resp.widget_info(|| {
-        WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {name}", field.label))
-    });
-    let p = ui.painter();
-    p.rect_filled(
-        rect,
-        f32::from(crate::theme::CORNER_RADIUS),
-        if resp.hovered() {
-            theme.control_hover()
-        } else {
-            theme.control_fill()
+    let resp = field_row(
+        ui,
+        &theme,
+        &field.label,
+        field.help.as_deref(),
+        false,
+        |ui, _| {
+            let (rect, resp) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), CONTROL_H), Sense::click());
+            resp.widget_info(|| {
+                WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {name}", field.label))
+            });
+            let p = ui.painter();
+            let fill = if resp.is_pointer_button_down_on() {
+                theme.control_active()
+            } else if resp.hovered() {
+                theme.control_hover()
+            } else {
+                theme.control_fill()
+            };
+            p.rect_filled(rect, CornerRadius::same(CORNER_RADIUS), fill);
+            let icon_rect =
+                Rect::from_min_size(rect.min + egui::vec2(6.0, 3.0), egui::vec2(26.0, 18.0));
+            if !pc.mixed {
+                if let Some(v) = value.as_deref() {
+                    paint_shape_icon(p, icon_rect, (env.shapes.icon)(v).as_ref(), &theme);
+                }
+            }
+            p.text(
+                Pos2::new(rect.left() + 38.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                &name,
+                egui::FontId::proportional(BODY_SIZE),
+                theme.text_primary(),
+            );
+            let chevron = Rect::from_center_size(
+                Pos2::new(rect.right() - 12.0, rect.center().y),
+                egui::vec2(10.0, 10.0),
+            );
+            paint_icon(
+                p,
+                ToolIcon::ChevronDown,
+                chevron,
+                Stroke::new(1.3, theme.text_secondary()),
+            );
+            if resp.has_focus() {
+                focus_ring(p, rect, &theme);
+            }
+            resp
         },
-    );
-    let icon_rect = Rect::from_min_size(rect.min + egui::vec2(6.0, 4.0), egui::vec2(28.0, 20.0));
-    if !pc.mixed {
-        if let Some(v) = value.as_deref() {
-            paint_shape_icon(p, icon_rect, (env.shapes.icon)(v).as_ref(), &theme);
-        }
-    }
-    p.text(
-        Pos2::new(rect.left() + 42.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        &name,
-        egui::FontId::proportional(crate::theme::BODY_SIZE),
-        theme.text_primary(),
-    );
-    p.text(
-        Pos2::new(rect.right() - 8.0, rect.center().y),
-        egui::Align2::RIGHT_CENTER,
-        "▾",
-        egui::FontId::proportional(crate::theme::SMALL_SIZE),
-        theme.text_secondary(),
     );
 
     let mut chosen: Option<String> = None;
@@ -1412,7 +1532,8 @@ fn text_core(ui: &mut Ui, env: &mut Env<'_>, id: Id, core: &TextCore) -> egui::R
         TextEdit::multiline(&mut buf).desired_rows(3)
     } else {
         TextEdit::singleline(&mut buf).min_size(egui::vec2(0.0, CONTROL_H))
-    };
+    }
+    .margin(egui::Margin::symmetric(6, 4));
     let r = ui
         .scope(|ui| {
             style_text_field(ui, &theme);
@@ -1437,11 +1558,15 @@ fn text_core(ui: &mut Ui, env: &mut Env<'_>, id: Id, core: &TextCore) -> egui::R
             // The error outline wins over the focus ring.
             ui.painter().rect_stroke(
                 r.rect,
-                CornerRadius::same(RADIUS_SM),
+                CornerRadius::same(CORNER_RADIUS),
                 Stroke::new(1.5, theme.error()),
                 egui::StrokeKind::Outside,
             );
-            ui.label(RichText::new(msg).small().color(theme.error()));
+            ui.label(
+                RichText::new(msg)
+                    .font(font(ui.ctx(), Role::Label))
+                    .color(theme.error()),
+            );
         } else {
             focus_ring(ui.painter(), r.rect, &theme);
         }
@@ -1529,7 +1654,16 @@ fn config_enum(
     let id = env.base.with(("alp_insp_cfg_enum", &path));
     let theme = *env.theme;
     let picked = field_row(ui, &theme, label, None, false, |ui, label_id| {
-        combo(ui, id, label, label_id, &shown, options, eff.as_deref())
+        combo(
+            ui,
+            &theme,
+            id,
+            label,
+            label_id,
+            &shown,
+            options,
+            eff.as_deref(),
+        )
     });
     if let Some(chosen) = picked {
         if let Some(e) = config_edit(
@@ -1559,7 +1693,14 @@ fn config_text(
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let mut on = eff;
-        if ui.checkbox(&mut on, label).changed() {
+        let theme = *env.theme;
+        let changed = ui
+            .scope(|ui| {
+                style_checkbox(ui, &theme);
+                ui.checkbox(&mut on, label).changed()
+            })
+            .inner;
+        if changed {
             if let Some(e) = config_edit(
                 &path,
                 Some(Value::Bool(on)),

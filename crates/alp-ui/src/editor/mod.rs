@@ -133,6 +133,13 @@ impl Editor {
             self.measurer.clone(),
         );
         self.view.selection.clear();
+        // Dev switch for screenshots: `ALPANA_SELECT_FIRST=1` selects the first element, so the
+        // inspector's Element tab can be captured (CLAUDE.md "Screenshots").
+        if std::env::var_os("ALPANA_SELECT_FIRST").is_some() {
+            if let Some(first) = self.engine.elements().first().map(|e| e.id) {
+                self.select(vec![first]);
+            }
+        }
         self.view.editing_label = None;
         self.view.armed = None;
         self.reveal = None;
