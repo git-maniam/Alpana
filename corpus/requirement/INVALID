@@ -1,0 +1,15 @@
+# Originals that mmdc 12.3.0 rejects (file<TAB>code). The 9 documented examples all render.
+x-invalid-comma-in-text.mmd	bad-value
+x-invalid-empty-text.mmd	bad-value
+x-invalid-hyphen-in-text.mmd	bad-value
+x-invalid-keyword-start.mmd	bad-value
+x-invalid-mark-on-relation.mmd	bad-statement
+x-invalid-one-line-block.mmd	bad-block
+x-invalid-relation-word.mmd	bad-relation
+x-invalid-risk.mmd	bad-risk
+x-invalid-semicolon.mmd	undeclared-name
+x-invalid-trailing-comment.mmd	undeclared-name
+x-invalid-undeclared-name.mmd	undeclared-name
+x-invalid-unterminated-block.mmd	unterminated-block
+x-invalid-verifymethod.mmd	bad-verifymethod
+x-invalid-wrong-field.mmd	wrong-field

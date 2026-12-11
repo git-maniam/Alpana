@@ -1,0 +1,14 @@
+requirementDiagram
+    DIRECTION lr
+    FunctionalRequirement r1 {
+        ID: 1
+        TEXT: Upper case keywords
+        RISK: HIGH
+        VerifyMethod: Demonstration
+    }
+    ELEMENT e1 {
+        TYPE: svc
+        DocRef: docs
+    }
+    e1 - Satisfies -> r1
+    r1 <- TRACES - e1

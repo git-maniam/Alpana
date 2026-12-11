@@ -1,0 +1,12 @@
+requirementDiagram
+    requirement "user login" {
+        id: 1
+    }
+    element "auth service" {
+        type: "web service"
+    }
+    requirement my name {
+        id: 2
+    }
+    "auth service" - satisfies -> "user login"
+    my name <- traces - "auth service"

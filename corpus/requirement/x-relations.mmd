@@ -1,0 +1,21 @@
+requirementDiagram
+    requirement a {
+        id: 1
+    }
+    requirement b {
+        id: 2
+    }
+    element c {
+        type: svc
+    }
+    a - contains -> b
+    a - copies -> b
+    a - derives -> b
+    c - satisfies -> a
+    c - verifies -> b
+    a - refines -> b
+    a - traces -> b
+    b <- contains - a
+    b <- copies - c
+    a - traces -> a
+    c-satisfies->b

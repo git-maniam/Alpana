@@ -1,0 +1,16 @@
+requirementDiagram
+    requirement r1:::important {
+        id: 1
+    }
+    element e1:::important {
+        type: svc
+    }
+    requirement r2 {
+        id: 2
+    }
+    e1 - satisfies -> r1
+    classDef important fill:#f96,stroke:#333,stroke-width:4px
+    classDef plain font-weight:bold
+    class r2,e1 plain
+    style r1 fill:#ffa,stroke:#000, color: green
+    style r2 fill:#f9f

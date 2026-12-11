@@ -1,0 +1,16 @@
+%% leading comment
+requirementDiagram %% after the header
+# a hash comment
+    %% before a block
+    requirement r1 { %% after the brace
+        %% inside
+        id: 1
+        # hash inside
+        text: Commented
+    } %% after the close
+    element e1 {
+        type: svc
+    }
+    %% between statements
+    e1 - satisfies -> r1
+    # last line
