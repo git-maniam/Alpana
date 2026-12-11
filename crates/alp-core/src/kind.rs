@@ -262,6 +262,15 @@ pub trait DiagramKind: Send + Sync + 'static {
         None
     }
 
+    /// A small illustration of the diagram type for its New Diagram tile, for types that cannot
+    /// draw a starter document yet (no parser). Authored by the kind, about 240 x 130 units, with
+    /// fills and a few short labels; `dark` selects the colours for the dark appearance. Default:
+    /// none (the tile shows the type keyword).
+    fn gallery_art(&self, dark: bool) -> Option<Scene> {
+        let _ = dark;
+        None
+    }
+
     /// The inspector schema. Default: empty.
     fn inspector_schema(&self) -> InspectorSchema {
         InspectorSchema::default()

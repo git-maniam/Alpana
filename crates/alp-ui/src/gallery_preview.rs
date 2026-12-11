@@ -146,6 +146,41 @@ impl PreviewCache {
         }
     }
 
+    /// The state of the illustration a code-only kind draws for its tile
+    /// ([`DiagramKind::gallery_art`]); built on first use. `Failed` if the kind has none.
+    pub fn get_art(
+        &mut self,
+        ctx: &Context,
+        key: PreviewKey,
+        kind: &dyn DiagramKind,
+        size: Vec2,
+    ) -> PreviewState<'_> {
+        self.slots.entry(key).or_insert_with(|| {
+            let art = catch_unwind(AssertUnwindSafe(|| kind.gallery_art(key.dark)))
+                .ok()
+                .flatten();
+            match art.and_then(|scene| {
+                let extent = scene_extent(&scene)?;
+                let shapes = paint(&scene, extent, ctx, size);
+                Some(Preview {
+                    scene,
+                    extent,
+                    bars: false,
+                    shapes,
+                    ppp: ctx.pixels_per_point(),
+                    size,
+                })
+            }) {
+                Some(p) => Slot::Ready(Box::new(p)),
+                None => Slot::Failed,
+            }
+        });
+        match self.slots.get_mut(&key) {
+            Some(Slot::Ready(p)) => PreviewState::Ready(p.shapes(ctx, size)),
+            _ => PreviewState::Failed,
+        }
+    }
+
     /// Whether previews are queued and not built yet.
     #[must_use]
     pub fn pending(&self) -> bool {

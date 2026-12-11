@@ -676,7 +676,9 @@ impl Gallery {
         let area = body.shrink(PREVIEW_PAD);
         let template = if selected { self.template } else { 0 };
         let state = if entry.is_code_only() {
-            PreviewState::Failed
+            let key = PreviewKey::new(entry.kind, 0, theme.appearance.is_dark());
+            self.previews
+                .get_art(ui.ctx(), key, entry.kind, area.size())
         } else {
             let key = PreviewKey::new(entry.kind, template, theme.appearance.is_dark());
             self.previews
