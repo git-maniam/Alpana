@@ -1,0 +1,8 @@
+swimlane-beta LR
+    subgraph kunde ["Kunde ☺"]
+        bestellen["Bestellung #9829; aufgeben"]
+    end
+    subgraph 倉庫 [倉庫 Lager]
+        出荷[出荷 #quot;ship#quot;]
+    end
+    bestellen --> 出荷

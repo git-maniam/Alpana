@@ -1,0 +1,16 @@
+%% leading comment
+swimlane-beta LR
+    %% before the first lane
+    subgraph a [Alpha]
+        %% inside a lane
+        a1[First] --> a2[Second]
+        %% between statements
+    end
+    %% between lanes
+    subgraph b [Beta]
+        b1{Check?}
+    end
+    %% before the edges
+    a2 --> b1
+    b1 -->|yes| a1
+    %% last line

@@ -1,0 +1,180 @@
+== 001-with-the-defaults.mmd (0 errors, 0 warnings)
+direction "LR"
+lane Customer "Customer": Browse Pay
+lane Warehouse "Warehouse": Pick Ship
+lane Finance "Finance": Invoice
+edge Browse -> Pay ""
+edge Pay -> Pick ""
+edge Pick -> Ship ""
+edge Pay -> Invoice ""
+== 002-the-previous-appearance.mmd (0 errors, 0 warnings)
+direction "LR"
+lane Customer "Customer": Browse Pay
+lane Warehouse "Warehouse": Pick Ship
+lane Finance "Finance": Invoice
+edge Browse -> Pay ""
+edge Pay -> Pick ""
+edge Pick -> Ship ""
+edge Pay -> Invoice ""
+== 003-basic-example.mmd (0 errors, 0 warnings)
+direction "LR"
+lane Customer "Customer": request receive
+lane Support "Support": triage answer
+lane Engineering "Engineering": investigate fix
+edge request -> triage ""
+edge triage -> answer "Known issue"
+edge triage -> investigate "Needs code change"
+edge investigate -> fix ""
+edge fix -> answer ""
+edge answer -> receive ""
+== 004-lanes.mmd (0 errors, 0 warnings)
+direction "-"
+lane Sales "Sales": lead quote
+== 005-lanes.mmd (0 errors, 0 warnings)
+direction "LR"
+lane sales "Sales team": lead quote
+lane finance "Finance team": review approve
+edge lead -> quote ""
+edge quote -> review ""
+edge review -> approve ""
+== 006-nodes.mmd (0 errors, 0 warnings)
+direction "LR"
+lane Intake "Intake": start task fix
+lane Review "Review": decision
+lane Complete "Complete": done
+edge start -> task ""
+edge task -> decision ""
+edge decision -> done "Yes"
+edge decision -> fix "No"
+edge fix -> task ""
+== 007-edges.mmd (0 errors, 0 warnings)
+direction "LR"
+lane Buyer "Buyer": choose pay
+lane Store "Store": reserve ship
+edge choose -> reserve ""
+edge reserve -> pay "Invoice ready"
+edge pay -> ship ""
+== 008-accessibility.mmd (0 errors, 0 warnings)
+direction "LR"
+lane Customer "Customer": request
+lane Support "Support": triage
+lane Engineering "Engineering": resolve
+edge request -> triage ""
+edge triage -> resolve ""
+== 009-make-each-lane-mean-one-kind-of-ownership.mmd (0 errors, 0 warnings)
+direction "LR"
+lane Customer "Customer": submit confirm
+lane Store "Store": check pack
+lane Carrier "Carrier": collect deliver
+edge submit -> check ""
+edge check -> pack ""
+edge pack -> collect ""
+edge collect -> deliver ""
+edge deliver -> confirm ""
+== 010-label-cross-lane-handoffs.mmd (0 errors, 0 warnings)
+direction "LR"
+lane Applicant "Applicant": apply sign
+lane Reviewer "Reviewer": screen decide
+lane System "System": create notify
+edge apply -> screen "Application received"
+edge screen -> decide ""
+edge decide -> create "Approved"
+edge create -> notify ""
+edge notify -> sign ""
+edge decide -> apply "Needs changes"
+== 011-keep-long-processes-readable.mmd (0 errors, 0 warnings)
+direction "TB"
+lane Intake "Intake": collect validate
+lane Review "Review": review decide
+lane Delivery "Delivery": schedule complete
+edge collect -> validate ""
+edge validate -> review ""
+edge review -> decide ""
+edge decide -> schedule "Yes"
+edge schedule -> complete ""
+edge decide -> collect "No"
+== 012-use-stable-ids.mmd (0 errors, 0 warnings)
+direction "LR"
+lane ops "Operations": intake plan
+lane legal "Legal": review
+edge intake -> plan ""
+edge plan -> review ""
+== 013-put-decisions-where-they-are-made.mmd (0 errors, 0 warnings)
+direction "LR"
+lane Support "Support": classify respond
+lane Product "Product": prioritize
+lane Engineering "Engineering": implement
+edge classify -> respond "Yes"
+edge classify -> prioritize "No"
+edge prioritize -> implement ""
+edge implement -> respond ""
+== x-comments-everywhere.mmd (0 errors, 0 warnings)
+direction "LR"
+lane a "Alpha": a1 a2
+lane b "Beta": b1
+edge a1 -> a2 ""
+edge a2 -> b1 ""
+edge b1 -> a1 "yes"
+== x-crlf-bom.mmd (0 errors, 0 warnings)
+direction "TB"
+lane a "Alpha": a1 a2
+lane b "Beta": b1
+edge a1 -> a2 ""
+edge a2 -> b1 ""
+== x-deep-nesting.mmd (0 errors, 50 warnings)
+direction "TB"
+lane outer "Outer": deep
+== x-empty-lane.mmd (0 errors, 0 warnings)
+direction "TB"
+lane a "Alpha": a1
+lane idle "Nobody here": 
+lane b "Beta": b1
+edge a1 -> b1 ""
+== x-frontmatter-directive.mmd (0 errors, 0 warnings)
+direction "LR"
+lane shop "Shop": take
+lane kitchen "Kitchen": cook
+edge take -> cook "ticket"
+== x-invalid-stray-end.mmd (1 errors, 0 warnings)
+direction "LR"
+lane a "Alpha": a1
+unassigned: a2
+edge a1 -> a2 ""
+== x-invalid-unclosed-bracket.mmd (1 errors, 0 warnings)
+direction "LR"
+lane a "Alpha": a2
+unassigned: a1
+edge a1 -> a2 ""
+== x-invalid-unterminated-lane.mmd (1 errors, 1 warnings)
+direction "LR"
+lane a "Alpha": a1 b1
+edge a1 -> b1 ""
+== x-long-label.mmd (0 errors, 0 warnings)
+direction "LR"
+lane a "Alpha": n1
+lane b "Beta": n2
+edge n1 -> n2 ""
+== x-nested-box.mmd (0 errors, 1 warnings)
+direction "LR"
+lane team "Team": r1 r2 plan
+lane other "Other": o1
+edge r1 -> r2 ""
+edge plan -> r1 ""
+edge r2 -> o1 ""
+== x-no-lanes.mmd (0 errors, 0 warnings)
+direction "-"
+lane owner "Owner": review
+unassigned: start work done
+edge start -> work ""
+edge work -> done ""
+edge work -> review ""
+== x-node-in-two-lanes.mmd (0 errors, 2 warnings)
+direction "LR"
+lane a "Alpha": shared a1
+lane b "Beta": 
+edge shared -> a1 ""
+== x-unicode-entities.mmd (0 errors, 0 warnings)
+direction "LR"
+lane kunde "Kunde ☺": bestellen
+lane 倉庫 "倉庫 Lager": 出荷
+edge bestellen -> 出荷 ""

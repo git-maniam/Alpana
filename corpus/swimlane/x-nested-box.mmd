@@ -1,0 +1,12 @@
+swimlane-beta LR
+    subgraph team [Team]
+        subgraph review [Review box]
+            r1[Read] --> r2[Comment]
+        end
+        plan[Plan]
+    end
+    subgraph other [Other]
+        o1[Wait]
+    end
+    plan --> r1
+    r2 --> o1

@@ -1,0 +1,9 @@
+swimlane-beta LR
+    subgraph a [Alpha]
+        shared[Shared step]
+        a1[Alpha only]
+    end
+    subgraph b [Beta]
+        shared
+    end
+    shared --> a1

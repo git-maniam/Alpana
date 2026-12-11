@@ -1,0 +1,5 @@
+# Originals that mmdc 12.3.0 rejects: `<file><TAB><error code>` per line.
+# None of the 13 documented Swimlanes examples is rejected.
+x-invalid-stray-end.mmd	unmatched-end
+x-invalid-unclosed-bracket.mmd	syntax-error
+x-invalid-unterminated-lane.mmd	unterminated-subgraph
