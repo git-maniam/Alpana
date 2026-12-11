@@ -62,8 +62,11 @@ mod imp {
     /// registered by then, which makes `NSApplicationWillFinishLaunchingNotification` the hook.
     pub fn install_open_files_early() {
         use block2::RcBlock;
-        use objc2_foundation::{NSNotification, NSNotificationCenter, NSString};
+        use objc2_foundation::{NSNotification, NSNotificationCenter, NSProcessInfo, NSString};
         use std::ptr::NonNull;
+        // An unbundled run (`cargo run`, `target/release/alpana`) would show the binary name in
+        // the menu bar and Activity Monitor; the product name is "Alpana".
+        NSProcessInfo::processInfo().setProcessName(&NSString::from_str("Alpana"));
         let center = NSNotificationCenter::defaultCenter();
         let name = NSString::from_str("NSApplicationWillFinishLaunchingNotification");
         let block = RcBlock::new(|_n: NonNull<NSNotification>| {

@@ -41,7 +41,7 @@ fn build_release(target: &str, min: &str) -> Result<PathBuf, String> {
         .args(["build", "--release", "-p", "alp-app", "--target", target])
         .env("MACOSX_DEPLOYMENT_TARGET", min)
         .current_dir(root()))?;
-    Ok(root().join("target").join(target).join("release/alp-app"))
+    Ok(root().join("target").join(target).join("release/alpana"))
 }
 
 /// Minimum OS of a single-arch Mach-O: LC_BUILD_VERSION `minos` or LC_VERSION_MIN_MACOSX `version`.
@@ -88,7 +88,7 @@ fn universal() -> Result<PathBuf, String> {
     let x = build_release(X86, MIN_X86)?;
     let dir = root().join("target/universal");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let o = dir.join("alp-app");
+    let o = dir.join("alpana");
     run(Command::new("lipo")
         .args(["-create"])
         .arg(&a)
