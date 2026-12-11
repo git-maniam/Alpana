@@ -191,6 +191,7 @@ fn the_scene_draws_every_theme_and_level_of_detail() {
         let mut sizes = Vec::new();
         for lod in [Lod::Full, Lod::Bars, Lod::Plain] {
             let cx = SceneContext {
+ styles: alp_core::no_styles(),
                 lod,
                 visible: None,
                 preview: &preview,

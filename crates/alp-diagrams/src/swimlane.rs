@@ -1129,6 +1129,7 @@ mod tests {
             &KIND.defaults(),
         );
         let cx = SceneContext {
+ styles: alp_core::no_styles(),
             lod,
             visible: None,
             preview: &empty,

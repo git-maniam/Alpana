@@ -7,9 +7,16 @@
 //! (`cloud`, `database`, …) and unknown codes draw the placeholder until the built-in set is
 //! bundled (M-HLD step 5). A text icon (`service x "λ"`) is its text in a rounded square.
 //! Colours come from the Mermaid theme; `dark` follows the theme's `darkMode`.
+//!
+//! Canvas-only styles (the layout block's `style`, spec §5), by layout key: on an edge `line`
+//! (`solid`, `dashed`, `dotted`), `curve` (`orthogonal`, `straight`, `curved`), `width`, `color`
+//! (`#RRGGBB`) and `labelT` (0 to 1 along the line); on a group `frame.stroke`, `frame.dash` and
+//! `frame.fill` (`#RRGGBB` or `#RRGGBBAA`); on a `shape:` service `shape.stroke`. Vendor icons carry
+//! no style (their colours are fixed by the vendor's terms).
 
 use super::model::{Architecture, Icon, Service};
-use alp_core::layout::{Geometry, SceneContext};
+use super::syntax::Port;
+use alp_core::layout::{Geometry, SceneContext, StyleMap};
 use alp_core::ElementId;
 use alp_render::basic_shapes::{circle, rounded_rect};
 use alp_render::edge::{edge_prims, Marker};
@@ -83,6 +90,68 @@ fn text(center: Point, s: &str, size: f64, color: Color) -> Prim {
     Prim::Text { center, text: s.to_owned(), size, color, bold: false }
 }
 
+/// One style property of the element with layout key `key`.
+fn prop<'a>(styles: &'a StyleMap, key: &str, name: &str) -> Option<&'a str> {
+    styles.get(key)?.get(name).map(String::as_str)
+}
+
+fn color_prop(styles: &StyleMap, key: &str, name: &str) -> Option<Color> {
+    mt::parse_color(prop(styles, key, name)?)
+}
+
+/// Dash pattern of a `line` style (same values as the graph kinds): `None` is solid.
+fn dash_of(line: Option<&str>) -> Option<(f64, f64)> {
+    match line {
+        Some("dashed") => Some((6.0, 4.0)),
+        Some("dotted") => Some((1.5, 3.0)),
+        _ => None,
+    }
+}
+
+fn outward(p: Port) -> (f64, f64) {
+    match p {
+        Port::L => (-1.0, 0.0),
+        Port::R => (1.0, 0.0),
+        Port::T => (0.0, -1.0),
+        Port::B => (0.0, 1.0),
+    }
+}
+
+/// A cubic curve from the first to the last point of `route`, leaving and entering along the
+/// port normals with control points 0.4 × the distance out, sampled into a polyline.
+fn curved(route: &[Point], from: Port, to: Port) -> Vec<Point> {
+    let (p0, p3) = (route[0], route[route.len() - 1]);
+    let d = p0.distance(p3) * 0.4;
+    let (n0, n1) = (outward(from), outward(to));
+    let c1 = Point::new(p0.x + n0.0 * d, p0.y + n0.1 * d);
+    let c2 = Point::new(p3.x + n1.0 * d, p3.y + n1.1 * d);
+    (0..=24)
+        .map(|i| {
+            let t = f64::from(i) / 24.0;
+            let u = 1.0 - t;
+            let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+            Point::new(
+                w[0] * p0.x + w[1] * c1.x + w[2] * c2.x + w[3] * p3.x,
+                w[0] * p0.y + w[1] * c1.y + w[2] * c2.y + w[3] * p3.y,
+            )
+        })
+        .collect()
+}
+
+/// The point at fraction `t` of the length of `route`.
+fn along(route: &[Point], t: f64) -> Option<Point> {
+    let total: f64 = route.windows(2).map(|w| w[0].distance(w[1])).sum();
+    let mut left = total * t.clamp(0.0, 1.0);
+    for w in route.windows(2) {
+        let l = w[0].distance(w[1]);
+        if left <= l || l == 0.0 {
+            return Some(w[0].lerp(w[1], if l == 0.0 { 0.0 } else { left / l }));
+        }
+        left -= l;
+    }
+    route.last().copied()
+}
+
 /// Build the scene of `m` at `g` (rectangles in `cx.preview` override `g`).
 pub fn build_scene(m: &Architecture, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
     let theme = mt::theme_for(cx.config.theme(), cx.config.look());
@@ -108,10 +177,19 @@ pub fn build_scene(m: &Architecture, g: &Geometry, cx: &SceneContext<'_>) -> Sce
     groups.sort_by_key(|grp| depth(&grp.id));
     for grp in groups {
         let (Some(r), true) = (rect_of(grp.eid), visible(grp.eid)) else { continue };
+        let key = grp.id.as_str();
+        let dash = match prop(cx.styles, key, "frame.dash") {
+            Some("solid") => None,
+            _ => Some((8.0, 4.0)),
+        };
         scene.push(Prim::Path {
             path: rounded_rect(r, 4.0),
-            fill: None,
-            stroke: Some(Stroke { color: p.frame, width: 1.5, dash: Some((8.0, 4.0)) }),
+            fill: color_prop(cx.styles, key, "frame.fill"),
+            stroke: Some(Stroke {
+                color: color_prop(cx.styles, key, "frame.stroke").unwrap_or(p.frame),
+                width: 1.5,
+                dash,
+            }),
         });
         if cx.lod == Lod::Plain {
             continue;
@@ -129,22 +207,37 @@ pub fn build_scene(m: &Architecture, g: &Geometry, cx: &SceneContext<'_>) -> Sce
     }
 
     // Edges.
-    for e in &m.edges {
+    for (i, e) in m.edges.iter().enumerate() {
         let Some(route) = g.routes.get(&e.eid) else { continue };
-        if !visible(e.eid) {
+        if !visible(e.eid) || route.len() < 2 {
             continue;
         }
+        let key = m.edge_key(i);
+        let drawn: Vec<Point> = match prop(cx.styles, &key, "curve") {
+            Some("straight") => vec![route[0], route[route.len() - 1]],
+            Some("curved") => curved(route, e.lhs.port, e.rhs.port),
+            _ => route.clone(),
+        };
+        let line = color_prop(cx.styles, &key, "color").unwrap_or(p.line);
+        let width = prop(cx.styles, &key, "width")
+            .and_then(|w| w.parse::<f64>().ok())
+            .filter(|w| w.is_finite())
+            .map_or(1.5, |w| w.clamp(0.5, 6.0));
         let marker = |on: bool| if on { Marker::Arrow } else { Marker::None };
         scene.prims.extend(edge_prims(
-            route,
-            Stroke { color: p.line, width: 1.5, dash: None },
+            &drawn,
+            Stroke { color: line, width, dash: dash_of(prop(cx.styles, &key, "line")) },
             marker(e.lhs.arrow),
             marker(e.rhs.arrow),
             0.0,
-            p.line,
+            line,
         ));
-        if let (Some(t), Some(at), true) = (e.title.as_deref(), g.label_pos.get(&e.eid), cx.lod == Lod::Full) {
-            scene.push(text(*at, t, LABEL_FONT, p.text));
+        let at = match prop(cx.styles, &key, "labelT").and_then(|t| t.parse::<f64>().ok()) {
+            Some(t) if t.is_finite() => along(&drawn, t),
+            _ => g.label_pos.get(&e.eid).copied(),
+        };
+        if let (Some(t), Some(at), true) = (e.title.as_deref(), at, cx.lod == Lod::Full) {
+            scene.push(text(at, t, LABEL_FONT, p.text));
         }
     }
 
@@ -159,7 +252,13 @@ pub fn build_scene(m: &Architecture, g: &Geometry, cx: &SceneContext<'_>) -> Sce
         let (Some(r), true) = (rect_of(s.eid), visible(s.eid)) else { continue };
         let ib = icon_box(r);
         match &s.icon {
-            Some(Icon::Code(code)) => scene.push(icon_prim(code, ib, &p)),
+            Some(Icon::Code(code)) => {
+                let mut prim = icon_prim(code, ib, &p);
+                if let (Prim::Icon { tint, .. }, Some(c)) = (&mut prim, color_prop(cx.styles, &s.id, "shape.stroke")) {
+                    *tint = c;
+                }
+                scene.push(prim);
+            }
             Some(Icon::Text(raw)) => {
                 scene.push(Prim::Path { path: rounded_rect(ib, 8.0), fill: Some(p.icon_fill), stroke: None });
                 let t = raw.get(1..raw.len().saturating_sub(1)).unwrap_or("");

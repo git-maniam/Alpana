@@ -264,6 +264,7 @@ fn scene_of(j: &Journey, g: &alp_core::Geometry, lod: Lod, preview: &HashMap<Ele
         &super::KIND.defaults(),
     );
     let cx = SceneContext {
+ styles: alp_core::no_styles(),
         lod,
         visible: None,
         preview,
@@ -296,6 +297,7 @@ fn first_face_y(j: &Journey, g: &alp_core::Geometry, preview: &HashMap<ElementId
         &super::KIND.defaults(),
     );
     let cx = SceneContext {
+ styles: alp_core::no_styles(),
         lod: Lod::Full,
         visible: None,
         preview,

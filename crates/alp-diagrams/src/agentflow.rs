@@ -1105,6 +1105,7 @@ mod tests {
             m,
             g,
             &SceneContext {
+ styles: alp_core::no_styles(),
                 lod: alp_render::Lod::Full,
                 visible: None,
                 preview: &preview,

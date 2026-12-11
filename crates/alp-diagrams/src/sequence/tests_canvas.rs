@@ -82,7 +82,8 @@ fn the_scene_draws_at_every_level_of_detail_and_honours_culling() {
     let cfg = config();
     let preview = HashMap::new();
     let draw = |lod, visible: Option<&std::collections::HashSet<alp_core::ElementId>>| {
-        let cx = SceneContext { lod, visible, preview: &preview, measurer: &ApproxMeasurer, config: &cfg };
+        let cx = SceneContext {
+ styles: alp_core::no_styles(), lod, visible, preview: &preview, measurer: &ApproxMeasurer, config: &cfg };
         scene::build_scene(&m, &g, &cx)
     };
     for lod in [Lod::Full, Lod::Bars, Lod::Plain] {

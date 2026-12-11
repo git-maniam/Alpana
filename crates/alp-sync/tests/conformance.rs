@@ -213,6 +213,7 @@ fn check_engine(engine: &DocumentEngine, text: &str) -> Vec<String> {
     let cfg = config_of(engine.body(), kind);
     let preview = HashMap::new();
     let cx = SceneContext {
+        styles: alp_core::no_styles(),
         lod: Lod::Full,
         visible: None,
         preview: &preview,

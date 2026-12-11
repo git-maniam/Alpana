@@ -2868,6 +2868,7 @@ Rules:
 - Keys are Mermaid ids; elements without ids use `#<kind>:<ordinal>` (e.g. `#message:3`). Edges without an id use `from→to#k` (`k` = index among parallel edges between the same endpoints), so inserting another edge does not shift them.
 - `pos` values are `[x, y, width, height]` in canvas points.
 - `hash` lets the app tell whether the Mermaid text was edited outside the app; if it does not match, positions are still used for matching ids, and new elements are auto-laid out (§10.4).
+- Optional `preset` (a string naming a document look, such as a vendor preset) and `style` (`{ "<key>": { "<property>": "<value>" } }`, canvas-only presentation such as an edge's `line: dotted`, interpreted by the diagram type) were added without a version bump: a reader that does not know them ignores them, and a file without them is valid. They never change the Mermaid text (ADR-0015).
 - Unknown fields are ignored (forward compatibility). Version bumps need a migration in `alp-io`.
 - Encoding in the file: `%% @alpana v1`, then base64 (deflate) lines prefixed with `%% `, then `%% @end`, as the **last** lines of the file (or of the fenced block in Markdown).
 

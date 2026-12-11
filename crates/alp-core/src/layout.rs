@@ -136,6 +136,20 @@ pub struct LayoutSidecar {
     pub z: Vec<String>,
     /// Last camera: origin and zoom.
     pub camera: Option<(Point, f64)>,
+    /// Document preset (a vendor look such as `aws`), if the diagram type has presets.
+    pub preset: Option<String>,
+    /// Canvas-only presentation by layout key (spec `docs/ENTERPRISE_HLD_SPEC.md` §5).
+    pub style: StyleMap,
+}
+
+/// Canvas-only presentation: layout key → property → value. The diagram type reads what it knows;
+/// the engine only stores it (in the layout block, never in the Mermaid text).
+pub type StyleMap = IndexMap<String, IndexMap<String, String>>;
+
+/// A style map with nothing in it, for scenes built without a document.
+pub fn no_styles() -> &'static StyleMap {
+    static EMPTY: std::sync::LazyLock<StyleMap> = std::sync::LazyLock::new(StyleMap::default);
+    &EMPTY
 }
 
 impl LayoutSidecar {
@@ -166,6 +180,8 @@ pub type TextMeasurerRef<'a> = &'a dyn TextMeasurer;
 
 /// Everything a diagram type needs to turn model + geometry into a scene.
 pub struct SceneContext<'a> {
+    /// Canvas-only styles of the document, by layout key ([`no_styles`] when there are none).
+    pub styles: &'a StyleMap,
     /// Level of detail for the current zoom.
     pub lod: alp_render::Lod,
     /// Draw only these elements (culling); `None` draws everything.

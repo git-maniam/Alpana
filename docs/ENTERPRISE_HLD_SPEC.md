@@ -289,24 +289,26 @@ Appendix E says unknown fields are ignored, so files written by older Alpana ver
   "preset": "aws",
   "pos":   { "alb": [420, 180, 80, 96] },
   "style": {
-    "app→cache#0": { "line": "dotted", "curve": "curved", "labelT": 0.4 },
-    "app→s3#0":    { "line": "dashed", "width": 2 },
-    "vpc":         { "frame": { "stroke": "#7AA116", "dash": "solid" } },
-    "note1":       { "shape": { "fill": "#FFF4D6", "text": "inside" } }
+    "app→cache#0": { "line": "dotted", "curve": "curved", "labelT": "0.4" },
+    "app→s3#0":    { "line": "dashed", "width": "2" },
+    "vpc":         { "frame.stroke": "#7AA116", "frame.dash": "solid" },
+    "note1":       { "shape.stroke": "#B7791F" }
   }
 }
 ```
 
+As built (ADR-0015): `style` is `{ key: { property: value } }` with **string** values and dotted names for nested concepts, so the engine stays kind-agnostic. The table below lists the properties Architecture reads.
+
 | Key | Applies to | Values | Default |
 |---|---|---|---|
 | `preset` | document | `aws` \| `azure` \| `gcp` \| absent | absent. If missing, it is inferred from the most common icon prefix (§9.2). |
-| `style.<edgeKey>.line` | edge | `solid` \| `dashed` \| `dotted` | `solid` |
-| `style.<edgeKey>.curve` | edge | `orthogonal` \| `straight` \| `curved` | `orthogonal` |
-| `style.<edgeKey>.labelT` | edge | 0..1, position of the native `-[label]-` along the route | 0.5 |
-| `style.<edgeKey>.width` | edge | 1 \| 2 \| 3 | 1 |
-| `style.<edgeKey>.color` | edge | `#RRGGBB` | theme edge colour |
-| `style.<groupId>.frame` | group | `stroke`, `dash` (`solid`/`dashed`), `fill` (with alpha) | vendor container style (§10) |
-| `style.<serviceId>.shape` | service using `shape:` only | `fill`, `stroke`, `text` (`inside`/`below`) | theme node colours, `inside` |
+| `line` on an edge | edge | `solid` \| `dashed` \| `dotted` | `solid` |
+| `curve` on an edge | edge | `orthogonal` \| `straight` \| `curved` | `orthogonal` |
+| `labelT` on an edge | edge | 0..1, position of the native `-[label]-` along the route | 0.5 |
+| `width` on an edge | edge | 1 \| 2 \| 3 | 1 |
+| `color` on an edge | edge | `#RRGGBB` | theme edge colour |
+| `frame.stroke`, `frame.dash`, `frame.fill` on a group | group | `#RRGGBB`; `solid`/`dashed`; `#RRGGBB` or `#RRGGBBAA` | vendor container style (§10) |
+| `shape.stroke` on a `shape:` service | service using `shape:` only | `#RRGGBB` (built). `shape.fill` and `shape.text` (`inside`/`below`) and resizable shapes: step 7 | theme node colours, `inside` |
 
 - **Edge keys** follow Appendix E: architecture edges have no ids, so the key is `from→to#k`. Here `from` and `to` are the ids as written left and right of `--`, and `k` is the index among parallel edges between them.
 - **Vendor icon services carry no style keys.** Their colours are fixed by the vendor terms (§12.2).
@@ -921,17 +923,21 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 | 3 Architecture parser, CST, model, serializer | **Done.** `crates/alp-diagrams/src/architecture/` (`syntax`, `parser`, `model`, `serialize`, `layout`, `scene`, `tests_parse`): the full 12.3 grammar with a lossless CST, Mermaid's database checks as errors, icon warnings, canonical serializer, a first layered layout (groups as clusters) with port-based routes, and a scene with real icons. Conformance green for all 12 corpus files, including the six `x-hld-*` vendor diagrams. |
 | 4 Edit planner | **Done.** `architecture/edits.rs` (atomic `apply`: add/remove service, group, junction; label, icon; connect, reconnect, reparent; edge label, sides, arrows; batch) and `architecture/plan.rs` (one generic plan: statements matched by `seq`, changed lines rewritten in place keeping indentation and `%%` comments, removed lines deleted, new lines after the last statement of their family; verified by `checked_plan`). New ids avoid reserved words and Mermaid's lexer traps. 12 edit tests. |
 | 5 Layout seeded by ports, built-in icons | **Done.** `builtin` pack (Mermaid's six built-in icons, MIT, `resources/icon-packs/builtin/`; the registry answers unprefixed names such as `cloud` through it). Layout (`architecture/layout.rs`): Mermaid's method, where `a:R -- L:b` puts `b` right of `a`; components walked on a grid and packed in rows; `align row\|column`; group frames derived from their members (they follow a dragged node on `reroute`); a separation pass moves overlapping sibling groups and services apart; incremental placement for new nodes. 5 layout tests. Screenshots of all six vendor files and the official examples taken. Port dragging on the canvas is **not** built: it moves to step 7 with the inspector's side pickers. |
-| 6 Sidecar presets and canvas-only styles | **Next.** |
-| 7–10 | Not started. |
+| 6 Sidecar presets and canvas-only styles | **Done** (ADR-0015). Layout block gains optional `preset` and `style` (generic string maps; Appendix E updated); `DocumentEngine::set_style` / `set_preset` / `styles` / `preset` (undoable, sidecar only, Mermaid text byte-identical); styles follow elements through code edits and orphans drop; `SceneContext::styles`; Architecture draws `line` dotted/dashed, `curve` straight/curved, `width`, `color`, `labelT`, group `frame.*`, `shape.stroke`. Tests: 5 scene, 4 engine, 1 codec. **Not built, moved to step 7:** controls that set styles, the preset status chip (needs preset display names), `shape.fill`/`shape.text`, resizable `shape:` services, curved hit-testing. |
+| 7 Gallery category, presets, palette, icon browser, inspector | **Next.** |
+| 8–10 | Not started. |
 
-**Next actions (step 6):**
+**Next actions (step 7)** (ADR-0016; the biggest UI step, so split it and checkpoint):
 
-1. Read Appendix E of `Alpana_Specification.md` and the sidecar code in `alp-io` / `alp-sync` (layout-block codec, `hash`, reconcile). Extend schema v1 additively with `preset` and `style` (§5.1); ADR-0015.
-2. Canvas-only styles per edge (`line` solid|dashed|dotted, `curve`, `labelT`, `width`, `color`), group `frame`, `shape:` fill/stroke/text; undo as commands that touch only the sidecar; reconcile moves styles with their element, drops orphans (§5.2).
-3. Scene reads the styles (dash tables from `alp-graphlike/icons.rs`; curved = cubic Bézier, 0.4 × distance); exports draw them; Mermaid export drops them after a confirmation (§5.3).
-4. Status chip for the preset in the status bar (§3.5).
+1. `alp-core/kind.rs`: `GalleryCategory::EnterpriseHld` (ALL becomes 7, label "Enterprise Diagrams (HLD)"), `Template { category: Option<_>, preset: Option<&str>, synonyms }`. Update the registry/gallery tests that count categories.
+2. Preset data as TOML in `resources/icon-packs/presets/{aws,azure,gcp}.toml` (§9.2, §10): display name, palette sections, common services (codes from the appendices; a test checks every code resolves), starter diagrams (the six `x-hld-*` files), group styles. No vendor name in Rust.
+3. Gallery: the 7th category with AWS, Azure and Google Cloud tiles, built from the starters.
+4. Palette: sections per preset (common services, containers, basic shapes), search, an "All <vendor> icons…" browser over `alp_icons::registry()`; drag adds `service id(code)[Name]` through `AddElement`.
+5. Inspector: icon, label, ports, arrows, line/curve/width/colour (via `set_style`), group frame; the preset status chip; `shape.fill`/`shape.text`.
+6. Screenshots (light and dark) of the gallery tiles, palette and inspector.
 
 **Gotchas found so far:**
+- Engine `render_tail` / `same_content` must consider every new sidecar field, or a change in it is silently not saved (found and fixed in step 6).
 - **Dark appearance is unreadable for Mermaid-themed scenes** (service titles, edge lines, labels use the `default` Mermaid theme's dark ink on the dark canvas). App-wide, seen first in Sequence; not specific to Architecture. Needs a decision: map the app appearance to a Mermaid theme in `SceneContext`, or tint scenes.
 - Text icons are `service x "λ"[T]` (a bare STRING in the 12.3 grammar), not `("λ")`.
 - Settled with `mmdc` 12.2 (Node 26 installed via Homebrew; oracle set up in `tools/oracle`): ids starting with a capital L/R/T/B or with `title` are rejected (now the `id-split` error, unit-tested; mmdc draws an error diagram with exit 0, which the oracle does not yet detect: add the SVG check in step 9, §11.3), digit-first ids are fine, text icons are `service x "λ"`, an edge to a group crashes the renderer. `mmdc` exits 0 on a syntax error (it draws an error diagram): check the SVG for "Syntax error". Oracle green for every architecture file.

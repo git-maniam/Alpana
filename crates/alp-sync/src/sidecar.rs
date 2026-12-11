@@ -64,6 +64,8 @@ pub fn sidecar_from_block(block: &LayoutBlock) -> (LayoutSidecar, BlockExtras) {
     sc.collapsed = block.collapsed.iter().cloned().collect();
     sc.locked = block.locked.iter().cloned().collect();
     sc.z = block.z.clone();
+    sc.preset = block.preset.clone();
+    sc.style = block.style.clone();
     sc.camera = block.camera.map(|c| (Point::new(c.x, c.y), c.zoom));
     (sc, ex)
 }
@@ -142,6 +144,30 @@ pub fn block_from_sidecar(
         .cloned()
         .collect();
     block.z = sidecar.z.iter().filter(|k| keeps(k)).cloned().collect();
+    block.preset = sidecar.preset.clone();
+    // Styles in model order (or sorted when there is no model), so the output does not depend
+    // on the order they were set in.
+    let mut style_keys: Vec<&String> = match keys {
+        Some(ks) => ks
+            .iter()
+            .filter(|k| sidecar.style.contains_key(*k))
+            .collect(),
+        None => sidecar.style.keys().collect(),
+    };
+    if keys.is_none() {
+        style_keys.sort();
+    }
+    for k in style_keys {
+        let mut props: Vec<(&String, &String)> = sidecar.style[k].iter().collect();
+        props.sort();
+        block.style.insert(
+            k.clone(),
+            props
+                .into_iter()
+                .map(|(a, b)| (a.clone(), b.clone()))
+                .collect(),
+        );
+    }
     block.camera = sidecar.camera.map(|(p, zoom)| Camera {
         x: p.x,
         y: p.y,

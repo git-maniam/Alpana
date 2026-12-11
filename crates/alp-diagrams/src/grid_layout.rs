@@ -1517,6 +1517,7 @@ mod tests {
         );
         let preview = HashMap::new();
         let cx = SceneContext {
+ styles: alp_core::no_styles(),
             lod: alp_render::Lod::Full,
             visible: None,
             preview: &preview,
@@ -1529,7 +1530,8 @@ mod tests {
         };
         assert!(s.dash.is_some());
         let far = alp_render::Lod::Plain;
-        let cx2 = SceneContext { lod: far, ..cx };
+        let cx2 = SceneContext {
+ styles: alp_core::no_styles(), lod: far, ..cx };
         assert!(KIND.build_scene(&*d.model, &d.geo, &cx2).len() < scene.len());
     }
 

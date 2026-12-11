@@ -55,6 +55,8 @@ mod tests_edits;
 mod tests_layout;
 #[cfg(test)]
 mod tests_parse;
+#[cfg(test)]
+mod tests_style;
 
 /// The Architecture diagram type.
 struct Architecture;

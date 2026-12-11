@@ -240,6 +240,7 @@ impl CanvasSource for EngineSource<'_> {
         };
         let visible: HashSet<ElementId> = ids.iter().copied().collect();
         let cx = SceneContext {
+            styles: self.engine.styles(),
             lod,
             visible: Some(&visible),
             preview,

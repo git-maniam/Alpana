@@ -31,7 +31,7 @@ use crate::sidecar::{block_from_sidecar, sidecar_from_block, BlockExtras};
 use alp_core::kind::{DiagramKind, DiagramTypeId};
 use alp_core::{
     DiagramModel, ElementId, ElementRef, Geometry, LayoutOptions, LayoutSidecar, ModelCommand,
-    ModelError, SerializeStyle,
+    ModelError, SerializeStyle, StyleMap,
 };
 use alp_mermaid_common::diag::apply_edits;
 use alp_mermaid_common::preamble::{
@@ -279,6 +279,8 @@ struct SideRest {
     collapsed: IndexSet<String>,
     locked: IndexSet<String>,
     z: Vec<String>,
+    preset: Option<String>,
+    style: StyleMap,
 }
 
 impl SideRest {
@@ -288,6 +290,8 @@ impl SideRest {
             collapsed: s.collapsed.clone(),
             locked: s.locked.clone(),
             z: s.z.clone(),
+            preset: s.preset.clone(),
+            style: s.style.clone(),
         }
     }
 
@@ -296,6 +300,8 @@ impl SideRest {
         s.collapsed = self.collapsed;
         s.locked = self.locked;
         s.z = self.z;
+        s.preset = self.preset;
+        s.style = self.style;
     }
 }
 
@@ -400,6 +406,8 @@ fn same_content(a: &LayoutSidecar, b: &LayoutSidecar) -> bool {
         && a.collapsed == b.collapsed
         && a.locked == b.locked
         && a.z == b.z
+        && a.preset == b.preset
+        && a.style == b.style
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1053,6 +1061,69 @@ impl DocumentEngine {
         }
     }
 
+    /// Canvas-only styles by layout key (never part of the Mermaid text).
+    pub fn styles(&self) -> &StyleMap {
+        &self.sidecar.style
+    }
+
+    /// Set one canvas-only style property of an element, or clear it with `None`. Touches only
+    /// the layout block, so the Mermaid text stays byte-identical. Undoable; `coalesce` merges
+    /// steps of one gesture (a colour picker drag). Unknown elements are ignored.
+    pub fn set_style(
+        &mut self,
+        id: ElementId,
+        prop: &str,
+        value: Option<&str>,
+        coalesce: Option<u64>,
+    ) -> ChangeReport {
+        let Some(&i) = self.index.get(&id) else {
+            return ChangeReport::default();
+        };
+        let key = self.elements[i].layout_key.clone();
+        let before = self.sidecar.clone();
+        {
+            let entry = self.sidecar.style.entry(key.clone()).or_default();
+            match value {
+                Some(v) => {
+                    entry.insert(prop.to_owned(), v.to_owned());
+                }
+                None => {
+                    entry.shift_remove(prop);
+                }
+            }
+            if entry.is_empty() {
+                self.sidecar.style.shift_remove(&key);
+            }
+        }
+        self.push_sidecar_change(&before, coalesce)
+    }
+
+    /// Set the document preset (a vendor look such as `aws`), or clear it. Undoable.
+    pub fn set_preset(&mut self, preset: Option<&str>) -> ChangeReport {
+        let before = self.sidecar.clone();
+        self.sidecar.preset = preset.map(str::to_owned);
+        self.push_sidecar_change(&before, None)
+    }
+
+    /// The document preset.
+    pub fn preset(&self) -> Option<&str> {
+        self.sidecar.preset.as_deref()
+    }
+
+    fn push_sidecar_change(
+        &mut self,
+        before: &LayoutSidecar,
+        coalesce: Option<u64>,
+    ) -> ChangeReport {
+        let delta = SidecarDelta::diff(before, &self.sidecar);
+        if delta.is_empty() {
+            return ChangeReport::default();
+        }
+        self.push_entry(None, delta, coalesce.map(|c| (Origin::Layout, c)), "");
+        self.revision += 1;
+        ChangeReport::default()
+    }
+
     /// Lay out everything again from scratch, discarding manual positions and waypoints.
     /// Undoable.
     pub fn auto_arrange(&mut self, measurer: &dyn TextMeasurer) -> ChangeReport {
@@ -1167,6 +1238,8 @@ impl DocumentEngine {
         if !self.baseline.had_block
             && self.sidecar.positions.is_empty()
             && self.sidecar.waypoints.is_empty()
+            && self.sidecar.style.is_empty()
+            && self.sidecar.preset.is_none()
         {
             return self.tail.clone();
         }
@@ -1448,6 +1521,7 @@ fn rebuild_sidecar(
         .collect();
     let mut out = LayoutSidecar {
         camera: old.camera,
+        preset: old.preset.clone(),
         ..LayoutSidecar::default()
     };
     let mut key_map: HashMap<&str, &str> = HashMap::new();
@@ -1469,6 +1543,9 @@ fn rebuild_sidecar(
         }
         if old.locked.contains(src) {
             out.locked.insert(e.layout_key.clone());
+        }
+        if let Some(st) = old.style.get(src) {
+            out.style.insert(e.layout_key.clone(), st.clone());
         }
     }
     let mut seen = HashSet::new();

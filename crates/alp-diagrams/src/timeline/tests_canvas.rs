@@ -302,7 +302,8 @@ fn scene_of(src: &str, lod: Lod) -> alp_render::Scene {
         &super::KIND.defaults(),
     );
     let preview = HashMap::new();
-    let cx = SceneContext { lod, visible: None, preview: &preview, measurer: &ApproxMeasurer, config: &cfg };
+    let cx = SceneContext {
+ styles: alp_core::no_styles(), lod, visible: None, preview: &preview, measurer: &ApproxMeasurer, config: &cfg };
     build_scene(&t, &g, &cx)
 }
 
@@ -370,7 +371,8 @@ fn a_dragged_section_takes_its_periods_along_in_the_preview() {
     let a = id(&t, "A");
     let mut preview = HashMap::new();
     preview.insert(a, g.rects[&a] + Vec2::new(500.0, 0.0));
-    let cx = SceneContext { lod: Lod::Full, visible: None, preview: &preview, measurer: &ApproxMeasurer, config: &cfg };
+    let cx = SceneContext {
+ styles: alp_core::no_styles(), lod: Lod::Full, visible: None, preview: &preview, measurer: &ApproxMeasurer, config: &cfg };
     let moved = build_scene(&t, &g, &cx);
     let still = scene_of(SRC, Lod::Full);
     let x_of = |s: &alp_render::Scene, want: &str| {

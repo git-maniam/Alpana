@@ -199,7 +199,8 @@ fn scene_of(src: &str, lod: Lod) -> alp_render::Scene {
         &super::KIND.defaults(),
     );
     let preview = HashMap::new();
-    let cx = SceneContext { lod, visible: None, preview: &preview, measurer: &ApproxMeasurer, config: &cfg };
+    let cx = SceneContext {
+ styles: alp_core::no_styles(), lod, visible: None, preview: &preview, measurer: &ApproxMeasurer, config: &cfg };
     build_scene(&b, &g, &cx)
 }
 

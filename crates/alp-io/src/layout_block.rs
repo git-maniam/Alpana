@@ -170,6 +170,13 @@ pub struct LayoutBlock {
     /// Z-order, back to front.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub z: Vec<String>,
+    /// Document preset (a vendor look such as `aws`), written by diagram types that have them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    /// Canvas-only presentation by element key: `property → value` (for example
+    /// `"a→b#0": {"line": "dotted", "curve": "curved"}`). Never part of the Mermaid text.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub style: IndexMap<String, IndexMap<String, String>>,
     /// Unknown top-level fields, preserved on write.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
@@ -193,6 +200,8 @@ impl LayoutBlock {
             collapsed: Vec::new(),
             locked: Vec::new(),
             z: Vec::new(),
+            preset: None,
+            style: IndexMap::new(),
             extra: BTreeMap::new(),
         }
     }
@@ -598,6 +607,32 @@ pub fn read_layout(text: &str) -> LayoutRead<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preset_and_style_round_trip_and_stay_optional() {
+        let mut b = LayoutBlock::new("architecture", "Alpana test");
+        b.preset = Some("aws".into());
+        b.style.insert(
+            "a\u{2192}b#0".into(),
+            [
+                ("line".to_owned(), "dotted".to_owned()),
+                ("curve".to_owned(), "curved".to_owned()),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let back = decode_block_text(&encode(&b)).unwrap();
+        assert_eq!(back.preset.as_deref(), Some("aws"));
+        assert_eq!(back.style["a\u{2192}b#0"]["curve"], "curved");
+        // A block written by an older Alpana (no `preset`, no `style`) still decodes, and a block
+        // without them writes neither key.
+        let old = LayoutBlock::new("architecture", "Alpana 0.1");
+        assert!(
+            !encode_readable(&old).contains("preset") && !encode_readable(&old).contains("style")
+        );
+        let back = decode_block_text(&encode(&old)).unwrap();
+        assert!(back.preset.is_none() && back.style.is_empty());
+    }
     use proptest::prelude::*;
     use serde_json::json;
 

@@ -19,7 +19,9 @@ pub use kind::{
     DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, MermaidVersion, ParseInput,
     ParseOutcome, ParseOutput, Since, SyntaxStatus, Template,
 };
-pub use layout::{Geometry, LayoutOptions, LayoutSidecar, SceneContext, TextMeasurerRef};
+pub use layout::{
+    no_styles, Geometry, LayoutOptions, LayoutSidecar, SceneContext, StyleMap, TextMeasurerRef,
+};
 pub use model::{
     DiagramModel, EdgeEnd, ElementKind, ElementRef, ModelCommand, ModelError, PropKey, PropValue,
     SerializeStyle, SpanMap,

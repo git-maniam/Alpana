@@ -300,6 +300,7 @@ fn make(ctx: &Context, text: &str, dark: bool, size: Vec2) -> Option<Preview> {
         let preview = std::collections::HashMap::new();
         let scene_at = |lod: Lod| {
             let cx = SceneContext {
+                styles: alp_core::no_styles(),
                 lod,
                 visible: None,
                 preview: &preview,
