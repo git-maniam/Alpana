@@ -1,0 +1,32 @@
+sequenceDiagram
+    A->>B: go
+    alt ok
+        B-->>A: yes
+    else maybe
+        B-->>A: hmm
+    else no
+        B-->>A: no
+    end
+    par one
+        A->>B: p1
+    and two
+        A->>B: p2
+    end
+    critical c
+        A->>B: x
+    option o
+        B-->>A: y
+    end
+    break stop
+        B-->>A: z
+    end
+    rect rgb(200, 220, 255)
+        loop forever
+            opt maybe
+                A->>B: deep
+            end
+        end
+    end
+    rect
+        A->>B: plain
+    end

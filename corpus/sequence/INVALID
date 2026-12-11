@@ -1,0 +1,17 @@
+# Originals that mmdc 12.3.0 rejects (file<TAB>code). The 38 documented examples all render.
+x-invalid-activate-unknown.mmd	unknown-participant
+x-invalid-and-outside-par.mmd	bad-branch
+x-invalid-autonumber-args.mmd	bad-autonumber
+x-invalid-box-content.mmd	bad-box-content
+x-invalid-central-activate.mmd	bad-message
+x-invalid-create-existing.mmd	duplicate-participant
+x-invalid-create-mismatch.mmd	bad-create
+x-invalid-else-outside-alt.mmd	bad-branch
+x-invalid-keyword-target.mmd	bad-message
+x-invalid-no-colon.mmd	bad-message
+x-invalid-note-no-colon.mmd	bad-note
+x-invalid-note-three.mmd	bad-note
+x-invalid-semicolon-text.mmd	bad-message
+x-invalid-single-backslash.mmd	bad-message
+x-invalid-stray-end.mmd	unexpected-end
+x-invalid-unterminated-block.mmd	unterminated-fragment

@@ -1,0 +1,10 @@
+sequenceDiagram
+    participant A@{ "type": "boundary" }
+    participant B@{ "type": "control", "alias": "Bee" }
+    participant C as Cee@{ "type": "entity" }
+    participant D@{ "type": "database" }
+    participant E@{ "type": "collections" }
+    participant F@{ "type": "queue" }
+    A->>B: x
+    C->>D: y
+    E->>F: z

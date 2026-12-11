@@ -1,0 +1,11 @@
+sequenceDiagram
+    participant A
+    create participant B
+    A->>B: hello
+    create actor D as Donna
+    Note over A: between
+    A->>D: hi
+    destroy B
+    B-->>A: bye
+    destroy D
+    A-xD: gone

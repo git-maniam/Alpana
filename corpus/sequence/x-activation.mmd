@@ -1,0 +1,9 @@
+sequenceDiagram
+    A->>+B: start
+    B->>+C: nested
+    C-->>-B: done
+    B-->>-A: back
+    A()->>()B: central
+    activate A
+    A->>A: self
+    deactivate A
