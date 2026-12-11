@@ -3,6 +3,7 @@
 
 mod macos;
 mod prefs;
+mod shot;
 
 use alp_canvas::Tool;
 use alp_io::TextFile;
@@ -73,6 +74,7 @@ enum Tab {
 }
 
 struct App {
+    shot: Option<shot::Shot>,
     tab: Tab,
     editor: Editor,
     file: FileInfo,
@@ -672,6 +674,9 @@ impl App {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(shot) = &mut self.shot {
+            shot.tick(ctx);
+        }
         while let Ok(ev) = self.menu_rx.try_recv() {
             if ev.id == self.ids.new {
                 self.open_gallery();
@@ -854,10 +859,15 @@ fn main() -> eframe::Result<()> {
         .map(PathBuf::from)
         .filter(|p| p.is_file());
     macos::install_open_files_early();
+    let shot = shot::Shot::from_env();
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Alpana")
+        .with_inner_size([1100.0, 760.0]);
+    if shot.is_some() {
+        viewport = shot::Shot::viewport(viewport);
+    }
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Alpana")
-            .with_inner_size([1100.0, 760.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -867,7 +877,10 @@ fn main() -> eframe::Result<()> {
             macos::set_repaint_context(cc.egui_ctx.clone());
             load_fonts(&cc.egui_ctx);
             let prefs = Prefs::load();
-            let appearance = AppearancePreference::parse(&prefs.appearance)
+            let appearance = std::env::var("ALPANA_APPEARANCE")
+                .ok()
+                .and_then(|v| AppearancePreference::parse(&v))
+                .or_else(|| AppearancePreference::parse(&prefs.appearance))
                 .unwrap_or(AppearancePreference::System);
             appearance.apply(&cc.egui_ctx);
             let (tx, menu_rx) = std::sync::mpsc::channel();
@@ -881,6 +894,7 @@ fn main() -> eframe::Result<()> {
             let buffer = editor.source().to_owned();
             let synced_revision = editor.engine().revision();
             let mut app = App {
+                shot,
                 tab: if std::env::var("ALPANA_TAB").is_ok_and(|v| v == "code") {
                     Tab::Code
                 } else {

@@ -24,6 +24,7 @@ Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/r
 - `cargo xtask corpus` refreshes `corpus/` from the official Mermaid 12.3 docs (committed; `corpus/README.md`). `cargo test -p alp-testkit --test corpus` runs every file through the pipeline.
 - Brand colours: edit `resources/brand/tokens.json`; `alp-ui/build.rs` regenerates the constants. `cargo run -p alp-ui --example theme_preview` shows both appearances.
 - Dev switch: `ALPANA_TAB=code` opens the Code tab.
+- Screenshots: `ALPANA_SCREENSHOT=/tmp/x.png target/debug/alp-app [file.mmd]` renders in an off-screen, unfocused window, saves a PNG (via `sips`) and quits, so nothing appears on the display. Combine with `ALPANA_TAB=canvas|code` and `ALPANA_APPEARANCE=light|dark`; omit `ALPANA_TAB` to capture the gallery. Use it to check UI work by eye.
 - One diagram type: `ALPANA_KIND=<id> cargo test -p alp-sync --test conformance` (parse, round trip, minimal edit; every kind with a parser is covered) and `ALPANA_REQUIRE_ORACLE=1 ALPANA_KIND=<id> cargo test -p alp-sync --test oracle_kinds -- --ignored` (renders with `mmdc`). A kind lists the documents Mermaid rejects in `corpus/<kind>/INVALID`.
 - Single test: `cargo test -p <crate> <name>`. Snapshots use `insta`, benchmarks `criterion`, fuzzing `cargo-fuzz` (from M1/M2).
 - Icon regeneration: `python3 resources/brand/icon/source/build_icons.py` needs pycairo, Pillow and NumPy.
