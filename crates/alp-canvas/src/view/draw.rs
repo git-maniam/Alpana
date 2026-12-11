@@ -56,6 +56,8 @@ impl CanvasView {
         self.paint_grid(&painter, rect, col.grid_dot);
         if src.elements().is_empty() {
             paint_empty_state(&painter, rect, &col, ui.ctx());
+        } else {
+            trace_reset(ui.ctx());
         }
 
         // Visible elements only, with a 10 % margin (§8.1).
@@ -81,7 +83,7 @@ impl CanvasView {
 
         // Overlay: selection, handles, guides, marquee (never exported).
         let sel = col.accent;
-        let wash = col.selection_fill;
+        let wash = sel.gamma_multiply(0.08);
         let rect_of = |id: &ElementId| {
             preview
                 .get(id)
@@ -107,8 +109,8 @@ impl CanvasView {
             Some(DropHint::Container(c)) => {
                 if let Some(r) = rect_of(&c) {
                     let sr = Self::screen_rect(r, cam, origin);
-                    painter.rect_filled(sr, 0.0, wash);
-                    painter.rect_stroke(sr, 0.0, Stroke::new(2.0, sel), egui::StrokeKind::Inside);
+                    painter.rect_filled(sr, 4.0, wash);
+                    painter.rect_stroke(sr, 4.0, Stroke::new(1.5, sel), egui::StrokeKind::Inside);
                 }
             }
             Some(DropHint::Edge(e)) => {
@@ -130,8 +132,8 @@ impl CanvasView {
                 }
             } else if let Some(r) = rect_of(id) {
                 painter.rect_stroke(
-                    Self::screen_rect(r, cam, origin).expand(2.0),
-                    3.0,
+                    Self::screen_rect(r, cam, origin).expand(3.0),
+                    4.0,
                     Stroke::new(1.5, sel),
                     egui::StrokeKind::Outside,
                 );
@@ -171,18 +173,12 @@ impl CanvasView {
                         }
                         let c = sc(h.position(r));
                         let hr = egui::Rect::from_center_size(c, egui::vec2(8.0, 8.0));
-                        painter.rect_filled(hr, 2.0, col.handle_fill);
+                        painter.rect_filled(hr, 1.5, col.handle_fill);
                         painter.rect_stroke(
                             hr,
-                            2.0,
+                            1.5,
                             Stroke::new(1.5, sel),
                             egui::StrokeKind::Inside,
-                        );
-                        painter.rect_stroke(
-                            hr,
-                            2.0,
-                            Stroke::new(1.0, egui::Color32::from_black_alpha(48)),
-                            egui::StrokeKind::Outside,
                         );
                     }
                 }
@@ -190,20 +186,27 @@ impl CanvasView {
         }
 
         // Connection handles on the hovered element (§8.5).
-        if let Some(r) = self
+        let hovered = self
             .hover
-            .filter(|_| editable && matches!(self.drag, Drag::None))
-            .and_then(|h| rect_of(&h))
-        {
+            .filter(|_| editable && matches!(self.drag, Drag::None));
+        if hovered.is_none() {
+            bloom_reset(ui.ctx());
+        }
+        if let Some((h, r)) = hovered.and_then(|h| rect_of(&h).map(|r| (h, r))) {
+            // The handles bloom (scale 0.6 to 1, fading in) over 0.12 s when the hover starts.
+            let bloom = bloom_progress(ui.ctx(), h);
+            let scale = 0.6 + 0.4 * bloom;
+            let fade = |c: egui::Color32| c.gamma_multiply(bloom);
             for side in Side::ALL {
                 let a = sc(handles::outline_anchor(r, side));
-                let c = sc(handles::connection_handle(r, side, cam.zoom));
-                painter.line_segment([a, c], Stroke::new(STEM_PX, sel.gamma_multiply(0.6)));
+                let full = sc(handles::connection_handle(r, side, cam.zoom));
+                let c = a + (full - a) * scale;
+                painter.line_segment([a, c], Stroke::new(STEM_PX, fade(sel.gamma_multiply(0.6))));
                 painter.circle(
                     c,
-                    (handles::HANDLE_DIAMETER_PX / 2.0) as f32,
-                    col.handle_fill,
-                    Stroke::new(1.5, sel),
+                    (handles::HANDLE_DIAMETER_PX / 2.0) as f32 * scale,
+                    fade(col.handle_fill),
+                    Stroke::new(1.5, fade(sel)),
                 );
             }
         }
@@ -290,11 +293,11 @@ impl CanvasView {
                     .world_to_screen(Point::new(ix as f64 * step, iy as f64 * step));
                 let p = Pos2::new(rect.min.x + sx, rect.min.y + sy);
                 let d = if majors && ix % 5 == 0 && iy % 5 == 0 {
-                    2.8
+                    3.0
                 } else {
                     2.0
                 };
-                mesh.add_colored_rect(egui::Rect::from_center_size(p, egui::vec2(d, d)), c);
+                add_dot(&mut mesh, p, d / 2.0, c);
             }
         }
         painter.add(egui::Shape::mesh(mesh));
@@ -307,17 +310,14 @@ impl CanvasView {
         mm: egui::Rect,
         col: &CanvasColors,
     ) {
-        // A borderless rounded card lifted off the canvas by a soft shadow.
-        painter.add(
-            egui::Shadow {
-                offset: [0, 3],
-                blur: 12,
-                spread: 0,
-                color: egui::Color32::from_black_alpha(44),
-            }
-            .as_shape(mm, 12.0),
+        // Flush on the floor: fill, 1 px border, 8 pt radius, no shadow.
+        painter.rect_filled(mm, 8.0, col.minimap_bg);
+        painter.rect_stroke(
+            mm,
+            8.0,
+            Stroke::new(1.0, col.minimap_border),
+            egui::StrokeKind::Inside,
         );
-        painter.rect_filled(mm, 12.0, col.minimap_bg);
         let map = self.minimap_map(src, mm);
         let mut mesh = egui::Mesh::default();
         let c = col.minimap_item;
@@ -340,20 +340,52 @@ impl CanvasView {
         let (x, y, w, h) = map.viewport_rect_mini();
         let vr = egui::Rect::from_min_size(mm.min + egui::vec2(x, y), egui::vec2(w, h));
         let clipped = painter.with_clip_rect(mm);
-        clipped.rect_filled(vr, 0.0, col.accent.gamma_multiply(0.08));
+        clipped.rect_filled(vr, 2.0, col.accent.gamma_multiply(0.06));
         clipped.rect_stroke(
             vr,
-            0.0,
+            2.0,
             Stroke::new(1.5, col.accent),
             egui::StrokeKind::Inside,
         );
     }
 }
 
-const EMPTY_HINT: &str =
-    "Drag a shape from the palette, or double-click to add one. \u{2318}2 shows the Mermaid code.";
+/// A round dot as an 8-segment triangle fan (centre plus eight rim vertices).
+fn add_dot(mesh: &mut egui::Mesh, centre: Pos2, radius: f32, color: egui::Color32) {
+    const SEGMENTS: u32 = 8;
+    let base = mesh.vertices.len() as u32;
+    mesh.vertices.reserve(SEGMENTS as usize + 1);
+    mesh.indices.reserve(SEGMENTS as usize * 3);
+    mesh.colored_vertex(centre, color);
+    for i in 0..SEGMENTS {
+        let a = i as f32 * std::f32::consts::TAU / SEGMENTS as f32;
+        let (sin, cos) = a.sin_cos();
+        mesh.colored_vertex(centre + egui::vec2(cos, sin) * radius, color);
+    }
+    for i in 0..SEGMENTS {
+        mesh.add_triangle(base, base + 1 + i, base + 1 + (i + 1) % SEGMENTS);
+    }
+}
+
+const EMPTY_HINT: [(&str, f32); 2] = [
+    (
+        "Drag a shape from the palette, or double-click to add one.",
+        13.0,
+    ),
+    ("\u{2318}2 shows the Mermaid code.", 11.0),
+];
 /// Width of the empty-canvas lotus, in points.
 const MOTIF_SIZE: f32 = 140.0;
+/// How far above the canvas centre the lotus sits, in points.
+const MOTIF_LIFT: f32 = 24.0;
+/// Length of the empty-state trace, in seconds (dots 0-150 ms, outer petals 150-600, inner petals
+/// 600-800, centre ring 800-900).
+const TRACE_SECS: f64 = 0.9;
+/// Repaint interval while an animation runs (a delayed request, so test harnesses that wait for
+/// immediate repaints still settle).
+const FRAME: std::time::Duration = std::time::Duration::from_millis(16);
+/// Duration of the connection-handle bloom, in seconds.
+const BLOOM_SECS: f64 = 0.12;
 
 /// Outline of a pointed petal (two circular arcs) with its base at the origin and its tip
 /// `len` above it, `half_width` wide at the belly.
@@ -379,43 +411,184 @@ fn petal(len: f32, half_width: f32) -> Vec<egui::Vec2> {
     pts
 }
 
-/// Empty-canvas state (§7.8): a faint eight-petal lotus and a hint. Painted only; it has no
-/// accessibility node and is never part of an export (F.11).
+/// Progress of the connection-handle bloom for the hovered element `id`: 0 when the hover starts,
+/// 1 after 0.12 s (always 1 under reduce-motion). Asks for repaints only while it runs.
+fn bloom_progress(ctx: &egui::Context, id: ElementId) -> f32 {
+    if crate::reduce_motion() {
+        return 1.0;
+    }
+    let key = egui::Id::unique("alp-handle-bloom");
+    let now = ctx.input(|i| i.time);
+    let start = ctx.data_mut(
+        |d| match d.get_temp::<Option<(ElementId, f64)>>(key).flatten() {
+            Some((e, t)) if e == id => t,
+            _ => {
+                d.insert_temp(key, Some((id, now)));
+                now
+            }
+        },
+    );
+    let t = ((now - start) / BLOOM_SECS).clamp(0.0, 1.0) as f32;
+    if t < 1.0 {
+        ctx.request_repaint_after(FRAME);
+    }
+    // Ease out.
+    1.0 - (1.0 - t) * (1.0 - t)
+}
+
+/// Forgets the bloom so the next hover blooms again.
+fn bloom_reset(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        d.remove_temp::<Option<(ElementId, f64)>>(egui::Id::unique("alp-handle-bloom"))
+    });
+}
+
+/// Seconds since the empty-state trace began, or `None` when it is static (reduce-motion, or
+/// the debug-only `ALPANA_NO_TRACE` variable, which lets screenshots show the finished lotus).
+fn trace_elapsed(ctx: &egui::Context) -> Option<f64> {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ALPANA_NO_TRACE").is_some() {
+        return None;
+    }
+    if crate::reduce_motion() {
+        return None;
+    }
+    let key = egui::Id::unique("alp-lotus-trace");
+    let now = ctx.input(|i| i.time);
+    let start = ctx.data_mut(|d| match d.get_temp::<f64>(key) {
+        Some(t) => t,
+        None => {
+            d.insert_temp(key, now);
+            now
+        }
+    });
+    Some(now - start)
+}
+
+/// Forgets the trace start, so an emptied document traces again.
+fn trace_reset(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove_temp::<f64>(egui::Id::unique("alp-lotus-trace")));
+}
+
+/// Fraction `(t - from) / (to - from)` of a stage, clamped, with smooth easing.
+fn stage(t: f64, from: f64, to: f64) -> f32 {
+    let x = ((t - from) / (to - from)).clamp(0.0, 1.0) as f32;
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Paints the first `p` (0 to 1) of the closed outline `pts` as a line; the whole outline,
+/// closed, at `p = 1`.
+fn trace_outline(painter: &egui::Painter, pts: Vec<Pos2>, p: f32, stroke: Stroke) {
+    if p >= 1.0 {
+        painter.add(egui::Shape::closed_line(pts, stroke));
+        return;
+    }
+    if p <= 0.0 || pts.len() < 2 {
+        return;
+    }
+    let segs = pts.len();
+    let at = p * segs as f32;
+    let whole = at.floor() as usize;
+    let mut out: Vec<Pos2> = (0..=whole).map(|i| pts[i % segs]).collect();
+    let (a, b) = (pts[whole % segs], pts[(whole + 1) % segs]);
+    out.push(a + (b - a) * at.fract());
+    painter.add(egui::Shape::line(out, stroke));
+}
+
+/// Empty-canvas state (§7.8): a lotus drawn once as a kolam (eight pulli dots, outer and inner
+/// petals, a centre ring and a bindu) and a two-line hint. Painted only; it has no accessibility
+/// node and is never part of an export (F.11).
 fn paint_empty_state(
     painter: &egui::Painter,
     rect: egui::Rect,
     col: &CanvasColors,
     ctx: &egui::Context,
 ) {
-    let c = rect.center() - egui::vec2(0.0, 20.0);
+    let c = rect.center() - egui::vec2(0.0, MOTIF_LIFT);
     let outer = MOTIF_SIZE / 2.0;
-    let stroke = Stroke::new(1.5, col.motif);
-    for (len, width, phase) in [
-        (outer, outer * 0.30, 0.0f32),
-        (outer * 0.55, outer * 0.17, 0.5),
+    // The motif token is too faint on the rice floor to read as a drawing, so the lotus uses the
+    // hint colour at low alpha instead.
+    let ink = col.hint_text.gamma_multiply(0.32);
+    let stroke = Stroke::new(1.5, ink);
+    let elapsed = trace_elapsed(ctx);
+    let t = elapsed.unwrap_or(TRACE_SECS);
+    if t < TRACE_SECS {
+        ctx.request_repaint_after(FRAME);
+    }
+
+    // Pulli dots: eight on a ring between the outer petal tips, fading in one after another.
+    let ring = outer * 0.86;
+    for k in 0..8 {
+        let ang = (k as f32 + 0.5) * std::f32::consts::TAU / 8.0;
+        let p = c + egui::vec2(ang.sin(), -ang.cos()) * ring;
+        let from = 0.150 * k as f64 / 8.0 * 0.5;
+        let alpha = stage(t, from, from + 0.075);
+        if alpha > 0.0 {
+            let mut mesh = egui::Mesh::default();
+            add_dot(
+                &mut mesh,
+                p,
+                1.25,
+                col.hint_text.gamma_multiply(0.6 * alpha),
+            );
+            painter.add(egui::Shape::mesh(mesh));
+        }
+    }
+
+    // Petals: outer ring 150-600 ms, inner ring 600-800 ms, each petal starting a little after
+    // the one before.
+    for (len, width, phase, from, to) in [
+        (outer, outer * 0.30, 0.0f32, 0.150, 0.600),
+        (outer * 0.55, outer * 0.17, 0.5, 0.600, 0.800),
     ] {
         let base = petal(len, width);
+        let each = (to - from) * 0.5;
         for k in 0..8 {
+            let start = from + (to - from - each) * k as f64 / 7.0;
+            let p = stage(t, start, start + each);
             let ang = (k as f32 + phase) * std::f32::consts::TAU / 8.0;
             let (sin, cos) = ang.sin_cos();
             let pts: Vec<Pos2> = base
                 .iter()
                 .map(|v| c + egui::vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos))
                 .collect();
-            painter.add(egui::Shape::closed_line(pts, stroke));
+            trace_outline(painter, pts, p, stroke);
         }
     }
-    painter.circle_stroke(c, outer * 0.12, stroke);
-    let galley = ctx.fonts_mut(|f| {
-        f.layout(
-            EMPTY_HINT.to_owned(),
-            egui::FontId::proportional(13.0),
+
+    // Centre ring 800-900 ms, then the bindu.
+    let ring_p = stage(t, 0.800, 0.900);
+    let circle: Vec<Pos2> = (0..24)
+        .map(|i| {
+            let a = i as f32 * std::f32::consts::TAU / 24.0;
+            c + egui::vec2(a.sin(), -a.cos()) * (outer * 0.12)
+        })
+        .collect();
+    trace_outline(painter, circle, ring_p, stroke);
+    if ring_p > 0.0 {
+        let mut mesh = egui::Mesh::default();
+        add_dot(&mut mesh, c, 2.5, col.accent.gamma_multiply(0.4 * ring_p));
+        painter.add(egui::Shape::mesh(mesh));
+    }
+
+    // Hint: two painted lines under the lotus.
+    let mut y = c.y + outer + 24.0;
+    for (text, size) in EMPTY_HINT {
+        let galley = ctx.fonts_mut(|f| {
+            f.layout_no_wrap(
+                text.to_owned(),
+                egui::FontId::proportional(size),
+                col.hint_text,
+            )
+        });
+        let h = galley.size().y;
+        painter.galley(
+            Pos2::new(c.x - galley.size().x / 2.0, y),
+            galley,
             col.hint_text,
-            360.0,
-        )
-    });
-    let pos = Pos2::new(c.x - galley.size().x / 2.0, c.y + outer + 20.0);
-    painter.galley(pos, galley, col.hint_text);
+        );
+        y += h + 4.0;
+    }
 }
 
 /// Export the whole diagram as SVG, from the same scene the canvas draws (§8.11). `None` for an

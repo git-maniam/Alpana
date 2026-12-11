@@ -3,8 +3,8 @@
 use super::Editor;
 use crate::inspector::{InspectorEdit, InspectorSelection, ShapeCatalogue};
 use crate::palette::PaletteEvent;
-use crate::theme::chrome::{floating_card, gutter_frame};
-use crate::theme::{Appearance, Theme, BODY_SIZE, S3, S4, S5};
+use crate::theme::chrome::dock_frame;
+use crate::theme::{Appearance, Theme, BODY_SIZE, RADIUS_POPUP, S3, S4, S5};
 use alp_canvas::{CanvasAction, CanvasColors, EguiMeasurer, ElementClass};
 use alp_core::ElementId;
 use kurbo::Point;
@@ -38,70 +38,65 @@ impl Editor {
         self.cache.refresh(&self.engine);
         self.palette_panel.set_armed(self.view.armed.clone());
 
-        // The canvas colour runs under the floating panels, so they sit on the canvas.
-        ui.painter()
-            .rect_filled(ui.max_rect(), 0.0, theme.canvas_bg());
-
         let mut events = Vec::new();
         if self.show_palette {
             egui::Panel::left("alp_editor_palette")
-                .frame(gutter_frame())
-                .show_separator_line(false)
+                .frame(dock_frame(theme))
+                .show_separator_line(true)
                 .resizable(true)
                 .default_size(232.0)
                 .size_range(180.0..=380.0)
                 .show(ui, |ui| {
-                    floating_card(ui, theme, |ui| {
-                        let palette = self.cache.palette().clone();
-                        let kind = self.engine.kind().or_else(|| {
-                            super::source::is_blank(&self.engine)
-                                .then(super::source::starter_kind)
-                                .flatten()
-                        });
-                        let icon = |item: &alp_core::PaletteItem| {
-                            kind.and_then(|k| k.icon_scene(&item.icon_shape))
-                        };
-                        events = self.palette_panel.show(ui, &palette, theme, &icon);
+                    let palette = self.cache.palette().clone();
+                    let kind = self.engine.kind().or_else(|| {
+                        super::source::is_blank(&self.engine)
+                            .then(super::source::starter_kind)
+                            .flatten()
                     });
+                    let icon = |item: &alp_core::PaletteItem| {
+                        kind.and_then(|k| k.icon_scene(&item.icon_shape))
+                    };
+                    events = self.palette_panel.show(ui, &palette, theme, &icon);
                 });
         }
         let mut edits: Vec<InspectorEdit> = Vec::new();
         if self.show_inspector {
             egui::Panel::right("alp_editor_inspector")
-                .frame(gutter_frame())
-                .show_separator_line(false)
+                .frame(dock_frame(theme))
+                .show_separator_line(true)
                 .resizable(true)
                 .default_size(280.0)
                 .show(ui, |ui| {
-                    floating_card(ui, theme, |ui| {
-                        edits = self.inspector_ui(ui, theme);
-                    });
+                    edits = self.inspector_ui(ui, theme);
                 });
         }
 
         let mut actions: Vec<CanvasAction> = Vec::new();
-        egui::CentralPanel::default().show(ui, |ui| {
-            let canvas_rect = ui.available_rect_before_wrap();
-            let avail = ui.available_size();
-            self.view_size = (avail.x, avail.y);
-            self.view.colors = Some(canvas_colors(theme));
-            let src = self.cache.source(&self.engine, &*self.measurer);
-            actions = self.view.show(ui, &src);
-            // Notices float over the canvas and take no layout space.
-            let mut top = canvas_rect.top() + NOTICE_TOP;
-            if self.engine.has_errors() && !super::source::is_blank(&self.engine) {
-                top += paint_notice(
+        // Flush against the docks: no frame, the canvas paints its own floor.
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                let canvas_rect = ui.available_rect_before_wrap();
+                let avail = ui.available_size();
+                self.view_size = (avail.x, avail.y);
+                self.view.colors = Some(canvas_colors(theme));
+                let src = self.cache.source(&self.engine, &*self.measurer);
+                actions = self.view.show(ui, &src);
+                // Notices float over the canvas and take no layout space.
+                let mut top = canvas_rect.top() + NOTICE_TOP;
+                if self.engine.has_errors() && !super::source::is_blank(&self.engine) {
+                    top += paint_notice(
                     ui,
                     theme,
                     canvas_rect.center().x,
                     top,
                     "The code has errors. The canvas is read-only until they are fixed (Code tab).",
                 ) + NOTICE_GAP;
-            }
-            if let Some(e) = &self.last_error {
-                paint_notice(ui, theme, canvas_rect.center().x, top, e);
-            }
-        });
+                }
+                if let Some(e) = &self.last_error {
+                    paint_notice(ui, theme, canvas_rect.center().x, top, e);
+                }
+            });
 
         for event in events {
             self.palette_event(event);
@@ -211,16 +206,16 @@ fn canvas_colors(theme: &Theme) -> CanvasColors {
         handle_fill: theme.handle(),
         guide: theme.guide(),
         minimap_bg: theme.minimap_bg(),
-        minimap_item: theme.text_secondary(),
+        minimap_item: theme.text_secondary().gamma_multiply(0.6),
         minimap_border: theme.border(),
         motif: theme.motif_stroke(),
         hint_text: theme.text_secondary(),
     }
 }
 
-/// A floating pill (card background, soft shadow, error icon) painted over the canvas,
-/// centred on `cx` with its top at `top`. Painted only, so it takes no layout space and never
-/// intercepts the pointer. Returns its height.
+/// A floating notice (card background, 1 px border, 8 pt radius, popup shadow, error disc)
+/// painted over the canvas, centred on `cx` with its top at `top`. Painted only, so it takes no
+/// layout space and never intercepts the pointer. Returns its height.
 fn paint_notice(ui: &egui::Ui, theme: &Theme, cx: f32, top: f32, text: &str) -> f32 {
     let pad = egui::vec2(S5, S3);
     let icon = 14.0;
@@ -238,9 +233,15 @@ fn paint_notice(ui: &egui::Ui, theme: &Theme, cx: f32, top: f32, text: &str) -> 
     );
     let pill = egui::Rect::from_min_size(egui::pos2(cx - size.x / 2.0, top), size);
     let painter = ui.painter();
-    let radius = egui::CornerRadius::same((size.y / 2.0) as u8);
-    painter.add(theme.shadow(2).as_shape(pill, radius));
+    let radius = egui::CornerRadius::same(RADIUS_POPUP);
+    painter.add(theme.popup_shadow().as_shape(pill, radius));
     painter.rect_filled(pill, radius, theme.card_bg());
+    painter.rect_stroke(
+        pill,
+        radius,
+        egui::Stroke::new(1.0, theme.border()),
+        egui::StrokeKind::Inside,
+    );
     // Error glyph: a red disc with an exclamation mark.
     let c = egui::pos2(pill.left() + pad.x + icon / 2.0, pill.center().y);
     painter.circle_filled(c, icon / 2.0, theme.error());
