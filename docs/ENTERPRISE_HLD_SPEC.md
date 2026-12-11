@@ -919,16 +919,16 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 | 1 Icon-pack generator | **Done** (`b27f602`, `65fcc95`; test-build fixes for other kinds in `58fdc7d`). `cargo xtask icon-packs [--check]` (`xtask/src/icon_packs.rs`, sanitiser `xtask/src/icon_packs/svg.rs`). It writes `resources/icon-packs/generated/*` and the appendices, and `cargo xtask ci` runs `--check` first. The 12 `shape:` SVGs are in `resources/icon-packs/shape/` and GCP inputs in `resources/icon-packs/vendor/gcp/`. Bundle 1.5 MB (§6.3). The AWS `_Light`/`_Dark` naming fix is in both the prototype and the generator (807 AWS codes; 49 old codes are aliases; short codes confirmed by the user, O12). `--review` builds the icon review page. The sanitiser fails on `#id` selectors in `<style>`. |
 | 2 `alp-icons` crate, `Prim::Icon`, ADR-0014 | **Done.** `crates/alp-icons` (registry, aliases, appearance rule, resvg rasteriser), `Prim::Icon` with SVG export (`<symbol>`/`<use>`), canvas textures + LRU + placeholder (`alp-canvas/src/icons.rs`), PNG-export compositing. All 3,356 light/dark renders pass; cold draw of 300 icons 33–56 ms (budget 150). Dark artwork ids now `<prefix>-dark-<code>-`. |
 | 3 Architecture parser, CST, model, serializer | **Done.** `crates/alp-diagrams/src/architecture/` (`syntax`, `parser`, `model`, `serialize`, `layout`, `scene`, `tests_parse`): the full 12.3 grammar with a lossless CST, Mermaid's database checks as errors, icon warnings, canonical serializer, a first layered layout (groups as clusters) with port-based routes, and a scene with real icons. Conformance green for all 12 corpus files, including the six `x-hld-*` vendor diagrams. |
-| 4 Edit planner | **Next.** |
-| 5–10 | Not started. |
+| 4 Edit planner | **Done.** `architecture/edits.rs` (atomic `apply`: add/remove service, group, junction; label, icon; connect, reconnect, reparent; edge label, sides, arrows; batch) and `architecture/plan.rs` (one generic plan: statements matched by `seq`, changed lines rewritten in place keeping indentation and `%%` comments, removed lines deleted, new lines after the last statement of their family; verified by `checked_plan`). New ids avoid reserved words and Mermaid's lexer traps. 12 edit tests. |
+| 5 Layout seeded by ports, built-in icons | **Next.** |
+| 6–10 | Not started. |
 
-**Next actions (step 4):**
+**Next actions (step 5):**
 
-1. Read `requirement/plan.rs` and `requirement/edits.rs` for the pattern: `plan_edits(before, cst, cmd) -> Option<Vec<TextEdit>>` plus `apply` on the model (they are verified against each other by re-parsing).
-2. Commands: add/remove service, group, junction; set label/icon/parent; connect/reconnect (ports); edge label and arrows; ids via `syntax::is_valid_id` (generate fresh ones that avoid `RESERVED`).
-3. Each command rewrites only its statement's line (CST leaf nodes `nk::*` in `architecture/model.rs`); removal also removes edges and `align` mentions.
-4. Then the palette can get sections (conformance check 8, the one-line label edit, starts to apply).
-5. Oracle: confirm that `mmdc` accepts the canonical output (see gotchas).
+1. Bundle Mermaid's built-in icons (`architectureIcons.ts` at 12.3: database, server, disk, internet, cloud, unknown, blank; MIT) as a pack the registry resolves for unprefixed names, so official examples stop showing `?`. No pack name in Rust: e.g. a generated `builtin` pack plus a registry rule "unprefixed → builtin".
+2. Placement seeded by ports: for each edge, `a:R -- L:b` means b is right of a (T/B vertical); BFS from a root per connected component as Mermaid does (`architectureDb.ts` spatial map), then snap to a grid, apply `align row|column`, groups as bounding frames with padding. Keep `layout::port_route` for routes.
+3. Port interaction on the canvas (dragging an edge end onto a side sets `from_port`/`to_port`), if the canvas supports it; otherwise note for step 7.
+4. Screenshots of all six `x-hld-*` files (light and dark), update this bookmark, hand commit + push to Haiku.
 
 **Gotchas found so far:**
 - Text icons are `service x "λ"[T]` (a bare STRING in the 12.3 grammar), not `("λ")`.

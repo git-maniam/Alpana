@@ -230,9 +230,8 @@ impl DiagramModel for Architecture {
         super::serialize::serialize(self, style)
     }
 
-    /// Editing commands arrive with the edit planner (M-HLD step 4).
-    fn apply(&mut self, _cmd: &ModelCommand) -> Result<(), ModelError> {
-        Err(ModelError::Unsupported)
+    fn apply(&mut self, cmd: &ModelCommand) -> Result<(), ModelError> {
+        super::edits::apply(self, cmd)
     }
 
     fn elements(&self) -> Vec<ElementRef> {

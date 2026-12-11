@@ -16,7 +16,10 @@
 //! `{group}` inside one group, bad `align` members); an icon outside the bundled packs and the
 //! built-ins is a warning (Mermaid draws a placeholder).
 //! Canvas: layered placement with groups as clusters and edges routed from their ports (M-HLD
-//! step 3; step 5 seeds placement from ports and `align`). Editing commands arrive in step 4.
+//! step 3; step 5 seeds placement from ports and `align`). Edits (`edits`, `plan`): add and remove
+//! services, groups and junctions, rename, change icons, connect, reconnect, reparent, and change an
+//! edge's label, sides and arrows; each rewrites only the affected lines (removal also drops the
+//! node's edges and `align` mentions).
 //! Unsupported: a statement on the same line as the header (Mermaid accepts it).
 //! Oracle findings (`mmdc` 12.2): ids starting with a capital L, R, T or B, or with `title`, are
 //! split by Mermaid's lexer and rejected (`id-split`); ids starting with a digit are fine; a text
@@ -27,7 +30,9 @@
 //!
 //! Gallery: hand-authored illustration
 use alp_core::kind::Template;
-use alp_core::model::DiagramModel;
+use alp_core::model::{DiagramModel, ModelCommand};
+use alp_mermaid_common::cst::Cst;
+use alp_mermaid_common::diag::TextEdit;
 use alp_core::{
     DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Geometry, LayoutOptions, ParseInput,
     ParseOutcome, SceneContext, Since, SyntaxStatus, TextMeasurerRef,
@@ -36,12 +41,16 @@ use alp_mermaid_common::KindDefaults;
 use alp_render::{Color, Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, Ellipse, RoundedRect, Shape};
 
+mod edits;
 mod layout;
 mod model;
 mod parser;
+mod plan;
 mod scene;
 mod serialize;
 mod syntax;
+#[cfg(test)]
+mod tests_edits;
 #[cfg(test)]
 mod tests_parse;
 
@@ -92,6 +101,9 @@ impl DiagramKind for Architecture {
     }
     fn parse(&self, input: &ParseInput<'_>) -> ParseOutcome {
         parser::parse(input)
+    }
+    fn plan_edits(&self, before: &dyn DiagramModel, cst: &Cst, cmd: &ModelCommand) -> Option<Vec<TextEdit>> {
+        plan::plan(before, cst, cmd)
     }
     /// The official example; the vendor starters arrive with the gallery presets (step 7).
     fn templates(&self) -> &'static [Template] {
