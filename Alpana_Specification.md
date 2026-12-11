@@ -1148,6 +1148,8 @@ flowchart LR
 
 ## 12.2 Grid Layout
 
+> **Status in Mermaid 12.3.0:** the pinned release accepts the grid syntax but registers no `grid` layout, so it lays the diagram out with dagre (the grid renderer comes after 12.3.0). The oracle can confirm only that the syntax is accepted, not where cells are placed; the Grid Layout corpus is hand-written.
+
 Grid Layout is a **layout mode** in Mermaid (`config.layout: grid`, v12.3+), not a separate header keyword. The app offers it as its own diagram type because it is listed on the Mermaid site and needs a different canvas: elements snap to **rows and columns**, and those placements are written to Mermaid, so the canvas arrangement is preserved by every Mermaid renderer.
 
 **Identity:** frontmatter `config.layout: grid` + one of the supported base types: flowchart (default), agentflow, state, class, ER, requirement, use case, mindmap. Docs: `/syntax/grid-layout.html`.
@@ -1547,6 +1549,8 @@ quadrantChart
 ---
 
 ## 12.12 Requirement diagram
+
+> **Values:** the official docs write `risk` and `verifymethod` values in lowercase (`risk: high`, `verifymethod: test`). Alpana parses them case-insensitively, keeps the source spelling, and writes lowercase for new values.
 
 **Identity:** `requirementDiagram`. Config key `requirement`. v12 defaults: `redux-color`, `neo`, `elk`. Docs: `/syntax/requirementDiagram.html`.
 
@@ -2255,6 +2259,8 @@ treeView-beta
 
 ## 12.33 Agentflow
 
+> **Header (Mermaid 12.3.0):** the pinned release rejects `agentflow` ("No diagram type detected") and renders `agentflow-beta`, which every docs example uses. Alpana accepts both, keeps the header as written, and writes `agentflow-beta` in new documents. Edge operators are only `-->`, `--->`, `-.-` and `--x`; other operators and the shapes `circle`, `stadium`, `cylinder`, `ellipse` and `odd` are rejected or replaced with a warning.
+
 **Identity:** `agentflow [TB|TD|BT|LR|RL]` (v12.3+; `agentflow-beta` for 12.0–12.2 — the serializer picks by target version). Config key `agentflow`. Defaults: `redux-color`, `neo`, `elk`. Docs: `/syntax/agentflow.html` and the Agentflow guide pages (`/agentflow/…`: shapes, triggers, diagnostics, cheat sheet), which MUST all be read by the implementer.
 
 **Syntax:**
@@ -2277,7 +2283,7 @@ treeView-beta
 **Example output:**
 
 ```mermaid
-agentflow TB
+agentflow-beta TB
   connector llm["LLM API"]
   llm@{ protocol: "http", endpoint: "https://api.example.com/chat" }
   flow reviewer["Review Agent"]

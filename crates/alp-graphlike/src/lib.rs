@@ -31,6 +31,7 @@ mod plan;
 mod scene;
 mod serialize;
 mod shape_paths_extra;
+mod snap;
 
 #[cfg(test)]
 mod dialect_tests;

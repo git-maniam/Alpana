@@ -149,7 +149,7 @@ impl Default for Options {
             cluster_padding: 24.0,
             edge_corner_radius: 5.0,
             coord: CoordAlgo::Barycentric,
-            routing: Routing::Polyline,
+            routing: Routing::Orthogonal,
         }
     }
 }

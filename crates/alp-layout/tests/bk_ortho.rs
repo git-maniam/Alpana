@@ -131,14 +131,14 @@ fn bk_diamond_is_symmetric_and_golden_routes_are_orthogonal() {
 }
 
 #[test]
-fn defaults_unchanged() {
+fn defaults_are_barycentric_with_orthogonal_routing() {
     let g = simple(
         5,
         &[(0, 1), (0, 2), (1, 3), (2, 3), (3, 4), (4, 0)],
         Direction::TB,
     );
     let a = layered(&g, &Options::default());
-    let b = layered(&g, &opts(CoordAlgo::Barycentric, Routing::Polyline));
+    let b = layered(&g, &opts(CoordAlgo::Barycentric, Routing::Orthogonal));
     assert_eq!(a, b);
 }
 

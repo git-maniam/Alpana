@@ -182,6 +182,7 @@ pub fn auto_layout(f: &GraphModel, opts: &LayoutOptions<'_>) -> Geometry {
         lay::place_incremental(&p.graph, &fixed, &o)
     };
     let mut g = to_geometry(&p, layout);
+    super::snap::snap_routes(f, &mut g);
     super::labels::declutter(f, &mut g, opts.measurer);
     g
 }
@@ -212,5 +213,6 @@ pub fn reroute(f: &GraphModel, g: &mut Geometry, m: &dyn TextMeasurer) {
             g.label_pos.insert(*eid, pos);
         }
     }
+    super::snap::snap_routes(f, g);
     super::labels::declutter(f, g, m);
 }
