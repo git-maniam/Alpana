@@ -1,0 +1,13 @@
+---
+title: Frontmatter title
+config:
+  theme: forest
+  gantt:
+    barHeight: 28
+---
+%%{init: {"gantt": {"barGap": 6}}}%%
+gantt
+    dateFormat YYYY-MM-DD
+    section Work
+        Build :b1, 2024-05-01, 5d
+        Ship :after b1, 1d

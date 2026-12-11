@@ -232,12 +232,12 @@ fn badges_beta_and_code_only() {
     assert!(lanes.is_some_and(|e| e.is_beta()));
     // A stub with no real parser behind it is code only. (Stubs that share an id with a real
     // kind are detected as that kind, so they are not.)
-    let gantt = g.entries().iter().find(|e| e.name() == "Gantt");
-    assert!(gantt.is_some_and(|e| e.is_code_only()));
+    let stub = g.entries().iter().find(|e| e.name() == "Mindmap");
+    assert!(stub.is_some_and(|e| e.is_code_only()));
     assert!(!g
         .entries()
         .iter()
-        .any(|e| e.name() == "Gantt" && e.is_beta()));
+        .any(|e| e.name() == "Mindmap" && e.is_beta()));
 }
 
 #[test]

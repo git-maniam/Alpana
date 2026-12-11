@@ -1,0 +1,16 @@
+gantt
+    title Exclusions, dependencies and markers
+    dateFormat YYYY-MM-DD
+    excludes weekends, 2024-01-10
+    excludes wednesday
+    includes 2024-01-06
+    weekend friday
+    section Build
+        Design :done, des, 2024-01-02, 5d
+        Code :active, code, after des, 2w
+        Tests :crit, test, after des code, 3d
+    section Ship
+        Docs :doc, 2024-01-02, until test
+        Launch :milestone, launch, after test, 0d
+        Freeze :vert, frz, 2024-01-19, 1d
+        Retro :retro, after launch, 12h

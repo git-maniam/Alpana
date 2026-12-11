@@ -1,0 +1,13 @@
+# Files mmdc 12.3 rejects: `file<TAB>code` of the error our parser must report.
+# All 11 generated files (NNN-*.mmd, from the official docs) render in mmdc, so none of them is
+# listed. The x-invalid-* files are hand-written cases Mermaid rejects:
+#   first-duration     the first task has no start (`TypeError` while compiling)
+#   hash-comment       `#` after a task is lexed as a task name without a colon
+#   task-fields        more than three fields after the tags
+#   top-axis           the `topAxis` statement calls `yy.TopAxis`, which does not exist in 12.3.0
+# Inputs mmdc accepts but Alpana reports (a circular `after`, which Mermaid draws as NaN) are
+# covered by unit tests in crates/alp-diagrams/src/gantt/tests.rs.
+x-invalid-first-duration.mmd	gantt-no-start
+x-invalid-hash-comment.mmd	gantt-syntax
+x-invalid-task-fields.mmd	gantt-task-fields
+x-invalid-top-axis.mmd	gantt-top-axis

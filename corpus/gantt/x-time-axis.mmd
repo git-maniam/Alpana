@@ -1,0 +1,10 @@
+gantt
+    title Release night
+    dateFormat HH:mm
+    axisFormat %H:%M
+    tickInterval 15minute
+    section Deploy
+        Freeze :f1, 22:00, 30m
+        Migrate :after f1, 45m
+        Smoke test :crit, 15m
+        Open :milestone, o1, 23:30, 0m

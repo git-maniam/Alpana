@@ -1,0 +1,15 @@
+gantt
+    %% leading comment
+    title Comments everywhere
+    % a single percent line is a comment too
+    dateFormat YYYY-MM-DD
+    %% before the first section
+    section Alpha
+        %% inside a section
+        First :a1, 2024-01-01, 3d
+        %% between tasks
+        Second :after a1, 2d
+    %% before another section
+    section Beta
+        Third :crit, b1, 2024-01-10, 2024-01-12
+    %% the end
