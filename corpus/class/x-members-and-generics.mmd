@@ -1,0 +1,16 @@
+classDiagram
+    class Repo~T~ {
+        +List~T~ items
+        +find(id) T
+        +all() List~List~T~~
+        -cache : Map~String, T~
+        +static_member()$
+        +abstract_member()*
+    }
+    class Square~Shape~["The square"]:::big
+    Square : +side int
+    <<abstract>> Square
+    Repo~T~ --> Square : keeps
+    classDef big fill:#f9f,stroke:#333
+    cssClass "Repo" big
+    style Repo fill:#eee,stroke-width:2px

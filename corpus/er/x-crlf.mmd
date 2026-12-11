@@ -1,0 +1,7 @@
+erDiagram
+    CUSTOMER ||--o{ ORDER : places
+    CUSTOMER {
+        string name
+        string email PK "login"
+    }
+    ORDER ||--|{ LINE_ITEM : contains

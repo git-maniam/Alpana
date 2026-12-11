@@ -1,0 +1,295 @@
+== 001-entity-relationship-diagrams.mmd
+  entity CUSTOMER "CUSTOMER" attrs=0
+  entity ORDER "ORDER" attrs=0
+  rel CUSTOMER ||--o{ ORDER : "places"
+  entity LINE-ITEM "LINE-ITEM" attrs=0
+  rel ORDER ||--|{ LINE-ITEM : "contains"
+  entity DELIVERY-ADDRESS "DELIVERY-ADDRESS" attrs=0
+  rel CUSTOMER }|..|{ DELIVERY-ADDRESS : "uses"
+== 002-entity-relationship-diagrams.mmd
+  entity CUSTOMER "CUSTOMER" attrs=3
+  entity ORDER "ORDER" attrs=2
+  rel CUSTOMER ||--o{ ORDER : "places"
+  entity LINE-ITEM "LINE-ITEM" attrs=3
+  rel ORDER ||--|{ LINE-ITEM : "contains"
+== 003-with-the-defaults.mmd
+  entity CUSTOMER "CUSTOMER" attrs=2
+  entity ORDER "ORDER" attrs=2
+  rel CUSTOMER ||--o{ ORDER : "places"
+  entity LINE_ITEM "LINE_ITEM" attrs=2
+  rel ORDER ||--|{ LINE_ITEM : "contains"
+  entity PRODUCT "PRODUCT" attrs=2
+  rel PRODUCT ||--o{ LINE_ITEM : "appears in"
+== 004-the-previous-appearance.mmd
+  entity CUSTOMER "CUSTOMER" attrs=2
+  entity ORDER "ORDER" attrs=2
+  rel CUSTOMER ||--o{ ORDER : "places"
+  entity LINE_ITEM "LINE_ITEM" attrs=2
+  rel ORDER ||--|{ LINE_ITEM : "contains"
+  entity PRODUCT "PRODUCT" attrs=2
+  rel PRODUCT ||--o{ LINE_ITEM : "appears in"
+== 005-unicode-text.mmd
+  entity This ❤ Unicode "This ❤ Unicode" attrs=0
+== 006-markdown-formatting.mmd
+  entity This **is** _Markdown_ "This **is** _Markdown_" attrs=0
+== 007-identification.mmd
+  entity CAR "CAR" attrs=0
+  entity NAMED-DRIVER "NAMED-DRIVER" attrs=0
+  rel CAR ||--o{ NAMED-DRIVER : "allows"
+  entity PERSON "PERSON" attrs=0
+  rel PERSON }o..o{ NAMED-DRIVER : "is"
+== 008-identification.mmd
+  entity CAR "CAR" attrs=0
+  entity NAMED-DRIVER "NAMED-DRIVER" attrs=0
+  rel CAR 1 to zero or more NAMED-DRIVER : "allows"
+  entity PERSON "PERSON" attrs=0
+  rel PERSON many(0) optionally to 0+ NAMED-DRIVER : "is"
+== 009-attributes.mmd
+  entity CAR "CAR" attrs=3
+  entity NAMED-DRIVER "NAMED-DRIVER" attrs=0
+  rel CAR ||--o{ NAMED-DRIVER : "allows"
+  entity PERSON "PERSON" attrs=3
+  rel PERSON ||--o{ NAMED-DRIVER : "is"
+== 010-optional-attribute-types-v11-16-0.mmd
+  entity PERSON "PERSON" attrs=3
+== 011-entity-name-aliases.mmd
+  entity p "Person" attrs=2
+  entity a "Customer Account" attrs=1
+  rel p ||--o| a : "has"
+== 012-attribute-keys-and-comments.mmd
+  entity CAR "CAR" attrs=4
+  entity NAMED-DRIVER "NAMED-DRIVER" attrs=2
+  rel CAR ||--o{ NAMED-DRIVER : "allows"
+  entity PERSON "PERSON" attrs=5
+  rel PERSON ||--o{ NAMED-DRIVER : "is"
+  entity MANUFACTURER "MANUFACTURER" attrs=0
+  rel MANUFACTURER only one to zero or more CAR : "makes"
+== 013-direction.mmd
+  entity CUSTOMER "CUSTOMER" attrs=3
+  entity ORDER "ORDER" attrs=2
+  rel CUSTOMER ||--o{ ORDER : "places"
+  entity LINE-ITEM "LINE-ITEM" attrs=3
+  rel ORDER ||--|{ LINE-ITEM : "contains"
+== 014-direction.mmd
+  entity CUSTOMER "CUSTOMER" attrs=3
+  entity ORDER "ORDER" attrs=2
+  rel CUSTOMER ||--o{ ORDER : "places"
+  entity LINE-ITEM "LINE-ITEM" attrs=3
+  rel ORDER ||--|{ LINE-ITEM : "contains"
+== 015-subgraphs-v11-17-0.mmd
+  subgraph title1 "title1" attrs=0
+  entity CUSTOMER "CUSTOMER" attrs=3 in title1
+  subgraph title2 "title2" attrs=0
+  entity CAR "CAR" attrs=0 in title2
+  entity NAMED-DRIVER "NAMED-DRIVER" attrs=0 in title2
+  rel CAR ||--o{ NAMED-DRIVER : "allows" in title2
+  subgraph title3 "title3" attrs=0 in title2
+  entity PERSON "PERSON" attrs=3 in title3
+== 016-subgraphs-v11-17-0.mmd
+  subgraph title1 "title1" attrs=0
+  entity CUSTOMER "CUSTOMER" attrs=0 in title1
+== 017-subgraphs-v11-17-0.mmd
+  subgraph Customer Domain "Customer Domain" attrs=0
+  entity CUSTOMER "CUSTOMER" attrs=0 in Customer Domain
+== 018-subgraphs-v11-17-0.mmd
+  subgraph id1 "title 1" attrs=0
+  entity CUSTOMER "CUSTOMER" attrs=0 in id1
+== 019-relationships-involving-subgraphs.mmd
+  subgraph title1 "title1" attrs=0
+  entity A1 "A1" attrs=0 in title1
+  entity A2 "A2" attrs=0 in title1
+  rel A1 ||--|| A2 : "links" in title1
+  subgraph title2 "title2" attrs=0
+  entity B1 "B1" attrs=0 in title2
+  entity B2 "B2" attrs=0 in title2
+  rel B1 ||--|| B2 : "links" in title2
+  subgraph title3 "title3" attrs=0
+  entity C1 "C1" attrs=0 in title3
+  entity C2 "C2" attrs=0 in title3
+  rel C1 ||--|| C2 : "links" in title3
+  rel title1 ||--|| title2 : "links"
+  rel title2 ||--|| title3 : "links"
+  rel title2 ||--|| C2 : "links"
+== 020-direction-in-subgraphs.mmd
+  subgraph TOP "TOP" attrs=0
+  subgraph B1 "B1" attrs=0 in TOP
+  entity I1 "I1" attrs=0 in B1
+  entity F1 "F1" attrs=0 in B1
+  rel I1 ||--|| F1 : "links" in B1
+  subgraph B2 "B2" attrs=0 in TOP
+  entity I2 "I2" attrs=0 in B2
+  entity F2 "F2" attrs=0 in B2
+  rel I2 ||--|| F2 : "links" in B2
+  entity A "A" attrs=0
+  rel A ||--|| TOP : "links"
+  entity B "B" attrs=0
+  rel TOP ||--|| B : "links"
+  rel B1 ||--|| B2 : "links"
+== 021-styling-a-node.mmd
+  entity id1 "id1" attrs=0
+  entity id2 "id2" attrs=0
+  rel id1 ||--|| id2 : "label"
+== 022-classes.mmd
+  entity CAR "CAR" attrs=3
+  entity PERSON "PERSON" attrs=3
+  entity HOUSE "HOUSE" attrs=0
+== 023-classes.mmd
+  entity CAR "CAR" attrs=3
+  entity PERSON "PERSON" attrs=3
+  rel PERSON ||--|| CAR : "owns"
+  entity HOUSE "HOUSE" attrs=0
+  rel PERSON }o--|| HOUSE : "has"
+== 024-default-class.mmd
+  entity CAR "CAR" attrs=3
+  entity PERSON "PERSON" attrs=3
+  rel PERSON ||--|| CAR : "owns"
+  entity HOUSE "HOUSE" attrs=0
+  rel PERSON }o--|| HOUSE : "has"
+== 025-layout.mmd
+  entity CUSTOMER "CUSTOMER" attrs=0
+  entity ORDER "ORDER" attrs=0
+  rel CUSTOMER ||--o{ ORDER : "places"
+  entity LINE-ITEM "LINE-ITEM" attrs=0
+  rel ORDER ||--|{ LINE-ITEM : "contains"
+  entity DELIVERY-ADDRESS "DELIVERY-ADDRESS" attrs=0
+  rel CUSTOMER }|..|{ DELIVERY-ADDRESS : "uses"
+== x-all-cardinalities.mmd
+  entity A1 "A1" attrs=0
+  entity B1 "B1" attrs=0
+  rel A1 ||--|| B1 : "l"
+  entity A2 "A2" attrs=0
+  entity B2 "B2" attrs=0
+  rel A2 ||..o| B2 : "l"
+  entity A3 "A3" attrs=0
+  entity B3 "B3" attrs=0
+  rel A3 |o--|{ B3 : "l"
+  entity A4 "A4" attrs=0
+  entity B4 "B4" attrs=0
+  rel A4 |o..o{ B4 : "l"
+  entity A5 "A5" attrs=0
+  entity B5 "B5" attrs=0
+  rel A5 }|--|| B5 : "l"
+  entity A6 "A6" attrs=0
+  entity B6 "B6" attrs=0
+  rel A6 }|..o| B6 : "l"
+  entity A7 "A7" attrs=0
+  entity B7 "B7" attrs=0
+  rel A7 }o--|{ B7 : "l"
+  entity A8 "A8" attrs=0
+  entity B8 "B8" attrs=0
+  rel A8 }o..o{ B8 : "l"
+  entity A9 "A9" attrs=0
+  entity B9 "B9" attrs=0
+  rel A9 ||--o{ B9 : "one to many"
+== x-attribute-grammar.mmd
+  entity T "T" attrs=7
+== x-bom-frontmatter.mmd
+  entity CUSTOMER "CUSTOMER" attrs=0
+  entity ORDER "ORDER" attrs=0
+  rel CUSTOMER ||--o{ ORDER : "places"
+== x-bom.mmd
+  entity CUSTOMER "CUSTOMER" attrs=0
+  entity ORDER "ORDER" attrs=0
+  rel CUSTOMER ||--o{ ORDER : "places"
+== x-comments.mmd
+  entity CUSTOMER "CUSTOMER" attrs=2
+  entity ORDER "ORDER" attrs=0
+  rel CUSTOMER ||--o{ ORDER : "places"
+  entity LINE_ITEM "LINE_ITEM" attrs=0
+  rel ORDER ||--|{ LINE_ITEM : "contains"
+  subgraph shop "Shop" attrs=0
+  entity PRODUCT "PRODUCT" attrs=0 in shop
+== x-crlf.mmd
+  entity CUSTOMER "CUSTOMER" attrs=2
+  entity ORDER "ORDER" attrs=0
+  rel CUSTOMER ||--o{ ORDER : "places"
+  entity LINE_ITEM "LINE_ITEM" attrs=0
+  rel ORDER ||--|{ LINE_ITEM : "contains"
+== x-deep-subgraphs.mmd
+  subgraph g0 "g0" attrs=0
+  subgraph g1 "g1" attrs=0 in g0
+  subgraph g2 "g2" attrs=0 in g1
+  subgraph g3 "g3" attrs=0 in g2
+  subgraph g4 "g4" attrs=0 in g3
+  subgraph g5 "g5" attrs=0 in g4
+  subgraph g6 "g6" attrs=0 in g5
+  subgraph g7 "g7" attrs=0 in g6
+  subgraph g8 "g8" attrs=0 in g7
+  subgraph g9 "g9" attrs=0 in g8
+  subgraph g10 "g10" attrs=0 in g9
+  subgraph g11 "g11" attrs=0 in g10
+  subgraph g12 "g12" attrs=0 in g11
+  subgraph g13 "g13" attrs=0 in g12
+  subgraph g14 "g14" attrs=0 in g13
+  subgraph g15 "g15" attrs=0 in g14
+  subgraph g16 "g16" attrs=0 in g15
+  subgraph g17 "g17" attrs=0 in g16
+  subgraph g18 "g18" attrs=0 in g17
+  subgraph g19 "g19" attrs=0 in g18
+  subgraph g20 "g20" attrs=0 in g19
+  subgraph g21 "g21" attrs=0 in g20
+  subgraph g22 "g22" attrs=0 in g21
+  subgraph g23 "g23" attrs=0 in g22
+  subgraph g24 "g24" attrs=0 in g23
+  subgraph g25 "g25" attrs=0 in g24
+  subgraph g26 "g26" attrs=0 in g25
+  subgraph g27 "g27" attrs=0 in g26
+  subgraph g28 "g28" attrs=0 in g27
+  subgraph g29 "g29" attrs=0 in g28
+  subgraph g30 "g30" attrs=0 in g29
+  subgraph g31 "g31" attrs=0 in g30
+  subgraph g32 "g32" attrs=0 in g31
+  subgraph g33 "g33" attrs=0 in g32
+  subgraph g34 "g34" attrs=0 in g33
+  subgraph g35 "g35" attrs=0 in g34
+  subgraph g36 "g36" attrs=0 in g35
+  subgraph g37 "g37" attrs=0 in g36
+  subgraph g38 "g38" attrs=0 in g37
+  subgraph g39 "g39" attrs=0 in g38
+  subgraph g40 "g40" attrs=0 in g39
+  subgraph g41 "g41" attrs=0 in g40
+  subgraph g42 "g42" attrs=0 in g41
+  subgraph g43 "g43" attrs=0 in g42
+  subgraph g44 "g44" attrs=0 in g43
+  subgraph g45 "g45" attrs=0 in g44
+  subgraph g46 "g46" attrs=0 in g45
+  subgraph g47 "g47" attrs=0 in g46
+  subgraph g48 "g48" attrs=0 in g47
+  subgraph g49 "g49" attrs=0 in g48
+  entity LEAF "LEAF" attrs=0 in g49
+== x-keyword-names.mmd
+  entity class "class" attrs=0
+  entity end "end" attrs=0
+  rel class ||--o{ end : "uses keywords"
+  entity subgraph "subgraph" attrs=2
+== x-long-label.mmd
+  entity A "A" attrs=0
+  entity B "B" attrs=0
+  rel A ||--o{ B : "a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label a-very-long-relationship-label"
+== x-unicode.mmd
+  entity Café ☕ "Café ☕" attrs=0
+  entity Zażółć gęślą "Zażółć gęślą" attrs=0
+  rel Café ☕ ||--o{ Zażółć gęślą : "größe #9829; straße"
+  entity 日本語 "日本語" attrs=0
+  entity 한국어 "한국어" attrs=0
+  rel 日本語 }o--|| 한국어 : "関係"
+  entity CLIENT "Données du client" attrs=2
+== x-word-forms.mmd
+  entity A "A" attrs=0
+  entity B "B" attrs=0
+  rel A one or zero to many B : "word forms"
+  entity C "C" attrs=0
+  entity D "D" attrs=0
+  rel C only one optionally to one or more D : "more words"
+  entity E "E" attrs=0
+  entity F "F" attrs=0
+  rel E 1 to 1+ F : "digits"
+  entity G "G" attrs=0
+  entity H "H" attrs=0
+  rel G zero or one to zero or more H : "zeros"
+  entity I "I" attrs=0
+  entity J "J" attrs=0
+  rel I many(0) to many(1) J : "parens"
+  entity K "K" attrs=0
+  entity L "L" attrs=0
+  rel K 0+ to 1 L : "plus"

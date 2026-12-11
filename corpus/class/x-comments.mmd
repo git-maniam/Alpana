@@ -1,0 +1,16 @@
+%% a comment before the header
+classDiagram
+    %% a comment after the header
+    class Shape {
+        %% a comment inside a block
+        <<interface>>
+        +draw() void
+        %% another one
+        +area() double
+    }
+    %% between statements
+    class Circle
+    Circle ..|> Shape
+    %% before a note
+    note for Circle "round"
+    %% last line

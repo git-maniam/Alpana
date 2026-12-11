@@ -121,6 +121,10 @@ fn every_kind_folder_file_is_detected_as_its_kind() {
 fn analyze_never_reports_errors_for_valid_corpus_documents() {
     let mut bad = Vec::new();
     for f in corpus::all().into_iter().filter(|f| is_kind_dir(&f.kind)) {
+        // Files a kind lists in its INVALID file are meant to report errors.
+        if corpus::invalid(&f.kind).iter().any(|(n, _)| *n == f.name) {
+            continue;
+        }
         let (body, _) = split_tail(&f.text);
         for d in analyze(body)
             .diagnostics

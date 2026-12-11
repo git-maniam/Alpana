@@ -1,0 +1,15 @@
+erDiagram
+    %% a comment before everything
+    CUSTOMER ||--o{ ORDER : places
+    %% a comment between statements
+    ORDER ||--|{ LINE_ITEM : contains
+    CUSTOMER {
+        %% a comment inside an attribute block
+        string name
+        string email PK
+    }
+    subgraph shop [Shop]
+        %% a comment inside a subgraph
+        PRODUCT
+    end
+    %% a comment at the end

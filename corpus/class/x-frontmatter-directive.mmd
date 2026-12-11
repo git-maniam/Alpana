@@ -1,0 +1,14 @@
+---
+title: Frontmatter and a directive
+config:
+    class:
+        hideEmptyMembersBox: true
+---
+%%{init: {"theme": "forest"}}%%
+classDiagram
+    direction TB
+    class Engine {
+        +start() void
+    }
+    class Car
+    Car *-- Engine : has

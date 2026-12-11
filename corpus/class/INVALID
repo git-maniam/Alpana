@@ -1,0 +1,12 @@
+# Originals that mmdc 12.3.0 rejects (file<TAB>code). The 38 documented examples all render.
+x-invalid-class-list.mmd	unexpected-text
+x-invalid-click-url.mmd	bad-interaction
+x-invalid-empty-namespace.mmd	empty-namespace
+x-invalid-label-colon.mmd	bad-label
+x-invalid-mark-on-relation.mmd	bad-statement
+x-invalid-note-without-text.mmd	bad-note
+x-invalid-relation-in-namespace.mmd	namespace-content
+x-invalid-semicolon.mmd	unexpected-text
+x-invalid-trailing-comment.mmd	trailing-comment
+x-invalid-unterminated-block.mmd	unterminated-block
+x-invalid-unterminated-namespace.mmd	unterminated-namespace

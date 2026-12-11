@@ -1,0 +1,4 @@
+# Files mmdc 12.3 rejects: `file<TAB>code` of the error our parser must report.
+# All 25 generated files (NNN-*.mmd, from the official docs) and the hand-written x-*.mmd files
+# render in mmdc, so none is listed. Inputs mmdc rejects are covered by unit tests in
+# crates/alp-diagrams/src/er/tests.rs.

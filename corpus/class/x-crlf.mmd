@@ -1,0 +1,9 @@
+classDiagram
+    direction LR
+    class Account {
+        +String id
+        +balance() Money
+    }
+    class Savings
+    Account <|-- Savings : is a
+    note for Account "has an id"
