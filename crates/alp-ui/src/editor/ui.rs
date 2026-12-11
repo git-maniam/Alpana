@@ -3,7 +3,7 @@
 use super::Editor;
 use crate::inspector::{InspectorEdit, InspectorSelection, ShapeCatalogue};
 use crate::palette::PaletteEvent;
-use crate::theme::{Appearance, Theme};
+use crate::theme::{Appearance, Theme, BODY_SIZE, RADIUS_LG, S3, S4, S5};
 use alp_canvas::{CanvasAction, CanvasColors, EguiMeasurer, ElementClass};
 use alp_core::ElementId;
 use kurbo::Point;
@@ -11,6 +11,12 @@ use std::sync::Arc;
 
 /// Gap between a selected node and an item placed next to it by a palette double-click.
 const NEXT_TO_GAP: f64 = 60.0;
+/// Distance of the first canvas notice from the top of the canvas, in points.
+const NOTICE_TOP: f32 = 12.0;
+/// Gap between stacked canvas notices.
+const NOTICE_GAP: f32 = 6.0;
+/// Widest a canvas notice grows before its text wraps.
+const NOTICE_MAX_WIDTH: f32 = 560.0;
 
 impl Editor {
     /// Draw the editor into `ui` with the theme of the current egui appearance. Call it once per
@@ -58,20 +64,26 @@ impl Editor {
 
         let mut actions: Vec<CanvasAction> = Vec::new();
         egui::CentralPanel::default().show(ui, |ui| {
-            if self.engine.has_errors() {
-                ui.colored_label(
-                    theme.error(),
-                    "The code has errors. The canvas is read-only until they are fixed (Code tab).",
-                );
-            }
-            if let Some(e) = &self.last_error {
-                ui.colored_label(theme.error(), e);
-            }
+            let canvas_rect = ui.available_rect_before_wrap();
             let avail = ui.available_size();
             self.view_size = (avail.x, avail.y);
             self.view.colors = Some(canvas_colors(theme));
             let src = self.cache.source(&self.engine, &*self.measurer);
             actions = self.view.show(ui, &src);
+            // Notices float over the canvas and take no layout space.
+            let mut top = canvas_rect.top() + NOTICE_TOP;
+            if self.engine.has_errors() {
+                top += paint_notice(
+                    ui,
+                    theme,
+                    canvas_rect.center().x,
+                    top,
+                    "The code has errors. The canvas is read-only until they are fixed (Code tab).",
+                ) + NOTICE_GAP;
+            }
+            if let Some(e) = &self.last_error {
+                paint_notice(ui, theme, canvas_rect.center().x, top, e);
+            }
         });
 
         for event in events {
@@ -177,11 +189,57 @@ fn canvas_colors(theme: &Theme) -> CanvasColors {
     CanvasColors {
         bg: theme.canvas_bg(),
         grid_dot: theme.grid_dot(),
-        selection: theme.selection(),
+        accent: theme.accent(),
+        selection_fill: theme.selection_fill(),
         handle_fill: theme.handle(),
         guide: theme.guide(),
         minimap_bg: theme.minimap_bg(),
         minimap_item: theme.text_secondary(),
         minimap_border: theme.border(),
+        motif: theme.motif_stroke(),
+        hint_text: theme.text_secondary(),
     }
+}
+
+/// A floating pill (card background, error border, error icon) painted over the canvas,
+/// centred on `cx` with its top at `top`. Painted only, so it takes no layout space and never
+/// intercepts the pointer. Returns its height.
+fn paint_notice(ui: &egui::Ui, theme: &Theme, cx: f32, top: f32, text: &str) -> f32 {
+    let pad = egui::vec2(S5, S3);
+    let icon = 14.0;
+    let max_text =
+        (ui.max_rect().width() - 2.0 * (pad.x + S4) - icon - S3).clamp(80.0, NOTICE_MAX_WIDTH);
+    let galley = ui.painter().layout(
+        text.to_owned(),
+        egui::FontId::proportional(BODY_SIZE),
+        theme.text_primary(),
+        max_text,
+    );
+    let size = egui::vec2(
+        pad.x * 2.0 + icon + S3 + galley.size().x,
+        pad.y * 2.0 + galley.size().y.max(icon),
+    );
+    let pill = egui::Rect::from_min_size(egui::pos2(cx - size.x / 2.0, top), size);
+    let painter = ui.painter();
+    painter.rect_filled(pill, RADIUS_LG, theme.card_bg());
+    painter.rect_stroke(
+        pill,
+        RADIUS_LG,
+        egui::Stroke::new(1.0, theme.error()),
+        egui::StrokeKind::Inside,
+    );
+    // Error glyph: a red disc with an exclamation mark.
+    let c = egui::pos2(pill.left() + pad.x + icon / 2.0, pill.center().y);
+    painter.circle_filled(c, icon / 2.0, theme.error());
+    painter.line_segment(
+        [c + egui::vec2(0.0, -3.5), c + egui::vec2(0.0, 1.0)],
+        egui::Stroke::new(1.6, theme.card_bg()),
+    );
+    painter.circle_filled(c + egui::vec2(0.0, 3.6), 1.0, theme.card_bg());
+    let text_pos = egui::pos2(
+        pill.left() + pad.x + icon + S3,
+        pill.center().y - galley.size().y / 2.0,
+    );
+    painter.galley(text_pos, galley, theme.text_primary());
+    size.y
 }

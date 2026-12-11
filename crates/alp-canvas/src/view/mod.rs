@@ -55,8 +55,10 @@ pub struct CanvasColors {
     pub bg: egui::Color32,
     /// Dot-grid dots.
     pub grid_dot: egui::Color32,
-    /// Selection outline, handles' border and marquee.
-    pub selection: egui::Color32,
+    /// Accent: selection outlines, handle borders, drop lines and the minimap viewport.
+    pub accent: egui::Color32,
+    /// Translucent selection tint: marquee and drop-target washes.
+    pub selection_fill: egui::Color32,
     /// Fill of resize handles.
     pub handle_fill: egui::Color32,
     /// Alignment guides.
@@ -67,6 +69,10 @@ pub struct CanvasColors {
     pub minimap_item: egui::Color32,
     /// Minimap border.
     pub minimap_border: egui::Color32,
+    /// Empty-canvas motif stroke, carrying its own low alpha.
+    pub motif: egui::Color32,
+    /// Empty-canvas hint text.
+    pub hint_text: egui::Color32,
 }
 
 impl CanvasColors {
@@ -80,12 +86,20 @@ impl CanvasColors {
                 .fg_stroke
                 .color
                 .gamma_multiply(0.35),
-            selection: v.selection.stroke.color,
+            accent: v.selection.stroke.color,
+            selection_fill: v.selection.bg_fill.gamma_multiply(0.5),
             handle_fill: v.extreme_bg_color,
             guide: v.warn_fg_color,
             minimap_bg: v.window_fill.gamma_multiply(0.92),
             minimap_item: v.widgets.inactive.fg_stroke.color.gamma_multiply(0.6),
             minimap_border: v.window_stroke.color,
+            motif: v
+                .widgets
+                .noninteractive
+                .fg_stroke
+                .color
+                .gamma_multiply(0.08),
+            hint_text: v.widgets.noninteractive.fg_stroke.color.gamma_multiply(0.7),
         }
     }
 }

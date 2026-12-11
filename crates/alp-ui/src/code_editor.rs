@@ -6,7 +6,8 @@
 //! auto-indent and outdent, font zoom, and a folded read-only block for the `%% @alpana`
 //! layout data that lives outside the edit buffer.
 //!
-//! Colours never appear here: token colours come from [`CodeEditorCtx::color`], everything else
+//! Colours never appear here: token colours come from [`CodeEditorCtx::color`], the editor
+//! surface, gutter and guides from the [`Theme`] of the current egui appearance, and the rest
 //! from `ui.visuals()`.
 //!
 //! # Performance
@@ -33,6 +34,7 @@ use egui::{
 
 pub use crate::problems::{byte_of, line_col};
 use crate::problems::{paint_severity_icon, severity_color};
+use crate::theme::{Appearance, Theme};
 
 /// Smallest font size reachable with ⌘−.
 pub const MIN_FONT_SIZE: f32 = 6.0;
@@ -1128,6 +1130,7 @@ impl CodeEditor {
         let galley = te.galley.clone();
         let origin = te.galley_pos.to_vec2() - Vec2::new(galley.rect.left(), 0.0);
         let visuals = ui.visuals().clone();
+        let theme = Theme::new(Appearance::from_egui(ui.ctx().theme()));
         let top = view.top() - origin.y;
         let bottom = view.bottom() - origin.y;
         let first_vis = galley.rows.partition_point(|r| r.max_y() < top);
@@ -1151,8 +1154,10 @@ impl CodeEditor {
 
         // Background, current line, guides, bracket match: into the slot reserved under the text.
         let mut bg: Vec<Shape> = Vec::new();
-        bg.push(Shape::rect_filled(view, 0.0, visuals.extreme_bg_color));
+        bg.push(Shape::rect_filled(view, 0.0, theme.editor_bg()));
         let cur_line = index.line_of(primary_b);
+        // Vertical extent of the current-line band, which the gutter repeats.
+        let mut cur_band: Option<(f32, f32)> = None;
         if out.selection.is_none() {
             let r0 = galley.pos_from_cursor(CCursor::new(index.line_start_char(cur_line)));
             let line_range = index.line_range(text_now, cur_line);
@@ -1162,21 +1167,10 @@ impl CodeEditor {
                 Pos2::new(view.left(), r0.min.y + origin.y),
                 Pos2::new(view.right(), r1.max.y + origin.y),
             );
-            bg.push(Shape::rect_filled(
-                band,
-                0.0,
-                visuals.selection.bg_fill.gamma_multiply(0.15),
-            ));
+            cur_band = Some((band.min.y, band.max.y));
+            bg.push(Shape::rect_filled(band, 0.0, theme.current_line()));
         }
-        let guide_stroke = Stroke::new(
-            1.0,
-            visuals
-                .widgets
-                .noninteractive
-                .bg_stroke
-                .color
-                .gamma_multiply(0.7),
-        );
+        let guide_stroke = Stroke::new(1.0, theme.separator());
         let mut line_no = if first_vis < galley.rows.len() {
             let row = &galley.rows[first_vis];
             let c = galley.cursor_from_pos(Vec2::new(0.0, row.pos.y + 1.0));
@@ -1319,14 +1313,21 @@ impl CodeEditor {
         let gutter_rect =
             Rect::from_min_max(view.min, Pos2::new(view.left() + gutter_w, view.bottom()));
         let gp = ui.painter_at(view);
-        gp.rect_filled(gutter_rect, 0.0, visuals.faint_bg_color.gamma_multiply(1.0));
+        gp.rect_filled(gutter_rect, 0.0, theme.gutter_bg());
+        if let Some((y0, y1)) = cur_band {
+            let band = Rect::from_min_max(
+                Pos2::new(gutter_rect.left(), y0),
+                Pos2::new(gutter_rect.right(), y1),
+            );
+            gp.rect_filled(band, 0.0, theme.current_line());
+        }
         gp.vline(
             gutter_rect.right() - 0.5,
             gutter_rect.y_range(),
-            visuals.widgets.noninteractive.bg_stroke,
+            Stroke::new(1.0, theme.separator()),
         );
-        let dim = visuals.weak_text_color();
-        let bright = visuals.text_color();
+        let dim = theme.line_number();
+        let bright = theme.text_primary();
         let num_font = FontId::monospace(font_size);
         for &(line, y, h) in &numbers {
             let color = if line == cur_line { bright } else { dim };

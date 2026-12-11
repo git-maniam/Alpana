@@ -54,6 +54,9 @@ impl CanvasView {
         let sc = |p: Point| to_egui(p, cam, origin);
 
         self.paint_grid(&painter, rect, col.grid_dot);
+        if src.elements().is_empty() {
+            paint_empty_state(&painter, rect, &col, ui.ctx());
+        }
 
         // Visible elements only, with a 10 % margin (§8.1).
         let vis = cam.visible_world(self.viewport, 0.10);
@@ -77,7 +80,8 @@ impl CanvasView {
         painter.extend(shapes);
 
         // Overlay: selection, handles, guides, marquee (never exported).
-        let sel = col.selection;
+        let sel = col.accent;
+        let wash = col.selection_fill;
         let rect_of = |id: &ElementId| {
             preview
                 .get(id)
@@ -103,7 +107,7 @@ impl CanvasView {
             Some(DropHint::Container(c)) => {
                 if let Some(r) = rect_of(&c) {
                     let sr = Self::screen_rect(r, cam, origin);
-                    painter.rect_filled(sr, 0.0, sel.gamma_multiply(0.10));
+                    painter.rect_filled(sr, 0.0, wash);
                     painter.rect_stroke(sr, 0.0, Stroke::new(2.0, sel), egui::StrokeKind::Inside);
                 }
             }
@@ -126,8 +130,8 @@ impl CanvasView {
                 }
             } else if let Some(r) = rect_of(id) {
                 painter.rect_stroke(
-                    Self::screen_rect(r, cam, origin),
-                    0.0,
+                    Self::screen_rect(r, cam, origin).expand(2.0),
+                    3.0,
                     Stroke::new(1.5, sel),
                     egui::StrokeKind::Outside,
                 );
@@ -167,12 +171,18 @@ impl CanvasView {
                         }
                         let c = sc(h.position(r));
                         let hr = egui::Rect::from_center_size(c, egui::vec2(8.0, 8.0));
-                        painter.rect_filled(hr, 1.0, col.handle_fill);
+                        painter.rect_filled(hr, 2.0, col.handle_fill);
                         painter.rect_stroke(
                             hr,
-                            1.0,
+                            2.0,
                             Stroke::new(1.5, sel),
                             egui::StrokeKind::Inside,
+                        );
+                        painter.rect_stroke(
+                            hr,
+                            2.0,
+                            Stroke::new(1.0, egui::Color32::from_black_alpha(48)),
+                            egui::StrokeKind::Outside,
                         );
                     }
                 }
@@ -235,7 +245,7 @@ impl CanvasView {
         if let Drag::Marquee { start, .. } = &self.drag {
             if let Some(c) = ui.input(|i| i.pointer.interact_pos()) {
                 let m = egui::Rect::from_two_pos(sc(*start), c);
-                painter.rect_filled(m, 0.0, sel.gamma_multiply(0.12));
+                painter.rect_filled(m, 0.0, wash);
                 painter.rect_stroke(m, 0.0, Stroke::new(1.0, sel), egui::StrokeKind::Inside);
             }
         }
@@ -247,11 +257,12 @@ impl CanvasView {
     }
 
     fn paint_grid(&self, painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
+        let zoom = self.camera.zoom;
         let mut step = super::GRID;
-        while step * self.camera.zoom < 12.0 {
+        while step * zoom < 12.0 {
             step *= 5.0;
         }
-        if step * self.camera.zoom > 4000.0 {
+        if step * zoom > 4000.0 {
             return;
         }
         let vis = self.camera.visible_world(self.viewport, 0.0);
@@ -266,7 +277,11 @@ impl CanvasView {
         if (x1 - x0) * (y1 - y0) > 40_000 {
             return;
         }
-        let c = color.gamma_multiply(0.35);
+        // Dots fade in as the screen step grows from 12 to 24 px; every fifth is a touch larger.
+        let fade = (((step * zoom - 12.0) / 12.0).clamp(0.0, 1.0)) as f32;
+        let fade = if step == super::GRID { fade } else { 1.0 };
+        let c = color.gamma_multiply(fade.max(0.35));
+        let majors = step == super::GRID && zoom >= 1.0;
         let mut mesh = egui::Mesh::default();
         for iy in y0..=y1 {
             for ix in x0..=x1 {
@@ -274,7 +289,12 @@ impl CanvasView {
                     .camera
                     .world_to_screen(Point::new(ix as f64 * step, iy as f64 * step));
                 let p = Pos2::new(rect.min.x + sx, rect.min.y + sy);
-                mesh.add_colored_rect(egui::Rect::from_center_size(p, egui::vec2(1.6, 1.6)), c);
+                let d = if majors && ix % 5 == 0 && iy % 5 == 0 {
+                    2.8
+                } else {
+                    2.0
+                };
+                mesh.add_colored_rect(egui::Rect::from_center_size(p, egui::vec2(d, d)), c);
             }
         }
         painter.add(egui::Shape::mesh(mesh));
@@ -287,10 +307,19 @@ impl CanvasView {
         mm: egui::Rect,
         col: &CanvasColors,
     ) {
-        painter.rect_filled(mm, 4.0, col.minimap_bg);
+        painter.add(
+            egui::Shadow {
+                offset: [0, 2],
+                blur: 8,
+                spread: 0,
+                color: egui::Color32::from_black_alpha(36),
+            }
+            .as_shape(mm, 8.0),
+        );
+        painter.rect_filled(mm, 8.0, col.minimap_bg);
         painter.rect_stroke(
             mm,
-            4.0,
+            8.0,
             Stroke::new(1.0, col.minimap_border),
             egui::StrokeKind::Inside,
         );
@@ -311,16 +340,87 @@ impl CanvasView {
             );
             mesh.add_colored_rect(r.expand2(egui::vec2(0.4, 0.4)), c);
         }
-        painter.with_clip_rect(mm).add(egui::Shape::mesh(mesh));
+        let inner = mm.shrink(3.0);
+        painter.with_clip_rect(inner).add(egui::Shape::mesh(mesh));
         let (x, y, w, h) = map.viewport_rect_mini();
         let vr = egui::Rect::from_min_size(mm.min + egui::vec2(x, y), egui::vec2(w, h));
-        painter.with_clip_rect(mm).rect_stroke(
+        let clipped = painter.with_clip_rect(mm);
+        clipped.rect_filled(vr, 0.0, col.accent.gamma_multiply(0.08));
+        clipped.rect_stroke(
             vr,
             0.0,
-            Stroke::new(1.5, col.selection),
+            Stroke::new(1.5, col.accent),
             egui::StrokeKind::Inside,
         );
     }
+}
+
+const EMPTY_HINT: &str =
+    "Drag a shape from the palette, or double-click to add one. \u{2318}2 shows the Mermaid code.";
+/// Width of the empty-canvas lotus, in points.
+const MOTIF_SIZE: f32 = 140.0;
+
+/// Outline of a pointed petal (two circular arcs) with its base at the origin and its tip
+/// `len` above it, `half_width` wide at the belly.
+fn petal(len: f32, half_width: f32) -> Vec<egui::Vec2> {
+    let rho = (len * len / 4.0 + half_width * half_width) / (2.0 * half_width);
+    let theta0 = (len / (2.0 * rho)).asin();
+    let steps = 14;
+    let mut pts = Vec::with_capacity(steps * 2 + 2);
+    for side in [-1.0f32, 1.0] {
+        let cx = -side * (rho - half_width);
+        for i in 0..=steps {
+            let t = if side < 0.0 {
+                -theta0 + 2.0 * theta0 * i as f32 / steps as f32
+            } else {
+                theta0 - 2.0 * theta0 * i as f32 / steps as f32
+            };
+            pts.push(egui::vec2(
+                cx + side * rho * t.cos(),
+                -len / 2.0 + rho * t.sin(),
+            ));
+        }
+    }
+    pts
+}
+
+/// Empty-canvas state (§7.8): a faint eight-petal lotus and a hint. Painted only; it has no
+/// accessibility node and is never part of an export (F.11).
+fn paint_empty_state(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    col: &CanvasColors,
+    ctx: &egui::Context,
+) {
+    let c = rect.center() - egui::vec2(0.0, 20.0);
+    let outer = MOTIF_SIZE / 2.0;
+    let stroke = Stroke::new(1.5, col.motif);
+    for (len, width, phase) in [
+        (outer, outer * 0.30, 0.0f32),
+        (outer * 0.55, outer * 0.17, 0.5),
+    ] {
+        let base = petal(len, width);
+        for k in 0..8 {
+            let ang = (k as f32 + phase) * std::f32::consts::TAU / 8.0;
+            let (sin, cos) = ang.sin_cos();
+            let pts: Vec<Pos2> = base
+                .iter()
+                .map(|v| c + egui::vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos))
+                .collect();
+            painter.add(egui::Shape::closed_line(pts, stroke));
+        }
+    }
+    painter.circle_stroke(c, outer * 0.12, stroke);
+    let galley = ctx.fonts_mut(|f| {
+        f.layout(
+            EMPTY_HINT.to_owned(),
+            egui::FontId::proportional(13.0),
+            col.hint_text,
+            360.0,
+        )
+    });
+    let pos = Pos2::new(c.x - galley.size().x / 2.0, c.y + outer + 20.0);
+    painter.galley(pos, galley, col.hint_text);
 }
 
 /// Export the whole diagram as SVG, from the same scene the canvas draws (§8.11). `None` for an
