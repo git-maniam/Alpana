@@ -72,7 +72,9 @@ pub fn node_size(n: &Node, m: &dyn TextMeasurer) -> Size {
 
 /// Size a subgraph title needs.
 pub fn title_size(s: &Subgraph, m: &dyn TextMeasurer) -> Size {
-    m.measure(&display_text(&s.title.text), TITLE_FONT, true)
+    let s = m.measure(&display_text(&s.title.text), TITLE_FONT, true);
+    // Extra room below the title so the first row of members does not touch it.
+    Size::new(s.width, s.height + 10.0)
 }
 
 /// Size of an edge label.

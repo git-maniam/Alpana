@@ -30,6 +30,8 @@ use alp_mermaid_common::KindDefaults;
 
 mod edge_draw;
 mod edits;
+mod icons;
+mod labels;
 mod layout;
 mod lexer;
 mod model;
@@ -106,6 +108,9 @@ impl DiagramKind for Flowchart {
     }
     fn palette(&self) -> Palette {
         palette::palette()
+    }
+    fn icon_scene(&self, icon_shape: &str) -> Option<Scene> {
+        icons::icon_scene(icon_shape)
     }
     fn inspector_schema(&self) -> InspectorSchema {
         palette::inspector_schema()

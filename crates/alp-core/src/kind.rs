@@ -252,6 +252,14 @@ pub trait DiagramKind: Send + Sync + 'static {
         Palette::default()
     }
 
+    /// A small drawing for a palette item or shape-picker entry, from the `icon_shape` of a
+    /// [`crate::schema::PaletteItem`]. Strokes only; the UI tints it. Default: none (the UI draws
+    /// a placeholder).
+    fn icon_scene(&self, icon_shape: &str) -> Option<Scene> {
+        let _ = icon_shape;
+        None
+    }
+
     /// The inspector schema. Default: empty.
     fn inspector_schema(&self) -> InspectorSchema {
         InspectorSchema::default()

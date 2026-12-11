@@ -388,8 +388,6 @@ impl eframe::App for App {
                     ui.selectable_value(&mut v.tool, Tool::Select, "Select");
                     ui.selectable_value(&mut v.tool, Tool::Hand, "Hand");
                     ui.separator();
-                    ui.checkbox(&mut v.snap_grid, "Snap");
-                    ui.checkbox(&mut v.show_minimap, "Minimap");
                     if ui.button("Fit").clicked() {
                         v.request_fit_all();
                     }
@@ -397,8 +395,6 @@ impl eframe::App for App {
                         v.request_zoom_100();
                     }
                     ui.separator();
-                    ui.checkbox(&mut self.editor.show_palette, "Palette");
-                    ui.checkbox(&mut self.editor.show_inspector, "Inspector");
                     if ui.button("Auto-arrange").clicked() {
                         self.flush_code();
                         self.editor.auto_arrange();
@@ -406,11 +402,13 @@ impl eframe::App for App {
                     if ui.button("Export SVG…").clicked() {
                         self.export_svg();
                     }
-                    ui.label(format!(
-                        "{:.0}%  ·  {} elements",
-                        self.editor.view.camera.zoom_percent(),
-                        self.editor.engine().elements().len()
-                    ));
+                    ui.separator();
+                    ui.menu_button("View", |ui| {
+                        ui.checkbox(&mut self.editor.view.snap_grid, "Snap to grid");
+                        ui.checkbox(&mut self.editor.view.show_minimap, "Minimap");
+                        ui.checkbox(&mut self.editor.show_palette, "Palette");
+                        ui.checkbox(&mut self.editor.show_inspector, "Inspector");
+                    });
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let before = self.appearance;
@@ -461,6 +459,14 @@ impl eframe::App for App {
                         self.show_problems = !self.show_problems;
                     }
                     ui.label(kind);
+                    if self.tab == Tab::Canvas {
+                        ui.separator();
+                        ui.label(format!(
+                            "{:.0}%  ·  {} elements",
+                            self.editor.view.camera.zoom_percent(),
+                            self.editor.engine().elements().len()
+                        ));
+                    }
                 });
             });
         });

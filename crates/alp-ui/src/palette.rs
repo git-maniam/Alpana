@@ -7,7 +7,6 @@
 
 use alp_core::schema::{Palette, PaletteAction, PaletteItem};
 use alp_render::{Prim, Scene};
-use egui::epaint::PathShape;
 use egui::{
     Align2, Color32, CursorIcon, FontId, Id, Key, LayerId, Modifiers, Order, Painter, Pos2, Rect,
     RichText, ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, WidgetInfo,
@@ -22,7 +21,7 @@ pub const RECENT_MAX: usize = 6;
 /// Width of an item cell in points.
 const CELL_W: f32 = 72.0;
 /// Height of an item cell in points.
-const CELL_H: f32 = 62.0;
+const CELL_H: f32 = 76.0;
 /// Height of the icon area inside a cell.
 const ICON_H: f32 = 32.0;
 /// Title of the synthesised "Recent" section.
@@ -350,14 +349,12 @@ impl PalettePanel {
             },
             CELL_W - 8.0,
         );
-        job.wrap.max_rows = 1;
-        job.wrap.break_anywhere = true;
+        job.wrap.max_rows = 2;
+        job.wrap.break_anywhere = false;
         job.halign = egui::Align::Center;
         let galley = painter.layout_job(job);
-        let pos = Pos2::new(
-            rect.center().x - galley.size().x / 2.0,
-            rect.bottom() - galley.size().y - 5.0,
-        );
+        // With `halign` centre the galley is centred on the anchor x.
+        let pos = Pos2::new(rect.center().x, rect.bottom() - galley.size().y - 5.0);
         painter.galley(pos, galley, theme.text_primary());
     }
 }
@@ -398,7 +395,9 @@ fn paint_item_icon(
     theme: &Theme,
 ) {
     match scene {
-        Some(scene) if !scene.is_empty() => paint_scene_icon(painter, rect, scene),
+        Some(scene) if !scene.is_empty() => {
+            paint_scene_icon(painter, rect, scene, theme.line_work());
+        }
         _ => {
             let stroke = Stroke::new(1.5, theme.line_work());
             if matches!(item.action, PaletteAction::EdgeStyle { .. }) {
@@ -457,14 +456,12 @@ fn paint_drag_ghost(
 }
 
 /// Smallest and largest stroke width of a scene icon, in points.
-const ICON_STROKE: (f32, f32) = (1.0, 2.0);
+const ICON_STROKE: (f32, f32) = (1.0, 3.0);
 
 /// Paints `scene` scaled to fit inside `rect`, keeping its aspect ratio. Only paths are drawn
-/// (text is unreadable at icon size); curves are flattened; dashes are ignored; filled shapes are
-/// drawn as convex polygons, which is right for the simple shapes of a palette icon.
-///
-/// TODO(integration): replace with `alp_canvas::paint_scene` once the canvas makes it public.
-pub(crate) fn paint_scene_icon(painter: &Painter, rect: Rect, scene: &Scene) {
+/// (text is unreadable at icon size); curves are flattened. Every path is drawn as an outline
+/// in `tint`, so an icon follows the light or dark appearance; fills are ignored.
+pub(crate) fn paint_scene_icon(painter: &Painter, rect: Rect, scene: &Scene, tint: Color32) {
     let Some(bounds) = scene_bounds(&scene.prims) else {
         return;
     };
@@ -482,7 +479,7 @@ pub(crate) fn paint_scene_icon(painter: &Painter, rect: Rect, scene: &Scene) {
         )
     };
     let painter = painter.with_clip_rect(rect.expand(2.0));
-    paint_prims(&painter, &scene.prims, &map, scale, 0);
+    paint_prims(&painter, &scene.prims, &map, scale, tint, 0);
 }
 
 fn scene_bounds(prims: &[Prim]) -> Option<kurbo::Rect> {
@@ -514,6 +511,7 @@ fn paint_prims(
     prims: &[Prim],
     map: &dyn Fn(kurbo::Point) -> Pos2,
     scale: f64,
+    tint: Color32,
     depth: usize,
 ) {
     if depth > 64 {
@@ -521,12 +519,11 @@ fn paint_prims(
     }
     for prim in prims {
         match prim {
-            Prim::Path { path, fill, stroke } => {
-                let fill = fill.map(to_color32).filter(|c| c.a() > 0);
-                let stroke_c = stroke.map(|s| {
-                    let w = (s.width * scale) as f32;
-                    Stroke::new(w.clamp(ICON_STROKE.0, ICON_STROKE.1), to_color32(s.color))
-                });
+            Prim::Path { path, stroke, .. } => {
+                let width = stroke.map_or(1.5, |s| s.width);
+                let dash = stroke.and_then(|s| s.dash);
+                let w = (width * scale) as f32;
+                let line = Stroke::new(w.clamp(ICON_STROKE.0, ICON_STROKE.1), tint);
                 let mut polys: Vec<(Vec<Pos2>, bool)> = Vec::new();
                 let mut cur: Vec<Pos2> = Vec::new();
                 kurbo::flatten(
@@ -552,30 +549,32 @@ fn paint_prims(
                 if cur.len() > 1 {
                     polys.push((cur, false));
                 }
-                for (points, closed) in polys {
-                    let line = stroke_c.unwrap_or(Stroke::NONE);
-                    match fill {
-                        Some(f) if points.len() >= 3 => {
-                            painter.add(Shape::convex_polygon(points, f, line));
+                for (mut points, closed) in polys {
+                    if closed {
+                        if let Some(first) = points.first().copied() {
+                            points.push(first);
                         }
-                        _ if stroke_c.is_some() => {
-                            painter.add(Shape::Path(PathShape {
-                                points,
-                                closed,
-                                fill: Color32::TRANSPARENT,
-                                stroke: line.into(),
-                            }));
+                    }
+                    match dash {
+                        Some((d, g)) => {
+                            let (d, g) = ((d * scale) as f32, (g * scale) as f32);
+                            painter.extend(Shape::dashed_line(
+                                &points,
+                                line,
+                                d.max(1.0),
+                                g.max(1.0),
+                            ));
                         }
-                        _ => {}
+                        None => {
+                            painter.add(Shape::line(points, line));
+                        }
                     }
                 }
             }
-            Prim::Group { children, .. } => paint_prims(painter, children, map, scale, depth + 1),
+            Prim::Group { children, .. } => {
+                paint_prims(painter, children, map, scale, tint, depth + 1)
+            }
             Prim::Text { .. } => {}
         }
     }
-}
-
-fn to_color32(c: alp_render::Color) -> Color32 {
-    Color32::from_rgba_unmultiplied(c.0, c.1, c.2, c.3)
 }

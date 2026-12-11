@@ -35,10 +35,14 @@ impl Editor {
         if self.show_palette {
             egui::Panel::left("alp_editor_palette")
                 .resizable(true)
-                .default_size(240.0)
+                .default_size(290.0)
                 .show(ui, |ui| {
                     let palette = self.cache.palette().clone();
-                    events = self.palette_panel.show(ui, &palette, theme, &|_| None);
+                    let kind = self.engine.kind();
+                    let icon = |item: &alp_core::PaletteItem| {
+                        kind.and_then(|k| k.icon_scene(&item.icon_shape))
+                    };
+                    events = self.palette_panel.show(ui, &palette, theme, &icon);
                 });
         }
         let mut edits: Vec<InspectorEdit> = Vec::new();
@@ -100,9 +104,11 @@ impl Editor {
             values: &values,
         };
         let config = self.config_view();
+        let kind = self.engine.kind();
+        let icon = |key: &str| kind.and_then(|k| k.icon_scene(key));
         let shapes = ShapeCatalogue {
             shapes: self.cache.shapes(),
-            icon: &|_| None,
+            icon: &icon,
         };
         self.inspector.show(
             ui,

@@ -1122,7 +1122,9 @@ fn shape_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
 
 fn paint_shape_icon(painter: &egui::Painter, rect: Rect, scene: Option<&Scene>, theme: &Theme) {
     match scene {
-        Some(s) if !s.is_empty() => crate::palette::paint_scene_icon(painter, rect, s),
+        Some(s) if !s.is_empty() => {
+            crate::palette::paint_scene_icon(painter, rect, s, theme.line_work())
+        }
         _ => {
             painter.rect_stroke(
                 rect.shrink2(egui::vec2(4.0, 3.0)),

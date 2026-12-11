@@ -153,7 +153,9 @@ pub fn auto_layout(f: &Flowchart, opts: &LayoutOptions<'_>) -> Geometry {
             .collect();
         lay::place_incremental(&p.graph, &fixed, &o)
     };
-    to_geometry(&p, layout)
+    let mut g = to_geometry(&p, layout);
+    super::labels::declutter(f, &mut g, opts.measurer);
+    g
 }
 
 /// Recompute routes and label positions from the rectangles in `g`.
@@ -182,4 +184,5 @@ pub fn reroute(f: &Flowchart, g: &mut Geometry, m: &dyn TextMeasurer) {
             g.label_pos.insert(*eid, pos);
         }
     }
+    super::labels::declutter(f, g, m);
 }
