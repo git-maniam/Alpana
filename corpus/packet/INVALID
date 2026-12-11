@@ -1,0 +1,6 @@
+# Originals that mmdc 12.3.0 rejects (file<TAB>code). The 4 documented examples all render.
+x-invalid-gap.mmd	not-contiguous
+x-invalid-overlap.mmd	not-contiguous
+x-invalid-reversed-range.mmd	bad-range
+x-invalid-start-not-zero.mmd	not-contiguous
+x-invalid-zero-bits.mmd	zero-bits
