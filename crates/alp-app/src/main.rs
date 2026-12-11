@@ -716,7 +716,6 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let theme = Theme::new(self.appearance.resolve(&ctx));
-
         if let Some(gallery) = self.gallery.as_mut() {
             // The gallery owns the whole window: no toolbar, status bar or Problems dock.
             let ev = egui::CentralPanel::default()
@@ -793,58 +792,99 @@ impl eframe::App for App {
     }
 }
 
-/// Trebuchet MS (diagram text, spec F.7) and Menlo (code) are loaded from the system at runtime,
-/// not bundled; egui's built-in fonts remain as fallback for glyphs they lack.
+/// System fonts are loaded at runtime from /System/Library/Fonts, never bundled; egui's built-in
+/// fonts remain as fallback for glyphs they lack.
+///
+/// - Chrome body: SF Pro (variable `SFNS.ttf`), else Helvetica Neue.
+/// - `ui-semibold`: the same SF Pro file at wght 590; `ui-rounded`: SF Rounded at wght 600
+///   (real weights through `FontTweak.coords`). Without the files `theme::font` falls back to
+///   the proportional family.
+/// - Diagram text: Trebuchet MS, in its own family (spec F.7).
+/// - Code: SF Mono, then Menlo, ahead of egui's monospace font.
 fn load_fonts(ctx: &egui::Context) {
+    use alp_ui::theme::{FONT_ROUNDED, FONT_SEMIBOLD};
+    use egui::{FontData, FontFamily};
+    use std::sync::Arc;
+
     let mut fonts = egui::FontDefinitions::default();
-    // Registers the font file under `name` and returns whether it was found.
-    let mut load = |name: &str, path: &str| -> bool {
-        match std::fs::read(path) {
-            Ok(bytes) => {
-                fonts.font_data.insert(
-                    name.into(),
-                    std::sync::Arc::new(egui::FontData::from_owned(bytes)),
-                );
-                true
-            }
-            Err(_) => false,
-        }
+    let fallback = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    // Reads a font file into shared bytes, so a face can be registered twice without copying.
+    let read = |path: &str| -> Option<Arc<Vec<u8>>> { std::fs::read(path).ok().map(Arc::new) };
+    let register = |fonts: &mut egui::FontDefinitions, name: &str, data: FontData| {
+        fonts.font_data.insert(name.into(), Arc::new(data));
     };
-    // The chrome uses the system UI font (spec F.7); the variable SF font, else Helvetica Neue.
-    let ui_font = if load("SF UI", "/System/Library/Fonts/SFNS.ttf") {
+    // Variable font axes: `opsz` 17 is SF's text cut (looser spacing; the default is the 28 pt
+    // display cut), `wght` the weight.
+    let tuned = |bytes: &Arc<Vec<u8>>, axes: &[(&[u8; 4], f32)]| {
+        FontData::from_blob(bytes.clone(), 0).tweak(egui::FontTweak {
+            coords: egui::epaint::text::VariationCoords::new(axes.iter().copied()),
+            ..Default::default()
+        })
+    };
+
+    // The chrome uses the system UI font (spec F.7): the variable SF font, else Helvetica Neue.
+    let sf = read("/System/Library/Fonts/SFNS.ttf");
+    let ui_font = if let Some(bytes) = &sf {
+        register(&mut fonts, "SF UI", tuned(bytes, &[(b"opsz", 17.0)]));
+        register(
+            &mut fonts,
+            "SF UI Semibold",
+            tuned(bytes, &[(b"wght", 590.0), (b"opsz", 17.0)]),
+        );
         Some("SF UI")
-    } else if load("Helvetica Neue", "/System/Library/Fonts/HelveticaNeue.ttc") {
+    } else if let Some(bytes) = read("/System/Library/Fonts/HelveticaNeue.ttc") {
+        register(&mut fonts, "Helvetica Neue", FontData::from_blob(bytes, 0));
         Some("Helvetica Neue")
     } else {
         None
     };
-    // Diagram text keeps Trebuchet MS, in its own family, with egui's default fonts as fallback.
-    let diagram = load(
-        "Trebuchet MS",
-        "/System/Library/Fonts/Supplemental/Trebuchet MS.ttf",
-    );
-    let menlo = load("Menlo", "/System/Library/Fonts/Menlo.ttc");
-    let fallback = fonts
-        .families
-        .get(&egui::FontFamily::Proportional)
-        .cloned()
-        .unwrap_or_default();
     if let Some(name) = ui_font {
-        if let Some(f) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        if let Some(f) = fonts.families.get_mut(&FontFamily::Proportional) {
             f.insert(0, name.into());
         }
     }
-    if diagram {
-        let mut stack = vec!["Trebuchet MS".to_owned()];
-        stack.extend(fallback);
-        fonts.families.insert(
-            egui::FontFamily::Name(alp_canvas::DIAGRAM_FONT.into()),
-            stack,
-        );
+    if sf.is_some() {
+        let mut stack = vec!["SF UI Semibold".to_owned(), "SF UI".to_owned()];
+        stack.extend(fallback.iter().cloned());
+        fonts
+            .families
+            .insert(FontFamily::Name(FONT_SEMIBOLD.into()), stack);
     }
-    if menlo {
-        if let Some(f) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+    if let Some(bytes) = read("/System/Library/Fonts/SFNSRounded.ttf") {
+        register(&mut fonts, "SF Rounded", tuned(&bytes, &[(b"wght", 600.0)]));
+        let mut stack = vec!["SF Rounded".to_owned()];
+        if sf.is_some() {
+            stack.push("SF UI".to_owned());
+        }
+        stack.extend(fallback.iter().cloned());
+        fonts
+            .families
+            .insert(FontFamily::Name(FONT_ROUNDED.into()), stack);
+    }
+    // Diagram text keeps Trebuchet MS, in its own family, with egui's default fonts as fallback.
+    if let Some(bytes) = read("/System/Library/Fonts/Supplemental/Trebuchet MS.ttf") {
+        register(&mut fonts, "Trebuchet MS", FontData::from_blob(bytes, 0));
+        let mut stack = vec!["Trebuchet MS".to_owned()];
+        stack.extend(fallback.iter().cloned());
+        fonts
+            .families
+            .insert(FontFamily::Name(alp_canvas::DIAGRAM_FONT.into()), stack);
+    }
+    // Code: SF Mono first, Menlo next (inserted in reverse so the order is SF Mono, Menlo).
+    if let Some(bytes) = read("/System/Library/Fonts/Menlo.ttc") {
+        register(&mut fonts, "Menlo", FontData::from_blob(bytes, 0));
+        if let Some(f) = fonts.families.get_mut(&FontFamily::Monospace) {
             f.insert(0, "Menlo".into());
+        }
+    }
+    if let Some(bytes) = read("/System/Library/Fonts/SFNSMono.ttf") {
+        register(&mut fonts, "SF Mono", FontData::from_blob(bytes, 0));
+        if let Some(f) = fonts.families.get_mut(&FontFamily::Monospace) {
+            f.insert(0, "SF Mono".into());
         }
     }
     ctx.set_fonts(fonts);
@@ -862,7 +902,11 @@ fn main() -> eframe::Result<()> {
     let shot = shot::Shot::from_env();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Alpana")
-        .with_inner_size([1100.0, 760.0]);
+        .with_inner_size([1100.0, 760.0])
+        // The threshold band is the title bar: content runs under it, the traffic lights stay.
+        .with_fullsize_content_view(true)
+        .with_title_shown(false)
+        .with_titlebar_shown(false);
     if shot.is_some() {
         viewport = shot::Shot::viewport(viewport);
     }

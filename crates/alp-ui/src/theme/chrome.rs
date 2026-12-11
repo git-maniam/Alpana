@@ -7,15 +7,9 @@ use egui::{
     Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetText,
 };
 
-use super::{Theme, BODY_SIZE, CORNER_RADIUS, RADIUS_LG, S1, S2, S3, S4, S5, S6, SMALL_SIZE};
+use super::{Role, Theme, BODY_SIZE, CORNER_RADIUS, RADIUS_LG, S1, S2, S3, S4, S5, S6, SMALL_SIZE};
 use crate::toolbar::{paint_icon, ToolIcon};
 
-/// Width of an icon-only segment in [`segmented`].
-const SEGMENT_ICON_W: f32 = 32.0;
-/// Height of every segment in [`segmented`]; the recessed track adds 2 pt on each side (32 pt).
-const SEGMENT_H: f32 = 28.0;
-/// Inset of the thumb inside the track.
-const TRACK_PAD: f32 = 2.0;
 const ICON_PX: f32 = 16.0;
 const ICON_GAP: f32 = 6.0;
 /// Seconds of the hover and selection transitions.
@@ -36,8 +30,41 @@ pub fn bar_frame(theme: &Theme) -> Frame {
         .inner_margin(Margin::symmetric(S6 as i8, S4 as i8))
 }
 
+/// Frame of the threshold band: `band` fill, 78 pt on the left (the traffic lights) and 12 pt on
+/// the right, no vertical margin (the caller sizes the panel to [`BAND_H`]). In the dark
+/// appearance also call [`paint_band_edge`].
+pub fn band_frame(theme: &Theme) -> Frame {
+    Frame::new().fill(theme.band()).inner_margin(Margin {
+        left: 78,
+        right: 12,
+        top: 0,
+        bottom: 0,
+    })
+}
+
+/// Draws the 1 px `band_edge` line along the bottom of the band `rect`, in the dark appearance
+/// only (in light the edge is the band colour itself).
+pub fn paint_band_edge(painter: &Painter, rect: Rect, theme: &Theme) {
+    if theme.appearance.is_dark() {
+        painter.line_segment(
+            [rect.left_bottom(), rect.right_bottom()],
+            Stroke::new(1.0, theme.band_edge()),
+        );
+    }
+}
+
+/// Frame of the flush docks (palette, inspector, problems): `panel_bg`, 12 x 10 pt margin, no
+/// stroke and no shadow. Show the panel with `show_separator_line(true)` for its edge line.
+pub fn dock_frame(theme: &Theme) -> Frame {
+    Frame::new()
+        .fill(theme.panel_bg())
+        .inner_margin(Margin::symmetric(S5 as i8, 10))
+}
+
 /// Transparent frame for a side or bottom panel that hosts a floating card: it only keeps the
 /// 8 pt gutter between the card and the window edges.
+// Not `#[deprecated]` (nor are `floating_card`, `round_corner_mask` and `vdivider`): the editor
+// and the app still use them and clippy runs with `-D warnings`. WP-5 deletes them.
 pub fn gutter_frame() -> Frame {
     Frame::NONE.inner_margin(Margin::same(S4 as i8))
 }
@@ -120,14 +147,85 @@ pub fn vdivider(ui: &mut Ui, theme: &Theme, h: f32) {
     }
 }
 
-/// Segmented control in the iOS/macOS style: a recessed rounded track with a raised rounded
-/// thumb under the selected segment (it slides when the selection changes). `items` are
-/// `(icon, label)`; with `icon_only` the label becomes the tooltip and widget name. Returns the
-/// index of a segment clicked this frame (also when it was already selected). One button widget
-/// per segment, labelled with its label text.
-pub fn segmented(
+/// The surface a control sits on: the dark threshold band or a stone panel. It picks the colour
+/// set of tabs, icon buttons and the bindu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Surface {
+    /// The earth band at the top of the window.
+    Band,
+    /// A stone dock, status bar, dialog or menu.
+    Panel,
+}
+
+impl Surface {
+    /// Colour of the selected tab, a hovered control and the glyph of a toggle that is on.
+    pub fn text(self, theme: &Theme) -> Color32 {
+        match self {
+            Surface::Band => theme.band_text(),
+            Surface::Panel => theme.text_primary(),
+        }
+    }
+
+    /// Colour of a resting tab or glyph.
+    pub fn muted(self, theme: &Theme) -> Color32 {
+        match self {
+            Surface::Band => theme.band_text_muted(),
+            Surface::Panel => theme.text_secondary(),
+        }
+    }
+
+    /// Fill under the pointer.
+    pub fn hover_fill(self, theme: &Theme) -> Color32 {
+        match self {
+            Surface::Band => theme.band_hover(),
+            Surface::Panel => theme.control_hover(),
+        }
+    }
+
+    /// Fill while pressed.
+    pub fn pressed_fill(self, theme: &Theme) -> Color32 {
+        match self {
+            Surface::Band => theme.band_pressed(),
+            Surface::Panel => theme.control_active(),
+        }
+    }
+
+    /// Colour of the bindu: [`Theme::band_accent`] on the band, the accent on a panel.
+    pub fn bindu(self, theme: &Theme) -> Color32 {
+        match self {
+            Surface::Band => theme.band_accent(),
+            Surface::Panel => theme.accent(),
+        }
+    }
+}
+
+/// Diameter of the bindu, the vermilion dot that marks "this is where you are".
+pub const BINDU_SIZE: f32 = 4.0;
+/// Height of the threshold band.
+pub const BAND_H: f32 = 40.0;
+/// Height of a tab.
+pub const TAB_H: f32 = 28.0;
+/// Horizontal padding of a text tab.
+const TAB_PAD: f32 = 10.0;
+/// Width of an icon-only tab.
+const TAB_ICON_W: f32 = 30.0;
+/// Gap between the bindu and the bottom of its tab.
+const BINDU_LIFT: f32 = 3.0;
+
+/// Paints the bindu: a filled circle of [`BINDU_SIZE`] centred on `centre`.
+pub fn bindu(painter: &Painter, centre: egui::Pos2, colour: Color32) {
+    painter.circle_filled(centre, BINDU_SIZE / 2.0, colour);
+}
+
+/// Text tabs with a bindu under the current one. Selected text is [`Surface::text`], the others
+/// [`Surface::muted`] (the weight never changes, so widths never shift); the bindu slides to a
+/// new selection over [`ANIM_TIME`]. `items` are `(icon, label)`; with `icon_only` the label
+/// becomes the tooltip and widget name of icon items. Returns the segment clicked this frame
+/// (also when it was already selected). One button widget per tab, labelled with its label text.
+pub fn bindu_tabs(
     ui: &mut Ui,
     theme: &Theme,
+    surface: Surface,
     id: impl std::hash::Hash + std::fmt::Debug,
     items: &[(Option<ToolIcon>, &str)],
     selected: usize,
@@ -136,29 +234,22 @@ pub fn segmented(
     let mut clicked = None;
     ui.push_id(id, |ui| {
         let enabled = ui.is_enabled();
+        let font = super::font(ui.ctx(), Role::HeadingLarge);
         let galleys: Vec<_> = items
             .iter()
             .map(|(icon, label)| {
-                let show_text = !icon_only || icon.is_none();
-                show_text.then(|| {
-                    WidgetText::from(RichText::new(*label).size(BODY_SIZE)).into_galley(
-                        ui,
-                        Some(egui::TextWrapMode::Extend),
-                        f32::INFINITY,
-                        egui::TextStyle::Button,
+                (!icon_only || icon.is_none()).then(|| {
+                    ui.painter().layout_no_wrap(
+                        (*label).to_owned(),
+                        font.clone(),
+                        Color32::PLACEHOLDER,
                     )
                 })
             })
             .collect();
-        let track_shape = ui.painter().add(egui::Shape::Noop);
-        let thumb_shape = ui.painter().add(egui::Shape::Noop);
-        let mut track: Option<Rect> = None;
-        let mut rects: Vec<Rect> = Vec::with_capacity(items.len());
-        let prev_spacing = ui.spacing().item_spacing.x;
-        ui.spacing_mut().item_spacing.x = 0.0;
-        // The track is 2 pt larger than the segments on every side: keep clear of it.
-        ui.add_space(TRACK_PAD);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let mut sel_rect = None;
             for (i, ((icon, label), galley)) in items.iter().zip(galleys).enumerate() {
                 let text_w = galley.as_ref().map_or(0.0, |g| g.size().x);
                 let icon_w = if icon.is_some() { ICON_PX } else { 0.0 };
@@ -168,36 +259,40 @@ pub fn segmented(
                     0.0
                 };
                 let w = if galley.is_none() {
-                    SEGMENT_ICON_W
+                    TAB_ICON_W
                 } else {
-                    S5 * 2.0 + icon_w + gap + text_w
+                    TAB_PAD * 2.0 + icon_w + gap + text_w
                 };
-                let (rect, resp) = ui.allocate_exact_size(vec2(w, SEGMENT_H), Sense::click());
-                track = Some(track.map_or(rect, |t| t.union(rect)));
-                rects.push(rect);
+                let (rect, resp) = ui.allocate_exact_size(vec2(w, TAB_H), Sense::click());
                 let is_sel = i == selected;
+                if is_sel {
+                    sel_rect = Some(rect);
+                }
                 if ui.is_rect_visible(rect) {
-                    // Hover wash on an unselected segment, faded in over ANIM_TIME.
                     let hover = ui.ctx().animate_bool_with_time(
                         resp.id.with("hover"),
                         resp.hovered() && enabled && !is_sel,
                         ANIM_TIME,
                     );
-                    if hover > 0.0 {
+                    let radius = CornerRadius::same(CORNER_RADIUS);
+                    if resp.is_pointer_button_down_on() && enabled {
+                        ui.painter()
+                            .rect_filled(rect, radius, surface.pressed_fill(theme));
+                    } else if hover > 0.0 {
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(CORNER_RADIUS),
-                            theme.control_hover().gamma_multiply(hover),
+                            radius,
+                            surface.hover_fill(theme).gamma_multiply(hover),
                         );
                     }
-                    let color = segment_color(theme, is_sel, enabled, resp.hovered());
+                    let color = tab_color(theme, surface, is_sel, enabled, resp.hovered());
                     let mut x = rect.center().x - (icon_w + gap + text_w) / 2.0;
                     if let Some(icon) = icon {
                         let ir = Rect::from_min_size(
                             egui::pos2(x, rect.center().y - ICON_PX / 2.0),
                             vec2(ICON_PX, ICON_PX),
                         );
-                        paint_icon(ui.painter(), *icon, ir, Stroke::new(1.6, color));
+                        paint_icon(ui.painter(), *icon, ir, Stroke::new(1.5, color));
                         x += ICON_PX + gap;
                     }
                     if let Some(g) = galley {
@@ -220,56 +315,138 @@ pub fn segmented(
                     clicked = Some(i);
                 }
             }
-        });
-        ui.add_space(TRACK_PAD);
-        ui.spacing_mut().item_spacing.x = prev_spacing;
-        if let Some(t) = track {
-            ui.painter().set(
-                track_shape,
-                egui::epaint::RectShape::filled(
-                    t.expand(TRACK_PAD),
-                    CornerRadius::same(CORNER_RADIUS + 2),
-                    theme.panel_bg_alt(),
-                ),
-            );
-            if let Some(sel) = rects.get(selected) {
-                let id = ui.make_persistent_id("thumb");
-                let x0 = ui
-                    .ctx()
-                    .animate_value_with_time(id.with(0), sel.min.x, ANIM_TIME);
-                let x1 = ui
-                    .ctx()
-                    .animate_value_with_time(id.with(1), sel.max.x, ANIM_TIME);
-                let thumb = Rect::from_min_max(
-                    egui::pos2(x0, sel.min.y),
-                    egui::pos2(x1.max(x0 + 1.0), sel.max.y),
+            if let Some(r) = sel_rect {
+                let x = ui.ctx().animate_value_with_time(
+                    ui.make_persistent_id("bindu"),
+                    r.center().x,
+                    ANIM_TIME,
                 );
-                let radius = CornerRadius::same(CORNER_RADIUS);
-                let fill = if enabled {
-                    theme.card_bg()
-                } else {
-                    theme.card_bg().gamma_multiply(0.6)
-                };
-                let shadow = theme.shadow(1).as_shape(thumb, radius);
-                let body = egui::epaint::RectShape::filled(thumb, radius, fill);
-                ui.painter().set(
-                    thumb_shape,
-                    egui::Shape::Vec(vec![egui::Shape::from(shadow), egui::Shape::from(body)]),
-                );
+                let mut colour = surface.bindu(theme);
+                if !enabled {
+                    colour = colour.gamma_multiply(0.5);
+                }
+                let y = r.bottom() - BINDU_LIFT - BINDU_SIZE / 2.0;
+                bindu(ui.painter(), egui::pos2(x, y), colour);
             }
-        }
+        });
     });
     clicked
 }
 
-fn segment_color(theme: &Theme, selected: bool, enabled: bool, hovered: bool) -> Color32 {
+fn tab_color(
+    theme: &Theme,
+    surface: Surface,
+    selected: bool,
+    enabled: bool,
+    hovered: bool,
+) -> Color32 {
     if !enabled {
-        theme.text_secondary().gamma_multiply(0.5)
+        surface.muted(theme).gamma_multiply(0.5)
     } else if selected || hovered {
-        theme.text_primary()
+        surface.text(theme)
     } else {
-        theme.text_secondary()
+        surface.muted(theme)
     }
+}
+
+/// Segmented control on a panel. Kept for callers written before the "Threshold and floor"
+/// redesign; it is [`bindu_tabs`] on [`Surface::Panel`].
+pub fn segmented(
+    ui: &mut Ui,
+    theme: &Theme,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    items: &[(Option<ToolIcon>, &str)],
+    selected: usize,
+    icon_only: bool,
+) -> Option<usize> {
+    bindu_tabs(ui, theme, Surface::Panel, id, items, selected, icon_only)
+}
+
+/// Height of [`primary_button`] and [`secondary_button`].
+pub const BUTTON_H: f32 = 28.0;
+/// Minimum width of [`primary_button`].
+pub const PRIMARY_MIN_W: f32 = 88.0;
+
+/// The one primary action of a screen: accent fill, `on_accent` semibold text, 28 pt high, 12 pt
+/// padding, at least 88 pt wide. Hover blends in black at 8 %, pressed black at 16 %; disabled
+/// is the accent at 40 %. One button widget labelled `text`.
+pub fn primary_button(ui: &mut Ui, theme: &Theme, text: &str) -> Response {
+    let font = super::font(ui.ctx(), Role::HeadingLarge);
+    action_button(
+        ui,
+        theme,
+        text,
+        font,
+        PRIMARY_MIN_W,
+        |enabled, hover, down| {
+            let base = if enabled {
+                theme.accent()
+            } else {
+                theme.accent().gamma_multiply(0.4)
+            };
+            let fill = if !enabled {
+                base
+            } else if down {
+                base.blend(Color32::from_black_alpha(41))
+            } else if hover {
+                base.blend(Color32::from_black_alpha(20))
+            } else {
+                base
+            };
+            (fill, theme.on_accent())
+        },
+    )
+}
+
+/// A secondary action: `control_fill` (hover `control_hover`, pressed `control_active`), body
+/// text, 28 pt high, 12 pt padding. One button widget labelled `text`.
+pub fn secondary_button(ui: &mut Ui, theme: &Theme, text: &str) -> Response {
+    let font = super::font(ui.ctx(), Role::Body);
+    action_button(ui, theme, text, font, 0.0, |enabled, hover, down| {
+        let fill = if !enabled {
+            theme.control_fill()
+        } else if down {
+            theme.control_active()
+        } else if hover {
+            theme.control_hover()
+        } else {
+            theme.control_fill()
+        };
+        let text = if enabled {
+            theme.text_primary()
+        } else {
+            theme.text_secondary().gamma_multiply(0.6)
+        };
+        (fill, text)
+    })
+}
+
+fn action_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    text: &str,
+    font: egui::FontId,
+    min_w: f32,
+    colours: impl FnOnce(bool, bool, bool) -> (Color32, Color32),
+) -> Response {
+    let enabled = ui.is_enabled();
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+    let w = (galley.size().x + S5 * 2.0).max(min_w);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, BUTTON_H), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let (fill, fg) = colours(enabled, resp.hovered(), resp.is_pointer_button_down_on());
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(CORNER_RADIUS), fill);
+        let pos = rect.center() - galley.size() / 2.0;
+        ui.painter().galley(pos, galley, fg);
+        if resp.has_focus() {
+            focus_ring(ui.painter(), rect, theme);
+        }
+    }
+    resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, text));
+    resp
 }
 
 /// Small rounded badge. Text is SMALL; `fg` on `bg`. One label widget with exactly `text`.
@@ -438,6 +615,51 @@ mod tests {
     }
 
     #[test]
+    fn bindu_tabs_follow_the_selection_on_both_surfaces() {
+        for surface in [Surface::Band, Surface::Panel] {
+            let items = [(None, "Canvas"), (None, "Code")];
+            let mut h = harness(0usize, move |ui, sel: &mut usize| {
+                if let Some(i) = bindu_tabs(ui, &theme(), surface, "tabs", &items, *sel, false) {
+                    *sel = i;
+                }
+            });
+            h.run();
+            assert_eq!(h.get_all_by_label("Canvas").count(), 1);
+            h.get_by_label("Code").click();
+            h.run();
+            assert_eq!(*h.state(), 1);
+        }
+    }
+
+    #[test]
+    fn buttons_and_frames_have_the_designed_shape() {
+        let t = theme();
+        let mut h = harness(0u32, |ui, n: &mut u32| {
+            let t = theme();
+            if primary_button(ui, &t, "Create").clicked() {
+                *n += 1;
+            }
+            if secondary_button(ui, &t, "Cancel").clicked() {
+                *n += 10;
+            }
+        });
+        h.run();
+        let r = h.get_by_label("Create").rect();
+        assert_eq!(r.height(), BUTTON_H);
+        assert!(r.width() >= PRIMARY_MIN_W);
+        h.get_by_label("Create").click();
+        h.get_by_label("Cancel").click();
+        h.run();
+        assert_eq!(*h.state(), 11);
+        assert_eq!(band_frame(&t).fill, t.band());
+        assert_eq!(band_frame(&t).inner_margin.left, 78);
+        assert_eq!(band_frame(&t).inner_margin.right, 12);
+        assert_eq!(dock_frame(&t).fill, t.panel_bg());
+        assert_eq!(dock_frame(&t).inner_margin, Margin::symmetric(12, 10));
+        assert!(dock_frame(&t).shadow == egui::Shadow::NONE);
+    }
+
+    #[test]
     fn section_header_emits_exact_text_and_optional_uppercase() {
         let mut h = harness((), |ui, ()| {
             section_header(ui, &theme(), "Appearance", false);
@@ -526,7 +748,7 @@ mod tests {
         let sel = card_frame(&t, true, false);
         assert!(rest.stroke.is_empty(), "resting cards have no border");
         assert!(hover.stroke.is_empty());
-        assert!(hover.shadow.blur > rest.shadow.blur, "hover lifts the card");
+        assert_eq!(hover.shadow, rest.shadow, "no lift: one popup shadow");
         assert_eq!(sel.stroke.color, t.accent());
         assert_eq!(sel.stroke.width, 1.5);
         assert_eq!(rest.fill, t.card_bg());

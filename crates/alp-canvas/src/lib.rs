@@ -27,6 +27,19 @@ pub use source::{
 };
 pub use view::{export_svg, CanvasColors, CanvasView, FrameStats, Tool};
 
+static REDUCE_MOTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the canvas that the user asked the system to reduce motion (macOS "Reduce motion"). The
+/// shell sets it at startup and when the setting changes; animations then jump to their end.
+pub fn set_reduce_motion(on: bool) {
+    REDUCE_MOTION.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// True when animations should be skipped; see [`set_reduce_motion`]. Defaults to false.
+pub fn reduce_motion() -> bool {
+    REDUCE_MOTION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Name of the font family the app registers for diagram text (Trebuchet MS), kept apart from
 /// the system UI font used by the chrome (spec F.7).
 pub const DIAGRAM_FONT: &str = "alp-diagram";
@@ -40,6 +53,18 @@ pub fn diagram_font(ctx: &egui::Context, px: f32) -> egui::FontId {
         egui::FontId::new(px, family)
     } else {
         egui::FontId::proportional(px)
+    }
+}
+
+#[cfg(test)]
+mod motion_tests {
+    #[test]
+    fn reduce_motion_round_trips() {
+        assert!(!super::reduce_motion());
+        super::set_reduce_motion(true);
+        assert!(super::reduce_motion());
+        super::set_reduce_motion(false);
+        assert!(!super::reduce_motion());
     }
 }
 

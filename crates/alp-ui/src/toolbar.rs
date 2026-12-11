@@ -3,12 +3,10 @@
 //! Icons are painted with strokes in the current text colour, so they follow the theme and need
 //! no font glyphs or image assets.
 
-use egui::{
-    pos2, vec2, Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, WidgetText,
-};
+use egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui};
 
-use crate::theme::chrome::{focus_ring, ANIM_TIME};
-use crate::theme::{Appearance, Theme, CORNER_RADIUS};
+use crate::theme::chrome::{focus_ring, Surface, ANIM_TIME};
+use crate::theme::{Appearance, Role, Theme, CORNER_RADIUS};
 
 /// The icons the toolbar uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,9 +39,11 @@ pub enum ToolIcon {
 const ICON: f32 = 16.0;
 const GAP: f32 = 6.0;
 /// Stroke width of every toolbar glyph.
-const STROKE: f32 = 1.6;
+const STROKE: f32 = 1.5;
 /// Height of toolbar buttons.
-const BUTTON_H: f32 = 32.0;
+const BUTTON_H: f32 = 28.0;
+/// Width of an icon-only button.
+const BUTTON_W: f32 = 30.0;
 
 /// Points of a circular arc in the 0..1 icon box, angles in degrees (y grows downwards).
 fn arc(cx: f32, cy: f32, radius: f32, from_deg: f32, to_deg: f32) -> Vec<(f32, f32)> {
@@ -57,51 +57,58 @@ fn arc(cx: f32, cy: f32, radius: f32, from_deg: f32, to_deg: f32) -> Vec<(f32, f
         .collect()
 }
 
-/// Width and height of an [`icon_only`] button.
-pub const ICON_ONLY_SIZE: egui::Vec2 = egui::vec2(BUTTON_H, BUTTON_H);
+/// Width and height of an [`icon_only`] button (the 30 x 28 hit area of the design).
+pub const ICON_ONLY_SIZE: egui::Vec2 = egui::vec2(BUTTON_W, BUTTON_H);
 
-/// A frameless 32 x 32 icon button with a 16 px glyph. The tooltip is shown on hover and is the
-/// widget label.
-///
-/// Transparent at rest; `control_hover` fades in under the pointer, `control_active` while
-/// pressed; `accent_soft` fill with an accent glyph when `selected`; a focus ring on keyboard
-/// focus.
+/// A frameless icon button on a stone panel: [`icon_only_on`] with [`Surface::Panel`].
 pub fn icon_only(ui: &mut Ui, icon: ToolIcon, tooltip: &str, selected: bool) -> Response {
+    icon_only_on(ui, Surface::Panel, icon, tooltip, selected)
+}
+
+/// A frameless 30 x 28 icon button with a 16 px glyph on `surface`. The tooltip is shown on
+/// hover and is the widget label.
+///
+/// Transparent at rest with a muted glyph; the glyph turns full strength and the surface's hover
+/// fill fades in under the pointer, its pressed fill while pressed; a focus ring on keyboard
+/// focus. `selected` (a toggle that is on) only strengthens the glyph: there is no accent and no
+/// bindu on a toggle.
+pub fn icon_only_on(
+    ui: &mut Ui,
+    surface: Surface,
+    icon: ToolIcon,
+    tooltip: &str,
+    selected: bool,
+) -> Response {
+    icon_only_sized(ui, surface, icon, tooltip, selected, ICON_ONLY_SIZE, ICON)
+}
+
+/// Like [`icon_only_on`] with an explicit hit area and glyph size in points (the status bar uses
+/// 24 x 20 and 14).
+pub fn icon_only_sized(
+    ui: &mut Ui,
+    surface: Surface,
+    icon: ToolIcon,
+    tooltip: &str,
+    selected: bool,
+    hit: egui::Vec2,
+    glyph: f32,
+) -> Response {
     let theme = Theme::new(Appearance::from_egui(ui.ctx().theme()));
     let enabled = ui.is_enabled();
-    let (rect, response) = ui.allocate_exact_size(ICON_ONLY_SIZE, Sense::click());
+    let (rect, response) = ui.allocate_exact_size(hit, Sense::click());
     if ui.is_rect_visible(rect) {
-        let radius = egui::CornerRadius::same(CORNER_RADIUS);
         let hover = ui.ctx().animate_bool_with_time(
             response.id.with("hover"),
             response.hovered() && enabled,
             ANIM_TIME,
         );
-        let fill = if response.is_pointer_button_down_on() {
-            Some(theme.control_active())
-        } else if selected {
-            Some(
-                theme
-                    .accent_soft()
-                    .blend(theme.control_hover().gamma_multiply(hover)),
-            )
-        } else if hover > 0.0 {
-            Some(theme.control_hover().gamma_multiply(hover))
-        } else {
-            None
-        };
-        if let Some(fill) = fill {
-            ui.painter().rect_filled(rect, radius, fill);
-        }
-        let mut color = if selected {
-            theme.accent()
-        } else {
-            theme.text_primary()
-        };
+        let pressed = response.is_pointer_button_down_on();
+        paint_button_fill(ui, rect, surface, &theme, pressed, hover);
+        let mut color = button_color(&theme, surface, selected, hover > 0.0);
         if !enabled {
-            color = theme.text_secondary().gamma_multiply(0.5);
+            color = surface.muted(&theme).gamma_multiply(0.5);
         }
-        let icon_rect = Rect::from_center_size(rect.center(), vec2(ICON, ICON));
+        let icon_rect = Rect::from_center_size(rect.center(), vec2(glyph, glyph));
         paint_icon(ui.painter(), icon, icon_rect, Stroke::new(STROKE, color));
         if response.has_focus() {
             focus_ring(ui.painter(), rect, &theme);
@@ -112,13 +119,54 @@ pub fn icon_only(ui: &mut Ui, icon: ToolIcon, tooltip: &str, selected: bool) -> 
     response.on_hover_text(tooltip)
 }
 
-/// A toolbar button with an icon. `selected` draws it as the active tab or tool.
+fn paint_button_fill(
+    ui: &Ui,
+    rect: Rect,
+    surface: Surface,
+    theme: &Theme,
+    pressed: bool,
+    hover: f32,
+) {
+    let radius = egui::CornerRadius::same(CORNER_RADIUS);
+    if pressed {
+        ui.painter()
+            .rect_filled(rect, radius, surface.pressed_fill(theme));
+    } else if hover > 0.0 {
+        ui.painter().rect_filled(
+            rect,
+            radius,
+            surface.hover_fill(theme).gamma_multiply(hover),
+        );
+    }
+}
+
+fn button_color(theme: &Theme, surface: Surface, selected: bool, hovered: bool) -> Color32 {
+    if selected || hovered {
+        surface.text(theme)
+    } else {
+        surface.muted(theme)
+    }
+}
+
+/// A toolbar button with an icon and a label, on a stone panel: [`icon_button_on`] with
+/// [`Surface::Panel`].
 pub fn icon_button(ui: &mut Ui, icon: ToolIcon, label: &str, selected: bool) -> Response {
-    let galley = WidgetText::from(label).into_galley(
-        ui,
-        Some(egui::TextWrapMode::Extend),
-        f32::INFINITY,
-        egui::TextStyle::Button,
+    icon_button_on(ui, Surface::Panel, icon, label, selected)
+}
+
+/// A 28 pt high button with a 16 px glyph and a body-size label on `surface`. `selected` only
+/// strengthens the colour, like [`icon_only_on`].
+pub fn icon_button_on(
+    ui: &mut Ui,
+    surface: Surface,
+    icon: ToolIcon,
+    label: &str,
+    selected: bool,
+) -> Response {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        crate::theme::font(ui.ctx(), Role::Body),
+        Color32::PLACEHOLDER,
     );
     let pad = ui.spacing().button_padding;
     let size = vec2(pad.x * 2.0 + ICON + GAP + galley.size().x, BUTTON_H);
@@ -130,28 +178,15 @@ pub fn icon_button(ui: &mut Ui, icon: ToolIcon, label: &str, selected: bool) -> 
             response.hovered() && ui.is_enabled(),
             ANIM_TIME,
         );
-        let fill = if response.is_pointer_button_down_on() {
-            Some(theme.control_active())
-        } else if selected {
-            Some(theme.accent_soft())
-        } else if hover > 0.0 {
-            Some(theme.control_hover().gamma_multiply(hover))
-        } else {
-            None
-        };
-        if let Some(fill) = fill {
-            ui.painter()
-                .rect_filled(rect, egui::CornerRadius::same(CORNER_RADIUS), fill);
-        }
+        let pressed = response.is_pointer_button_down_on();
+        paint_button_fill(ui, rect, surface, &theme, pressed, hover);
         if response.has_focus() {
             focus_ring(ui.painter(), rect, &theme);
         }
         let color = if !ui.is_enabled() {
-            theme.text_secondary().gamma_multiply(0.5)
-        } else if selected {
-            theme.accent()
+            surface.muted(&theme).gamma_multiply(0.5)
         } else {
-            theme.text_primary()
+            button_color(&theme, surface, selected, hover > 0.0)
         };
         let icon_rect = Rect::from_center_size(
             pos2(rect.left() + pad.x + ICON / 2.0, rect.center().y),

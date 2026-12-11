@@ -154,7 +154,7 @@ fn style_uses_spec_sizes_and_tokens() {
         assert_eq!(s.visuals.panel_fill, t.panel_bg());
         assert_eq!(
             s.visuals.widgets.inactive.corner_radius,
-            CornerRadius::same(8)
+            CornerRadius::same(5)
         );
         assert!(
             s.visuals.widgets.inactive.bg_stroke.is_empty(),
@@ -170,7 +170,10 @@ fn style_uses_spec_sizes_and_tokens() {
         );
         assert!(!s.visuals.indent_has_left_vline);
         assert!(!s.visuals.collapsing_header_frame);
-        assert_eq!(s.visuals.menu_corner_radius, CornerRadius::same(RADIUS_LG));
+        assert_eq!(
+            s.visuals.menu_corner_radius,
+            CornerRadius::same(RADIUS_POPUP)
+        );
         assert_eq!(
             s.visuals.window_corner_radius,
             CornerRadius::same(RADIUS_XL)
@@ -179,12 +182,100 @@ fn style_uses_spec_sizes_and_tokens() {
         // Journey tests click at fixed coordinates: item spacing must not move.
         assert_eq!(s.spacing.item_spacing, egui::vec2(8.0, 6.0));
         assert_eq!(s.spacing.interact_size, egui::vec2(36.0, 24.0));
-        assert!(
-            s.visuals.window_stroke.is_empty(),
-            "popups and windows have no border"
+        assert_eq!(
+            s.visuals.window_stroke,
+            Stroke::new(1.0, t.border()),
+            "popups and windows have a 1 px border"
         );
+        assert_eq!(s.visuals.popup_shadow, t.popup_shadow());
+        assert_eq!(s.visuals.window_shadow, t.window_shadow());
         assert_eq!(s.interaction.tooltip_delay, 0.35);
     }
+}
+
+#[test]
+fn radii_follow_the_roles() {
+    assert_eq!(
+        (CORNER_RADIUS, RADIUS_ROW, RADIUS_POPUP, RADIUS_XL),
+        (5, 4, 8, 10)
+    );
+}
+
+#[test]
+fn only_floating_things_have_a_shadow_and_it_is_the_popup_shadow() {
+    let light = Theme::new(Appearance::Light);
+    let dark = Theme::new(Appearance::Dark);
+    let want = |a| egui::Shadow {
+        offset: [0, 4],
+        blur: 16,
+        spread: 0,
+        color: Color32::from_black_alpha(a),
+    };
+    assert_eq!(light.popup_shadow(), want(24));
+    assert_eq!(dark.popup_shadow(), want(90));
+    for level in 0..=3 {
+        assert_eq!(light.shadow(level), light.popup_shadow());
+    }
+    let w = light.window_shadow();
+    assert_eq!((w.offset, w.blur), ([0, 8], 24));
+}
+
+#[test]
+fn band_tokens_match_the_design() {
+    let hex = |c: Rgba| format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b);
+    assert_eq!(hex(LIGHT.band), "#2B2420");
+    assert_eq!(hex(DARK.band), "#1F1916");
+    assert_eq!(LIGHT.band_edge, brand::EARTH);
+    assert_eq!(hex(DARK.band_edge), "#120E0C");
+    for p in [&LIGHT, &DARK] {
+        assert_eq!(p.band_text, brand::RICE);
+        assert_eq!(p.band_accent, brand::VERMILION_DARK);
+    }
+    assert_eq!(LIGHT.band_text_muted.a, 158); // 62 %
+    assert_eq!(DARK.band_text_muted.a, 148); // 58 %
+    assert_eq!(hex(LIGHT.panel_bg), "#EEEBE5");
+    assert_eq!(hex(DARK.panel_bg), "#362D27");
+    assert_eq!(LIGHT.gutter_bg, LIGHT.editor_bg);
+    assert_eq!(DARK.gutter_bg, DARK.editor_bg);
+    assert_eq!(hex(LIGHT.error), "#D70015");
+}
+
+#[test]
+fn font_falls_back_to_proportional_without_the_families() {
+    let ctx = egui::Context::default();
+    for (role, size) in [
+        (Role::Title, 15.0),
+        (Role::Heading, 12.0),
+        (Role::HeadingLarge, 13.0),
+        (Role::Body, 13.0),
+        (Role::Label, 11.0),
+    ] {
+        let f = font(&ctx, role);
+        assert_eq!(f.family, egui::FontFamily::Proportional, "{role:?}");
+        assert_eq!(f.size, size, "{role:?}");
+    }
+    assert_eq!(font(&ctx, Role::Code).family, egui::FontFamily::Monospace);
+}
+
+#[test]
+fn font_uses_the_registered_semibold_and_rounded_families() {
+    let ctx = egui::Context::default();
+    let mut defs = egui::FontDefinitions::default();
+    for name in [FONT_SEMIBOLD, FONT_ROUNDED] {
+        defs.families
+            .insert(egui::FontFamily::Name(name.into()), vec!["Hack".into()]);
+    }
+    ctx.set_fonts(defs);
+    let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+    out.textures_delta.clear();
+    assert_eq!(
+        font(&ctx, Role::Title).family,
+        egui::FontFamily::Name(FONT_ROUNDED.into())
+    );
+    assert_eq!(
+        font(&ctx, Role::HeadingLarge).family,
+        egui::FontFamily::Name(FONT_SEMIBOLD.into())
+    );
 }
 
 #[test]
@@ -237,6 +328,12 @@ const PAIRS: &[(&str, &str, f64)] = &[
     ("textSecondary", "panelBg", TEXT),
     ("textSecondary", "panelBgAlt", TEXT),
     ("textSecondary", "editorBg", TEXT),
+    // The threshold band.
+    ("bandText", "band", TEXT),
+    ("bandTextMuted", "band", TEXT),
+    ("bandAccent", "band", GLYPH),
+    // The code gutter's line numbers on the editor surface.
+    ("lineNumber", "editorBg", GLYPH),
     ("textSecondary", "controlBg", TEXT),
     ("link", "panelBg", TEXT),
     ("link", "canvasBg", TEXT),
@@ -290,10 +387,20 @@ const KNOWN_EXCEPTIONS: &[KnownException] = &[
         fg: "accent",
         bg: "controlFill",
         min: GLYPH,
-        floor: 2.4,
-        why: "Dark resting controls sit on the elevated card (#38383B), so their fill must be lighter \
-              than the card; the fixed brand accent #E0574C is then 2.5:1 on it. Selected controls \
-              use accentSoft, never controlFill; focus uses the ring and halo.",
+        floor: 2.8,
+        why: "Dark resting controls sit on the stone panel (#362D27), so their fill must be lighter \
+              than it; the fixed brand accent #E0574C is then 2.9:1 on it. Selected controls use \
+              accentSoft, never controlFill; focus uses the ring and halo.",
+    },
+    KnownException {
+        dark: true,
+        fg: "error",
+        bg: "panelBg",
+        min: TEXT,
+        floor: 3.9,
+        why: "F.3 mandates the standard macOS system red for errors; on the dark stone panel \
+              (#362D27) it is 3.95:1 as body text. Errors are always paired with an icon and a \
+              message in primary text, never colour alone.",
     },
     KnownException {
         dark: true,
@@ -312,30 +419,6 @@ const KNOWN_EXCEPTIONS: &[KnownException] = &[
         floor: 1.8,
         why: "F.3 turmeric #E3A21A is 1.9:1 on light panels. Use it only as a fill with a text-safe \
               label (warningText), never as a lone glyph.",
-    },
-    KnownException {
-        dark: false,
-        fg: "error",
-        bg: "panelBg",
-        min: TEXT,
-        floor: 2.95,
-        why: "F.3 mandates the standard macOS system red for errors; as body text it is below 4.5:1. Errors are always paired with an icon and a message in primary text, never colour alone.",
-    },
-    KnownException {
-        dark: false,
-        fg: "error",
-        bg: "canvasBg",
-        min: TEXT,
-        floor: 3.3,
-        why: "F.3 mandates the standard macOS system red for errors; as body text it is below 4.5:1. Errors are always paired with an icon and a message in primary text, never colour alone.",
-    },
-    KnownException {
-        dark: false,
-        fg: "error",
-        bg: "editorBg",
-        min: TEXT,
-        floor: 3.3,
-        why: "F.3 mandates the standard macOS system red for errors; as body text it is below 4.5:1. Errors are always paired with an icon and a message in primary text, never colour alone.",
     },
     KnownException {
         dark: true,

@@ -1,10 +1,12 @@
 //! Brand theme (spec Appendix F, section 7.9).
 //!
 //! Colours come from `resources/brand/tokens.json` through the generated [`brand`] module and are
-//! exposed as semantic accessors on [`Theme`]. Panels use neutral, native-looking macOS greys;
-//! the canvas and the code editor use rice paper (light) and earth floor (dark); vermilion is the
-//! accent for selection and focus. No fonts are loaded here: [`Theme::style`] only sets sizes on
-//! the text styles that the application already installed.
+//! exposed as semantic accessors on [`Theme`]. The window follows "Threshold and floor"
+//! (docs/UI_DIRECTION.md): a dark earthen band on top, panels in warm lime-washed stone, and a
+//! rice-paper floor (canvas and code editor) that is always the brightest surface. Vermilion is
+//! rationed to the bindu (current tab or tool), the selection line and the primary action. No
+//! fonts are loaded here: [`Theme::style`] only sets sizes on the text styles the application
+//! installed, and [`font`] picks the semibold and rounded families when the app registered them.
 
 pub mod brand;
 pub mod chrome;
@@ -25,6 +27,10 @@ pub const SMALL_SIZE: f32 = 11.0;
 pub const CAPTION_SIZE: f32 = 10.0;
 /// Title text size in points (panel and element titles).
 pub const TITLE_SIZE: f32 = 15.0;
+/// Heading text size in points ([`Role::Heading`]).
+pub const HEADING_SIZE: f32 = 12.0;
+/// Large heading text size in points ([`Role::HeadingLarge`]: tabs, gallery categories).
+pub const HEADING_LARGE_SIZE: f32 = 13.0;
 /// Display text size in points ([`TextStyle::Heading`]).
 pub const DISPLAY_SIZE: f32 = 20.0;
 /// Monospace text size in points.
@@ -45,14 +51,62 @@ pub const S6: f32 = 16.0;
 /// Spacing scale: 24 pt.
 pub const S7: f32 = 24.0;
 
-/// Corner radius, in points, of buttons and other controls.
-pub const CORNER_RADIUS: u8 = 8;
-/// Small radius: list rows, small thumbs, focus rings.
-pub const RADIUS_SM: u8 = 6;
-/// Large radius: cards, floating panels, menus, tooltips and the minimap.
-pub const RADIUS_LG: u8 = 12;
+/// Corner radius, in points, of buttons, fields, combos and palette cells.
+pub const CORNER_RADIUS: u8 = 5;
+/// Row radius: list rows, menu items, the canvas selection outline.
+pub const RADIUS_ROW: u8 = 4;
+/// Popup radius: menus, tooltips, the minimap, the canvas notice and gallery wells.
+pub const RADIUS_POPUP: u8 = 8;
 /// Extra large radius: windows and dialogs.
-pub const RADIUS_XL: u8 = 14;
+pub const RADIUS_XL: u8 = 10;
+/// Small radius of the old floating-card look. Kept until WP-5 removes its last users.
+pub const RADIUS_SM: u8 = 6;
+/// Large radius of the old floating-card look. Kept until WP-5 removes its last users.
+pub const RADIUS_LG: u8 = 12;
+
+/// Font family name of the semibold UI face (SF Pro, wght 590), registered by the app.
+pub const FONT_SEMIBOLD: &str = "ui-semibold";
+/// Font family name of the rounded title face (SF Rounded, wght 600), registered by the app.
+pub const FONT_ROUNDED: &str = "ui-rounded";
+
+/// A typographic role of the chrome (docs/UI_DIRECTION.md section 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Role {
+    /// Document and panel titles: SF Rounded semibold, 15 pt.
+    Title,
+    /// Section headings and the like: SF Pro semibold, 12 pt.
+    Heading,
+    /// Tabs and gallery categories: SF Pro semibold, 13 pt.
+    HeadingLarge,
+    /// Body text: SF Pro, 13 pt.
+    Body,
+    /// Labels and facts: SF Pro, 11 pt.
+    Label,
+    /// Code: SF Mono (Menlo fallback), 12 pt.
+    Code,
+}
+
+/// The [`egui::FontId`] of `role`. When the semibold or rounded family is not registered (the app
+/// loads fonts at startup; tests do not) this falls back to the proportional family, so it is
+/// always safe to call.
+pub fn font(ctx: &Context, role: Role) -> egui::FontId {
+    let named = |name: &str, size: f32| {
+        let family = egui::FontFamily::Name(name.into());
+        if ctx.fonts(|f| f.families().contains(&family)) {
+            egui::FontId::new(size, family)
+        } else {
+            egui::FontId::proportional(size)
+        }
+    };
+    match role {
+        Role::Title => named(FONT_ROUNDED, TITLE_SIZE),
+        Role::Heading => named(FONT_SEMIBOLD, HEADING_SIZE),
+        Role::HeadingLarge => named(FONT_SEMIBOLD, HEADING_LARGE_SIZE),
+        Role::Body => egui::FontId::proportional(BODY_SIZE),
+        Role::Label => egui::FontId::proportional(SMALL_SIZE),
+        Role::Code => egui::FontId::monospace(MONO_SIZE),
+    }
+}
 
 /// Which colour set is in use. The canvas can follow it even where the OS has no Dark Mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -255,23 +309,50 @@ impl Theme {
         current_line,
         /// Gallery creeper band stroke (never exported).
         brand_band,
+        /// The threshold band: dark earth at the top of the window.
+        band,
+        /// One pixel line under the band (dark appearance only).
+        band_edge,
+        /// Text and glyphs on the band.
+        band_text,
+        /// Muted text and glyphs on the band.
+        band_text_muted,
+        /// Hover wash on the band.
+        band_hover,
+        /// Pressed wash on the band.
+        band_pressed,
+        /// Text field fill on the band.
+        band_field,
+        /// The bindu on the band (vermilion, lightened to stay readable on earth).
+        band_accent,
     }
 
-    /// A soft drop shadow. Level 1 is a resting card, 2 a floating panel, 3 a lifted (hovered)
-    /// card or a popup. Panel-sized shadows stay within 8 pt so a panel gutter does not clip them.
-    pub fn shadow(&self, level: u8) -> egui::Shadow {
-        let dark = self.appearance.is_dark();
-        let (offset, blur, light_a) = match level {
-            0 | 1 => (1, 6, 14u8),
-            2 => (2, 12, 26),
-            _ => (6, 20, 40),
-        };
+    /// Shadow of everything that floats (menus, popups, tooltips, the canvas notice): `[0, 4]`,
+    /// blur 16, black at 24 (light) or 90 (dark). Nothing docked has a shadow.
+    pub fn popup_shadow(&self) -> egui::Shadow {
         egui::Shadow {
-            offset: [0, offset],
-            blur,
+            offset: [0, 4],
+            blur: 16,
             spread: 0,
-            color: Color32::from_black_alpha(if dark { light_a * 3 } else { light_a }),
+            color: Color32::from_black_alpha(if self.appearance.is_dark() { 90 } else { 24 }),
         }
+    }
+
+    /// Shadow of windows and dialogs: `[0, 8]`, blur 24.
+    pub fn window_shadow(&self) -> egui::Shadow {
+        egui::Shadow {
+            offset: [0, 8],
+            blur: 24,
+            spread: 0,
+            color: Color32::from_black_alpha(if self.appearance.is_dark() { 90 } else { 24 }),
+        }
+    }
+
+    /// Legacy elevation scale; every level now returns [`Theme::popup_shadow`].
+    // Not `#[deprecated]`: the editor and the app still call it, and clippy runs with `-D warnings`.
+    // WP-5 deletes it.
+    pub fn shadow(&self, _level: u8) -> egui::Shadow {
+        self.popup_shadow()
     }
 
     /// Selection tint (alias of [`Theme::selection_fill`]).
@@ -362,24 +443,13 @@ impl Theme {
         v.error_fg_color = self.error();
         v.panel_fill = self.panel_bg();
         v.window_fill = self.card_bg();
-        v.window_stroke = Stroke::NONE;
+        v.window_stroke = Stroke::new(1.0, self.border());
         v.window_corner_radius = CornerRadius::same(RADIUS_XL);
-        v.menu_corner_radius = CornerRadius::same(RADIUS_LG);
+        v.menu_corner_radius = CornerRadius::same(RADIUS_POPUP);
         v.indent_has_left_vline = false;
         v.collapsing_header_frame = false;
-        let shadow_alpha = if dark { 130 } else { 42 };
-        v.window_shadow = egui::Shadow {
-            offset: [0, 10],
-            blur: 28,
-            spread: 0,
-            color: Color32::from_black_alpha(shadow_alpha),
-        };
-        v.popup_shadow = egui::Shadow {
-            offset: [0, 6],
-            blur: 20,
-            spread: 0,
-            color: Color32::from_black_alpha(shadow_alpha),
-        };
+        v.window_shadow = self.window_shadow();
+        v.popup_shadow = self.popup_shadow();
         v.slider_trailing_fill = true;
         v.text_cursor.stroke = Stroke::new(2.0, self.accent());
 
