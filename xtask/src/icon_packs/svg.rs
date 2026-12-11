@@ -227,6 +227,8 @@ struct Sanitiser<'p> {
     prefix: &'p str,
     ids: HashMap<String, String>,
     removed: usize,
+    /// Set when CSS uses something the sanitiser cannot rewrite safely.
+    unsupported: Option<String>,
 }
 
 impl<'p> Sanitiser<'p> {
@@ -242,6 +244,7 @@ impl<'p> Sanitiser<'p> {
             prefix,
             ids,
             removed: 0,
+            unsupported: None,
         }
     }
 
@@ -278,6 +281,9 @@ impl<'p> Sanitiser<'p> {
         if name == "style" {
             let css: String = n.children().filter_map(|c| c.text()).collect();
             let css = self.css(&css, true);
+            if let Some(why) = self.unsupported.take() {
+                return Err(why);
+            }
             let _ = write!(out, "<style{attrs}>{}</style>", esc_text(&css));
             return Ok(());
         }
@@ -367,6 +373,10 @@ impl<'p> Sanitiser<'p> {
             match c {
                 '{' => depth += 1,
                 '}' => depth = depth.saturating_sub(1),
+                '#' if sheet && depth == 0 => {
+                    // Ids are renamed; an `#id` selector would silently stop matching.
+                    self.unsupported = Some("`#id` selector in <style>".into());
+                }
                 '.' if sheet && depth == 0 => {
                     let ident = rest[1..]
                         .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'))
@@ -476,6 +486,14 @@ mod tests {
         assert!(clean_document(&doc("<text>hi</text>"), "p-").is_err());
         assert!(clean_document(&doc(r#"<rect wobble="1"/>"#), "p-").is_err());
         assert!(clean_document("<!DOCTYPE svg [<!ENTITY a 'b'>]><svg/>", "p-").is_err());
+    }
+
+    #[test]
+    fn id_selectors_in_style_sheets_fail() {
+        let e = clean_document(&doc(r#"<style>#a{fill:red}</style><rect id="a"/>"#), "p-");
+        assert!(e.is_err());
+        // `#` inside a declaration (a colour) is fine.
+        assert!(clean_document(&doc("<style>.c{fill:#fff}</style>"), "p-").is_ok());
     }
 
     #[test]

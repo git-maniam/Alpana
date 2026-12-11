@@ -8,7 +8,8 @@
       "title": "Amazon Web Services",
       "file": "aws.json.gz",
       "count": 807,
-      "dark_file": "aws-dark.json.gz"
+      "dark_file": "aws-dark.json.gz",
+      "aliases": "resources/icon-packs/aliases/aws.tsv"
     },
     "azure": {
       "title": "Microsoft Azure",

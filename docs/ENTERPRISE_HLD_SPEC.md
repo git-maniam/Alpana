@@ -412,6 +412,7 @@ All the source SVGs together are about 16 MB uncompressed for AWS and 2 MB for A
 
 - Mermaid Chart's real Azure codes, once confirmed (§15, O2).
 - Renames between AWS asset-package releases.
+- **Generated today:** `aliases/aws.tsv` holds the 49 codes the first prototype derived from AWS `_Light` file names (O12). The generator writes it, and `--check` covers it.
 
 ---
 
@@ -898,6 +899,7 @@ What Alpana does about it:
 | O4 | The Azure zip has no general "Microsoft Entra ID" icon. Source it from the latest Azure icon set if it's needed. | Product | — |
 | O5 | **AWS licence terms** for bundling the icons inside an application. GCP is settled (Apache-2.0). | Product / legal | Release (fallback in §12.2) |
 | O11 | The Iconify `gcp` set (214 icons) appears to be an older generation of Google's product icons: it has `data-studio` (since renamed Looker Studio) and no AlloyDB. Newer products in the supplied zip (AlloyDB, Looker, Hyperdisk, Mandiant, AI Hypercomputer, Distributed Cloud, Security Operations, Threat Intelligence) aren't available until Iconify adds them. When `@iconify-json/gcp` updates, bump the vendored copy and regenerate. | Product | — |
+| O12 | AWS General icons (`Res_Users_48_Light` / `_48_Dark`) and AWS Marketplace (`_Light_64` / `_Dark_64`): Alpana writes one code per icon (`aws:res-users`, `aws:arch-aws-marketplace`). Whether Mermaid Chart's own AWS pack uses these names, or the naive `aws:res-users-48-light`, is unverified. The 49 naive codes are aliases (`resources/icon-packs/aliases/aws.tsv`), so documents using them still resolve, and **Use preferred code** rewrites them. If Mermaid Chart turns out to use the naive names, swap the direction of the aliases. | Product | — |
 | O6 | Mermaid renders architecture with fcose, and Alpana uses a layered layout seeded by ports, so other renderers will place nodes differently. This is accepted, because the sidecar holds Alpana's geometry. | — | — |
 | O7 | `architecture-beta` is beta and may change incompatibly. Pin to the 12.3 docs, and re-check at each Mermaid bump with `cargo xtask corpus`. | Engineering | — |
 | O8 | Canvas-only styles (line, curve, shapes) don't survive outside Alpana. Labels are native, so meaning is never lost. Revisit if Mermaid adds edge styles to architecture (none in 13.0 beta). | Product | — |
@@ -914,7 +916,7 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 
 | Step | Status |
 |---|---|
-| 1 Icon-pack generator | **Done.** `cargo xtask icon-packs [--check]` (`xtask/src/icon_packs.rs`, sanitiser `xtask/src/icon_packs/svg.rs`). It writes `resources/icon-packs/generated/*` and the appendices, and `cargo xtask ci` runs `--check` first. The 12 `shape:` SVGs are in `resources/icon-packs/shape/` and GCP inputs in `resources/icon-packs/vendor/gcp/`. Bundle 1.5 MB (§6.3). The AWS `_Light`/`_Dark` naming fix is in both the prototype and the generator (807 AWS codes). |
+| 1 Icon-pack generator | **Done** (`b27f602` plus the follow-up commit). `cargo xtask icon-packs [--check]` (`xtask/src/icon_packs.rs`, sanitiser `xtask/src/icon_packs/svg.rs`). It writes `resources/icon-packs/generated/*` and the appendices, and `cargo xtask ci` runs `--check` first. The 12 `shape:` SVGs are in `resources/icon-packs/shape/` and GCP inputs in `resources/icon-packs/vendor/gcp/`. Bundle 1.5 MB (§6.3). The AWS `_Light`/`_Dark` naming fix is in both the prototype and the generator (807 AWS codes; 49 old codes are aliases, O12). The sanitiser fails on `#id` selectors in `<style>`. |
 | 2 `alp-icons` crate, `Prim::Icon`, ADR-0014 | **Next.** |
 | 3–10 | Not started. |
 
