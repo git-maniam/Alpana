@@ -66,7 +66,7 @@ The pages also write `n1{ icon: … }`. That is a typo for flowchart's `n1@{ ico
 |---|---|---|
 | `AWS Icons.zip` (asset package dated 07/31/2026) | **807** codes: 302 service, 466 resource, 13 group, 26 category. 50 have a dark variant. | `Architecture-Service-Icons`, `Resource-Icons`, `Architecture-Group-Icons`, `Category-Icons` |
 | `Azure Icons.zip` | **645** codes (721 files; 76 appear in two folders, for example `00001-icon-service-Monitor.svg`) | 29 folders (`compute`, `networking`, `security`, …) |
-| `GCP-products-icons.zip` + `GCP-category-icons.zip` | 45 icons (19 products, 26 categories). **Not used** (D5): GCP comes from `@iconify-json/gcp` (214 icons). | — |
+| `GCP-products-icons.zip` + `GCP-category-icons.zip` | 45 icons (19 products, 26 categories). **Not used** (D5): GCP comes from `@iconify-json/gcp` (214 icons). **Removed from the repository** on 2026-12-12 (they stay in git history); only the AWS and Azure zips remain in `ZipFiles/`, because `cargo xtask icon-packs` (and its `--check` in CI) reads them. | — |
 
 ### 2.4 Findings from the Mermaid source code (checked 2026-12-11)
 
