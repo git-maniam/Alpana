@@ -21,6 +21,7 @@ mod source;
 mod view;
 
 pub use demo_source::DemoSource;
+pub use icons::paint_icon_rect;
 pub use measure::EguiMeasurer;
 pub use paint::{fit_camera, paint_scene, paint_scene_min_text, render_scene_rgba, scene_extent};
 pub use source::{

@@ -1066,6 +1066,16 @@ impl DocumentEngine {
         &self.sidecar.style
     }
 
+    /// One canvas-only style property of element `id` (`None` when unset or the element is gone).
+    pub fn style_of(&self, id: ElementId, prop: &str) -> Option<&str> {
+        let i = *self.index.get(&id)?;
+        self.sidecar
+            .style
+            .get(&self.elements[i].layout_key)?
+            .get(prop)
+            .map(String::as_str)
+    }
+
     /// Set one canvas-only style property of an element, or clear it with `None`. Touches only
     /// the layout block, so the Mermaid text stays byte-identical. Undoable; `coalesce` merges
     /// steps of one gesture (a colour picker drag). Unknown elements are ignored.

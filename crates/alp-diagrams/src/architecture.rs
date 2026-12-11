@@ -44,6 +44,7 @@ use kurbo::{BezPath, Circle, Ellipse, RoundedRect, Shape};
 mod edits;
 mod layout;
 mod model;
+mod palette;
 mod parser;
 mod plan;
 mod scene;
@@ -102,6 +103,15 @@ impl DiagramKind for Architecture {
     }
     fn gallery_art(&self, dark: bool) -> Option<Scene> {
         Some(art(dark))
+    }
+    fn palette(&self) -> alp_core::schema::Palette {
+        palette::palette()
+    }
+    fn icon_scene(&self, icon_shape: &str) -> Option<Scene> {
+        palette::icon_scene(icon_shape)
+    }
+    fn inspector_schema(&self) -> alp_core::schema::InspectorSchema {
+        palette::inspector_schema()
     }
     fn parse(&self, input: &ParseInput<'_>) -> ParseOutcome {
         parser::parse(input)

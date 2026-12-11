@@ -44,7 +44,21 @@ fn main() {
     for (stem, path) in list(&aliases, ".tsv") {
         let _ = writeln!(out, "    ({stem:?}, include_str!({path:?})),");
     }
+    out.push_str("];\n/// `(preset id, JSON)`.\npub(crate) static PRESETS: &[(&str, &str)] = &[\n");
+    for (stem, path) in list(&res.join("presets"), ".json") {
+        let _ = writeln!(out, "    ({stem:?}, include_str!({path:?})),");
+    }
     out.push_str("];\n");
+    let manifest_json = generated
+        .join("manifest.json")
+        .canonicalize()
+        .expect("manifest.json");
+    let _ = writeln!(
+        out,
+        "/// Names and categories of every icon.\npub(crate) static MANIFEST: &str = include_str!({:?});",
+        manifest_json.display().to_string()
+    );
+    println!("cargo:rerun-if-changed={}", res.join("presets").display());
     let dest = Path::new(&env::var("OUT_DIR").expect("out dir")).join("packs.rs");
     fs::write(dest, out).expect("write packs.rs");
 }

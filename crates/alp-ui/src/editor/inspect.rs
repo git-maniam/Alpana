@@ -40,6 +40,9 @@ impl Editor {
                     return Err(EditorError::NothingToDo);
                 }
                 let coalesce = Some(field_key(&ids, &key));
+                if let Some(prop) = key.strip_prefix("style.") {
+                    return self.set_style_prop(&ids, prop, &value, coalesce);
+                }
                 let cmd = if key == "label" {
                     match value {
                         PropValue::Str(s) if ids.len() == 1 => set_label(ids[0], s),
@@ -65,6 +68,30 @@ impl Editor {
             }
             InspectorEdit::Title(title) => self.edit_preamble(&["title"], title.map(Value::String)),
         }
+    }
+
+    /// A canvas-only style edit: sidecar only, the Mermaid text is untouched. An empty value
+    /// clears the property.
+    fn set_style_prop(
+        &mut self,
+        ids: &[ElementId],
+        prop: &str,
+        value: &PropValue,
+        coalesce: Option<u64>,
+    ) -> Result<ChangeReport, EditorError> {
+        let text = match value {
+            PropValue::Str(s) if !s.is_empty() => Some(s.clone()),
+            PropValue::Int(n) => Some(n.to_string()),
+            PropValue::Num(n) => Some(n.to_string()),
+            PropValue::Bool(b) => Some(b.to_string()),
+            PropValue::Str(_) | PropValue::None => None,
+        };
+        let mut report = ChangeReport::default();
+        for id in ids {
+            report = self.engine.set_style(*id, prop, text.as_deref(), coalesce);
+        }
+        self.after_change(&report, false);
+        Ok(report)
     }
 
     fn edit_preamble(

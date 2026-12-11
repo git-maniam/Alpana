@@ -1,0 +1,31 @@
+{
+  "name": "Microsoft Azure",
+  "prefix": "azure",
+  "common": [
+    "azure:10021-icon-service-virtual-machine",
+    "azure:10035-icon-service-app-services",
+    "azure:10029-icon-service-function-apps",
+    "azure:10023-icon-service-kubernetes-services",
+    "azure:10086-icon-service-storage-accounts",
+    "azure:10130-icon-service-sql-database",
+    "azure:10121-icon-service-azure-cosmos-db",
+    "azure:10137-icon-service-cache-redis",
+    "azure:10061-icon-service-virtual-networks",
+    "azure:10062-icon-service-load-balancers",
+    "azure:10076-icon-service-application-gateways",
+    "azure:10073-icon-service-front-door-and-cdn-profiles",
+    "azure:10084-icon-service-firewalls",
+    "azure:10064-icon-service-dns-zones",
+    "azure:10067-icon-service-network-security-groups",
+    "azure:10063-icon-service-virtual-network-gateways",
+    "azure:10042-icon-service-api-management-services",
+    "azure:00039-icon-service-event-hubs",
+    "azure:10206-icon-service-event-grid-topics",
+    "azure:10245-icon-service-key-vaults",
+    "azure:10105-icon-service-container-registries",
+    "azure:10126-icon-service-data-factories",
+    "azure:00001-icon-service-monitor",
+    "azure:00012-icon-service-application-insights",
+    "azure:02631-icon-service-logic-apps"
+  ]
+}

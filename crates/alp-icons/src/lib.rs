@@ -109,6 +109,83 @@ impl Resolved {
 
 type Pack = HashMap<String, Icon>;
 
+/// Display name and grouping of one icon, from the generated manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IconMeta {
+    /// Display name (`"Amazon EC2"`).
+    pub name: String,
+    /// Source set (`"Service"`, `"Resource"`, …).
+    pub set: String,
+    /// Vendor category (`"Compute"`); empty when the vendor has none.
+    pub category: String,
+}
+
+/// A vendor preset: the display name and the common services of one cloud.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preset {
+    /// Preset id (`"aws"`).
+    pub id: String,
+    /// Display name (`"Amazon Web Services"`).
+    pub name: String,
+    /// Icon prefix the preset draws from.
+    pub prefix: String,
+    /// Codes of the common services, in display order.
+    pub common: Vec<String>,
+}
+
+fn manifest() -> &'static HashMap<String, IconMeta> {
+    static M: OnceLock<HashMap<String, IconMeta>> = OnceLock::new();
+    M.get_or_init(|| {
+        let v: serde_json::Value = serde_json::from_str(packs::MANIFEST).unwrap_or_default();
+        let text = |o: &serde_json::Value, k: &str| {
+            o.get(k)
+                .and_then(|x| x.as_str())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        v.get("icons")
+            .and_then(|i| i.as_object())
+            .map(|o| {
+                o.iter()
+                    .map(|(code, m)| {
+                        let meta = IconMeta {
+                            name: text(m, "name"),
+                            set: text(m, "set"),
+                            category: text(m, "category"),
+                        };
+                        (code.clone(), meta)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+/// The vendor presets, in file-name order (`aws`, `azure`, `gcp`).
+pub fn presets() -> &'static [Preset] {
+    static P: OnceLock<Vec<Preset>> = OnceLock::new();
+    P.get_or_init(|| {
+        packs::PRESETS
+            .iter()
+            .filter_map(|(id, text)| {
+                let v: serde_json::Value = serde_json::from_str(text).ok()?;
+                let s = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_owned);
+                Some(Preset {
+                    id: (*id).to_owned(),
+                    name: s("name")?,
+                    prefix: s("prefix")?,
+                    common: v
+                        .get("common")?
+                        .as_array()?
+                        .iter()
+                        .filter_map(|c| c.as_str().map(str::to_owned))
+                        .collect(),
+                })
+            })
+            .collect()
+    })
+}
+
 /// All embedded packs and aliases.
 pub struct Registry {
     packs: HashMap<&'static str, (&'static [u8], OnceLock<Option<Pack>>)>,
@@ -157,6 +234,31 @@ impl Registry {
             .unwrap_or_default();
         v.sort_unstable();
         v
+    }
+
+    /// Display name and category of `code` (`None` for codes the manifest does not list, such as
+    /// the built-in icons).
+    pub fn meta(&self, code: &str) -> Option<&'static IconMeta> {
+        manifest().get(code)
+    }
+
+    /// The icons of `prefix` grouped by category (sorted by category, then by display name). Icons
+    /// without a category come under the empty string.
+    pub fn categories(&self, prefix: &str) -> Vec<(String, Vec<String>)> {
+        let mut by: std::collections::BTreeMap<String, Vec<(String, String)>> = Default::default();
+        for (code, m) in manifest() {
+            if code.split_once(':').is_some_and(|(p, _)| p == prefix) {
+                by.entry(m.category.clone())
+                    .or_default()
+                    .push((m.name.clone(), code.clone()));
+            }
+        }
+        by.into_iter()
+            .map(|(c, mut v)| {
+                v.sort();
+                (c, v.into_iter().map(|(_, code)| code).collect())
+            })
+            .collect()
     }
 
     /// Resolve `prefix:name` (aliases followed once). `None` for an unknown prefix or name, or a
@@ -309,5 +411,37 @@ mod tests {
         let doc = s.light.svg_document([0x12, 0x34, 0x56]);
         assert!(doc.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\""));
         assert!(doc.contains("color=\"#123456\""));
+    }
+}
+
+#[cfg(test)]
+mod meta_tests {
+    use super::*;
+
+    #[test]
+    fn presets_list_resolvable_codes() {
+        let ps = presets();
+        assert_eq!(
+            ps.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["aws", "azure", "gcp"]
+        );
+        for p in ps {
+            assert!(!p.common.is_empty());
+            for c in &p.common {
+                assert!(registry().resolve(c).is_some(), "{c} does not resolve");
+                assert!(registry().meta(c).is_some(), "{c} has no manifest entry");
+                assert!(c.starts_with(&format!("{}:", p.prefix)));
+            }
+        }
+    }
+
+    #[test]
+    fn meta_and_categories() {
+        let m = registry().meta("aws:arch-amazon-ec2").expect("ec2");
+        assert_eq!(m.name, "Amazon EC2");
+        let cats = registry().categories("aws");
+        assert!(cats.len() > 5);
+        let total: usize = cats.iter().map(|(_, v)| v.len()).sum();
+        assert!(total >= 800, "{total}");
     }
 }

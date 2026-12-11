@@ -1,0 +1,33 @@
+{
+  "name": "Amazon Web Services",
+  "prefix": "aws",
+  "common": [
+    "aws:arch-amazon-ec2",
+    "aws:arch-aws-lambda",
+    "aws:arch-aws-fargate",
+    "aws:arch-amazon-elastic-kubernetes-service",
+    "aws:arch-amazon-elastic-container-service",
+    "aws:arch-amazon-simple-storage-service",
+    "aws:arch-amazon-rds",
+    "aws:arch-amazon-aurora",
+    "aws:arch-amazon-dynamodb",
+    "aws:arch-amazon-elasticache",
+    "aws:arch-amazon-api-gateway",
+    "aws:arch-amazon-cloudfront",
+    "aws:arch-amazon-route-53",
+    "aws:arch-amazon-virtual-private-cloud",
+    "aws:arch-elastic-load-balancing",
+    "aws:arch-amazon-simple-queue-service",
+    "aws:arch-amazon-simple-notification-service",
+    "aws:arch-amazon-eventbridge",
+    "aws:arch-aws-step-functions",
+    "aws:arch-amazon-cognito",
+    "aws:arch-aws-identity-and-access-management",
+    "aws:arch-aws-key-management-service",
+    "aws:arch-aws-waf",
+    "aws:arch-amazon-cloudwatch",
+    "aws:arch-amazon-kinesis",
+    "aws:arch-amazon-redshift",
+    "aws:arch-amazon-sagemaker"
+  ]
+}

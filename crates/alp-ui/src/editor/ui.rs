@@ -6,7 +6,7 @@ use crate::palette::PaletteEvent;
 use crate::theme::chrome::dock_frame;
 use crate::theme::{Appearance, Theme, BODY_SIZE, RADIUS_POPUP, S3, S4, S5};
 use alp_canvas::{CanvasAction, CanvasColors, EguiMeasurer, ElementClass};
-use alp_core::ElementId;
+use alp_core::{ElementId, PropValue};
 use kurbo::Point;
 use std::sync::Arc;
 
@@ -145,7 +145,15 @@ impl Editor {
             .filter(|i| self.engine.element(*i).is_some())
             .collect();
         let model = self.engine.model().cloned();
-        let values = |id: ElementId, key: &str| model.as_ref().and_then(|m| m.property(id, key));
+        // `style.*` fields are canvas-only: they live in the layout block, not in the model.
+        let engine = &self.engine;
+        let values = |id: ElementId, key: &str| match key.strip_prefix("style.") {
+            Some(prop) => engine.style_of(id, prop).map(|v| match v.parse::<i64>() {
+                Ok(n) if prop == "width" => PropValue::Int(n),
+                _ => PropValue::Str(v.to_owned()),
+            }),
+            None => model.as_ref().and_then(|m| m.property(id, key)),
+        };
         let diagram = |key: &str| model.as_ref().and_then(|m| m.diagram_property(key));
         let sel = InspectorSelection {
             ids,

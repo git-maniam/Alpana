@@ -249,7 +249,10 @@ impl PalettePanel {
                         );
                     }
                 }
-                for section in &palette.sections {
+                // A long palette (Architecture has one section per vendor category) opens only its
+                // first sections; a closed section builds no tiles.
+                let many = palette.sections.len() > MANY_SECTIONS;
+                for (index, section) in palette.sections.iter().enumerate() {
                     let items: Vec<&PaletteItem> = section
                         .items
                         .iter()
@@ -266,7 +269,7 @@ impl PalettePanel {
                         title,
                         title,
                         Level::Top,
-                        true,
+                        !many || index < OPEN_SECTIONS,
                         searching,
                         |p, ui| {
                             p.items_grid(ui, title, &items, None, theme, icon, ev);
@@ -881,6 +884,10 @@ fn paint_drag_ghost(
     );
 }
 
+/// A palette with more sections than this opens only the first [`OPEN_SECTIONS`].
+const MANY_SECTIONS: usize = 8;
+const OPEN_SECTIONS: usize = 2;
+
 /// Smallest and largest stroke width of a scene icon, in points.
 const ICON_STROKE: (f32, f32) = (1.0, 3.0);
 
@@ -1001,8 +1008,31 @@ fn paint_prims(
             Prim::Group { children, .. } => {
                 paint_prims(painter, children, map, scale, tint, depth + 1)
             }
-            // Palette tiles draw tinted outlines only; vendor icons get their own tiles (spec §3.3).
-            Prim::Text { .. } | Prim::RotatedText { .. } | Prim::Icon { .. } => {}
+            // Vendor icons are drawn in their own artwork (spec §3.3), not in the tint.
+            Prim::Icon {
+                code,
+                rect,
+                dark,
+                plate,
+                ..
+            } => {
+                let (a, b) = (
+                    map(kurbo::Point::new(rect.x0, rect.y0)),
+                    map(kurbo::Point::new(rect.x1, rect.y1)),
+                );
+                let mut shapes = Vec::new();
+                alp_canvas::paint_icon_rect(
+                    painter.ctx(),
+                    Rect::from_two_pos(a, b),
+                    code,
+                    *dark,
+                    alp_render::Color(tint.r(), tint.g(), tint.b(), tint.a()),
+                    *plate,
+                    &mut shapes,
+                );
+                painter.extend(shapes);
+            }
+            Prim::Text { .. } | Prim::RotatedText { .. } => {}
         }
     }
 }

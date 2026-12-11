@@ -175,6 +175,20 @@ pub(crate) fn paint_icon(
         Pos2::new(origin.x + x0, origin.y + y0),
         Pos2::new(origin.x + x1, origin.y + y1),
     );
+    paint_icon_rect(ctx, screen, code, dark, tint, plate, out);
+}
+
+/// Paint one icon (or its placeholder) into a screen rectangle, for UI that has no camera (the
+/// palette tiles).
+pub fn paint_icon_rect(
+    ctx: &egui::Context,
+    screen: egui::Rect,
+    code: &str,
+    dark: bool,
+    tint: Color,
+    plate: Color,
+    out: &mut Vec<Shape>,
+) {
     if screen.width() < MIN_PX || screen.height() < MIN_PX {
         return;
     }
