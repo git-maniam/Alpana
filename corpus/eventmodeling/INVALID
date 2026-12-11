@@ -1,0 +1,7 @@
+# Files mmdc 12.3 rejects: `file<TAB>code` of the error our parser must report.
+# Only a duplicate frame number makes mmdc fail: Mermaid throws from its database. Every other
+# syntax error of this language (a bad keyword, `TF`, `title`, a four-digit number, an indented
+# `}`) makes Mermaid draw a "Syntax error in text" SVG that mmdc still writes without failing, so
+# the oracle cannot see it. Those inputs are covered by unit tests in
+# crates/alp-diagrams/src/eventmodeling/tests.rs.
+x-invalid-duplicate-frame.mmd	duplicate-frame

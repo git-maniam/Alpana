@@ -1,0 +1,16 @@
+eventmodeling
+entity Cart
+entity Item
+timeframe 01 ui Shop.Screen
+tf 02 command AddItem `json`{ "sku": 1 }
+tf 03 evt ItemAdded "text data"
+tf 04 readmodel CartItems 'single quoted'
+rf 05 pcr Warehouse.Restock ->> 03
+tf 06 cmd Ship.Parcel [[Parcel]]
+data Parcel `json` {
+  { "weight": 2 }
+}
+note 03 {
+  remember this
+}
+gwt 03 given cmd Cart when evt Item then ui Cart

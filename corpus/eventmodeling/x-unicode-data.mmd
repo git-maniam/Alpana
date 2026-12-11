@@ -1,0 +1,8 @@
+eventmodeling
+tf 01 ui Checkout [[Prix]]
+tf 02 cmd PayOrder { "montant": "12,50 €", "nom": "Renée" }
+tf 03 evt OrderPaid '✓ payé'
+data Prix {
+  total: '12,50 €'
+  注釈: "café"
+}

@@ -1,0 +1,10 @@
+%% a comment before the header
+eventmodeling
+// a line comment
+/* a block
+   comment */
+%% another one
+tf 01 ui CartUI %% trailing
+tf 02 cmd AddItem // trailing too
+/* inline */ tf 03 evt ItemAdded
+rf 04 evt External.InventoryChanged { source: 'x' } %% greedy, the braces close it
