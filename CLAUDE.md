@@ -8,7 +8,7 @@ Alpana is a native macOS diagramming app written in Rust: an infinite canvas whe
 
 - [Alpana_Specification.md](Alpana_Specification.md) is the build brief (~3,000 lines). Read its "How to use this document" section and §1–§4 first, then grep headings (`grep -n '^#' Alpana_Specification.md`) and read only what you need.
 - [resources/brand/icon/](resources/brand/icon/) holds the app icon (SVG masters, iconsets, `.icns`, Python generator).
-- [docs/adr/](docs/adr/) holds ADRs 0001–0012.
+- [docs/adr/](docs/adr/) holds ADRs 0001–0013.
 
 Pause after each milestone and wait for the user's review. Commit and push straight to `main`.
 
@@ -33,7 +33,7 @@ Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/r
 ## Ground rules
 
 - The official Mermaid docs (v12.3, URLs in Appendix D) are the source of truth for syntax. Where the spec and the docs disagree, the docs win; flag the discrepancy and update the spec.
-- Don't change the UI toolkit (egui/eframe on the **glow/OpenGL** backend) or the rendering approach without an ADR in `docs/adr/NNNN-title.md`. ADRs 0001–0006 were required in M0; 0007 records the one-file-per-type rule and 0008 the code editor and analysis pipeline, 0009 the command model, document engine and layered layout, 0010 the M4 contracts and `alp-graphlike`, 0011 Brandes-Köpf and orthogonal routing, 0012 the Structured canvas contracts.
+- Don't change the UI toolkit (egui/eframe on the **glow/OpenGL** backend) or the rendering approach without an ADR in `docs/adr/NNNN-title.md`. ADRs 0001–0006 were required in M0; 0007 records the one-file-per-type rule and 0008 the code editor and analysis pipeline, 0009 the command model, document engine and layered layout, 0010 the M4 contracts and `alp-graphlike`, 0011 Brandes-Köpf and orthogonal routing, 0012 the Structured canvas contracts, 0013 the type-switch command.
 - **Minimum macOS: 10.12 Sierra (Intel), 11 (Apple Silicon); ship a Universal 2 binary.** Before adding a crate, check its minimum macOS. If a newer release drops 10.12, pin the last compatible version and record it in an ADR. No Metal-only APIs; `wgpu` only behind a feature flag for 10.15+.
 - `unsafe` is allowed only in `alp-app`'s `objc2` integration module, and every block needs a `// SAFETY:` comment.
 - **One file per diagram type**: `crates/alp-diagrams/src/<kind>.rs` holds everything specific to that type (ADR-0007), so a bug in one type is fixed in one file. A kind that outgrows about 1,500 lines keeps `<kind>.rs` as the entry point (with the `//!` header) and moves the rest into a private `<kind>/` folder; all Structured kinds are built that way. The file's `//!` header replaces the README: official docs URL, supported and unsupported features. Kind files never import each other; shared code goes in `alp-mermaid-common`, `alp-layout` or `alp-render`, and never names a concrete kind. A new type is a new file plus one line in the `register_kinds!` list in `alp-diagrams/src/registry.rs`; nothing else changes.
