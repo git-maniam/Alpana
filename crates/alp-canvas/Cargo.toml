@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 alp-core = { version = "0.1.0", path = "../alp-core" }
+alp-icons = { version = "0.1.0", path = "../alp-icons" }
 alp-render = { version = "0.1.0", path = "../alp-render" }
 egui = "0.38.0"
 kurbo = { version = "0.13.1", features = ["serde"] }

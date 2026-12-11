@@ -1,0 +1,17 @@
+---
+source: crates/alp-render/src/svg.rs
+expression: "to_svg(&s, Rect::new(0.0, 0.0, 110.0, 110.0))"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 110" width="110" height="110" font-family="Trebuchet MS, Verdana, sans-serif">
+<defs>
+<symbol id="icon1" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M24 4 44 24 24 44 4 24Z"/></g></symbol>
+<symbol id="icon2" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 4h28l8 8v32H6Z"/><path d="M34 4v8h8"/></g></symbol>
+</defs>
+<use href="#icon1" x="0" y="0" width="48" height="48" color="#333333"/>
+<use href="#icon1" x="60" y="0" width="48" height="24" color="#333333"/>
+<g>
+<use href="#icon2" x="0" y="60" width="40" height="40" color="#333333"/>
+</g>
+<rect x="60" y="60" width="40" height="40" fill="none" stroke="#333333" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="80" y="80" font-size="16" text-anchor="middle" dominant-baseline="central" fill="#333333"><title>aws:arch-amazon-ec3</title>?</text>
+</svg>

@@ -1,0 +1,299 @@
+//! Bundled icon packs for architecture diagrams (spec `docs/ENTERPRISE_HLD_SPEC.md` §6–§7,
+//! ADR-0014).
+//!
+//! - **Registry:** [`registry()`] resolves a Mermaid icon code such as `aws:arch-amazon-ec2` to its
+//!   sanitised SVG body. Packs are the Iconify JSON files that `cargo xtask icon-packs` writes to
+//!   `resources/icon-packs/generated/`; they are embedded at build time and each prefix is
+//!   decompressed on first use. A pack `<prefix>-dark` holds dark-appearance artwork under the
+//!   same codes. `resources/icon-packs/aliases/<prefix>.tsv` maps superseded codes to preferred ones.
+//! - **Appearance rule** ([`Resolved::pick`]): in dark appearance use the dark artwork when there is
+//!   one; otherwise draw the light artwork on a light backing plate, so vendor artwork is never
+//!   recoloured. Icons drawn in `currentColor` (Alpana's `shape:` pack) are tinted instead.
+//! - **Rasteriser** (feature `raster`, on by default): [`rasterize`] renders an icon to straight-
+//!   alpha RGBA with resvg. Callers cache the result (the canvas keeps GPU textures).
+//!
+//! This crate depends on no other workspace crate; no pack name appears in its source.
+
+use std::collections::HashMap;
+use std::io::Read as _;
+use std::sync::{Arc, OnceLock};
+
+mod packs {
+    include!(concat!(env!("OUT_DIR"), "/packs.rs"));
+}
+
+#[cfg(feature = "raster")]
+mod raster;
+#[cfg(feature = "raster")]
+pub use raster::{rasterize, Rgba, MAX_PX};
+
+/// Suffix of the pack that holds dark-appearance artwork for `<prefix>`.
+const DARK_SUFFIX: &str = "-dark";
+
+/// One icon's artwork.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Icon {
+    /// View box width and height (origin is always 0 0).
+    pub width: f64,
+    pub height: f64,
+    /// Sanitised SVG markup for the inside of `<svg viewBox="0 0 width height">`.
+    pub body: Arc<str>,
+}
+
+impl Icon {
+    /// True when the artwork takes its colour from the caller (`currentColor`).
+    pub fn tintable(&self) -> bool {
+        self.body.contains("currentColor")
+    }
+
+    /// A standalone SVG document for this icon, `currentColor` resolving to `tint`.
+    pub fn svg_document(&self, tint: [u8; 3]) -> String {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" color="#{:02x}{:02x}{:02x}">{}</svg>"##,
+            tint[0],
+            tint[1],
+            tint[2],
+            self.body,
+            w = self.width,
+            h = self.height,
+        )
+    }
+}
+
+/// The result of resolving a code.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Resolved {
+    /// The preferred code, `prefix:name`. Differs from the code asked for when that was an alias.
+    pub code: String,
+    /// True when the code asked for is an alias of [`Resolved::code`].
+    pub aliased: bool,
+    pub light: Icon,
+    pub dark: Option<Icon>,
+}
+
+/// What to draw for one appearance.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pick<'a> {
+    pub icon: &'a Icon,
+    /// True for the dark artwork (part of a cache key).
+    pub dark_art: bool,
+    /// Draw a light backing plate behind the icon (dark appearance, no dark artwork).
+    pub plate: bool,
+}
+
+impl Resolved {
+    /// The artwork for an appearance (see the crate docs).
+    pub fn pick(&self, dark_appearance: bool) -> Pick<'_> {
+        match (&self.dark, dark_appearance) {
+            (Some(d), true) => Pick {
+                icon: d,
+                dark_art: true,
+                plate: false,
+            },
+            (None, true) => Pick {
+                icon: &self.light,
+                dark_art: false,
+                plate: !self.light.tintable(),
+            },
+            (_, false) => Pick {
+                icon: &self.light,
+                dark_art: false,
+                plate: false,
+            },
+        }
+    }
+}
+
+type Pack = HashMap<String, Icon>;
+
+/// All embedded packs and aliases.
+pub struct Registry {
+    packs: HashMap<&'static str, (&'static [u8], OnceLock<Option<Pack>>)>,
+    aliases: OnceLock<HashMap<String, String>>,
+}
+
+/// The process-wide registry of the embedded packs.
+pub fn registry() -> &'static Registry {
+    static R: OnceLock<Registry> = OnceLock::new();
+    R.get_or_init(|| Registry::from_parts(packs::PACKS, packs::ALIASES))
+}
+
+impl Registry {
+    fn from_parts(
+        packs: &'static [(&'static str, &'static [u8])],
+        aliases: &'static [(&str, &str)],
+    ) -> Self {
+        let r = Registry {
+            packs: packs
+                .iter()
+                .map(|(p, bytes)| (*p, (*bytes, OnceLock::new())))
+                .collect(),
+            aliases: OnceLock::new(),
+        };
+        let _ = r.aliases.set(parse_aliases(aliases));
+        r
+    }
+
+    /// Prefixes a diagram can use (dark-artwork packs excluded), sorted.
+    pub fn prefixes(&self) -> Vec<&'static str> {
+        let mut v: Vec<&'static str> = self
+            .packs
+            .keys()
+            .copied()
+            .filter(|p| !p.ends_with(DARK_SUFFIX))
+            .collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// Every icon name of `prefix`, sorted. Empty for an unknown prefix.
+    pub fn names(&self, prefix: &str) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .pack(prefix)
+            .map(|p| p.keys().cloned().collect())
+            .unwrap_or_default();
+        v.sort_unstable();
+        v
+    }
+
+    /// Resolve `prefix:name` (aliases followed once). `None` for an unknown prefix or name, or a
+    /// pack that failed to load.
+    pub fn resolve(&self, code: &str) -> Option<Resolved> {
+        let (code, aliased) = match self.aliases.get().and_then(|a| a.get(code)) {
+            Some(preferred) => (preferred.as_str(), true),
+            None => (code, false),
+        };
+        let (prefix, name) = code.split_once(':')?;
+        if prefix.ends_with(DARK_SUFFIX) {
+            return None;
+        }
+        let light = self.pack(prefix)?.get(name)?.clone();
+        let dark = self
+            .pack(&format!("{prefix}{DARK_SUFFIX}"))
+            .and_then(|p| p.get(name).cloned());
+        Some(Resolved {
+            code: code.to_string(),
+            aliased,
+            light,
+            dark,
+        })
+    }
+
+    fn pack(&self, prefix: &str) -> Option<&Pack> {
+        let (bytes, cell) = self.packs.get(prefix)?;
+        cell.get_or_init(|| parse_pack(bytes).ok()).as_ref()
+    }
+}
+
+fn parse_aliases(files: &[(&str, &str)]) -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    for (prefix, text) in files {
+        for line in text.lines() {
+            if line.starts_with('#') {
+                continue;
+            }
+            if let Some((old, new)) = line.split_once('\t') {
+                m.insert(
+                    format!("{prefix}:{}", old.trim()),
+                    format!("{prefix}:{}", new.trim()),
+                );
+            }
+        }
+    }
+    m
+}
+
+/// Parse a gzip Iconify JSON pack (`{"icons": {name: {body, width?, height?}}, "width"?, ...}`).
+fn parse_pack(gz: &[u8]) -> Result<Pack, String> {
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(gz)
+        .read_to_string(&mut text)
+        .map_err(|e| e.to_string())?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let dw = v["width"].as_f64().unwrap_or(16.0);
+    let dh = v["height"].as_f64().unwrap_or(16.0);
+    let icons = v["icons"].as_object().ok_or("no icons")?;
+    let mut pack = HashMap::with_capacity(icons.len());
+    for (name, icon) in icons {
+        let Some(body) = icon["body"].as_str() else {
+            continue;
+        };
+        pack.insert(
+            name.clone(),
+            Icon {
+                width: icon["width"].as_f64().unwrap_or(dw),
+                height: icon["height"].as_f64().unwrap_or(dh),
+                body: Arc::from(body),
+            },
+        );
+    }
+    Ok(pack)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_pack_loads() {
+        let r = registry();
+        let prefixes = r.prefixes();
+        assert!(prefixes.len() >= 4, "{prefixes:?}");
+        for p in prefixes {
+            assert!(!r.names(p).is_empty(), "{p} is empty or failed to load");
+        }
+    }
+
+    #[test]
+    fn resolves_codes_aliases_and_dark_artwork() {
+        let r = registry();
+        let ec2 = r
+            .resolve("aws:arch-amazon-ec2")
+            .expect("aws:arch-amazon-ec2");
+        assert_eq!(ec2.code, "aws:arch-amazon-ec2");
+        assert!(!ec2.aliased);
+        assert!(ec2.light.width > 0.0 && ec2.light.body.contains("<"));
+
+        let users = r.resolve("aws:res-users-48-light").expect("alias resolves");
+        assert_eq!(users.code, "aws:res-users");
+        assert!(users.aliased);
+        assert!(users.dark.is_some(), "General icons have dark artwork");
+        assert!(users.pick(true).dark_art);
+
+        assert!(r.resolve("aws:arch-amazon-ec3").is_none());
+        assert!(r.resolve("nope:x").is_none());
+        assert!(r.resolve("no-colon").is_none());
+        assert!(
+            r.resolve("aws-dark:res-users").is_none(),
+            "dark packs are not addressable"
+        );
+        assert!(!r.prefixes().iter().any(|p| p.ends_with(DARK_SUFFIX)));
+    }
+
+    #[test]
+    fn appearance_rule() {
+        let r = registry();
+        let gcp = r.resolve("gcp:cloud-run").unwrap();
+        assert!(gcp.dark.is_none());
+        let p = gcp.pick(true);
+        assert!(
+            p.plate && !p.dark_art,
+            "vendor art without dark variant gets a plate"
+        );
+        assert!(!gcp.pick(false).plate);
+        let shape = r.resolve("shape:diamond").unwrap();
+        assert!(shape.light.tintable());
+        assert!(
+            !shape.pick(true).plate,
+            "tintable shapes are tinted, not plated"
+        );
+    }
+
+    #[test]
+    fn svg_document_sets_color_for_current_color() {
+        let s = registry().resolve("shape:circle").unwrap();
+        let doc = s.light.svg_document([0x12, 0x34, 0x56]);
+        assert!(doc.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\""));
+        assert!(doc.contains("color=\"#123456\""));
+    }
+}

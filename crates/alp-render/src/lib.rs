@@ -48,6 +48,18 @@ pub enum Prim {
         clip: Option<Rect>,
         children: Vec<Prim>,
     },
+    /// An icon from a bundled pack (`alp-icons`), drawn inside `rect` keeping its aspect ratio.
+    /// `code` is the Mermaid code (`prefix:name`). `dark` selects the dark-appearance rule:
+    /// dark artwork when the pack has it, else the light artwork on a `plate` backing.
+    /// `tint` resolves `currentColor` (basic shapes) and draws the placeholder for an unknown
+    /// code. Both colours come from theme tokens.
+    Icon {
+        code: String,
+        rect: Rect,
+        dark: bool,
+        tint: Color,
+        plate: Color,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

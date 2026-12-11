@@ -373,7 +373,7 @@ mod tests {
             match p {
                 Prim::Text { text, .. } | Prim::RotatedText { text, .. } => out.push(text.clone()),
                 Prim::Group { children, .. } => out.extend(texts(children)),
-                Prim::Path { .. } => {}
+                Prim::Path { .. } | Prim::Icon { .. } => {}
             }
         }
         out
@@ -390,6 +390,9 @@ mod tests {
                 center.x.is_finite() && center.y.is_finite() && angle.is_finite()
             }
             Prim::Group { children, .. } => all_finite(children),
+            Prim::Icon { rect, .. } => [rect.x0, rect.y0, rect.x1, rect.y1]
+                .iter()
+                .all(|v| v.is_finite()),
         })
     }
 

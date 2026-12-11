@@ -10,6 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# Icon bodies for SVG export only; rasterising stays out of every crate below alp-canvas.
+alp-icons = { version = "0.1.0", path = "../alp-icons", default-features = false }
 kurbo = "0.13.1"
 
 [dev-dependencies]

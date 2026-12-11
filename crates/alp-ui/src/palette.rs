@@ -923,6 +923,7 @@ fn scene_bounds(prims: &[Prim]) -> Option<kurbo::Rect> {
                     }
                 }
                 Prim::Group { children, .. } => walk(children, acc, depth + 1),
+                Prim::Icon { rect, .. } => *acc = Some(acc.map_or(*rect, |a| a.union(*rect))),
                 Prim::Text { .. } | Prim::RotatedText { .. } => {}
             }
         }
@@ -1000,7 +1001,8 @@ fn paint_prims(
             Prim::Group { children, .. } => {
                 paint_prims(painter, children, map, scale, tint, depth + 1)
             }
-            Prim::Text { .. } | Prim::RotatedText { .. } => {}
+            // Palette tiles draw tinted outlines only; vendor icons get their own tiles (spec §3.3).
+            Prim::Text { .. } | Prim::RotatedText { .. } | Prim::Icon { .. } => {}
         }
     }
 }

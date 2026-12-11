@@ -542,7 +542,12 @@ fn pack_json(
                 None => continue,
             }
         };
-        let id_prefix = format!("{prefix}-{}-", i.code);
+        // Light and dark artwork of one code can share an SVG export, so their ids differ too.
+        let id_prefix = if dark {
+            format!("{prefix}-dark-{}-", i.code)
+        } else {
+            format!("{prefix}-{}-", i.code)
+        };
         let c = svg::clean_document(src, &id_prefix)
             .map_err(|e| format!("{prefix}:{} ({}): {e}", i.code, i.source))?;
         removed += c.removed;

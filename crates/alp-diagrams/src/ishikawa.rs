@@ -255,6 +255,7 @@ mod gallery_tests {
                 center.x.is_finite() && center.y.is_finite() && *size >= 9.0
             }
             Prim::Group { children, .. } => children.iter().all(finite),
+            Prim::Icon { rect, .. } => [rect.x0, rect.y0, rect.x1, rect.y1].iter().all(|v| v.is_finite()),
         }
     }
 

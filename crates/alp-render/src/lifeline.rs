@@ -630,6 +630,7 @@ mod tests {
             Prim::Text { center, .. } => pt_ok(*center),
             Prim::RotatedText { center, angle, .. } => pt_ok(*center) && angle.is_finite(),
             Prim::Group { children, .. } => finite(children),
+            Prim::Icon { rect, .. } => pt_ok(rect.origin()) && pt_ok(Point::new(rect.x1, rect.y1)),
         })
     }
 

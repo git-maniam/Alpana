@@ -288,6 +288,7 @@ mod tests {
                 center.x.is_finite() && center.y.is_finite() && size.is_finite()
             }
             Prim::Group { children, .. } => finite(children),
+            Prim::Icon { rect, .. } => [rect.x0, rect.y0, rect.x1, rect.y1].iter().all(|v| v.is_finite()),
         })
     }
 

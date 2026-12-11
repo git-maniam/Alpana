@@ -157,6 +157,13 @@ pub fn paint_scene_min_text(
                 };
                 paint_scene_min_text(&inner, cam, origin, ctx, min_text_px, out);
             }
+            Prim::Icon {
+                code,
+                rect,
+                dark,
+                tint,
+                plate,
+            } => crate::icons::paint_icon(ctx, cam, origin, code, *rect, *dark, *tint, *plate, out),
         }
     }
 }
@@ -195,6 +202,7 @@ pub fn scene_extent(scene: &Scene) -> Option<kurbo::Rect> {
                     walk(children, acc, depth + 1);
                     continue;
                 }
+                Prim::Icon { rect, .. } => *rect,
             };
             if [b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite()) {
                 *acc = Some(acc.map_or(b, |a| a.union(b)));
@@ -497,6 +505,7 @@ pub fn render_scene_rgba(
         }
     }
 
+    crate::icons::composite_icons(scene, bounds, scale, &mut buf, px_w, px_h);
     Some((px_w, px_h, buf))
 }
 

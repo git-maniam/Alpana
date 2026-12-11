@@ -277,7 +277,7 @@ fn smallest_text(prims: &[alp_render::Prim]) -> Option<f64> {
                 Some(*size)
             }
             alp_render::Prim::Group { children, .. } => smallest_text(children),
-            alp_render::Prim::Path { .. } => None,
+            alp_render::Prim::Path { .. } | alp_render::Prim::Icon { .. } => None,
         })
         .reduce(f64::min)
 }

@@ -14,6 +14,7 @@ pub mod resize;
 pub mod snap;
 
 mod demo_source;
+mod icons;
 mod measure;
 mod paint;
 mod source;

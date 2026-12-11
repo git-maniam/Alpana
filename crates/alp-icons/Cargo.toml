@@ -1,0 +1,21 @@
+[package]
+name = "alp-icons"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["raster"]
+# SVG → RGBA through resvg (pure Rust). Off for crates that only need icon bodies (SVG export).
+raster = ["dep:resvg"]
+
+[dependencies]
+flate2 = "1.1.11"
+serde_json = "1.0.157"
+# No text, fonts or raster images: icon bodies are vector-only (sanitised by xtask icon-packs).
+resvg = { version = "0.51.0", default-features = false, optional = true }

@@ -422,11 +422,11 @@ All the source SVGs together are about 16 MB uncompressed for AWS and 2 MB for A
 
 A new crate, **`alp-icons`**, at layer 6 next to `alp-render`. It has three parts:
 
-- **Registry:** `prefix → pack` and `resolve("aws:arch-amazon-ec2") -> Option<IconRef>`. It is loaded from `resources/icon-packs/generated/` inside the bundle.
-- **Rasteriser:** SVG → RGBA at the requested pixel size and scale, using `resvg` / `usvg` / `tiny-skia` (pure Rust).
-- **Cache:** an LRU keyed by `(code, px, dark)`, with a 64 MB budget.
+- **Registry:** `prefix → pack` and `resolve("aws:arch-amazon-ec2") -> Option<Resolved>` (preferred code, light artwork, optional dark artwork; aliases followed). **As built:** the packs are embedded in the binary by `build.rs` (`include_bytes!`) rather than loaded from the bundle's Resources: there is no runtime resource lookup in Alpana, and tests, screenshots and the bundle behave the same. Each prefix is decompressed on first use.
+- **Rasteriser** (feature `raster`): SVG → straight-alpha RGBA at the requested pixel size, using `resvg` / `usvg` / `tiny-skia` (pure Rust). The dark-appearance rule (§7.3) is `Resolved::pick`, shared by canvas and export.
+- **Cache:** **as built**, the LRU (64 MB, keyed by code, size bucket, artwork, plate and colours) is in the canvas and holds egui textures; `alp-icons` is stateless (ADR-0014).
 
-`alp-render` gains `Prim::Icon { code, rect, dark_variant }`. The canvas turns it into an egui texture, and `alp-export` embeds the sanitised SVG `body` directly in SVG exports, so exports stay vector.
+`alp-render` gains `Prim::Icon { code, rect, dark, tint, plate }`. The canvas turns it into an egui texture. SVG export (in `alp-render`'s `to_svg`) writes each distinct artwork once as a `<symbol>` and places it with `<use>`, so exports stay vector and ids never repeat. PNG export composites icon rasters into its buffer (on top of other shapes).
 
 ### 7.2 Dependencies and ADR
 
@@ -917,15 +917,17 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 | Step | Status |
 |---|---|
 | 1 Icon-pack generator | **Done** (`b27f602`, `65fcc95`; test-build fixes for other kinds in `58fdc7d`). `cargo xtask icon-packs [--check]` (`xtask/src/icon_packs.rs`, sanitiser `xtask/src/icon_packs/svg.rs`). It writes `resources/icon-packs/generated/*` and the appendices, and `cargo xtask ci` runs `--check` first. The 12 `shape:` SVGs are in `resources/icon-packs/shape/` and GCP inputs in `resources/icon-packs/vendor/gcp/`. Bundle 1.5 MB (§6.3). The AWS `_Light`/`_Dark` naming fix is in both the prototype and the generator (807 AWS codes; 49 old codes are aliases; short codes confirmed by the user, O12). `--review` builds the icon review page. The sanitiser fails on `#id` selectors in `<style>`. |
-| 2 `alp-icons` crate, `Prim::Icon`, ADR-0014 | **Next.** |
-| 3–10 | Not started. |
+| 2 `alp-icons` crate, `Prim::Icon`, ADR-0014 | **Done.** `crates/alp-icons` (registry, aliases, appearance rule, resvg rasteriser), `Prim::Icon` with SVG export (`<symbol>`/`<use>`), canvas textures + LRU + placeholder (`alp-canvas/src/icons.rs`), PNG-export compositing. All 3,356 light/dark renders pass; cold draw of 300 icons 33–56 ms (budget 150). Dark artwork ids now `<prefix>-dark-<code>-`. |
+| 3 Architecture parser, CST, model, serializer | **Next.** |
+| 4–10 | Not started. |
 
-**Next actions (step 2):**
+**Next actions (step 3):**
 
-1. Check `resvg`/`usvg`/`tiny-skia` versions for the minimum macOS (10.12 x86_64, 11.0 arm64): `cargo xtask check-minos`. Pin and record them in ADR-0014. Reuse `roxmltree` 0.21 if usvg allows, to avoid duplicates.
-2. Create `crates/alp-icons` (layer 6). Its registry loads `generated/*.json.gz` lazily per prefix (flate2 `GzDecoder`) and `manifest.json`. `resolve("aws:arch-amazon-ec2")` returns the icon and its dark variant (`aws-dark` pack). The step also covers the alias TSV (empty for now), the rasteriser (wrap the body in `<svg viewBox="0 0 W H">`, then usvg and resvg into a tiny-skia pixmap) and an LRU keyed by `(code, px, dark)` with a 64 MB budget.
-3. Add `Prim::Icon { code, rect, dark_variant }` in `alp-render`, an egui texture path in `alp-canvas`, and the placeholder for unknown codes (§7.3).
-4. Tests: every manifest code resolves and rasterises without error. Cover the placeholder and a cache hit. Then make `cargo xtask ci` green, update this bookmark, commit and push.
+1. Read the current stub `crates/alp-diagrams/src/architecture.rs`, a finished FreeGraph kind for the pattern (e.g. `class.rs` or the `alp-graphlike` users), §4.1 grammar and §8.
+2. Parser + lossless CST for `architecture-beta` (12.3 grammar in §2.4: group, service with icon/iconText/title/`in`, junction, edges with ports `L|R|T|B`, `{group}` modifiers, `<`/`>` arrows, `-[label]-`, `align row|column`), model, canonical serializer.
+3. Validation codes (§4.2): unknown icon → warning via `alp_icons::registry().resolve`, alias → "Use preferred code".
+4. Corpus: `corpus/architecture/*` round-trips byte-identical; add `corpus/enterprise-hld/{aws-three-tier,azure-web-app,gcp-data-platform}.mmd` from §10. `ALPANA_KIND=architecture cargo test -p alp-sync --test conformance`.
+5. Update this bookmark, hand commit + push to Haiku.
 
 **Gotchas found so far:**
 - `cargo-deny` isn't installed locally (CI runs it).
