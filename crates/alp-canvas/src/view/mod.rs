@@ -73,6 +73,9 @@ pub struct CanvasColors {
     pub motif: egui::Color32,
     /// Empty-canvas hint text.
     pub hint_text: egui::Color32,
+    /// The eight chrome pigments (opaque, vivid): coloured major pulli dots and the empty-canvas
+    /// lotus. Overlay only, never part of a diagram or an export.
+    pub hues: [egui::Color32; 8],
 }
 
 impl CanvasColors {
@@ -100,6 +103,7 @@ impl CanvasColors {
                 .color
                 .gamma_multiply(0.08),
             hint_text: v.widgets.noninteractive.fg_stroke.color.gamma_multiply(0.7),
+            hues: [v.widgets.noninteractive.fg_stroke.color; 8],
         }
     }
 }

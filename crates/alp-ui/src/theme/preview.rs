@@ -7,7 +7,7 @@ use egui::{
 };
 
 use super::chrome::{bar_frame, bindu_tabs, empty_state, hairline, section_header, Surface};
-use super::{font, Appearance, Role, Theme, CORNER_RADIUS, SMALL_SIZE};
+use super::{font, Appearance, Hue, Role, Theme, CORNER_RADIUS, SMALL_SIZE};
 use crate::toolbar::{icon_button_on, icon_only_on, icon_only_sized, paint_icon, ToolIcon};
 
 /// A Mermaid snippet pre-split into token classes, as the code editor would colour it.
@@ -73,8 +73,40 @@ pub fn preview_with(ui: &mut Ui, theme: &Theme) {
                 canvas_pane(&mut cols[1], theme);
             });
             ui.add_space(6.0);
+            hue_row(ui, theme);
+            ui.add_space(6.0);
             status_row(ui, theme);
         });
+}
+
+/// The eight pigments of colour system v2: each as a soft chip with its ink label and a vivid
+/// dot, then the band set as pulli dots on earth.
+fn hue_row(ui: &mut Ui, theme: &Theme) {
+    ui.horizontal_wrapped(|ui| {
+        for hue in Hue::ALL {
+            let i = hue.index();
+            let text = format!("{hue:?}");
+            let galley =
+                ui.painter()
+                    .layout_no_wrap(text, font(ui.ctx(), Role::Label), theme.hue_ink(i));
+            let size = vec2(galley.size().x + 26.0, 20.0);
+            let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+            ui.painter().rect_filled(r, 10, theme.hue_soft(i));
+            ui.painter()
+                .circle_filled(pos2(r.left() + 10.0, r.center().y), 4.0, theme.hue(i));
+            let pos = pos2(r.left() + 19.0, r.center().y - galley.size().y / 2.0);
+            ui.painter().galley(pos, galley, theme.hue_ink(i));
+        }
+        let (r, _) = ui.allocate_exact_size(vec2(8.0 * 16.0 + 8.0, 20.0), Sense::hover());
+        ui.painter().rect_filled(r, 4, theme.band());
+        super::chrome::pulli_line(
+            ui.painter(),
+            r.left() + 4.0,
+            r.right() - 4.0,
+            r.center().y,
+            |k| theme.band_hue(k),
+        );
+    });
 }
 
 /// The threshold band (document name, tabs, tools, controls) with the framed controls below it

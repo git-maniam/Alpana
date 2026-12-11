@@ -1,6 +1,9 @@
 //! Token-table tests: JSON parity, completeness and WCAG AA contrast (spec F.3).
 
-use super::brand::{Palette, Rgba, SyntaxPalette, DARK, DARK_SYNTAX, LIGHT, LIGHT_SYNTAX};
+use super::brand::{
+    HuePalette, Palette, Rgba, SyntaxPalette, DARK, DARK_HUES, DARK_SYNTAX, LIGHT, LIGHT_HUES,
+    LIGHT_SYNTAX,
+};
 use super::*;
 use serde_json::Value;
 
@@ -62,9 +65,15 @@ fn tokens_json_parses_and_all_semantic_tokens_resolve() {
             &LIGHT_SYNTAX,
             &DARK_SYNTAX,
         ),
+        ("hues", &HuePalette::NAMES[..], &LIGHT_HUES, &DARK_HUES),
     ] {
         for (mode, pal) in [("light", light), ("dark", dark)] {
             let table = v[section][mode].as_object().expect("table");
+            let table: serde_json::Map<String, Value> = table
+                .iter()
+                .filter(|(k, _)| !k.starts_with('$'))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
             assert_eq!(table.len(), names.len(), "{section}.{mode} token count");
             for name in names {
                 let raw = table[*name]
@@ -94,6 +103,11 @@ impl Get for SyntaxPalette {
         self.get(name)
     }
 }
+impl Get for HuePalette {
+    fn get_token(&self, name: &str) -> Option<Rgba> {
+        self.get(name)
+    }
+}
 
 #[test]
 fn spec_palette_values_are_unchanged() {
@@ -113,9 +127,10 @@ fn spec_palette_values_are_unchanged() {
     assert_eq!(hex(VERMILION_DARK), "#E0574C");
     assert_eq!(hex(LEAF_DARK), "#6FAE7F");
     assert_eq!(hex(INDIGO_DARK), "#8C98E8");
-    assert_eq!(LIGHT.canvas_bg, RICE);
+    // Colour system v2 warms the light floor and its pulli dots by a step; dark is unchanged.
+    assert_eq!(hex(LIGHT.canvas_bg), "#FCF6EA");
     assert_eq!(DARK.canvas_bg, EARTH);
-    assert_eq!(LIGHT.grid_dot, RICE_PAPER2);
+    assert_eq!(hex(LIGHT.grid_dot), "#E5D5BA");
     assert_eq!(DARK.grid_dot, EARTH2);
     assert_eq!(LIGHT.motif_stroke.a, 15); // 6 %
     assert_eq!(DARK.motif_stroke.a, 20); // 8 %
@@ -367,7 +382,84 @@ const PAIRS: &[(&str, &str, f64)] = &[
     ("guide", "canvasBg", GLYPH),
     ("lineWork", "canvasBg", GLYPH),
     ("borderStrong", "panelBg", 1.5),
+    // Colour system v2: canvas selection and the error chip.
+    ("canvasSelect", "canvasBg", GLYPH),
+    ("canvasSelect", "handleFill", GLYPH),
+    ("canvasSelect", "minimapBg", GLYPH),
+    ("textPrimary", "errorSoft", TEXT),
+    ("error", "errorSoft", GLYPH),
 ];
+
+/// Surfaces every hue may be drawn on (chrome panels, cards, rows, the floor).
+const HUE_SURFACES: [&str; 5] = ["panelBg", "panelBgAlt", "cardBg", "canvasBg", "controlBg"];
+
+#[test]
+fn hues_meet_glyph_and_text_contrast_in_both_appearances() {
+    let mut failures = Vec::new();
+    for dark in [false, true] {
+        let (p, h) = (pal(dark), if dark { &DARK_HUES } else { &LIGHT_HUES });
+        for hue in Hue::ALL {
+            let (vivid, soft, ink) = hue.rgba(h);
+            assert_eq!((vivid.a, soft.a, ink.a), (255, 255, 255), "{hue:?} opaque");
+            let mut check = |what: &str, r: f64, min: f64| {
+                if r < min {
+                    failures.push(format!("{hue:?} {what} dark={dark}: {r:.2} < {min}"));
+                }
+            };
+            for s in HUE_SURFACES {
+                let bg = p.get(s).unwrap();
+                check(&format!("vivid on {s}"), vivid.contrast(bg), GLYPH);
+                check(&format!("ink on {s}"), ink.contrast(bg), TEXT);
+            }
+            check("ink on soft", ink.contrast(soft), TEXT);
+            check("vivid on soft", vivid.contrast(soft), GLYPH);
+            check("textPrimary on soft", p.text_primary.contrast(soft), TEXT);
+            // The band always uses the dark set; it is earth in both appearances.
+            let band_vivid = hue.rgba(&DARK_HUES).0;
+            check("band hue on band", band_vivid.contrast(p.band), GLYPH);
+            // A tint has to read as a tint, not as the surface itself.
+            if soft == p.panel_bg || soft == p.canvas_bg {
+                failures.push(format!("{hue:?} soft equals panelBg, dark={dark}"));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "hue contrast:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn hue_accessors_wrap_and_match_the_tokens() {
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        let t = Theme::new(appearance);
+        assert_eq!(t.hue(0), t.hue(Hue::COUNT), "wraps");
+        assert_eq!(t.hue(Hue::Teal.index()), t.hue_palette().teal.color32());
+        assert_eq!(
+            t.hue_soft(Hue::Leaf.index()),
+            t.hue_palette().leaf_soft.color32()
+        );
+        assert_eq!(
+            t.hue_ink(Hue::Jamun.index()),
+            t.hue_palette().jamun_ink.color32()
+        );
+        assert_eq!(t.band_hue(1), DARK_HUES.turmeric.color32());
+        let distinct: std::collections::HashSet<_> = (0..Hue::COUNT).map(|i| t.hue(i)).collect();
+        assert_eq!(distinct.len(), Hue::COUNT, "eight distinct hues");
+    }
+    for (i, h) in Hue::ALL.iter().enumerate() {
+        assert_eq!(h.index(), i);
+        assert_eq!(Hue::of(i), *h);
+    }
+    // Error stays system red, distinct from every hue (and so from vermilion).
+    for h in [&LIGHT_HUES, &DARK_HUES] {
+        for hue in Hue::ALL {
+            assert_ne!(hue.rgba(h).0, LIGHT.error);
+            assert_ne!(hue.rgba(h).0, DARK.error);
+        }
+    }
+}
 
 /// A pair the spec's own values cannot satisfy. Recorded, not silently fixed: the hex values are
 /// the designer's (F.3). `floor` is the lowest ratio we accept for it; the test also fails if the

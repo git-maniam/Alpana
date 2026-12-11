@@ -679,7 +679,7 @@ Regions:
 
 | Region | Default size | Behaviour |
 |---|---|---|
-| Threshold band (title bar and toolbar merged) | 40 pt, earth fill | Document name with an edited dot, Canvas and Code tabs, tools (Select V, Hand H), Fit, Actual Size, zoom readout, Auto-arrange, Export, Palette and Inspector toggles. A 4 pt vermilion bindu marks the current tab and tool. Traffic lights sit in the band; dragging an empty part moves the window |
+| Threshold band (title bar and toolbar merged) | 40 pt, earth fill | Document name with an edited dot, Canvas and Code tabs, tools (Select V, Hand H), Fit, Actual Size, zoom readout, Auto-arrange, Export, Palette and Inspector toggles. The current tab and tool are solid pigment pills (Canvas turmeric, Code indigo, Select teal, Hand leaf) with an earth bindu, and a line of pulli dots in the eight pigments runs along the band's foot (UI_DIRECTION §8). Traffic lights sit in the band; dragging an empty part moves the window |
 | Palette (left) | 232 pt, resizable 180–380, collapsible (⌥⌘1) | Diagram-specific (§7.4). Search field at the top. Sections collapsible. Items are draggable |
 | Canvas / Code / Preview (centre) | flexible | The tab content. In **Split** mode the canvas is on the left and the code editor on the right (or top/bottom, user choice); both are live |
 | Inspector (right) | 280 pt, resizable 240–420, collapsible (⌥⌘0) | Two sub-tabs: **Element** (selection) and **Diagram** (diagram-level config). Schema-driven (§7.5) |
@@ -2919,13 +2919,15 @@ Rules:
 - All text/background pairs MUST meet WCAG AA (4.5:1 for body text, 3:1 for large text and UI glyphs). Automated contrast tests run on the token table.
 - Define the tokens once in `alp-ui/src/theme/brand.rs` (generated from `resources/brand/tokens.json`) and use them through semantic tokens (`accent`, `canvasBg`, `gridDot`, `success`, …). No hard-coded hex values elsewhere.
 - Values are proposals for the designer to refine. Changing a hex value must not need code changes outside the token file.
+- **Colour system v2** (docs/UI_DIRECTION.md §8): the chrome also uses eight categorical pigment hues (vermilion, turmeric, leaf, indigo, lotus, teal, marigold, jamun), each with a vivid, a soft and an ink value per appearance, in the `hues` table of `tokens.json` (`Theme::hue`, `hue_soft`, `hue_ink`, `band_hue`). They colour tabs, section headers, gallery categories, chips, pulli dots and the empty-canvas lotus, never diagrams or exports. Canvas selection uses teal (`canvasSelect`), so it never reads as the bindu or an error.
 
 ## F.4 Light and dark appearance mapping
 
 | Semantic token | Light | Dark |
 |---|---|---|
-| `canvasBg` | `brand.rice` | `brand.earth` |
-| `gridDot` | `brand.ricePaper2` | `brand.earth2` |
+| `canvasBg` | `#FCF6EA` (rice, one step warmer; v2) | `brand.earth` |
+| `gridDot` | `#E5D5BA` (v2; every fifth dot takes a pigment hue) | `brand.earth2` |
+| `canvasSelect` | `#0E7F78` teal (v2) | `#45C6BA` |
 | `accent` | `brand.vermilion` | `#E0574C` (lightened vermilion for contrast on dark) |
 | `success` | `brand.leaf` | `#6FAE7F` |
 | `info/link` | `brand.indigo` | `#8C98E8` |

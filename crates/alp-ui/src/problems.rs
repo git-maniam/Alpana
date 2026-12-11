@@ -14,7 +14,7 @@ use alp_mermaid_common::{Diagnostic, Severity};
 use egui::{Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
 
 use crate::theme::chrome::pill;
-use crate::theme::{font, Appearance, Role, Theme, RADIUS_ROW, S1, S2, S4, S5};
+use crate::theme::{font, Appearance, Hue, Role, Theme, RADIUS_ROW, S1, S2, S4, S5};
 use crate::toolbar::{icon_only, paint_icon, ToolIcon};
 
 /// Height of one problem row.
@@ -322,7 +322,24 @@ fn summary_header(ui: &mut Ui, theme: &Theme, diagnostics: &[Diagnostic]) {
     );
 }
 
-/// One 26 pt row: icon, `line:col`, message, code pill, fix links.
+/// (fill, text) of a severity's tint (colour system v2): errors on `error_soft` in primary text,
+/// warnings on the turmeric tint in turmeric ink, info on the indigo tint in indigo ink.
+pub fn severity_tint(theme: &Theme, severity: Severity) -> (Color32, Color32) {
+    match severity {
+        Severity::Error => (theme.error_soft(), theme.text_primary()),
+        Severity::Warning => (
+            theme.hue_soft(Hue::Turmeric.index()),
+            theme.hue_ink(Hue::Turmeric.index()),
+        ),
+        Severity::Info => (
+            theme.hue_soft(Hue::Indigo.index()),
+            theme.hue_ink(Hue::Indigo.index()),
+        ),
+    }
+}
+
+/// One 26 pt row: icon, `line:col`, message, code pill in the severity's tint, fix links. Hover
+/// washes the row in that tint.
 fn problem_row(
     ui: &mut Ui,
     theme: &Theme,
@@ -366,13 +383,8 @@ fn problem_row(
                 )
                 .sense(Sense::click()),
             );
-            pill(
-                ui,
-                theme,
-                d.code,
-                theme.text_primary(),
-                theme.control_fill(),
-            );
+            let (tint, ink) = severity_tint(theme, d.severity);
+            pill(ui, theme, d.code, ink, tint);
             if pos.clicked() || msg.clicked() {
                 action = Some(ProblemAction::Goto(d.span.clone()));
             }
@@ -396,7 +408,11 @@ fn problem_row(
     if ui.rect_contains_pointer(rect) {
         ui.painter().set(
             bg,
-            Shape::rect_filled(rect, CornerRadius::same(RADIUS_ROW), theme.control_hover()),
+            Shape::rect_filled(
+                rect,
+                CornerRadius::same(RADIUS_ROW),
+                severity_tint(theme, d.severity).0.gamma_multiply(0.6),
+            ),
         );
     }
     action
@@ -407,6 +423,24 @@ mod tests {
     use super::*;
     use alp_mermaid_common::QuickFix;
     use proptest::prelude::*;
+
+    #[test]
+    fn severity_tints_keep_their_text_readable() {
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            let t = Theme::new(appearance);
+            let tints: Vec<_> = [Severity::Error, Severity::Warning, Severity::Info]
+                .into_iter()
+                .map(|s| severity_tint(&t, s))
+                .collect();
+            for (fill, ink) in &tints {
+                let (f, i) = (fill.to_srgba_unmultiplied(), ink.to_srgba_unmultiplied());
+                let rgba = |c: [u8; 4]| crate::theme::brand::Rgba::new(c[0], c[1], c[2], 255);
+                assert!(rgba(i).contrast(rgba(f)) >= 4.5, "{appearance:?}");
+            }
+            assert_ne!(tints[0].0, tints[1].0, "errors and warnings differ");
+            assert_ne!(tints[1].0, tints[2].0, "warnings and info differ");
+        }
+    }
 
     #[test]
     fn line_col_basic() {

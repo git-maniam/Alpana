@@ -3,8 +3,9 @@
 //! Colours come from `resources/brand/tokens.json` through the generated [`brand`] module and are
 //! exposed as semantic accessors on [`Theme`]. The window follows "Threshold and floor"
 //! (docs/UI_DIRECTION.md): a dark earthen band on top, panels in warm lime-washed stone, and a
-//! rice-paper floor (canvas and code editor) that is always the brightest surface. Vermilion is
-//! rationed to the bindu (current tab or tool), the selection line and the primary action. No
+//! rice-paper floor (canvas and code editor) that is always the brightest surface. Colour system
+//! v2 (section 8 there) adds eight pigment [`Hue`]s for tabs, headings, categories, chips and
+//! pulli dots; vermilion keeps the primary action and teal is the canvas selection. No
 //! fonts are loaded here: [`Theme::style`] only sets sizes on the text styles the application
 //! installed, and [`font`] picks the semibold and rounded families when the app registered them.
 
@@ -15,7 +16,71 @@ mod preview;
 use alp_mermaid_common::highlight::TokenClass;
 use egui::{Color32, Context, CornerRadius, Margin, Stroke, Style, TextStyle};
 
-use brand::{Palette, Rgba, SyntaxPalette};
+use brand::{HuePalette, Palette, Rgba, SyntaxPalette};
+
+/// One of the eight pigment hues of colour system v2 (docs/UI_DIRECTION.md section 8): the
+/// natural powders a kolam is drawn with. Chrome only; diagrams and exports never use them.
+/// The order is the categorical order of [`Theme::hue`], chosen so neighbours differ in both
+/// hue and lightness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Hue {
+    /// Kumkum vermilion.
+    Vermilion,
+    /// Turmeric yellow.
+    Turmeric,
+    /// Neem leaf green.
+    Leaf,
+    /// Indigo.
+    Indigo,
+    /// Lotus pink.
+    Lotus,
+    /// Teal.
+    Teal,
+    /// Marigold orange.
+    Marigold,
+    /// Jamun (Indian blackberry) violet.
+    Jamun,
+}
+
+impl Hue {
+    /// Number of hues.
+    pub const COUNT: usize = 8;
+    /// Every hue in categorical order.
+    pub const ALL: [Hue; Hue::COUNT] = [
+        Hue::Vermilion,
+        Hue::Turmeric,
+        Hue::Leaf,
+        Hue::Indigo,
+        Hue::Lotus,
+        Hue::Teal,
+        Hue::Marigold,
+        Hue::Jamun,
+    ];
+
+    /// The hue at categorical index `i`, wrapping.
+    pub fn of(i: usize) -> Hue {
+        Hue::ALL[i % Hue::COUNT]
+    }
+
+    /// This hue's categorical index.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// (vivid, soft, ink) of this hue in `p`.
+    fn rgba(self, p: &HuePalette) -> (Rgba, Rgba, Rgba) {
+        match self {
+            Hue::Vermilion => (p.vermilion, p.vermilion_soft, p.vermilion_ink),
+            Hue::Turmeric => (p.turmeric, p.turmeric_soft, p.turmeric_ink),
+            Hue::Leaf => (p.leaf, p.leaf_soft, p.leaf_ink),
+            Hue::Indigo => (p.indigo, p.indigo_soft, p.indigo_ink),
+            Hue::Lotus => (p.lotus, p.lotus_soft, p.lotus_ink),
+            Hue::Teal => (p.teal, p.teal_soft, p.teal_ink),
+            Hue::Marigold => (p.marigold, p.marigold_soft, p.marigold_ink),
+            Hue::Jamun => (p.jamun, p.jamun_soft, p.jamun_ink),
+        }
+    }
+}
 
 pub use preview::{preview, preview_with};
 
@@ -325,6 +390,43 @@ impl Theme {
         band_field,
         /// The bindu on the band (vermilion, lightened to stay readable on earth).
         band_accent,
+        /// Canvas selection: outlines, handle rings, marquee edge and the minimap viewport (teal,
+        /// so it never reads as the vermilion bindu or the system-red error).
+        canvas_select,
+        /// Translucent canvas selection wash (marquee, drop target).
+        canvas_select_fill,
+        /// Opaque error tint behind error chips and error rows.
+        error_soft,
+    }
+
+    /// The raw hue palette (colour system v2).
+    pub fn hue_palette(&self) -> &'static HuePalette {
+        match self.appearance {
+            Appearance::Light => &brand::LIGHT_HUES,
+            Appearance::Dark => &brand::DARK_HUES,
+        }
+    }
+
+    /// The vivid form of hue `i` (wraps modulo [`Hue::COUNT`]): glyphs, strokes, bindus and dots.
+    /// At least 3:1 on panels, cards and the floor.
+    pub fn hue(&self, i: usize) -> Color32 {
+        Hue::of(i).rgba(self.hue_palette()).0.color32()
+    }
+
+    /// The opaque soft tint of hue `i`: chip, row and header fills.
+    pub fn hue_soft(&self, i: usize) -> Color32 {
+        Hue::of(i).rgba(self.hue_palette()).1.color32()
+    }
+
+    /// The text-safe form of hue `i`: at least 4.5:1 on [`Theme::hue_soft`] and on panels.
+    pub fn hue_ink(&self, i: usize) -> Color32 {
+        Hue::of(i).rgba(self.hue_palette()).2.color32()
+    }
+
+    /// Hue `i` for the threshold band. The band is dark earth in both appearances, so this is
+    /// always the dark (luminous) set.
+    pub fn band_hue(&self, i: usize) -> Color32 {
+        Hue::of(i).rgba(&brand::DARK_HUES).0.color32()
     }
 
     /// Shadow of everything that floats (menus, popups, tooltips, the canvas notice): `[0, 4]`,

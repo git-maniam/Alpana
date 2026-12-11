@@ -53,7 +53,7 @@ impl CanvasView {
         let editable = src.editable();
         let sc = |p: Point| to_egui(p, cam, origin);
 
-        self.paint_grid(&painter, rect, col.grid_dot);
+        self.paint_grid(&painter, rect, &col);
         if src.elements().is_empty() {
             paint_empty_state(&painter, rect, &col, ui.ctx());
         } else {
@@ -259,7 +259,8 @@ impl CanvasView {
         ids.len()
     }
 
-    fn paint_grid(&self, painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
+    fn paint_grid(&self, painter: &egui::Painter, rect: egui::Rect, col: &CanvasColors) {
+        let color = col.grid_dot;
         let zoom = self.camera.zoom;
         let mut step = super::GRID;
         while step * zoom < 12.0 {
@@ -280,7 +281,8 @@ impl CanvasView {
         if (x1 - x0) * (y1 - y0) > 40_000 {
             return;
         }
-        // Dots fade in as the screen step grows from 12 to 24 px; every fifth is a touch larger.
+        // Dots fade in as the screen step grows from 12 to 24 px; every fifth is a touch larger and
+        // carries one of the eight pigments, like the coloured pulli of a floor kolam.
         let fade = (((step * zoom - 12.0) / 12.0).clamp(0.0, 1.0)) as f32;
         let fade = if step == super::GRID { fade } else { 1.0 };
         let c = color.gamma_multiply(fade.max(0.35));
@@ -292,12 +294,17 @@ impl CanvasView {
                     .camera
                     .world_to_screen(Point::new(ix as f64 * step, iy as f64 * step));
                 let p = Pos2::new(rect.min.x + sx, rect.min.y + sy);
-                let d = if majors && ix % 5 == 0 && iy % 5 == 0 {
-                    3.0
+                if majors && ix % 5 == 0 && iy % 5 == 0 {
+                    let k = (ix / 5 + 3 * (iy / 5)).rem_euclid(8) as usize;
+                    add_dot(
+                        &mut mesh,
+                        p,
+                        2.0,
+                        col.hues[k].gamma_multiply(MAJOR_DOT_ALPHA),
+                    );
                 } else {
-                    2.0
-                };
-                add_dot(&mut mesh, p, d / 2.0, c);
+                    add_dot(&mut mesh, p, 1.0, c);
+                }
             }
         }
         painter.add(egui::Shape::mesh(mesh));
@@ -374,6 +381,13 @@ const EMPTY_HINT: [(&str, f32); 2] = [
     ),
     ("\u{2318}2 shows the Mermaid code.", 11.0),
 ];
+/// Strength of the coloured major pulli dots.
+const MAJOR_DOT_ALPHA: f32 = 0.7;
+/// Hue indices of the canvas colour palette ([`CanvasColors::hues`], in the app theme's order).
+const HUE_VERMILION: usize = 0;
+const HUE_TURMERIC: usize = 1;
+const HUE_LOTUS: usize = 4;
+const HUE_MARIGOLD: usize = 6;
 /// Width of the empty-canvas lotus, in points.
 const MOTIF_SIZE: f32 = 140.0;
 /// How far above the canvas centre the lotus sits, in points.
@@ -506,10 +520,13 @@ fn paint_empty_state(
 ) {
     let c = rect.center() - egui::vec2(0.0, MOTIF_LIFT);
     let outer = MOTIF_SIZE / 2.0;
-    // The motif token is too faint on the rice floor to read as a drawing, so the lotus uses the
-    // hint colour at low alpha instead.
-    let ink = col.hint_text.gamma_multiply(0.32);
-    let stroke = Stroke::new(1.5, ink);
+    // Colour system v2: the lotus is drawn in pigments (lotus-pink outer petals, marigold inner
+    // petals, turmeric centre, a dot of every hue, a vermilion bindu), soft enough to stay a
+    // background drawing behind the hint.
+    let pigment = |i: usize, a: f32| col.hues[i].gamma_multiply(a);
+    let outer_stroke = Stroke::new(1.6, pigment(HUE_LOTUS, 0.70));
+    let inner_stroke = Stroke::new(1.5, pigment(HUE_MARIGOLD, 0.70));
+    let ring_stroke = Stroke::new(1.5, pigment(HUE_TURMERIC, 0.80));
     let elapsed = trace_elapsed(ctx);
     let t = elapsed.unwrap_or(TRACE_SECS);
     if t < TRACE_SECS {
@@ -525,21 +542,16 @@ fn paint_empty_state(
         let alpha = stage(t, from, from + 0.075);
         if alpha > 0.0 {
             let mut mesh = egui::Mesh::default();
-            add_dot(
-                &mut mesh,
-                p,
-                1.25,
-                col.hint_text.gamma_multiply(0.6 * alpha),
-            );
+            add_dot(&mut mesh, p, 1.75, pigment(k, 0.85 * alpha));
             painter.add(egui::Shape::mesh(mesh));
         }
     }
 
     // Petals: outer ring 150-600 ms, inner ring 600-800 ms, each petal starting a little after
     // the one before.
-    for (len, width, phase, from, to) in [
-        (outer, outer * 0.30, 0.0f32, 0.150, 0.600),
-        (outer * 0.55, outer * 0.17, 0.5, 0.600, 0.800),
+    for (len, width, phase, from, to, stroke) in [
+        (outer, outer * 0.30, 0.0f32, 0.150, 0.600, outer_stroke),
+        (outer * 0.55, outer * 0.17, 0.5, 0.600, 0.800, inner_stroke),
     ] {
         let base = petal(len, width);
         let each = (to - from) * 0.5;
@@ -564,10 +576,10 @@ fn paint_empty_state(
             c + egui::vec2(a.sin(), -a.cos()) * (outer * 0.12)
         })
         .collect();
-    trace_outline(painter, circle, ring_p, stroke);
+    trace_outline(painter, circle, ring_p, ring_stroke);
     if ring_p > 0.0 {
         let mut mesh = egui::Mesh::default();
-        add_dot(&mut mesh, c, 2.5, col.accent.gamma_multiply(0.4 * ring_p));
+        add_dot(&mut mesh, c, 2.5, pigment(HUE_VERMILION, 0.9 * ring_p));
         painter.add(egui::Shape::mesh(mesh));
     }
 

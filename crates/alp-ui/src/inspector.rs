@@ -32,7 +32,27 @@ use serde_json::Value;
 use crate::theme::chrome::{
     bindu, empty_state, focus_ring, hairline, Surface, ANIM_TIME, BINDU_SIZE, TAB_H,
 };
-use crate::theme::{font, Role, Theme, BODY_SIZE, CORNER_RADIUS, S1, S2, S3};
+use crate::theme::{font, Hue, Role, Theme, BODY_SIZE, CORNER_RADIUS, S1, S2, S3};
+
+/// Colours of consecutive inspector sections (colour system v2): each section's chevron and
+/// heading take the next pigment, so the panel reads as a sequence of coloured bands.
+const SECTION_HUES: [Hue; 8] = [
+    Hue::Indigo,
+    Hue::Marigold,
+    Hue::Leaf,
+    Hue::Lotus,
+    Hue::Teal,
+    Hue::Jamun,
+    Hue::Turmeric,
+    Hue::Vermilion,
+];
+/// Hues of the Element and Diagram tabs. Element shares teal with the canvas selection.
+const TAB_HUES: [Hue; 2] = [Hue::Teal, Hue::Indigo];
+
+/// Frame-local counter of the sections drawn so far, reset by [`tab_switch`].
+fn section_counter_id() -> Id {
+    Id::unique("alp_insp_section_counter")
+}
 use crate::toolbar::{paint_icon, ToolIcon};
 
 /// What a field with several different values shows.
@@ -847,7 +867,13 @@ fn section(
     default_open: bool,
     body: impl FnOnce(&mut Ui),
 ) {
-    let chevron = theme.text_secondary();
+    let n = ui.ctx().data_mut(|d| {
+        let c = d.get_temp_mut_or_default::<usize>(section_counter_id());
+        *c += 1;
+        *c - 1
+    });
+    let hue = SECTION_HUES[n % SECTION_HUES.len()].index();
+    let chevron = theme.hue(hue);
     ui.add_space(S3);
     ui.scope(|ui| {
         ui.spacing_mut().indent = 0.0;
@@ -856,7 +882,7 @@ fn section(
         egui::CollapsingHeader::new(
             RichText::new(title)
                 .font(font(ui.ctx(), Role::Heading))
-                .color(theme.text_primary()),
+                .color(theme.hue_ink(hue)),
         )
         .id_salt(id_salt)
         .default_open(default_open)
@@ -867,7 +893,7 @@ fn section(
                 ToolIcon::ChevronRight
             };
             let r = Rect::from_center_size(response.rect.center(), egui::vec2(10.0, 10.0));
-            paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron));
+            paint_icon(ui.painter(), icon, r, Stroke::new(1.6, chevron));
         })
         .show(ui, |ui| {
             ui.add_space(S1);
@@ -895,6 +921,8 @@ fn tab_switch(
         (InspectorTab::Element, "Element", element_enabled),
         (InspectorTab::Diagram, "Diagram", true),
     ];
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(section_counter_id(), 0usize));
     let surface = Surface::Panel;
     let font = font(ui.ctx(), Role::HeadingLarge);
     let radius = CornerRadius::same(CORNER_RADIUS);
@@ -902,7 +930,8 @@ fn tab_switch(
     let mut sel_rect = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        for (tab, label, enabled) in tabs {
+        for (k, (tab, label, enabled)) in tabs.into_iter().enumerate() {
+            let hue = TAB_HUES[k].index();
             let galley =
                 ui.painter()
                     .layout_no_wrap(label.to_owned(), font.clone(), Color32::PLACEHOLDER);
@@ -923,7 +952,9 @@ fn tab_switch(
                 resp.hovered() && enabled && !selected,
                 ANIM_TIME,
             );
-            if resp.is_pointer_button_down_on() && enabled {
+            if selected && enabled {
+                ui.painter().rect_filled(rect, radius, theme.hue_soft(hue));
+            } else if resp.is_pointer_button_down_on() && enabled {
                 ui.painter()
                     .rect_filled(rect, radius, surface.pressed_fill(theme));
             } else if hover > 0.0 {
@@ -935,7 +966,9 @@ fn tab_switch(
             }
             let color = if !enabled {
                 surface.muted(theme).gamma_multiply(0.5)
-            } else if selected || resp.hovered() {
+            } else if selected {
+                theme.hue_ink(hue)
+            } else if resp.hovered() {
                 surface.text(theme)
             } else {
                 surface.muted(theme)
@@ -955,10 +988,11 @@ fn tab_switch(
         if let Some(r) = sel_rect {
             // The tab follows the selection on its own, so the bindu snaps instead of sliding.
             let y = r.bottom() - 3.0 - BINDU_SIZE / 2.0;
+            let k = usize::from(current == InspectorTab::Diagram);
             bindu(
                 ui.painter(),
                 egui::pos2(r.center().x, y),
-                surface.bindu(theme),
+                theme.hue(TAB_HUES[k].index()),
             );
         }
     });

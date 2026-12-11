@@ -16,9 +16,10 @@ use alp_ui::editor::Editor;
 use alp_ui::gallery::{Gallery, GalleryEvent};
 use alp_ui::problems::{paint_severity_icon, ProblemAction, ProblemsPanel};
 use alp_ui::theme::chrome::{
-    band_frame, bindu_tabs, dock_frame, focus_ring, paint_band_edge, Surface, BAND_H,
+    band_frame, bindu_tabs_hued, dock_frame, focus_ring, paint_band_edge, pulli_line, Surface,
+    BAND_H,
 };
-use alp_ui::theme::{font, AppearancePreference, Role, Theme, RADIUS_ROW, S4, S5, S6};
+use alp_ui::theme::{font, AppearancePreference, Hue, Role, Theme, RADIUS_ROW, S4, S5, S6};
 use alp_ui::toolbar::{icon_button_on, icon_only_on, icon_only_sized, paint_icon, ToolIcon};
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
@@ -381,8 +382,9 @@ enum ChipGlyph {
     Severity(Severity),
 }
 
-/// A clickable status bar chip: 18 pt high and fully round, a glyph (`glyph_color` for the
-/// check) and `Label`-size text in `text_secondary`, a `control_hover` wash on hover.
+/// A clickable status bar chip: 18 pt high and fully round, tinted by what it reports (colour
+/// system v2): valid on the leaf tint in leaf ink, warnings on the turmeric tint in turmeric ink,
+/// errors on `error_soft` in primary text. Hover and press deepen the tint.
 fn status_chip(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -393,35 +395,47 @@ fn status_chip(
     const GLYPH: f32 = 12.0;
     const GAP: f32 = 4.0;
     const PAD: f32 = 8.0;
-    let color = theme.text_secondary();
+    let (bg, color) = match glyph {
+        ChipGlyph::Check => (
+            theme.hue_soft(Hue::Leaf.index()),
+            theme.hue_ink(Hue::Leaf.index()),
+        ),
+        ChipGlyph::Severity(Severity::Error) => (theme.error_soft(), theme.text_primary()),
+        ChipGlyph::Severity(_) => (
+            theme.hue_soft(Hue::Turmeric.index()),
+            theme.hue_ink(Hue::Turmeric.index()),
+        ),
+    };
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), font(ui.ctx(), Role::Label), color);
     let size = egui::vec2(PAD * 2.0 + GLYPH + GAP + galley.size().x, CHIP_H);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     if ui.is_rect_visible(rect) {
-        let wash = if resp.is_pointer_button_down_on() {
-            Some(theme.control_active())
-        } else if resp.hovered() {
-            Some(theme.control_hover())
+        let deepen = if theme.appearance.is_dark() {
+            egui::Color32::from_white_alpha(14)
         } else {
-            None
+            egui::Color32::from_black_alpha(14)
         };
-        if let Some(fill) = wash {
-            ui.painter().rect_filled(
-                rect,
-                egui::CornerRadius::same((rect.height() / 2.0) as u8),
-                fill,
-            );
-        }
+        let fill = if resp.is_pointer_button_down_on() {
+            bg.blend(deepen).blend(deepen)
+        } else if resp.hovered() {
+            bg.blend(deepen)
+        } else {
+            bg
+        };
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same((rect.height() / 2.0) as u8),
+            fill,
+        );
         let g = egui::Rect::from_center_size(
             egui::pos2(rect.left() + PAD + GLYPH / 2.0, rect.center().y),
             egui::vec2(GLYPH, GLYPH),
         );
         match glyph {
             ChipGlyph::Check => {
-                // The leaf colours the glyph only; success is just 4.3:1 on stone.
-                let stroke = egui::Stroke::new(1.5, theme.success());
+                let stroke = egui::Stroke::new(1.5, theme.hue(Hue::Leaf.index()));
                 paint_icon(ui.painter(), ToolIcon::Check, g, stroke);
             }
             ChipGlyph::Severity(s) => paint_severity_icon(ui.painter(), g, s, ui.visuals()),
@@ -538,6 +552,11 @@ impl App {
             out.response.rect.translate(egui::vec2(0.0, -0.5)),
             theme,
         );
+        // The threshold border: a line of pulli dots in the eight pigments along the band's foot.
+        let r = out.response.rect;
+        pulli_line(ui.painter(), r.left(), r.right(), r.bottom() - 2.5, |i| {
+            theme.band_hue(i).gamma_multiply(0.85)
+        });
     }
 
     /// Document name, the edited dot and the Canvas / Code tabs.
@@ -565,7 +584,20 @@ impl App {
         let before = self.tab;
         let tabs = [(None, "Canvas"), (None, "Code")];
         let selected = usize::from(self.tab == Tab::Code);
-        match bindu_tabs(ui, theme, Surface::Band, "tabs", &tabs, selected, false) {
+        let hues = [
+            theme.band_hue(Hue::Turmeric.index()),
+            theme.band_hue(Hue::Indigo.index()),
+        ];
+        match bindu_tabs_hued(
+            ui,
+            theme,
+            Surface::Band,
+            "tabs",
+            &tabs,
+            selected,
+            false,
+            &hues,
+        ) {
             Some(0) => self.tab = Tab::Canvas,
             Some(_) => self.tab = Tab::Code,
             None => {}
@@ -582,7 +614,20 @@ impl App {
             (Some(ToolIcon::Hand), "Hand (H)"),
         ];
         let selected = usize::from(self.editor.view.tool == Tool::Hand);
-        match bindu_tabs(ui, theme, Surface::Band, "tools", &tools, selected, true) {
+        let hues = [
+            theme.band_hue(Hue::Teal.index()),
+            theme.band_hue(Hue::Leaf.index()),
+        ];
+        match bindu_tabs_hued(
+            ui,
+            theme,
+            Surface::Band,
+            "tools",
+            &tools,
+            selected,
+            true,
+            &hues,
+        ) {
             Some(0) => self.editor.view.tool = Tool::Select,
             Some(_) => self.editor.view.tool = Tool::Hand,
             None => {}
@@ -793,7 +838,8 @@ impl App {
     fn problems_dock(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         // The callback captures this frame's theme, so the colour follows appearance changes.
         let t = *theme;
-        self.problems = std::mem::take(&mut self.problems).ok_color(move || t.success());
+        self.problems =
+            std::mem::take(&mut self.problems).ok_color(move || t.hue(Hue::Leaf.index()));
         egui::Panel::bottom("problems")
             .frame(dock_frame(theme))
             .show_separator_line(true)

@@ -323,3 +323,15 @@ fn cancel_open_file_and_escape() {
         ]
     );
 }
+
+#[test]
+fn every_category_has_its_own_hue() {
+    use alp_ui::gallery::category_hue;
+    let hues: std::collections::HashSet<usize> = GalleryCategory::ALL
+        .iter()
+        .map(|c| category_hue(*c))
+        .collect();
+    assert_eq!(hues.len(), GalleryCategory::ALL.len());
+    // Vermilion (0) belongs to "All".
+    assert!(!hues.contains(&0));
+}

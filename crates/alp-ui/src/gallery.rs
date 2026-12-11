@@ -16,10 +16,33 @@ use egui::{
 };
 
 use crate::theme::chrome::{
-    band_frame, bindu, bindu_tabs, empty_state, focus_ring, paint_band_edge, pill, primary_button,
-    secondary_button, Surface, BAND_H,
+    band_frame, bindu, bindu_tabs_hued, empty_state, focus_ring, paint_band_edge, pill,
+    primary_button, secondary_button, Surface, BAND_H,
 };
-use crate::theme::{font, Role, Theme, RADIUS_POPUP, S2, S3, S4, S5, S6, S7};
+use crate::theme::{font, Hue, Role, Theme, RADIUS_POPUP, S2, S3, S4, S5, S6, S7};
+
+/// The pigment of each gallery category (colour system v2), in [`GalleryCategory::ALL`] order.
+/// "All" uses vermilion, the bindu's colour.
+const CATEGORY_HUES: [Hue; 6] = [
+    Hue::Marigold,
+    Hue::Indigo,
+    Hue::Teal,
+    Hue::Leaf,
+    Hue::Lotus,
+    Hue::Jamun,
+];
+
+/// The hue index of `category`.
+pub fn category_hue(category: GalleryCategory) -> usize {
+    GalleryCategory::ALL
+        .iter()
+        .position(|c| *c == category)
+        .map_or(Hue::Turmeric, |i| CATEGORY_HUES[i % CATEGORY_HUES.len()])
+        .index()
+}
+
+/// Height of the tinted header strip of a tile's well (the diagram's first line).
+const WELL_HEADER_H: f32 = 22.0;
 use crate::toolbar::{paint_icon, ToolIcon};
 
 /// UI strings of the gallery. Mermaid keywords and type names are never translated.
@@ -453,12 +476,12 @@ impl Gallery {
     fn sidebar(&mut self, ui: &mut Ui, theme: &Theme) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let all = matches!(self.filter, Filter::All);
-        if sidebar_row(ui, theme, strings::ALL, all) {
+        if sidebar_row(ui, theme, strings::ALL, all, Hue::Vermilion.index()) {
             self.filter = Filter::All;
         }
         for c in GalleryCategory::ALL {
             let on = self.filter == Filter::Category(c);
-            if sidebar_row(ui, theme, c.label(), on) {
+            if sidebar_row(ui, theme, c.label(), on, category_hue(c)) {
                 self.filter = Filter::Category(c);
             }
         }
@@ -489,7 +512,9 @@ impl Gallery {
                         let items: Vec<(Option<ToolIcon>, &str)> =
                             templates.iter().map(|t| (None, t.name)).collect();
                         let sel = (*template).min(items.len() - 1);
-                        if let Some(i) = bindu_tabs(
+                        let hue = theme.hue(category_hue(entry.kind.category()));
+                        let hues = vec![hue; items.len()];
+                        if let Some(i) = bindu_tabs_hued(
                             ui,
                             theme,
                             Surface::Panel,
@@ -497,6 +522,7 @@ impl Gallery {
                             &items,
                             sel,
                             false,
+                            &hues,
                         ) {
                             *template = i;
                         }
@@ -531,17 +557,24 @@ impl Gallery {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (category, ids) in groups {
+                    let hue = category_hue(category);
                     ui.add_space(S7);
-                    ui.label(
-                        RichText::new(category.label())
-                            .font(font(ui.ctx(), Role::HeadingLarge))
-                            .color(theme.text_primary()),
-                    );
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = S3;
+                        let (dot, _) = ui.allocate_exact_size(vec2(10.0, 16.0), Sense::empty());
+                        ui.painter()
+                            .circle_filled(dot.center(), 4.0, theme.hue(hue));
+                        ui.label(
+                            RichText::new(category.label())
+                                .font(font(ui.ctx(), Role::HeadingLarge))
+                                .color(theme.hue_ink(hue)),
+                        );
+                    });
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(TILE_GAP_X, TILE_GAP_Y);
                         for i in ids {
-                            match self.tile(ui, i, theme) {
+                            match self.tile(ui, i, theme, hue) {
                                 CardClick::None => {}
                                 CardClick::Select => self.select(Some(i)),
                                 CardClick::Create => {
@@ -559,7 +592,7 @@ impl Gallery {
 
     /// One tile: a bordered well with the starter source, and a caption row with the name and
     /// the badges. No card box, no shadow, no lift.
-    fn tile(&self, ui: &mut Ui, index: usize, theme: &Theme) -> CardClick {
+    fn tile(&self, ui: &mut Ui, index: usize, theme: &Theme, hue: usize) -> CardClick {
         let entry = self.entries[index];
         let selected = self.selected == Some(index);
         let (_, slot) = ui.allocate_space(vec2(TILE_W, WELL_H + CAPTION_GAP + CAPTION_H));
@@ -573,13 +606,26 @@ impl Gallery {
             painter.rect_stroke(
                 slot.expand(3.0),
                 CornerRadius::same(11),
-                Stroke::new(2.0, theme.accent()),
+                Stroke::new(2.0, theme.hue(hue)),
                 StrokeKind::Outside,
             );
         }
+        // The well: card fill with a header strip in the category's tint, where the diagram's
+        // first line (its type keyword) sits in the category's ink.
         painter.rect_filled(well, radius, theme.card_bg());
+        let header = Rect::from_min_size(well.min, vec2(TILE_W, WELL_HEADER_H));
+        painter.rect_filled(
+            header,
+            CornerRadius {
+                nw: RADIUS_POPUP,
+                ne: RADIUS_POPUP,
+                sw: 0,
+                se: 0,
+            },
+            theme.hue_soft(hue),
+        );
         let border = if hovered {
-            theme.border_strong()
+            theme.hue(hue)
         } else {
             theme.border()
         };
@@ -587,14 +633,32 @@ impl Gallery {
 
         let preview_font = egui::FontId::monospace(10.0);
         let text = starter_text(entry.kind, 0);
-        for (row, line) in text.lines().take(PREVIEW_LINES).enumerate() {
+        // Skip front matter so the header strip always shows the type keyword.
+        let mut lines: Vec<&str> = text.lines().collect();
+        if lines.first().is_some_and(|l| l.trim() == "---") {
+            if let Some(end) = lines.iter().skip(1).position(|l| l.trim() == "---") {
+                lines.drain(..end + 2);
+            }
+        }
+        for (row, line) in lines.iter().take(PREVIEW_LINES - 1).enumerate() {
             let shown: String = line.chars().take(PREVIEW_COLS).collect();
+            let (y, colour) = if row == 0 {
+                (
+                    well.top() + (WELL_HEADER_H - 12.0) / 2.0,
+                    theme.hue_ink(hue),
+                )
+            } else {
+                (
+                    well.top() + WELL_HEADER_H + S3 + (row - 1) as f32 * 13.0,
+                    theme.text_secondary(),
+                )
+            };
             painter.text(
-                well.min + vec2(S5, S5 + row as f32 * 13.0),
+                pos2(well.left() + S5, y),
                 Align2::LEFT_TOP,
                 shown,
                 preview_font.clone(),
-                theme.text_secondary(),
+                colour,
             );
         }
 
@@ -661,23 +725,31 @@ impl Gallery {
 
 /// One 28 pt sidebar row. The selected row has a bindu at its left and a semibold label; the
 /// others are muted, turning primary under the pointer. No fills.
-fn sidebar_row(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> bool {
+fn sidebar_row(ui: &mut Ui, theme: &Theme, label: &str, selected: bool, hue: usize) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
     if ui.is_rect_visible(rect) {
         let (role, color) = if selected {
-            (Role::HeadingLarge, theme.text_primary())
+            (Role::HeadingLarge, theme.hue_ink(hue))
         } else if resp.hovered() {
             (Role::Body, theme.text_primary())
         } else {
             (Role::Body, theme.text_secondary())
         };
+        // Every category wears its pigment as a dot; the selected one is a tinted row with a
+        // full bindu.
+        let dot = pos2(rect.left() + 10.0, rect.center().y);
         if selected {
-            bindu(
-                ui.painter(),
-                pos2(rect.left() + 10.0, rect.center().y),
-                theme.accent(),
+            ui.painter().rect_filled(
+                rect.shrink2(vec2(0.0, 2.0)),
+                CornerRadius::same(crate::theme::RADIUS_ROW),
+                theme.hue_soft(hue),
             );
+            bindu(ui.painter(), dot, theme.hue(hue));
+            ui.painter()
+                .circle_stroke(dot, 4.5, Stroke::new(1.0, theme.hue(hue)));
+        } else {
+            ui.painter().circle_filled(dot, 2.5, theme.hue(hue));
         }
         let galley = ui
             .painter()
@@ -718,8 +790,8 @@ fn paint_pulli_floor(ui: &mut Ui, theme: &Theme) {
 /// `band_accent` bindu. Brand decoration of the gallery only; never exported.
 fn paint_lotus_mark(painter: &egui::Painter, centre: Pos2, size: f32, theme: &Theme) {
     let r = size / 2.0;
-    let stroke = Stroke::new(1.2, theme.band_text());
     for k in 0..8 {
+        let stroke = Stroke::new(1.3, theme.band_hue(k));
         let angle = k as f32 * std::f32::consts::TAU / 8.0;
         let (axis, normal) = (
             vec2(angle.cos(), angle.sin()),
@@ -753,6 +825,8 @@ fn paint_creeper_band(ui: &mut Ui, theme: &Theme) {
     let rect = ui.max_rect();
     let painter = ui.painter_at(rect);
     let stroke = Stroke::new(1.0, theme.brand_band());
+    let curl_stroke = Stroke::new(1.2, theme.hue(Hue::Marigold.index()).gamma_multiply(0.8));
+    let leaf_stroke = Stroke::new(1.2, theme.hue(Hue::Leaf.index()).gamma_multiply(0.85));
     let mid = rect.center().y;
     let tau = std::f32::consts::TAU;
     let mut x = rect.left();
@@ -765,7 +839,7 @@ fn paint_creeper_band(ui: &mut Ui, theme: &Theme) {
             let (a, r) = (-0.4 + t * 4.4, 2.8 - t * 1.5);
             pos2(x + 4.0 + r * a.cos(), mid - 1.4 + r * a.sin())
         });
-        painter.add(Shape::line(curl, stroke));
+        painter.add(Shape::line(curl, curl_stroke));
         // Leaf: two arcs meeting in points, rising to the right.
         let (lx, ly) = (x + 12.0, mid);
         for bulge in [-2.4, 1.8] {
@@ -775,7 +849,7 @@ fn paint_creeper_band(ui: &mut Ui, theme: &Theme) {
                     ly - 2.2 * t + (t * std::f32::consts::PI).sin() * bulge,
                 )
             });
-            painter.add(Shape::line(arc, stroke));
+            painter.add(Shape::line(arc, leaf_stroke));
         }
         x += UNIT_W;
     }

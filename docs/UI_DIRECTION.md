@@ -56,3 +56,33 @@ Then in parallel:
 **WP-3 Palette and inspector.** `crates/alp-ui/src/{palette.rs,inspector.rs}`, `crates/alp-ui/tests/panels.rs` (only test edit: "RECENT" → "Recent"). `CONTROL_H` 28→24: panel test harnesses (260×520, 300×900) must still fit.
 **WP-4 Gallery, problems, code editor.** `crates/alp-ui/src/{gallery.rs,problems.rs,code_editor.rs}`, tests only if needed. Template bindu tabs keep `self.template` semantics; band search needs scoped visuals.
 **WP-5 Cleanup (last).** Delete `floating_card`, `gutter_frame`, `round_corner_mask`, `shadow(level)`, `vdivider` and tests; replace UI_OVERHAUL.md §F with a pointer to this file.
+
+## 8. Colour system v2: the pigment tray
+User feedback on §1-§7: "Make the App look Colorful this is boring". The structure stays; the near-monochrome stone-and-one-bindu palette gives way to the powders a kolam is drawn with. Thesis: **the floor art is coloured, the floor is not.** Surfaces stay stone, rice and earth; colour arrives as pigment in small, saturated marks (pills, dots, tints, headings), each part of the window owning one pigment, so the screen reads as a tray of powders rather than a rainbow skin. Supersedes §1.3 (vermilion rationing) and the bindu-only state of §4; everything else in §1-§7 holds.
+
+**Hues** (`resources/brand/tokens.json` `hues` table; order = `Theme::hue(i)`, `Hue::ALL`). Each has a vivid value (glyphs, strokes, dots; >= 3:1 on panels, cards, controls and the floor), a soft value (opaque tint; fills) and an ink value (text; >= 4.5:1 on its soft tint and on every panel), light / dark:
+
+| # | Hue | vivid | soft | ink |
+|---|---|---|---|---|
+| 0 | Vermilion (kumkum) | #C8372D / #F0675B | #F3D9D2 / #633B33 | #9E2A22 / #FFA095 |
+| 1 | Turmeric | #A86F00 / #F2B734 | #EEE2CA / #634E2A | #7A5100 / #F7CF6B |
+| 2 | Leaf (neem) | #2F7D46 / #6CC487 | #DAE4D6 / #43513E | #215C33 / #9EDBB0 |
+| 3 | Indigo | #3A49B8 / #8E9BF5 | #DCDCE8 / #4B4758 | #2B378C / #BAC2FA |
+| 4 | Lotus pink | #C2386F / #F27BAA | #F2D9DC / #634046 | #952854 / #F8AECB |
+| 5 | Teal | #0E7F78 / #45C6BA | #D5E5DE / #3A524A | #0A5F5A / #8FE0D7 |
+| 6 | Marigold | #C25A0C / #F59A45 | #F2DFCC / #64472E | #8F4108 / #F9C08A |
+| 7 | Jamun (violet) | #7A3FA8 / #BE8AEA | #E6DAE5 / #574356 | #5C2E80 / #D8B9F3 |
+
+The band is earth in both appearances, so it always uses the dark vivid set (`Theme::band_hue`). New semantic tokens: `canvasSelect` teal / `canvasSelectFill` teal@12 (@16 dark), `errorSoft` #EBCFCC / #5E322B; light `canvasBg` warms to #FCF6EA and `gridDot` to #E5D5BA; dark `handleFill` becomes earth (teal on rice was 2:1). Error stays system red and differs from every hue. `theme/tests.rs` checks every hue against every surface in both appearances.
+
+**Where each pigment goes.**
+- Band: the current tab and tool are solid pigment pills with earth text or glyph and an earth bindu (Canvas turmeric, Code indigo, Select teal, Hand leaf; `chrome::bindu_tabs_hued`). A 4 pt pulli dot every 16 pt runs along the band's foot, cycling the eight hues (`chrome::pulli_line`): the threshold border, the memorable element.
+- Canvas: selection, handles, marquee, drop targets and the minimap viewport in teal; every fifth pulli dot (zoom >= 1) is a 4 pt pigment dot at 70 % (`CanvasColors::hues`); the empty-canvas lotus is drawn in lotus pink (outer petals), marigold (inner), turmeric (centre ring), a dot of each hue and a vermilion bindu.
+- Inspector: Element tab teal, Diagram tab indigo (soft pill, ink label, vivid bindu); consecutive section headings take indigo, marigold, leaf, lotus, teal, jamun, turmeric, vermilion (ink text, vivid chevron).
+- Gallery: each category owns a hue (Flow and Process marigold, Software Design indigo, Architecture teal, Planning leaf, Data and Charts lotus, Thinking and Strategy jamun; All vermilion; `gallery::category_hue`). Sidebar rows carry their dot, the selected row is a soft tint with a ringed bindu and ink label; category headings get a dot and ink text; each tile's well has a header strip in the category tint with the type keyword in its ink, a hue hover border and a hue selection ring; template tabs wash in the category hue. Lotus mark petals in the eight band hues; creeper leaves leaf green, curls marigold. The floor dots stay plain (coloured ones read as confetti next to captions).
+- Status bar and Problems: Valid Mermaid chip on the leaf tint in leaf ink; warnings on the turmeric tint in turmeric ink; errors on `errorSoft` in primary text. Problem code pills and row hover take the severity tint (info: indigo).
+- Primary buttons stay vermilion: the single action per screen keeps the bindu's colour.
+
+**Palette (for the lead to wire; palette.rs was being restructured).** Give each palette section a hue in section order (suggest the inspector order: `Hue::Indigo, Marigold, Leaf, Lotus, Teal, Jamun, Turmeric, Vermilion`, or key it by a stable section id): header label in `hue_ink(i)`, chevron in `hue(i)`; cell glyphs stay `textPrimary@85` at rest (a wall of coloured shapes is noise) and take `hue(i)` on hover and when armed; the armed cell fills `hue_soft(i)` with the bindu in `hue(i)`. Search focus keeps the accent.
+
+**Never coloured:** diagrams (Mermaid theme colours), exports (F.11), code editor syntax (its own table), body text.

@@ -225,8 +225,8 @@ fn canvas_colors(theme: &Theme) -> CanvasColors {
     CanvasColors {
         bg: theme.canvas_bg(),
         grid_dot: theme.grid_dot(),
-        accent: theme.accent(),
-        selection_fill: theme.selection_fill(),
+        accent: theme.canvas_select(),
+        selection_fill: theme.canvas_select_fill(),
         handle_fill: theme.handle(),
         guide: theme.guide(),
         minimap_bg: theme.minimap_bg(),
@@ -234,6 +234,7 @@ fn canvas_colors(theme: &Theme) -> CanvasColors {
         minimap_border: theme.border(),
         motif: theme.motif_stroke(),
         hint_text: theme.text_secondary(),
+        hues: std::array::from_fn(|i| theme.hue(i)),
     }
 }
 

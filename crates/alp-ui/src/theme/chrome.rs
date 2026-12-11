@@ -170,10 +170,30 @@ const TAB_PAD: f32 = 10.0;
 const TAB_ICON_W: f32 = 30.0;
 /// Gap between the bindu and the bottom of its tab.
 const BINDU_LIFT: f32 = 3.0;
+/// Strength of the hue wash behind a selected hued tab.
+pub const HUE_WASH: f32 = 0.18;
 
 /// Paints the bindu: a filled circle of [`BINDU_SIZE`] centred on `centre`.
 pub fn bindu(painter: &Painter, centre: egui::Pos2, colour: Color32) {
     painter.circle_filled(centre, BINDU_SIZE / 2.0, colour);
+}
+
+/// Spacing of the dots of [`pulli_line`].
+pub const PULLI_STEP: f32 = 16.0;
+/// Diameter of the dots of [`pulli_line`].
+pub const PULLI_DOT: f32 = 4.0;
+
+/// The threshold border (colour system v2): a row of [`PULLI_DOT`] pulli dots, [`PULLI_STEP`]
+/// apart, centred on `y` from `x0` to `x1`, cycling the eight hues like a line of coloured powder.
+/// `colour(i)` picks dot `i`'s colour (pass [`Theme::band_hue`] on the band). Paint only.
+pub fn pulli_line(painter: &Painter, x0: f32, x1: f32, y: f32, colour: impl Fn(usize) -> Color32) {
+    let mut x = x0 + PULLI_STEP / 2.0;
+    let mut i = 0;
+    while x < x1 {
+        painter.circle_filled(egui::pos2(x, y), PULLI_DOT / 2.0, colour(i));
+        x += PULLI_STEP;
+        i += 1;
+    }
 }
 
 /// Text tabs with a bindu under the current one. Selected text is [`Surface::text`], the others
@@ -189,6 +209,26 @@ pub fn bindu_tabs(
     items: &[(Option<ToolIcon>, &str)],
     selected: usize,
     icon_only: bool,
+) -> Option<usize> {
+    bindu_tabs_hued(ui, theme, surface, id, items, selected, icon_only, &[])
+}
+
+/// [`bindu_tabs`] where tab `i` owns the colour `hues[i]` (colour system v2). Selected on the
+/// band: a solid pill of the hue with label, glyph and bindu in the band's earth. Selected on a
+/// panel: a [`HUE_WASH`] wash of the hue, the bindu and an icon tab's glyph in it, the label in
+/// [`Surface::text`]. The pill shape marks the state, so it is never colour alone. Pass
+/// [`Theme::band_hue`] values on the band and [`Theme::hue`] values on a panel; tabs without an
+/// entry fall back to [`Surface::bindu`].
+#[allow(clippy::too_many_arguments)]
+pub fn bindu_tabs_hued(
+    ui: &mut Ui,
+    theme: &Theme,
+    surface: Surface,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    items: &[(Option<ToolIcon>, &str)],
+    selected: usize,
+    icon_only: bool,
+    hues: &[Color32],
 ) -> Option<usize> {
     let mut clicked = None;
     ui.push_id(id, |ui| {
@@ -234,6 +274,14 @@ pub fn bindu_tabs(
                         ANIM_TIME,
                     );
                     let radius = CornerRadius::same(CORNER_RADIUS);
+                    let hue = hues.get(i).copied().filter(|_| is_sel && enabled);
+                    // On the band a selected hued tab is a solid pill of its pigment with earth
+                    // text; on a panel it is a light wash of it.
+                    let solid = surface == Surface::Band && hue.is_some();
+                    if let Some(h) = hue {
+                        let fill = if solid { h } else { h.gamma_multiply(HUE_WASH) };
+                        ui.painter().rect_filled(rect, radius, fill);
+                    }
                     if resp.is_pointer_button_down_on() && enabled {
                         ui.painter()
                             .rect_filled(rect, radius, surface.pressed_fill(theme));
@@ -244,14 +292,23 @@ pub fn bindu_tabs(
                             surface.hover_fill(theme).gamma_multiply(hover),
                         );
                     }
-                    let color = tab_color(theme, surface, is_sel, enabled, resp.hovered());
+                    let mut color = tab_color(theme, surface, is_sel, enabled, resp.hovered());
+                    let mut glyph = color;
+                    match hue {
+                        Some(_) if solid => {
+                            color = theme.band();
+                            glyph = color;
+                        }
+                        Some(h) => glyph = h,
+                        None => {}
+                    }
                     let mut x = rect.center().x - (icon_w + gap + text_w) / 2.0;
                     if let Some(icon) = icon {
                         let ir = Rect::from_min_size(
                             egui::pos2(x, rect.center().y - ICON_PX / 2.0),
                             vec2(ICON_PX, ICON_PX),
                         );
-                        paint_icon(ui.painter(), *icon, ir, Stroke::new(1.5, color));
+                        paint_icon(ui.painter(), *icon, ir, Stroke::new(1.5, glyph));
                         x += ICON_PX + gap;
                     }
                     if let Some(g) = galley {
@@ -280,7 +337,12 @@ pub fn bindu_tabs(
                     r.center().x,
                     ANIM_TIME,
                 );
-                let mut colour = surface.bindu(theme);
+                let mut colour = match hues.get(selected) {
+                    // A dark bindu on the solid pill, like the icon's dot on a coloured petal.
+                    Some(_) if surface == Surface::Band && enabled => theme.band(),
+                    Some(h) => *h,
+                    None => surface.bindu(theme),
+                };
                 if !enabled {
                     colour = colour.gamma_multiply(0.5);
                 }
@@ -499,6 +561,31 @@ mod tests {
             h.run();
             assert_eq!(h.get_all_by_label("Canvas").count(), 1);
             h.get_by_label("Code").click();
+            h.run();
+            assert_eq!(*h.state(), 1);
+        }
+    }
+
+    #[test]
+    fn hued_tabs_behave_like_bindu_tabs_and_pulli_line_paints() {
+        for surface in [Surface::Band, Surface::Panel] {
+            let items = [(None, "Canvas"), (Some(ToolIcon::Code), "Code")];
+            let mut h = harness(0usize, move |ui, sel: &mut usize| {
+                let t = theme();
+                let hues = [t.band_hue(1), t.band_hue(3)];
+                if let Some(i) =
+                    bindu_tabs_hued(ui, &t, surface, "tabs", &items, *sel, false, &hues)
+                {
+                    *sel = i;
+                }
+                // Fewer hues than tabs falls back to the plain bindu.
+                bindu_tabs_hued(ui, &t, surface, "short", &items, 1, true, &hues[..1]);
+                let x = ui.max_rect().left();
+                pulli_line(ui.painter(), x, x + 100.0, 50.0, |k| t.band_hue(k));
+            });
+            h.run();
+            assert_eq!(h.get_all_by_label("Canvas").count(), 2);
+            h.get_all_by_label("Code").next().unwrap().click();
             h.run();
             assert_eq!(*h.state(), 1);
         }

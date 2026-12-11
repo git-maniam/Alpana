@@ -472,10 +472,11 @@ impl PalettePanel {
         force_open: bool,
         body: impl FnOnce(&mut Self, &mut Ui),
     ) {
-        let chevron_color = theme.text_secondary();
+        let hue = section_hue(salt);
+        let chevron_color = theme.hue(hue);
         let (font_id, color) = match level {
-            Level::Top => (font(ui.ctx(), Role::Heading), theme.text_secondary()),
-            Level::Group => (font(ui.ctx(), Role::Label), theme.text_secondary()),
+            Level::Top => (font(ui.ctx(), Role::Heading), theme.hue_ink(hue)),
+            Level::Group => (font(ui.ctx(), Role::Label), theme.hue_ink(hue)),
             Level::Kind => (font(ui.ctx(), Role::Body), theme.text_primary()),
         };
         let mut header =
@@ -566,7 +567,15 @@ impl PalettePanel {
         resp.dnd_set_drag_payload(PaletteDragPayload(id.clone()));
 
         if ui.is_rect_visible(rect) {
-            self.paint_cell(ui, rect, item, &resp, selected, theme, icon);
+            self.paint_cell(
+                ui,
+                rect,
+                item,
+                &resp,
+                (selected, section_hue(section)),
+                theme,
+                icon,
+            );
         }
         if resp.dragged() {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
@@ -634,7 +643,7 @@ impl PalettePanel {
         rect: Rect,
         item: &PaletteItem,
         resp: &egui::Response,
-        selected: bool,
+        (selected, hue): (bool, usize),
         theme: &Theme,
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
     ) {
@@ -642,17 +651,17 @@ impl PalettePanel {
         let radius = egui::CornerRadius::same(CORNER_RADIUS);
         let pressed = resp.is_pointer_button_down_on();
         if selected {
-            painter.rect_filled(rect, radius, theme.control_bg());
+            painter.rect_filled(rect, radius, theme.hue_soft(hue));
             painter.rect_stroke(
                 rect,
                 radius,
-                Stroke::new(1.0, theme.border_strong()),
+                Stroke::new(1.0, theme.hue(hue)),
                 egui::StrokeKind::Inside,
             );
             bindu(
                 painter,
                 Pos2::new(rect.right() - 5.0, rect.top() + 5.0),
-                theme.accent(),
+                theme.hue(hue),
             );
         } else if pressed {
             painter.rect_filled(rect, radius, theme.control_fill());
@@ -673,8 +682,23 @@ impl PalettePanel {
             rect.min + egui::vec2(6.0, 7.0),
             egui::vec2(CELL_W - 12.0, ICON_H),
         );
-        paint_item_icon(painter, icon_rect, item, icon(item).as_ref(), theme);
+        let lit = selected || resp.hovered();
+        paint_item_icon(
+            painter,
+            icon_rect,
+            item,
+            icon(item).as_ref(),
+            theme,
+            lit.then(|| theme.hue(hue)),
+        );
     }
+}
+
+/// The pigment of a palette section: a stable pick from its id, so a section keeps its colour.
+fn section_hue(salt: &str) -> usize {
+    salt.bytes().fold(3usize, |a, b| {
+        a.wrapping_mul(31).wrapping_add(usize::from(b))
+    })
 }
 
 /// Finds an item by id in any section.
@@ -727,8 +751,9 @@ fn paint_item_icon(
     item: &PaletteItem,
     scene: Option<&Scene>,
     theme: &Theme,
+    lit: Option<Color32>,
 ) {
-    let tint = theme.text_primary().gamma_multiply(GLYPH_OPACITY);
+    let tint = lit.unwrap_or_else(|| theme.text_primary().gamma_multiply(GLYPH_OPACITY));
     match scene {
         Some(scene) if !scene.is_empty() => {
             paint_scene_icon(painter, rect, scene, tint);
@@ -781,7 +806,14 @@ fn paint_drag_ghost(
         Stroke::new(1.0, theme.accent()),
         egui::StrokeKind::Inside,
     );
-    paint_item_icon(&painter, rect.shrink(4.0), item, icon(item).as_ref(), theme);
+    paint_item_icon(
+        &painter,
+        rect.shrink(4.0),
+        item,
+        icon(item).as_ref(),
+        theme,
+        None,
+    );
     painter.text(
         pos + egui::vec2(0.0, ICON_H / 2.0 + 10.0),
         Align2::CENTER_TOP,
