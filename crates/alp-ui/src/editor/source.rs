@@ -79,7 +79,10 @@ impl SourceCache {
 
     /// Bring the cache up to date with `engine` without creating a source.
     pub fn refresh(&mut self, engine: &DocumentEngine) {
-        let kind = engine.kind();
+        // A blank document still shows the starter kind's palette, so the user can start afresh.
+        let kind = engine
+            .kind()
+            .or_else(|| is_blank(engine).then(starter_kind).flatten());
         let kind_id = kind.map(|k| k.id().as_str());
         if self.kind_id != kind_id || self.revision.is_none() {
             self.palette = kind.map(|k| k.palette()).unwrap_or_default();
@@ -95,6 +98,21 @@ impl SourceCache {
         self.config = kind.map(|k| effective_config(engine.body(), k.defaults()));
         self.elements = canvas_elements(engine);
     }
+}
+
+/// What a blank document becomes when the first shape is added.
+pub(crate) const STARTER_SOURCE: &str = "flowchart TD\n";
+
+/// Whether the document has no content at all (for example after the user cleared the code).
+pub(crate) fn is_blank(engine: &DocumentEngine) -> bool {
+    engine.kind().is_none() && engine.body().trim().is_empty()
+}
+
+/// The kind a blank document turns into: a flowchart.
+pub(crate) fn starter_kind() -> Option<&'static dyn alp_core::DiagramKind> {
+    use alp_sync::document::{KindResolver, RegistryResolver};
+    let id = RegistryResolver.analyze(STARTER_SOURCE).kind?;
+    RegistryResolver.kind(id)
 }
 
 /// The effective config of a body, built the way the analysis pipeline builds it.
@@ -226,7 +244,7 @@ impl CanvasSource for EngineSource<'_> {
     }
 
     fn editable(&self) -> bool {
-        !self.engine.has_errors() && self.engine.model().is_some()
+        is_blank(self.engine) || (!self.engine.has_errors() && self.engine.model().is_some())
     }
 
     fn measurer(&self) -> &dyn TextMeasurer {

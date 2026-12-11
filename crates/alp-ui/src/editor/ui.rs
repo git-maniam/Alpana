@@ -45,7 +45,11 @@ impl Editor {
                 .size_range(180.0..=380.0)
                 .show(ui, |ui| {
                     let palette = self.cache.palette().clone();
-                    let kind = self.engine.kind();
+                    let kind = self.engine.kind().or_else(|| {
+                        super::source::is_blank(&self.engine)
+                            .then(super::source::starter_kind)
+                            .flatten()
+                    });
                     let icon = |item: &alp_core::PaletteItem| {
                         kind.and_then(|k| k.icon_scene(&item.icon_shape))
                     };
@@ -72,7 +76,7 @@ impl Editor {
             actions = self.view.show(ui, &src);
             // Notices float over the canvas and take no layout space.
             let mut top = canvas_rect.top() + NOTICE_TOP;
-            if self.engine.has_errors() {
+            if self.engine.has_errors() && !super::source::is_blank(&self.engine) {
                 top += paint_notice(
                     ui,
                     theme,

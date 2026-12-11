@@ -58,6 +58,13 @@ impl Editor {
             CanvasAction::SetDefaultEdgeFromPalette(item) => return self.set_default_edge(&item),
             _ => {}
         }
+        // Clearing the code leaves a blank slate; the first thing added starts a new flowchart.
+        if super::source::is_blank(&self.engine) {
+            self.engine.replace_source(
+                super::source::STARTER_SOURCE.to_owned(),
+                alp_sync::SourceChange::Paste,
+            );
+        }
         if self.engine.has_errors() {
             return Err(EngineError::ReadOnly.into());
         }
@@ -167,6 +174,11 @@ impl Editor {
     fn palette_item(&self, id: &str) -> Result<PaletteItem, EditorError> {
         self.engine
             .kind()
+            .or_else(|| {
+                super::source::is_blank(&self.engine)
+                    .then(super::source::starter_kind)
+                    .flatten()
+            })
             .map(|k| k.palette())
             .and_then(|p| {
                 p.sections
