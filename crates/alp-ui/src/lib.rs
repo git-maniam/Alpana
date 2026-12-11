@@ -3,6 +3,7 @@
 pub mod code_editor;
 pub mod editor;
 pub mod gallery;
+pub mod gallery_preview;
 pub mod inspector;
 pub mod palette;
 pub mod problems;

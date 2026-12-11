@@ -1,5 +1,6 @@
 //! The New Diagram gallery (spec §7.2, minimal): every diagram type as a card, grouped by
-//! category, with search, a text preview of the starter source and a template picker.
+//! category, with search, a rendered preview of the starter diagram (the starter source for a
+//! type that cannot be drawn) and a template picker.
 //!
 //! The gallery knows no concrete diagram type. It is built from the kinds the caller passes in
 //! (the application passes the registry), reads only the [`DiagramKind`] metadata and never
@@ -15,6 +16,7 @@ use egui::{
     Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder,
 };
 
+use crate::gallery_preview::{PreviewCache, PreviewKey, PreviewState};
 use crate::theme::chrome::{
     band_frame, bindu, bindu_tabs_hued, empty_state, focus_ring, paint_band_edge, pill,
     primary_button, secondary_button, Surface, BAND_H,
@@ -57,6 +59,8 @@ pub mod strings {
     pub const BETA_BADGE: &str = "β";
     /// Badge on a type without a parser yet.
     pub const CODE_ONLY_BADGE: &str = "Code only";
+    /// Shown in the body of a tile that has no diagram to draw and no starter text.
+    pub const CODE_ONLY_HINT: &str = "Edited as Mermaid code";
     /// Label of the template picker.
     pub const TEMPLATE: &str = "Template:";
     /// Template name of a type that has none: just its header.
@@ -97,6 +101,13 @@ const LOTUS_SIZE: f32 = 22.0;
 const SEARCH_SIZE: egui::Vec2 = egui::vec2(240.0, 26.0);
 /// Distance between the pulli dots of the floor.
 const PULLI_STEP: f32 = 20.0;
+/// Space between the well's border or header and its rendered preview.
+const PREVIEW_PAD: f32 = 8.0;
+/// Size of the area a preview is fitted into.
+const PREVIEW_SIZE: egui::Vec2 = vec2(
+    TILE_W - 2.0 * PREVIEW_PAD,
+    WELL_H - WELL_HEADER_H - 2.0 * PREVIEW_PAD,
+);
 const PREVIEW_LINES: usize = 7;
 const PREVIEW_COLS: usize = 24;
 
@@ -226,6 +237,7 @@ pub struct Gallery {
     selected: Option<usize>,
     template: usize,
     focus_search: bool,
+    previews: PreviewCache,
 }
 
 impl Gallery {
@@ -239,6 +251,7 @@ impl Gallery {
             selected: None,
             template: 0,
             focus_search: true,
+            previews: PreviewCache::new(),
         }
     }
 
@@ -313,6 +326,30 @@ impl Gallery {
                 (!ids.is_empty()).then_some((*c, ids))
             })
             .collect()
+    }
+
+    /// Whether previews are still being built (the visible tiles asked for more than one frame
+    /// could build). The screenshot hook waits for this to be false.
+    #[must_use]
+    pub fn previews_pending(&self) -> bool {
+        self.previews.pending()
+    }
+
+    /// Build the preview of every entry's first template now, in the given appearance. Tests and
+    /// tools use it; the window builds previews as tiles become visible.
+    pub fn preload_previews(&mut self, ctx: &egui::Context, dark: bool) {
+        for e in &self.entries {
+            if !e.is_code_only() {
+                let key = PreviewKey::new(e.kind, 0, dark);
+                self.previews.build(ctx, key, &e.starter(0), PREVIEW_SIZE);
+            }
+        }
+    }
+
+    /// The preview cache, for inspection.
+    #[must_use]
+    pub fn previews(&self) -> &PreviewCache {
+        &self.previews
     }
 
     /// The event that creating the selected entry stands for.
@@ -587,12 +624,15 @@ impl Gallery {
                 }
                 ui.add_space(S7);
             });
+        // Build what the visible tiles asked for, a few per frame.
+        self.previews.pump(ui.ctx(), PREVIEW_SIZE);
         event
     }
 
-    /// One tile: a bordered well with the starter source, and a caption row with the name and
+    /// One tile: a bordered well with the rendered starter diagram (or its source when it cannot
+    /// be drawn) under a header strip with the type keyword, and a caption row with the name and
     /// the badges. No card box, no shadow, no lift.
-    fn tile(&self, ui: &mut Ui, index: usize, theme: &Theme, hue: usize) -> CardClick {
+    fn tile(&mut self, ui: &mut Ui, index: usize, theme: &Theme, hue: usize) -> CardClick {
         let entry = self.entries[index];
         let selected = self.selected == Some(index);
         let (_, slot) = ui.allocate_space(vec2(TILE_W, WELL_H + CAPTION_GAP + CAPTION_H));
@@ -631,6 +671,26 @@ impl Gallery {
         };
         painter.rect_stroke(well, radius, Stroke::new(1.0, border), StrokeKind::Inside);
 
+        // The body of the well: the rendered diagram, or the source text when there is none.
+        let body = Rect::from_min_max(pos2(well.left(), well.top() + WELL_HEADER_H), well.max);
+        let area = body.shrink(PREVIEW_PAD);
+        let template = if selected { self.template } else { 0 };
+        let state = if entry.is_code_only() {
+            PreviewState::Failed
+        } else {
+            let key = PreviewKey::new(entry.kind, template, theme.appearance.is_dark());
+            self.previews
+                .get(ui.ctx(), key, &entry.starter(template), area.size())
+        };
+        let show_source = matches!(state, PreviewState::Failed);
+        if let PreviewState::Ready(shapes) = state {
+            let mut shapes = shapes.to_vec();
+            for s in &mut shapes {
+                s.translate(area.min.to_vec2());
+            }
+            ui.painter_at(body.shrink(1.0)).extend(shapes);
+        }
+
         let preview_font = egui::FontId::monospace(10.0);
         let text = starter_text(entry.kind, 0);
         // Skip front matter so the header strip always shows the type keyword.
@@ -640,7 +700,27 @@ impl Gallery {
                 lines.drain(..end + 2);
             }
         }
-        for (row, line) in lines.iter().take(PREVIEW_LINES - 1).enumerate() {
+        if show_source && lines.len() <= 1 {
+            // Nothing but the header to show: say how the type is edited.
+            let painter = ui.painter_at(body);
+            let keyword = lines.first().map_or("", |l| l.trim());
+            painter.text(
+                body.center() - vec2(0.0, 8.0),
+                Align2::CENTER_CENTER,
+                keyword,
+                egui::FontId::monospace(17.0),
+                theme.hue_ink(hue),
+            );
+            painter.text(
+                body.center() + vec2(0.0, 14.0),
+                Align2::CENTER_CENTER,
+                strings::CODE_ONLY_HINT,
+                egui::FontId::proportional(11.0),
+                theme.text_secondary(),
+            );
+        }
+        let rows = if show_source { PREVIEW_LINES - 1 } else { 1 };
+        for (row, line) in lines.iter().take(rows).enumerate() {
             let shown: String = line.chars().take(PREVIEW_COLS).collect();
             let (y, colour) = if row == 0 {
                 (

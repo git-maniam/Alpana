@@ -37,9 +37,13 @@ impl Shot {
             .with_active(false)
     }
 
-    pub fn tick(&mut self, ctx: &egui::Context) {
-        self.frame += 1;
+    /// One frame. With `hold` (the gallery is still building its previews) the capture waits.
+    pub fn tick(&mut self, ctx: &egui::Context, hold: bool) {
         ctx.request_repaint();
+        if hold && self.frame < MAX_FRAMES {
+            return;
+        }
+        self.frame += 1;
         if self.done.load(Ordering::SeqCst) || self.frame >= MAX_FRAMES {
             if !self.done.load(Ordering::SeqCst) {
                 eprintln!("alpana: no screenshot received");

@@ -240,6 +240,82 @@ fn badges_beta_and_code_only() {
         .any(|e| e.name() == "Mindmap" && e.is_beta()));
 }
 
+/// A stub with the id of the real flowchart, so the gallery draws it from its starter text.
+static REAL_FLOW: Stub = Stub {
+    id: "flowchart",
+    name: "Flowchart",
+    category: GalleryCategory::FlowAndProcess,
+    status: SyntaxStatus::Stable,
+    keywords: &["flowchart"],
+    synonyms: &[],
+    templates: &[
+        Template {
+            name: "Decision",
+            source: "flowchart TD\n    A --> B\n",
+        },
+        Template {
+            name: "Phases",
+            source: "flowchart LR\n    A --> B --> C\n",
+        },
+    ],
+};
+
+fn preview_harness() -> Harness<'static, App> {
+    let kinds: Vec<&'static dyn DiagramKind> = vec![&REAL_FLOW, &MIND];
+    Harness::builder()
+        .with_size(vec2(900.0, 640.0))
+        .with_step_dt(0.02)
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, app: &mut App| {
+                let theme = Theme::new(Appearance::Light);
+                if let Some(ev) = app.gallery.show(ui, &theme) {
+                    app.events.push(ev);
+                }
+            },
+            App {
+                gallery: Gallery::new(&kinds),
+                events: vec![],
+            },
+        )
+}
+
+#[test]
+fn tiles_build_a_rendered_preview_for_a_drawable_kind_and_keep_the_text_for_the_rest() {
+    use alp_ui::gallery_preview::PreviewKey;
+    let mut h = preview_harness();
+    h.run();
+    let g = &h.state().gallery;
+    assert!(
+        !g.previews_pending(),
+        "the visible tiles' previews are built"
+    );
+    let flow = g.previews().preview(&PreviewKey::new(&REAL_FLOW, 0, false));
+    assert!(flow.is_some_and(|p| !p.scene().is_empty()));
+    // A code-only type has no preview, so its tile falls back to the source text.
+    assert!(g
+        .previews()
+        .preview(&PreviewKey::new(&MIND, 0, false))
+        .is_none());
+    // The cards stay reachable by their names.
+    assert!(h.query_by_label("Flowchart").is_some());
+    assert!(h.query_by_label("Mindmap").is_some());
+}
+
+#[test]
+fn a_selected_tile_previews_the_chosen_template() {
+    use alp_ui::gallery_preview::PreviewKey;
+    let mut h = preview_harness();
+    h.state_mut().gallery.select(Some(0));
+    h.state_mut().gallery.set_template(1);
+    h.run();
+    let g = &h.state().gallery;
+    assert!(g
+        .previews()
+        .preview(&PreviewKey::new(&REAL_FLOW, 1, false))
+        .is_some());
+}
+
 #[test]
 fn starter_text_uses_template_or_header() {
     assert_eq!(starter_text(&FLOW, 0), "flowchart TD\n    A --> B\n");

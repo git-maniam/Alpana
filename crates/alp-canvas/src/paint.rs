@@ -4,7 +4,7 @@ use crate::camera::Camera;
 use alp_render::{Color, Prim, Scene};
 use egui::epaint::PathShape;
 use egui::{Align2, Pos2, Shape};
-use kurbo::{PathEl, Point};
+use kurbo::{PathEl, Point, Shape as _};
 
 fn color(c: Color) -> egui::Color32 {
     egui::Color32::from_rgba_unmultiplied(c.0, c.1, c.2, c.3)
@@ -43,6 +43,23 @@ pub fn paint_scene(
     cam: &Camera,
     origin: Pos2,
     ctx: &egui::Context,
+    out: &mut Vec<Shape>,
+) {
+    paint_scene_min_text(scene, cam, origin, ctx, MIN_TEXT_PX, out);
+}
+
+/// Smallest text height, in screen points, the canvas paints; smaller labels are skipped.
+const MIN_TEXT_PX: f32 = 4.0;
+
+/// [`paint_scene`] with a custom smallest text height: labels that would be shorter than
+/// `min_text_px` screen points are skipped. The New Diagram gallery raises it so that a thumbnail
+/// shows only labels a person can read.
+pub fn paint_scene_min_text(
+    scene: &Scene,
+    cam: &Camera,
+    origin: Pos2,
+    ctx: &egui::Context,
+    min_text_px: f32,
     out: &mut Vec<Shape>,
 ) {
     for prim in &scene.prims {
@@ -96,7 +113,7 @@ pub fn paint_scene(
                 ..
             } => {
                 let px = (size * cam.zoom) as f32;
-                if px < 4.0 {
+                if px < min_text_px {
                     continue;
                 }
                 let (x, y) = cam.world_to_screen(*center);
@@ -110,9 +127,60 @@ pub fn paint_scene(
                 let inner = Scene {
                     prims: children.clone(),
                 };
-                paint_scene(&inner, cam, origin, ctx, out);
+                paint_scene_min_text(&inner, cam, origin, ctx, min_text_px, out);
             }
         }
+    }
+}
+
+/// The world-space extent of everything `scene` draws: path bounds plus an estimate of each text's
+/// box. `None` for an empty scene.
+pub fn scene_extent(scene: &Scene) -> Option<kurbo::Rect> {
+    fn walk(prims: &[Prim], acc: &mut Option<kurbo::Rect>, depth: usize) {
+        if depth > 64 {
+            return;
+        }
+        for p in prims {
+            let b = match p {
+                Prim::Path { path, .. } => path.bounding_box(),
+                Prim::Text {
+                    center, text, size, ..
+                } => {
+                    let (w, h) = (text.chars().count() as f64 * size * 0.55, size * 1.2);
+                    kurbo::Rect::from_center_size(*center, (w, h))
+                }
+                Prim::Group { children, .. } => {
+                    walk(children, acc, depth + 1);
+                    continue;
+                }
+            };
+            if [b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite()) {
+                *acc = Some(acc.map_or(b, |a| a.union(b)));
+            }
+        }
+    }
+    let mut acc = None;
+    walk(&scene.prims, &mut acc, 0);
+    acc
+}
+
+/// The camera that fits `world` into a viewport of `size` points, centred, keeping the aspect
+/// ratio. The viewport's top-left is the `origin` to pass to [`paint_scene_min_text`].
+pub fn fit_camera(world: kurbo::Rect, size: egui::Vec2) -> Camera {
+    let (w, h) = (world.width().max(1e-6), world.height().max(1e-6));
+    let zoom = (f64::from(size.x) / w).min(f64::from(size.y) / h);
+    let zoom = if zoom.is_finite() && zoom > 0.0 {
+        zoom
+    } else {
+        1.0
+    };
+    let c = world.center();
+    Camera {
+        origin: Point::new(
+            c.x - f64::from(size.x) / 2.0 / zoom,
+            c.y - f64::from(size.y) / 2.0 / zoom,
+        ),
+        zoom,
     }
 }
 
@@ -319,6 +387,35 @@ mod tests {
         assert!(out
             .iter()
             .all(|s| !matches!(s, Shape::Path(p) if p.closed && !p.stroke.is_empty())));
+    }
+
+    #[test]
+    fn fit_camera_centres_and_keeps_the_aspect_ratio() {
+        let world = kurbo::Rect::new(100.0, 100.0, 300.0, 200.0);
+        let cam = fit_camera(world, egui::vec2(100.0, 100.0));
+        assert!((cam.zoom - 0.5).abs() < 1e-9);
+        let (x, y) = cam.world_to_screen(world.center());
+        assert!((x - 50.0).abs() < 1e-3 && (y - 50.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn scene_extent_covers_paths_and_text() {
+        let mut scene = Scene::new();
+        assert!(scene_extent(&scene).is_none());
+        scene.push(Prim::Path {
+            path: kurbo::Rect::new(0.0, 0.0, 10.0, 10.0).to_path(0.1),
+            fill: None,
+            stroke: None,
+        });
+        scene.push(Prim::Text {
+            center: Point::new(50.0, 5.0),
+            text: "label".into(),
+            size: 10.0,
+            color: Color(0, 0, 0, 255),
+            bold: false,
+        });
+        let e = scene_extent(&scene).unwrap();
+        assert!(e.x0 <= 0.0 && e.x1 > 50.0 && e.y1 >= 10.0);
     }
 
     #[test]

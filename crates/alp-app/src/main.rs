@@ -940,7 +940,8 @@ impl App {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(shot) = &mut self.shot {
-            shot.tick(ctx);
+            let hold = self.gallery.as_ref().is_some_and(|g| g.previews_pending());
+            shot.tick(ctx, hold);
         }
         while let Ok(ev) = self.menu_rx.try_recv() {
             if ev.id == self.ids.new {
@@ -1224,6 +1225,23 @@ fn main() -> eframe::Result<()> {
             } else {
                 // Launch window: the gallery. `ALPANA_TAB` is a dev switch that skips it.
                 app.open_gallery();
+                // Dev switches for screenshots: `ALPANA_GALLERY_CATEGORY=<n>` shows one category
+                // (0 = first), `ALPANA_GALLERY_SELECT=<n>:<template>` selects a tile.
+                if let Some(g) = app.gallery.as_mut() {
+                    let var = |k: &str| std::env::var(k).ok();
+                    if let Some(c) =
+                        var("ALPANA_GALLERY_CATEGORY").and_then(|v| v.parse::<usize>().ok())
+                    {
+                        if let Some(c) = alp_core::GalleryCategory::ALL.get(c) {
+                            g.set_filter(alp_ui::gallery::Filter::Category(*c));
+                        }
+                    }
+                    if let Some(v) = var("ALPANA_GALLERY_SELECT") {
+                        let mut it = v.split(':').map(|n| n.parse::<usize>().unwrap_or(0));
+                        g.select(it.next());
+                        g.set_template(it.next().unwrap_or(0));
+                    }
+                }
             }
             Ok(Box::new(app))
         }),
@@ -1256,6 +1274,44 @@ mod tests {
         assert_eq!(g.entries().len(), all);
         let shown: usize = g.groups().iter().map(|(_, ids)| ids.len()).sum();
         assert_eq!(shown, all, "every kind is in exactly one category group");
+    }
+
+    #[test]
+    fn every_kind_with_a_parser_has_a_rendered_preview_and_the_rest_fall_back_to_text() {
+        use alp_ui::gallery_preview::PreviewKey;
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        let mut g = gallery();
+        let start = std::time::Instant::now();
+        for dark in [false, true] {
+            g.preload_previews(&ctx, dark);
+        }
+        let took = start.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(5),
+            "building every preview took {took:?}"
+        );
+        let mut drawn = 0;
+        for e in g.entries() {
+            for dark in [false, true] {
+                let key = PreviewKey::new(e.kind(), 0, dark);
+                if e.is_code_only() {
+                    assert!(
+                        g.previews().preview(&key).is_none(),
+                        "{} is code only",
+                        e.name()
+                    );
+                } else {
+                    let p = g.previews().preview(&key);
+                    let p = p.unwrap_or_else(|| panic!("{} has a preview", e.name()));
+                    assert!(!p.scene().is_empty(), "{} preview is empty", e.name());
+                    drawn += 1;
+                }
+            }
+        }
+        assert!(drawn >= 38, "only {drawn} previews");
+        assert!(!g.previews_pending());
     }
 
     #[test]
