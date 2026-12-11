@@ -12,7 +12,7 @@ Test inputs for every diagram parser, serializer and the round-trip harness (spe
 
 `<kind>` is a file stem under `crates/alp-diagrams/src/`. Docs pages that map to no Alpana kind
 (currently `railroad`) go to `_common/`. `grid_layout` has no docs page in Mermaid 12.3, so its
-directory is absent until hand-written cases are added.
+directory holds only hand-written `x-*.mmd` cases.
 
 ## Refreshing
 
