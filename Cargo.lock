@@ -119,6 +119,7 @@ name = "alp-diagrams"
 version = "0.1.0"
 dependencies = [
  "alp-core",
+ "alp-graphlike",
  "alp-layout",
  "alp-mermaid-common",
  "alp-render",
@@ -132,6 +133,21 @@ dependencies = [
 [[package]]
 name = "alp-export"
 version = "0.1.0"
+
+[[package]]
+name = "alp-graphlike"
+version = "0.1.0"
+dependencies = [
+ "alp-core",
+ "alp-layout",
+ "alp-mermaid-common",
+ "alp-render",
+ "alp-testkit",
+ "indexmap",
+ "kurbo",
+ "proptest",
+ "serde_json",
+]
 
 [[package]]
 name = "alp-io"

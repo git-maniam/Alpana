@@ -1,75 +1,100 @@
-//! Minimal text edits for flowchart commands (`DiagramKind::plan_edits`, spec §10.3).
+//! Minimal text edits for graph-like commands (`DiagramKind::plan_edits`, spec §10.3).
 //!
 //! Each command is turned into byte-range edits on the source the CST was built from. A plan is
-//! only returned after it has been checked: the edited text is parsed again and its canonical
-//! serialisation must equal that of the model with the command applied. When there is no safe
-//! minimal edit the answer is `None` and the engine regenerates the body canonically.
+//! only returned after `alp_core::plan_check::checked_plan` has verified it: the edited text is
+//! parsed again and its canonical serialisation must equal that of the model with the command
+//! applied. When there is no safe minimal edit the answer is `None` and the engine regenerates
+//! the body canonically.
+
+mod blocks;
+mod meta;
+#[cfg(test)]
+pub(crate) mod tests;
 
 use super::edits;
 use super::model::{
-    Edge, EdgeSpans, Flowchart, Label, LabelForm, LabelSite, MentionRole, Node, ShapeSite, Subgraph,
+    Edge, EdgeSpans, GraphModel, Label, LabelForm, LabelSite, MentionRole, Node, ShapeSite,
+    Subgraph,
 };
 use super::parser;
 use super::serialize::{self, edge_line, edge_op, fmt_label, node_decl};
 use super::shapes;
 use alp_core::kind::ParseOutcome;
 use alp_core::model::{DiagramModel, ModelCommand, PropValue, SerializeStyle};
+use alp_core::plan_check::checked_plan;
 use alp_core::ParseInput;
 use alp_mermaid_common::config::{ConfigSources, EffectiveConfig};
 use alp_mermaid_common::cst::Cst;
 use alp_mermaid_common::diag::{Span, TextEdit};
 use alp_mermaid_common::preamble::parse_preamble;
+use alp_mermaid_common::KindDefaults;
 use std::collections::HashSet;
 
 /// Entry point used by the `DiagramKind` implementation.
 pub fn plan(before: &dyn DiagramModel, cst: &Cst, cmd: &ModelCommand) -> Option<Vec<TextEdit>> {
-    let f = before.as_any().downcast_ref::<Flowchart>()?;
-    let cx = Cx { f, text: &cst.text, eol: cst.eol() };
+    let f = before.as_any().downcast_ref::<GraphModel>()?;
+    let cx = Cx {
+        f,
+        text: &cst.text,
+        eol: cst.eol(),
+    };
     let edits = normalise(cx.raw(cmd)?)?;
     if edits.is_empty() {
         return None;
     }
-    verify(f, &cst.text, &edits, cmd).then_some(edits)
+    verify(f, &cst.text, edits, cmd)
 }
 
 /// Parse the edited text and compare it with the model after `cmd`.
-fn verify(f: &Flowchart, text: &str, edits: &[TextEdit], cmd: &ModelCommand) -> bool {
-    let Some(new_text) = apply_edits(text, edits) else { return false };
+fn verify(
+    f: &GraphModel,
+    text: &str,
+    edits: Vec<TextEdit>,
+    cmd: &ModelCommand,
+) -> Option<Vec<TextEdit>> {
     let mut expected = f.clone();
-    if expected.apply(cmd).is_err() {
-        return false;
-    }
+    expected.apply(cmd).ok()?;
     let style = SerializeStyle::default();
     let want = expected.serialize(&style);
-    let pre = parse_preamble(&new_text);
-    let empty = serde_json::json!({});
-    let cfg = EffectiveConfig::resolve(
-        ConfigSources { frontmatter: &empty, directives: &empty, site: &empty },
-        &super::KIND.defaults(),
-    );
-    let input = ParseInput { src: &new_text, body_start: pre.body_start, preamble: &pre, config: &cfg, base: None };
-    match parser::parse(&input) {
-        ParseOutcome::Parsed(out) => {
-            !out.diagnostics.iter().any(|d| d.severity == alp_mermaid_common::Severity::Error)
-                && out.model.is_some_and(|m| m.serialize(&style) == want)
+    let dialect = f.dialect;
+    checked_plan(text, edits, &want, |new_text| {
+        let pre = parse_preamble(new_text);
+        let empty = serde_json::json!({});
+        let defaults = KindDefaults {
+            config_key: dialect.id.as_str(),
+            theme: "default",
+            look: "classic",
+            layout: "dagre",
+        };
+        let cfg = EffectiveConfig::resolve(
+            ConfigSources {
+                frontmatter: &empty,
+                directives: &empty,
+                site: &empty,
+            },
+            &defaults,
+        );
+        let input = ParseInput {
+            src: new_text,
+            body_start: pre.body_start,
+            preamble: &pre,
+            config: &cfg,
+            base: None,
+        };
+        match parser::parse(dialect, &input) {
+            ParseOutcome::Parsed(out) => {
+                if out
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.severity == alp_mermaid_common::Severity::Error)
+                {
+                    return None;
+                }
+                out.model.map(|m| m.serialize(&style))
+            }
+            ParseOutcome::NotYetImplemented => None,
         }
-        ParseOutcome::NotYetImplemented => false,
-    }
-}
-
-fn apply_edits(text: &str, edits: &[TextEdit]) -> Option<String> {
-    let mut out = String::with_capacity(text.len() + 64);
-    let mut at = 0;
-    for e in edits {
-        if e.range.start < at || e.range.end > text.len() || !text.is_char_boundary(e.range.start) || !text.is_char_boundary(e.range.end) {
-            return None;
-        }
-        out.push_str(&text[at..e.range.start]);
-        out.push_str(&e.new_text);
-        at = e.range.end;
-    }
-    out.push_str(&text[at..]);
-    Some(out)
+    })
 }
 
 /// Sort, drop exact duplicates, reject overlaps.
@@ -77,7 +102,12 @@ fn normalise(mut edits: Vec<TextEdit>) -> Option<Vec<TextEdit>> {
     edits.sort_by_key(|e| (e.range.start, e.range.end));
     edits.dedup_by(|a, b| a.range == b.range && a.new_text == b.new_text);
     for w in edits.windows(2) {
-        if w[1].range.start < w[0].range.end || (w[1].range.start == w[0].range.start && w[0].range.end == w[0].range.start && w[1].range.end == w[1].range.start && w[0].new_text != w[1].new_text) {
+        if w[1].range.start < w[0].range.end
+            || (w[1].range.start == w[0].range.start
+                && w[0].range.end == w[0].range.start
+                && w[1].range.end == w[1].range.start
+                && w[0].new_text != w[1].new_text)
+        {
             return None;
         }
     }
@@ -85,11 +115,14 @@ fn normalise(mut edits: Vec<TextEdit>) -> Option<Vec<TextEdit>> {
 }
 
 fn replace(range: &Span, text: impl Into<String>) -> TextEdit {
-    TextEdit { range: range.clone(), new_text: text.into() }
+    TextEdit {
+        range: range.clone(),
+        new_text: text.into(),
+    }
 }
 
 struct Cx<'a> {
-    f: &'a Flowchart,
+    f: &'a GraphModel,
     text: &'a str,
     eol: &'static str,
 }
@@ -104,10 +137,18 @@ impl Cx<'_> {
                 }
                 Some(all)
             }
+            ModelCommand::Batch(cmds) => self.meta_batch(cmds),
+            ModelCommand::Reorder { id, before } => self.reorder(*id, *before),
+            ModelCommand::Reparent { ids, parent } => self.reparent(ids, *parent),
             ModelCommand::AddElement { .. } | ModelCommand::Connect { .. } => self.add(cmd),
-            ModelCommand::RemoveElements { ids, keep_children: false } => self.remove(ids),
+            ModelCommand::RemoveElements {
+                ids,
+                keep_children: false,
+            } => self.remove(ids),
             ModelCommand::Reconnect { edge, end, to } => self.reconnect(*edge, *end, *to),
-            ModelCommand::SetDiagramProperty { key, value } if key == "direction" => self.diagram_direction(value),
+            ModelCommand::SetDiagramProperty { key, value } if key == "direction" => {
+                self.diagram_direction(value)
+            }
             _ => None,
         }
     }
@@ -115,7 +156,9 @@ impl Cx<'_> {
     // ---- text helpers -----------------------------------------------------------------
 
     fn line_start(&self, pos: usize) -> usize {
-        self.text[..pos.min(self.text.len())].rfind('\n').map_or(0, |i| i + 1)
+        self.text[..pos.min(self.text.len())]
+            .rfind('\n')
+            .map_or(0, |i| i + 1)
     }
 
     fn line_end(&self, pos: usize) -> usize {
@@ -123,7 +166,11 @@ impl Cx<'_> {
         match self.text[pos..].find('\n') {
             Some(i) => {
                 let end = pos + i;
-                if end > 0 && self.text.as_bytes()[end - 1] == b'\r' { end - 1 } else { end }
+                if end > 0 && self.text.as_bytes()[end - 1] == b'\r' {
+                    end - 1
+                } else {
+                    end
+                }
             }
             None => self.text.len(),
         }
@@ -131,7 +178,10 @@ impl Cx<'_> {
 
     fn indent_at(&self, pos: usize) -> String {
         let s = self.line_start(pos);
-        self.text[s..].chars().take_while(|c| *c == ' ' || *c == '\t').collect()
+        self.text[s..]
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect()
     }
 
     /// The whole lines (with their line break) a statement occupies, when nothing else is on them.
@@ -141,7 +191,12 @@ impl Cx<'_> {
             return None;
         }
         let le = self.line_end(span.end);
-        if !self.text[span.end..le].trim().trim_start_matches(';').trim().is_empty() {
+        if !self.text[span.end..le]
+            .trim()
+            .trim_start_matches(';')
+            .trim()
+            .is_empty()
+        {
             return None;
         }
         let next = if le < self.text.len() {
@@ -162,7 +217,10 @@ impl Cx<'_> {
     fn insert_line_after(&self, anchor_end: usize, indent: &str, line: &str) -> TextEdit {
         let at = self.line_end(anchor_end.saturating_sub(1));
         let at = at.max(self.line_end(anchor_end));
-        TextEdit { range: at..at, new_text: format!("{}{indent}{line}", self.eol) }
+        TextEdit {
+            range: at..at,
+            new_text: format!("{}{indent}{line}", self.eol),
+        }
     }
 
     // ---- insertion points -------------------------------------------------------------
@@ -176,7 +234,12 @@ impl Cx<'_> {
     }
 
     /// Where a new statement goes: `(anchor end, indent)` or the line before `end`.
-    fn insertion(&self, parent: Option<&str>, edge: bool, make: &dyn Fn(&str) -> String) -> Option<TextEdit> {
+    fn insertion(
+        &self,
+        parent: Option<&str>,
+        edge: bool,
+        make: &dyn Fn(&str) -> String,
+    ) -> Option<TextEdit> {
         let f = self.f;
         match parent {
             None => {
@@ -195,7 +258,12 @@ impl Cx<'_> {
                     candidates.extend(f.link_styles.iter().map(|c| c.span.end));
                     candidates.extend(f.clicks.iter().map(|c| c.span.end));
                     candidates.extend(f.passthrough.iter().map(|c| c.span.end));
-                    candidates.extend(f.acc_title.iter().chain(f.acc_descr.iter()).map(|a| a.span.end));
+                    candidates.extend(
+                        f.acc_title
+                            .iter()
+                            .chain(f.acc_descr.iter())
+                            .map(|a| a.span.end),
+                    );
                 }
                 for end in candidates {
                     // A statement inside a top-level block counts as the block's end.
@@ -205,7 +273,11 @@ impl Cx<'_> {
                     anchor = anchor.max(end);
                 }
                 let indent = self.indent_at(f.header_span.end);
-                let indent = if indent.is_empty() { "    ".to_string() } else { indent };
+                let indent = if indent.is_empty() {
+                    "    ".to_string()
+                } else {
+                    indent
+                };
                 let indent = self.sibling_indent(None).unwrap_or(indent);
                 Some(self.insert_line_after(anchor, &indent, &make(&indent)))
             }
@@ -218,7 +290,10 @@ impl Cx<'_> {
                 }
                 let base = self.indent_at(end.start);
                 let indent = format!("{base}    ");
-                Some(TextEdit { range: ls..ls, new_text: format!("{indent}{}{}", make(&indent), self.eol) })
+                Some(TextEdit {
+                    range: ls..ls,
+                    new_text: format!("{indent}{}{}", make(&indent), self.eol),
+                })
             }
         }
     }
@@ -231,7 +306,12 @@ impl Cx<'_> {
             .values()
             .map(|n| n.spans.stmt.start)
             .chain(f.edges.iter().map(|e| e.spans.stmt.start))
-            .chain(f.subgraphs.iter().filter(|s| s.parent.is_none()).map(|s| s.spans.block.start))
+            .chain(
+                f.subgraphs
+                    .iter()
+                    .filter(|s| s.parent.is_none())
+                    .map(|s| s.spans.block.start),
+            )
             .min()?;
         let ls = self.line_start(first);
         let ind = &self.text[ls..first];
@@ -247,18 +327,28 @@ impl Cx<'_> {
             ModelCommand::Connect { .. } => {
                 let e = after.edges.last()?;
                 let line = edge_line(e);
-                Some(vec![self.insertion(e.scope.as_deref(), true, &|_| line.clone())?])
+                Some(vec![
+                    self.insertion(e.scope.as_deref(), true, &|_| line.clone())?
+                ])
             }
-            ModelCommand::AddElement { kind, .. } if kind.0 == "node" => {
-                let n = after.nodes.values().last()?;
-                let line = node_decl(n, &SerializeStyle::default());
-                Some(vec![self.insertion(n.parent.as_deref(), false, &|_| line.clone())?])
-            }
-            ModelCommand::AddElement { kind, .. } if kind.0 == "subgraph" => {
+            ModelCommand::AddElement { kind, .. }
+                if self.f.dialect.container_of_kind(&kind.0).is_some() =>
+            {
                 let s = after.subgraphs.last()?;
-                let header = serialize::subgraph_header(s);
+                let header = serialize::subgraph_header(s, self.f.dialect);
                 let eol = self.eol;
-                Some(vec![self.insertion(s.parent.as_deref(), false, &|indent| format!("{header}{eol}{indent}end"))?])
+                Some(vec![self.insertion(
+                    s.parent.as_deref(),
+                    false,
+                    &|indent| format!("{header}{eol}{indent}end"),
+                )?])
+            }
+            ModelCommand::AddElement { .. } => {
+                let n = after.nodes.values().last()?;
+                let line = node_decl(n, &SerializeStyle::default(), self.f.dialect);
+                Some(vec![
+                    self.insertion(n.parent.as_deref(), false, &|_| line.clone())?
+                ])
             }
             _ => None,
         }
@@ -266,11 +356,24 @@ impl Cx<'_> {
 
     // ---- reconnect --------------------------------------------------------------------
 
-    fn reconnect(&self, edge: alp_core::ElementId, end: alp_core::model::EdgeEnd, to: alp_core::ElementId) -> Option<Vec<TextEdit>> {
+    fn reconnect(
+        &self,
+        edge: alp_core::ElementId,
+        end: alp_core::model::EdgeEnd,
+        to: alp_core::ElementId,
+    ) -> Option<Vec<TextEdit>> {
         let f = self.f;
         let e = f.edge_by_eid(edge)?;
-        let target = f.node_by_eid(to).map(|n| n.name.clone()).or_else(|| f.subgraph_by_eid(to).map(|s| s.name.clone()))?;
-        if f.edges.iter().filter(|o| o.spans.stmt == e.spans.stmt).count() != 1 {
+        let target = f
+            .node_by_eid(to)
+            .map(|n| n.name.clone())
+            .or_else(|| f.subgraph_by_eid(to).map(|s| s.name.clone()))?;
+        if f.edges
+            .iter()
+            .filter(|o| o.spans.stmt == e.spans.stmt)
+            .count()
+            != 1
+        {
             return None;
         }
         let span = match end {
@@ -289,7 +392,10 @@ impl Cx<'_> {
             (PropValue::Str(s), Some(sp)) => Some(vec![replace(sp, s.clone())]),
             (PropValue::Str(s), None) => {
                 let at = f.header_span.end;
-                Some(vec![TextEdit { range: at..at, new_text: format!(" {s}") }])
+                Some(vec![TextEdit {
+                    range: at..at,
+                    new_text: format!(" {s}"),
+                }])
             }
             (PropValue::None, Some(sp)) => Some(vec![replace(&(f.header_span.end..sp.end), "")]),
             _ => None,
@@ -298,16 +404,29 @@ impl Cx<'_> {
 
     // ---- set property -----------------------------------------------------------------
 
-    fn set_property(&self, id: alp_core::ElementId, key: &str, value: &PropValue) -> Option<Vec<TextEdit>> {
+    fn set_property(
+        &self,
+        id: alp_core::ElementId,
+        key: &str,
+        value: &PropValue,
+    ) -> Option<Vec<TextEdit>> {
         let f = self.f;
-        if let Some(n) = f.node_by_eid(id) {
-            return self.node_property(n, key, value);
+        let own = if let Some(n) = f.node_by_eid(id) {
+            self.node_property(n, key, value)
+        } else if let Some(e) = f.edge_by_eid(id) {
+            self.edge_property(e, key, value)
+        } else {
+            let s = f.subgraph_by_eid(id)?;
+            self.subgraph_property(s, key, value)
+        };
+        match own {
+            Some(edits) => Some(edits),
+            // Any other key is metadata in an `@{ }` block.
+            None => {
+                let change = self.meta_change(id, key, value)?;
+                self.meta_edits(id, &[change])
+            }
         }
-        if let Some(e) = f.edge_by_eid(id) {
-            return self.edge_property(e, key, value);
-        }
-        let s = f.subgraph_by_eid(id)?;
-        self.subgraph_property(s, key, value)
     }
 
     fn rename(&self, name: &str, to: &str) -> Option<Vec<TextEdit>> {
@@ -330,10 +449,24 @@ impl Cx<'_> {
             "id" => self.rename(&n.name, value.as_str()?),
             "label" => {
                 let text = value.as_str()?;
-                let label = Label { raw: String::new(), text: text.to_string(), markdown: n.label.as_ref().is_some_and(|l| l.markdown), quoted: false };
+                let label = Label {
+                    raw: String::new(),
+                    text: text.to_string(),
+                    markdown: n.label.as_ref().is_some_and(|l| l.markdown),
+                    quoted: false,
+                };
                 match &n.spans.label {
-                    LabelSite::Classic(sp) => Some(vec![replace(sp, fmt_label(&label_plain(&label), false))]),
-                    LabelSite::Data(sp) => Some(vec![replace(sp, serialize::quote_always(text))]),
+                    LabelSite::Classic(sp) => {
+                        Some(vec![replace(sp, fmt_label(&label_plain(&label), false))])
+                    }
+                    LabelSite::Data(sp) => Some(vec![replace(
+                        sp,
+                        if label.markdown {
+                            serialize::quote_if_needed(text, true)
+                        } else {
+                            serialize::quote_always(text)
+                        },
+                    )]),
                     LabelSite::None => {
                         if !n.spans.data.is_empty() || !n.meta.is_empty() {
                             return None;
@@ -343,25 +476,36 @@ impl Cx<'_> {
                             _ => return None,
                         };
                         let at = n.spans.id.end;
-                        Some(vec![TextEdit { range: at..at, new_text: format!("{open}{}{close}", fmt_label(&label_plain(&label), false)) }])
+                        Some(vec![TextEdit {
+                            range: at..at,
+                            new_text: format!(
+                                "{open}{}{close}",
+                                fmt_label(&label_plain(&label), false)
+                            ),
+                        }])
                     }
                 }
             }
             "shape" => {
-                let key = shapes::canonical_key(value.as_str()?)?;
+                let written = value.as_str()?;
+                let resolved = self.f.dialect.resolve_alias(written);
+                let key = shapes::canonical_key(resolved)?;
                 match &n.spans.shape {
                     ShapeSite::Classic { open, close } => {
                         let (o, c) = shapes::classic_for(key)?;
                         Some(vec![replace(open, o), replace(close, c)])
                     }
-                    ShapeSite::Data { value } => Some(vec![replace(value, key)]),
+                    ShapeSite::Data { value } => Some(vec![replace(value, written)]),
                     ShapeSite::None => {
                         if !n.spans.data.is_empty() || n.label.is_some() {
                             return None;
                         }
                         let (o, c) = shapes::classic_for(key)?;
                         let at = n.spans.id.end;
-                        Some(vec![TextEdit { range: at..at, new_text: format!("{o}{}{c}", n.name) }])
+                        Some(vec![TextEdit {
+                            range: at..at,
+                            new_text: format!("{o}{}{c}", n.name),
+                        }])
                     }
                 }
             }
@@ -377,11 +521,16 @@ impl Cx<'_> {
                     let l = Label::plain(t.clone());
                     Some(vec![replace(sp.label.as_ref()?, fmt_label(&l, true))])
                 }
-                (LabelForm::Pipe, PropValue::None) => Some(vec![replace(sp.label_with_pipes.as_ref()?, "")]),
+                (LabelForm::Pipe, PropValue::None) => {
+                    Some(vec![replace(sp.label_with_pipes.as_ref()?, "")])
+                }
                 (LabelForm::None, PropValue::Str(t)) if !t.is_empty() => {
                     let l = Label::plain(t.clone());
                     let at = sp.link.end;
-                    Some(vec![TextEdit { range: at..at, new_text: format!("|{}|", fmt_label(&l, true)) }])
+                    Some(vec![TextEdit {
+                        range: at..at,
+                        new_text: format!("|{}|", fmt_label(&l, true)),
+                    }])
                 }
                 (LabelForm::Inline, PropValue::Str(t)) => {
                     let l = Label::plain(t.clone());
@@ -399,16 +548,28 @@ impl Cx<'_> {
                 probe.edges[i] = c.clone();
                 let _ = edits::apply(
                     &mut probe,
-                    &ModelCommand::SetProperty { ids: vec![e.eid], key: key.to_string(), value: value.clone() },
+                    &ModelCommand::SetProperty {
+                        ids: vec![e.eid],
+                        key: key.to_string(),
+                        value: value.clone(),
+                    },
                 );
                 c = probe.edges[i].clone();
-                Some(vec![replace(&sp.link, edge_op(c.line, c.start, c.end, c.min_len))])
+                Some(vec![replace(
+                    &sp.link,
+                    edge_op(c.line, c.start, c.end, c.min_len),
+                )])
             }
             _ => None,
         }
     }
 
-    fn subgraph_property(&self, s: &Subgraph, key: &str, value: &PropValue) -> Option<Vec<TextEdit>> {
+    fn subgraph_property(
+        &self,
+        s: &Subgraph,
+        key: &str,
+        value: &PropValue,
+    ) -> Option<Vec<TextEdit>> {
         match key {
             "id" => {
                 if !s.explicit_id {
@@ -418,12 +579,20 @@ impl Cx<'_> {
             }
             "title" | "label" => {
                 let t = value.as_str()?;
-                let l = Label::plain(t.to_string());
+                let l = label_plain(&Label {
+                    raw: String::new(),
+                    text: t.to_string(),
+                    markdown: s.title.markdown,
+                    quoted: false,
+                });
                 match (&s.spans.title, &s.spans.id, s.explicit_id) {
                     (Some(sp), _, true) => Some(vec![replace(sp, fmt_label(&l, false))]),
-                    (None, Some(id), true) => {
-                        Some(vec![TextEdit { range: id.end..id.end, new_text: format!(" [{}]", fmt_label(&l, false))}])
-                    }
+                    // `subgraph "Title"`: the span is the quoted string itself.
+                    (Some(sp), _, false) => Some(vec![replace(sp, serialize::quote_forced(&l))]),
+                    (None, Some(id), true) => Some(vec![TextEdit {
+                        range: id.end..id.end,
+                        new_text: format!(" [{}]", fmt_label(&l, false)),
+                    }]),
                     _ => None,
                 }
             }
@@ -460,9 +629,14 @@ impl Cx<'_> {
         for n in &gone_nodes {
             for m in f.mentions.get(*n)? {
                 match m.role {
-                    MentionRole::Vertex | MentionRole::StyleTarget | MentionRole::ClickTarget => stmts.push(m.stmt.clone()),
+                    MentionRole::Vertex | MentionRole::StyleTarget | MentionRole::ClickTarget => {
+                        stmts.push(m.stmt.clone())
+                    }
                     MentionRole::ClassTarget => {
-                        let single = f.class_assigns.iter().any(|a| a.span == m.stmt && a.targets.len() == 1);
+                        let single = f
+                            .class_assigns
+                            .iter()
+                            .any(|a| a.span == m.stmt && a.targets.len() == 1);
                         if !single {
                             return None;
                         }
@@ -480,17 +654,30 @@ impl Cx<'_> {
         let mut out = Vec::new();
         for s in stmts {
             // Every edge written in the statement must go with it.
-            if f.edges.iter().enumerate().any(|(i, e)| e.spans.stmt == s && !gone_edges.contains(&i)) {
+            if f.edges
+                .iter()
+                .enumerate()
+                .any(|(i, e)| e.spans.stmt == s && !gone_edges.contains(&i))
+            {
                 return None;
             }
             // Surviving nodes that were only mentioned here keep a declaration.
             let mut keep: Vec<&Node> = Vec::new();
             for (name, ms) in &f.mentions {
-                let Some(node) = f.nodes.get(name) else { continue };
-                if gone_nodes.contains(name.as_str()) || !ms.iter().any(|m| m.stmt == s && m.role == MentionRole::Vertex) {
+                let Some(node) = f.nodes.get(name) else {
+                    continue;
+                };
+                if gone_nodes.contains(name.as_str())
+                    || !ms
+                        .iter()
+                        .any(|m| m.stmt == s && m.role == MentionRole::Vertex)
+                {
                     continue;
                 }
-                if ms.iter().all(|m| m.stmt == s || !matches!(m.role, MentionRole::Vertex)) {
+                if ms
+                    .iter()
+                    .all(|m| m.stmt == s || !matches!(m.role, MentionRole::Vertex))
+                {
                     keep.push(node);
                 }
             }
@@ -501,8 +688,15 @@ impl Cx<'_> {
             } else {
                 let indent = self.indent_at(s.start);
                 let style = SerializeStyle::default();
-                let body: Vec<String> = keep.iter().map(|n| format!("{indent}{}", node_decl(n, &style))).collect();
-                let tail = if lines.end > s.end && self.text[..lines.end].ends_with('\n') { self.eol } else { "" };
+                let body: Vec<String> = keep
+                    .iter()
+                    .map(|n| format!("{indent}{}", node_decl(n, &style, f.dialect)))
+                    .collect();
+                let tail = if lines.end > s.end && self.text[..lines.end].ends_with('\n') {
+                    self.eol
+                } else {
+                    ""
+                };
                 out.push(replace(&lines, format!("{}{tail}", body.join(self.eol))));
             }
         }
@@ -511,5 +705,10 @@ impl Cx<'_> {
 }
 
 fn label_plain(l: &Label) -> Label {
-    Label { raw: String::new(), text: l.text.clone(), markdown: l.markdown, quoted: false }
+    Label {
+        raw: String::new(),
+        text: l.text.clone(),
+        markdown: l.markdown,
+        quoted: false,
+    }
 }

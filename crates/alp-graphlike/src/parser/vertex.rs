@@ -1,5 +1,6 @@
 //! Vertex statements: nodes, shapes, `@{ }` metadata, `:::class` marks and the `&` / chain driver.
 
+use super::super::dialect::KeywordNode;
 use super::super::lexer::{
     id_end, is_text_stop, line_end, scan_block, scan_string, skip_ws, RawBlock,
 };
@@ -56,6 +57,35 @@ pub(super) struct Applied {
 }
 
 impl Parser<'_> {
+    /// `connector id["Label"]`: a vertex statement behind a leading keyword.
+    pub(super) fn keyword_node_stmt(&mut self, p: usize, kn: &'static KeywordNode) -> bool {
+        let kw_end = p + kn.keyword.len();
+        let q = skip_ws(self.src, kw_end);
+        match self.scan_vertex(q) {
+            Err((at, msg)) => {
+                let e = line_end(self.src, p);
+                self.error_stmt(p, e, at, "syntax-error", msg);
+                false
+            }
+            Ok(ast) => {
+                self.b.start_node(nk::VERTEX);
+                self.tok(TokKind::Word, kw_end);
+                self.emit_vertex(&ast);
+                if let Some(v) = ast.groups.first().and_then(|g| g.first()) {
+                    let name = self.src[v.id.clone()].to_string();
+                    if let Some(n) = self.f.nodes.get_mut(&name) {
+                        n.keyword = Some(kn.keyword);
+                        if !matches!(n.spans.shape, ShapeSite::Data { .. }) {
+                            n.shape = kn.shape.to_string();
+                        }
+                    }
+                }
+                self.patch(&(p..ast.end));
+                self.end_stmt(ast.end)
+            }
+        }
+    }
+
     pub(super) fn vertex_stmt(&mut self, p: usize) -> bool {
         match self.scan_vertex(p) {
             Err((at, msg)) => {
@@ -278,6 +308,7 @@ impl Parser<'_> {
     /// Create the node on first mention; later mentions inside a subgraph adopt a parentless node.
     fn touch_node(&mut self, name: &str, id: &Span) {
         let scope = self.scope_name();
+        let region = self.region_name();
         if !self.f.nodes.contains_key(name) {
             let seq = self.f.bump_seq();
             self.f.nodes.insert(
@@ -290,7 +321,10 @@ impl Parser<'_> {
                     shape: shapes::DEFAULT_SHAPE.to_string(),
                     meta: IndexMap::new(),
                     classes: Vec::new(),
-                    parent: None,
+                    parent: region.as_ref().and(scope.clone()),
+                    region: region.clone(),
+                    alias: None,
+                    keyword: None,
                     spans: NodeSpans {
                         id: id.clone(),
                         ..NodeSpans::default()
@@ -300,7 +334,7 @@ impl Parser<'_> {
             self.pend.nodes.push(name.to_string());
         }
         if let Some(n) = self.f.nodes.get_mut(name) {
-            if n.parent.is_none() {
+            if n.parent.is_none() && n.region.is_none() {
                 n.parent = scope;
             }
         }
@@ -311,6 +345,7 @@ impl Parser<'_> {
         let label = (!raw.trim().is_empty()).then(|| Label::from_source(raw));
         if let Some(n) = self.f.nodes.get_mut(name) {
             n.shape = sh.key.to_string();
+            n.alias = None;
             n.spans.shape = ShapeSite::Classic {
                 open: sh.open.clone(),
                 close: sh.close.clone(),
@@ -323,6 +358,7 @@ impl Parser<'_> {
 
     fn apply_data(&mut self, name: &str, blk: &RawBlock, at: usize) {
         let s = self.src;
+        let dialect = self.f.dialect;
         let Some(n) = self.f.nodes.get_mut(name) else {
             return;
         };
@@ -335,8 +371,10 @@ impl Parser<'_> {
             });
             match e.key.as_str() {
                 "shape" => {
-                    n.shape = shapes::canonical_key(&e.value)
-                        .map_or_else(|| e.value.clone(), str::to_string);
+                    let resolved = dialect.resolve_alias(&e.value);
+                    n.alias = (resolved != e.value).then(|| e.value.clone());
+                    n.shape = shapes::canonical_key(resolved)
+                        .map_or_else(|| resolved.to_string(), str::to_string);
                     n.spans.shape = ShapeSite::Data {
                         value: e.value_span.clone(),
                     };

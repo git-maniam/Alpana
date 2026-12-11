@@ -1,7 +1,7 @@
 //! Round-trip and minimal-edit tests of the flowchart (serializer, `apply`, `plan_edits`).
 
-use super::model::Flowchart;
-use super::{parser, plan};
+use alp_graphlike::GraphModel as Flowchart;
+use alp_graphlike::{parse as parse_with, plan as plan_fn};
 use alp_core::kind::ParseOutcome;
 use alp_core::model::{DiagramModel, EdgeEnd, ElementKind, ModelCommand, PropValue, SerializeStyle};
 use alp_core::{ElementId, ParseInput};
@@ -19,7 +19,7 @@ fn parse(src: &str) -> (Flowchart, Cst, usize) {
         &super::KIND.defaults(),
     );
     let input = ParseInput { src, body_start: pre.body_start, preamble: &pre, config: &cfg, base: None };
-    match parser::parse(&input) {
+    match parse_with(&super::DIALECT, &input) {
         ParseOutcome::Parsed(o) => {
             let errors = o.diagnostics.iter().filter(|d| d.severity == Severity::Error).count();
             let m = o.model.expect("model");
@@ -64,7 +64,7 @@ fn edge_eid(f: &Flowchart, i: usize) -> ElementId {
 fn run(src: &str, cmd: &ModelCommand) -> String {
     let (f, cst, errors) = parse(src);
     assert_eq!(errors, 0);
-    let edits: Vec<TextEdit> = plan::plan(&f, &cst, cmd).unwrap_or_else(|| panic!("no minimal plan for {cmd:?}"));
+    let edits: Vec<TextEdit> = plan_fn(&f, &cst, cmd).unwrap_or_else(|| panic!("no minimal plan for {cmd:?}"));
     let mut out = src.to_string();
     for e in edits.iter().rev() {
         out.replace_range(e.range.clone(), &e.new_text);
@@ -164,14 +164,14 @@ fn comments_and_untouched_lines_survive_an_edit() {
 fn unsupported_commands_return_no_plan() {
     let (f, cst, _) = parse(SRC);
     let cmd = ModelCommand::Reparent { ids: vec![eid(&f, "A")], parent: None };
-    assert!(plan::plan(&f, &cst, &cmd).is_none());
+    assert!(plan_fn(&f, &cst, &cmd).is_none());
 }
 
 /// Release gate (spec §16.3): every serializer output renders in `mmdc`. Files the pinned
 /// Mermaid itself rejects are skipped (they are documented-invalid examples).
 #[test]
 #[ignore = "oracle"]
-fn serializer_output_renders_in_mmdc() {
+fn oracle_serializer_output_renders() {
     if !alp_testkit::oracle_available() {
         eprintln!("SKIP: oracle not installed");
         return;

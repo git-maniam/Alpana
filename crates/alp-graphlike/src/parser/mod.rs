@@ -1,4 +1,4 @@
-//! The flowchart parser: text to [`Flowchart`] plus a lossless CST.
+//! The flowchart parser: text to [`GraphModel`] plus a lossless CST.
 //!
 //! The statement loop here is iterative (subgraph nesting is a scope stack, not recursion), every
 //! scanning step either consumes at least one byte or ends the loop, and a failed statement
@@ -12,8 +12,9 @@ mod styling;
 mod subgraph;
 mod vertex;
 
+use super::dialect::{Dialect, KeywordNode};
 use super::lexer::{keyword_at, line_end, skip_ws};
-use super::model::{nk, Direction, Flowchart, HeaderKeyword, Mention, MentionRole};
+use super::model::{nk, Direction, GraphModel, Mention, MentionRole};
 use alp_core::{ParseInput, ParseOutcome, ParseOutput};
 use alp_mermaid_common::cst::{CstBuilder, TokKind};
 use alp_mermaid_common::diag::{Severity, Span};
@@ -23,6 +24,21 @@ use alp_mermaid_common::Diagnostic;
 pub const MAX_INPUT: usize = 10 * 1024 * 1024;
 /// Deepest accepted subgraph nesting.
 pub const MAX_DEPTH: usize = 1000;
+
+/// "`a` or `b`" for the headers of `d` that do not warn.
+fn expected_headers(d: &Dialect) -> String {
+    let names: Vec<String> = d
+        .headers
+        .iter()
+        .filter(|h| !d.header_warnings.iter().any(|(w, _, _)| w == *h))
+        .map(|h| format!("`{h}`"))
+        .collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => "a header".to_string(),
+    }
+}
 
 /// Model fields whose statement span is only known when the statement ends.
 #[derive(Default)]
@@ -37,7 +53,7 @@ pub(super) struct Pend {
 pub(super) struct Parser<'a> {
     pub src: &'a str,
     pub b: CstBuilder,
-    pub f: Flowchart,
+    pub f: GraphModel,
     pub diags: Vec<Diagnostic>,
     pub passthrough: Vec<Span>,
     /// Open subgraphs, as indices into `f.subgraphs`.
@@ -51,7 +67,7 @@ pub(super) struct Parser<'a> {
 }
 
 /// Entry point used by the `DiagramKind` implementation.
-pub(super) fn parse(input: &ParseInput<'_>) -> ParseOutcome {
+pub fn parse(dialect: &'static Dialect, input: &ParseInput<'_>) -> ParseOutcome {
     let src = input.src;
     if src.len() > MAX_INPUT {
         return ParseOutcome::Parsed(ParseOutput {
@@ -76,7 +92,7 @@ pub(super) fn parse(input: &ParseInput<'_>) -> ParseOutcome {
     let mut p = Parser {
         src,
         b: CstBuilder::new(src),
-        f: Flowchart::new(HeaderKeyword::Flowchart, None),
+        f: GraphModel::new(dialect, None),
         diags: Vec::new(),
         passthrough: Vec::new(),
         scope: Vec::new(),
@@ -139,8 +155,25 @@ impl<'a> Parser<'a> {
         at..at + n
     }
 
+    /// The innermost open container that has members (a region marker such as `global` does
+    /// not).
     pub fn scope_name(&self) -> Option<String> {
-        self.scope.last().map(|&i| self.f.subgraphs[i].name.clone())
+        self.scope
+            .iter()
+            .rev()
+            .map(|&i| &self.f.subgraphs[i])
+            .find(|s| s.semantic)
+            .map(|s| s.name.clone())
+    }
+
+    /// The innermost open region marker, if any.
+    pub fn region_name(&self) -> Option<String> {
+        self.scope
+            .iter()
+            .rev()
+            .map(|&i| &self.f.subgraphs[i])
+            .find(|s| !s.semantic)
+            .map(|s| s.name.clone())
     }
 
     pub fn add_mention(&mut self, name: &str, span: Span, stmt: Option<Span>, role: MentionRole) {
@@ -212,36 +245,33 @@ impl<'a> Parser<'a> {
     fn header(&mut self) {
         let s = self.src;
         let p = skip_ws(s, self.pos());
-        let (kw, hk) = [
-            ("flowchart-elk", HeaderKeyword::FlowchartElk),
-            ("flowchart", HeaderKeyword::Flowchart),
-            ("graph", HeaderKeyword::Graph),
-        ]
-        .into_iter()
-        .find(|(k, _)| s[p..].starts_with(k) && keyword_at(s, p, k))
-        .map_or((None, HeaderKeyword::Flowchart), |(k, h)| (Some(k), h));
-        let Some(kw) = kw else {
+        let dialect = self.f.dialect;
+        // Longest first, so `flowchart-elk` wins over `flowchart`.
+        let mut headers: Vec<&'static str> = dialect.headers.to_vec();
+        headers.sort_by_key(|h| std::cmp::Reverse(h.len()));
+        let found = headers
+            .into_iter()
+            .find(|k| s[p..].starts_with(k) && keyword_at(s, p, k));
+        let Some(kw) = found else {
             if p < s.len() {
                 self.error(
                     p,
                     "missing-header",
-                    "Expected `flowchart` or `graph` to start the diagram.",
+                    format!(
+                        "Expected {} to start the diagram.",
+                        expected_headers(dialect)
+                    ),
                 );
             }
             return;
         };
-        self.f.header = hk;
+        self.f.header = kw;
         self.ws_to(p);
         self.b.start_node(nk::HEADER);
         self.tok(TokKind::Word, p + kw.len());
         self.f.header_span = p..p + kw.len();
-        if hk == HeaderKeyword::FlowchartElk {
-            self.diag(
-                Severity::Warning,
-                p..p + kw.len(),
-                "flowchart-elk-deprecated",
-                "`flowchart-elk` is deprecated; use `flowchart` with the ELK layout in the config.",
-            );
+        if let Some((_, code, msg)) = dialect.header_warnings.iter().find(|(h, _, _)| *h == kw) {
+            self.diag(Severity::Warning, p..p + kw.len(), code, *msg);
         }
         let end = line_end(s, p);
         let q = skip_ws(s, p + kw.len());
@@ -365,8 +395,9 @@ impl<'a> Parser<'a> {
         let k = |w: &str| {
             keyword_at(s, p, w) || (s[p..].starts_with(w) && s[p + w.len()..].starts_with("%%"))
         };
-        if k("subgraph") {
-            self.subgraph_stmt(p)
+        let containers = self.f.dialect.containers;
+        if let Some(kw) = containers.iter().find(|c| k(c.keyword)) {
+            self.container_stmt(p, kw)
         } else if k("end") {
             self.end_kw(p)
         } else if k("direction") {
@@ -383,9 +414,23 @@ impl<'a> Parser<'a> {
             self.click_stmt(p)
         } else if self.is_acc(p) {
             self.acc_stmt(p)
+        } else if let Some(kn) = self.keyword_node_at(p) {
+            self.keyword_node_stmt(p, kn)
         } else {
             self.vertex_stmt(p)
         }
+    }
+
+    /// The keyword node whose keyword starts at `p`, when an id follows it.
+    fn keyword_node_at(&self, p: usize) -> Option<&'static KeywordNode> {
+        let s = self.src;
+        self.f.dialect.keyword_nodes.iter().find(|kn| {
+            keyword_at(s, p, kn.keyword)
+                && s[skip_ws(s, p + kn.keyword.len())..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        })
     }
 
     /// End of input: unterminated subgraphs, then the post-pass.

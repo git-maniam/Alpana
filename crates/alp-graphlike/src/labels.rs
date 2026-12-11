@@ -3,7 +3,7 @@
 //! The layout puts every label at its edge's midpoint. When another edge or a node runs through
 //! that spot, the label slides along its own edge to the least cluttered nearby position.
 
-use super::model::Flowchart;
+use super::model::GraphModel;
 use super::scene;
 use alp_core::{ElementId, Geometry};
 use alp_render::text::TextMeasurer;
@@ -13,7 +13,7 @@ use kurbo::{Point, Rect};
 const STEPS: [f64; 9] = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82];
 
 /// Slide labels along their edges to reduce overlaps. Cheap: edges x steps x segments.
-pub fn declutter(f: &Flowchart, g: &mut Geometry, m: &dyn TextMeasurer) {
+pub fn declutter(f: &GraphModel, g: &mut Geometry, m: &dyn TextMeasurer) {
     let mut placed: Vec<Rect> = Vec::new();
     for e in &f.edges {
         let Some(size) = scene::edge_label_size(e, m) else {
@@ -43,12 +43,7 @@ pub fn declutter(f: &Flowchart, g: &mut Geometry, m: &dyn TextMeasurer) {
 
 fn clutter(rect: Rect, own: ElementId, g: &Geometry, placed: &[Rect]) -> usize {
     let mut n = 0;
-    n += g
-        .rects
-        .values()
-        .filter(|r| overlaps(rect, **r))
-        .count()
-        * 3;
+    n += g.rects.values().filter(|r| overlaps(rect, **r)).count() * 3;
     n += placed.iter().filter(|r| overlaps(rect, **r)).count() * 3;
     for (id, route) in &g.routes {
         if *id == own {
@@ -115,13 +110,25 @@ mod tests {
     #[test]
     fn segment_through_rect_hits_and_beside_misses() {
         let r = Rect::new(0.0, 0.0, 10.0, 10.0);
-        assert!(segment_hits(r, Point::new(-5.0, 5.0), Point::new(15.0, 5.0)));
-        assert!(!segment_hits(r, Point::new(-5.0, 20.0), Point::new(15.0, 20.0)));
+        assert!(segment_hits(
+            r,
+            Point::new(-5.0, 5.0),
+            Point::new(15.0, 5.0)
+        ));
+        assert!(!segment_hits(
+            r,
+            Point::new(-5.0, 20.0),
+            Point::new(15.0, 20.0)
+        ));
     }
 
     #[test]
     fn point_at_walks_the_polyline() {
-        let route = [Point::new(0.0, 0.0), Point::new(10.0, 0.0), Point::new(10.0, 10.0)];
+        let route = [
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            Point::new(10.0, 10.0),
+        ];
         let p = point_at(&route, 0.5);
         assert!((p.x - 10.0).abs() < 1e-9 && p.y.abs() < 1e-9);
     }

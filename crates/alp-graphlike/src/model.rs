@@ -1,4 +1,4 @@
-//! The flowchart semantic model (spec §12.1): [`Flowchart`] with its nodes, edges, subgraphs and
+//! The flowchart semantic model (spec §12.1): [`GraphModel`] with its nodes, edges, subgraphs and
 //! styling statements, the CST node kinds the parser produces, and the [`DiagramModel`]
 //! implementation.
 //!
@@ -26,13 +26,14 @@
 //! delimiters, label text, operators, `&`, `@{ }` blocks and `:::` marks are separate tokens, and
 //! whitespace between them is a `Whitespace` token inside the node.
 
+use super::dialect::{Dialect, MetaClass};
 use super::shapes;
-use alp_core::ElementId;
-use alp_core::DiagramTypeId;
 use alp_core::model::{
     DiagramModel, ElementKind, ElementRef, ModelCommand, ModelError, PropValue, SerializeStyle,
     SpanMap,
 };
+use alp_core::DiagramTypeId;
+use alp_core::ElementId;
 use alp_mermaid_common::diag::{QuickFix, Severity, Span, TextEdit};
 use alp_mermaid_common::Diagnostic;
 use indexmap::IndexMap;
@@ -74,28 +75,6 @@ pub const MAX_NAME_LEN: usize = 4096;
 
 // ---- small value types ------------------------------------------------------------------
 
-/// The header keyword the document uses (kept on save, spec §12.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum HeaderKeyword {
-    /// `flowchart`.
-    Flowchart,
-    /// `graph`.
-    Graph,
-    /// `flowchart-elk` (deprecated; the parser warns).
-    FlowchartElk,
-}
-
-impl HeaderKeyword {
-    /// The keyword as written.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HeaderKeyword::Flowchart => "flowchart",
-            HeaderKeyword::Graph => "graph",
-            HeaderKeyword::FlowchartElk => "flowchart-elk",
-        }
-    }
-}
-
 /// Layout direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Direction {
@@ -135,7 +114,6 @@ impl Direction {
             _ => return None,
         })
     }
-
 }
 
 /// A node, edge or subgraph label.
@@ -197,7 +175,11 @@ impl Label {
     /// Interpret the content of a quoted string (without the quotes).
     pub fn from_quoted_inner(raw: &str, inner: &str) -> Label {
         let md = inner.len() >= 2 && inner.starts_with('`') && inner.ends_with('`');
-        let content = if md { &inner[1..inner.len() - 1] } else { inner };
+        let content = if md {
+            &inner[1..inner.len() - 1]
+        } else {
+            inner
+        };
         Label {
             raw: raw.to_string(),
             text: alp_mermaid_common::entities::decode_entities(content),
@@ -205,7 +187,6 @@ impl Label {
             quoted: true,
         }
     }
-
 }
 
 /// The value of one `key: value` entry of an `@{ }` block.
@@ -495,10 +476,18 @@ pub struct Node {
     /// `constraint` and unknown keys), in written order.
     pub meta: IndexMap<String, MetaValue>,
     /// Classes from `:::name` marks, in order (classes from `class` statements are in
-    /// [`Flowchart::class_assigns`]).
+    /// [`GraphModel::class_assigns`]).
     pub classes: Vec<String>,
     /// Id of the containing subgraph.
     pub parent: Option<String>,
+    /// Name of the non-semantic block (`global`) the node was declared in. The node itself stays
+    /// in `parent`; the serializer writes it back inside the block.
+    pub region: Option<String>,
+    /// The shape alias the node was written with (`task` for `rounded`); `shape` holds the
+    /// canonical key.
+    pub alias: Option<String>,
+    /// The leading keyword of a keyword node (`connector`).
+    pub keyword: Option<&'static str>,
     /// Source spans.
     pub spans: NodeSpans,
 }
@@ -506,7 +495,9 @@ pub struct Node {
 impl Node {
     /// The text the node displays: its label, or the id.
     pub fn display_text(&self) -> &str {
-        self.label.as_ref().map_or(self.name.as_str(), |l| l.text.as_str())
+        self.label
+            .as_ref()
+            .map_or(self.name.as_str(), |l| l.text.as_str())
     }
 }
 
@@ -548,8 +539,13 @@ pub struct Subgraph {
     pub eid: ElementId,
     /// Creation order.
     pub seq: u32,
-    /// Mermaid id. When the header gave none, Mermaid's generated `subGraphN`.
+    /// Mermaid id. When the header gave none, Mermaid's generated `subGraphN` (or the keyword
+    /// plus a counter for a container keyword without ids).
     pub name: String,
+    /// The container keyword that opened the block (`subgraph`, `flow`, `global`).
+    pub keyword: &'static str,
+    /// False for a region marker (`global`): not an element, its nodes stay at top level.
+    pub semantic: bool,
     /// False when the id was generated (`subgraph "My title"`).
     pub explicit_id: bool,
     /// The title (equal to the id when the header has no `[title]`).
@@ -683,9 +679,11 @@ pub struct Acc {
 
 /// A parsed flowchart.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Flowchart {
-    /// `flowchart` or `graph`.
-    pub header: HeaderKeyword,
+pub struct GraphModel {
+    /// The dialect this document is written in.
+    pub dialect: &'static Dialect,
+    /// The header keyword the document uses (one of `dialect.headers`; kept on save).
+    pub header: &'static str,
     /// The direction after the header; `None` when absent (Mermaid defaults to TB).
     pub direction: Option<Direction>,
     /// Nodes by Mermaid id, in creation order.
@@ -723,11 +721,12 @@ pub struct Flowchart {
     pub next_seq: u32,
 }
 
-impl Flowchart {
-    /// An empty flowchart.
-    pub fn new(header: HeaderKeyword, direction: Option<Direction>) -> Self {
-        Flowchart {
-            header,
+impl GraphModel {
+    /// An empty document in `dialect`, with the dialect's canonical header.
+    pub fn new(dialect: &'static Dialect, direction: Option<Direction>) -> Self {
+        GraphModel {
+            dialect,
+            header: dialect.headers.first().copied().unwrap_or(""),
             direction,
             nodes: IndexMap::new(),
             edges: Vec::new(),
@@ -851,7 +850,7 @@ impl Flowchart {
         self.rebuild_span_map();
     }
 
-    /// Recompute [`Flowchart::span_map`] from the element spans.
+    /// Recompute [`GraphModel::span_map`] from the element spans.
     pub fn rebuild_span_map(&mut self) {
         let mut m = HashMap::new();
         for n in self.nodes.values() {
@@ -860,7 +859,7 @@ impl Flowchart {
         for e in &self.edges {
             m.insert(e.eid, e.spans.stmt.clone());
         }
-        for s in &self.subgraphs {
+        for s in self.subgraphs.iter().filter(|s| s.semantic) {
             m.insert(s.eid, s.spans.block.clone());
         }
         self.span_map = SpanMap { spans: m };
@@ -883,13 +882,18 @@ impl Flowchart {
     }
 
     fn sorted_refs(&self) -> Vec<(u32, ElementRef)> {
-        let mut out = Vec::with_capacity(self.nodes.len() + self.edges.len() + self.subgraphs.len());
+        let mut out =
+            Vec::with_capacity(self.nodes.len() + self.edges.len() + self.subgraphs.len());
         for (ord_node, n) in (0u32..).zip(self.nodes.values()) {
             out.push((
                 n.seq,
                 ElementRef {
                     id: n.eid,
-                    kind: ElementKind::new("node"),
+                    kind: ElementKind::new(
+                        n.keyword
+                            .and_then(|k| self.dialect.keyword_node(k))
+                            .map_or("node", |k| k.element_kind),
+                    ),
                     mermaid_id: Some(n.name.clone()),
                     label: n.display_text().to_string(),
                     parent: n
@@ -928,12 +932,17 @@ impl Flowchart {
                 },
             ));
         }
-        for (i, s) in self.subgraphs.iter().enumerate() {
+        for (i, s) in self
+            .subgraphs
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.semantic)
+        {
             out.push((
                 s.seq,
                 ElementRef {
                     id: s.eid,
-                    kind: ElementKind::new("subgraph"),
+                    kind: ElementKind::new(self.container_kind(s)),
                     mermaid_id: Some(s.name.clone()),
                     label: s.title.text.clone(),
                     parent: s
@@ -948,30 +957,32 @@ impl Flowchart {
                 },
             ));
         }
-        out.sort_by_key(|(seq, r)| (*seq, kind_rank(&r.kind)));
+        out.sort_by_key(|(seq, r)| (*seq, kind_rank(r)));
         out
     }
-}
 
-fn kind_rank(k: &ElementKind) -> u8 {
-    match k.0.as_str() {
-        "node" => 0,
-        "edge" => 1,
-        _ => 2,
+    /// The `ElementKind` name of a container: the dialect's element kind for its keyword.
+    pub fn container_kind(&self, s: &Subgraph) -> &'static str {
+        self.dialect
+            .container(s.keyword)
+            .map_or("subgraph", |c| c.element_kind)
     }
 }
 
-/// Metadata keys Mermaid knows for nodes.
-pub const NODE_META_KEYS: &[&str] = &["shape", "label", "icon", "form", "pos", "h", "w", "img", "constraint"];
-/// Metadata keys Mermaid knows for edges.
-pub const EDGE_META_KEYS: &[&str] = &["animate", "animation", "curve", "step"];
-/// Metadata keys Mermaid knows for subgraphs.
-pub const SUBGRAPH_META_KEYS: &[&str] = &["view"];
+fn kind_rank(r: &ElementRef) -> u8 {
+    if r.is_container {
+        2
+    } else if r.ends.is_some() || r.kind.0 == "edge" {
+        1
+    } else {
+        0
+    }
+}
 
 fn meta_prop(meta: &IndexMap<String, MetaValue>, key: &str) -> Option<PropValue> {
     let v = meta.get(key)?;
     Some(match key {
-        "h" | "w" | "step" => v
+        "h" | "w" | "step" | "row" | "column" => v
             .text
             .trim()
             .parse::<i64>()
@@ -985,9 +996,9 @@ fn meta_prop(meta: &IndexMap<String, MetaValue>, key: &str) -> Option<PropValue>
     })
 }
 
-impl DiagramModel for Flowchart {
+impl DiagramModel for GraphModel {
     fn kind_id(&self) -> DiagramTypeId {
-        DiagramTypeId("flowchart")
+        self.dialect.id
     }
 
     fn serialize(&self, style: &SerializeStyle) -> String {
@@ -1007,10 +1018,16 @@ impl DiagramModel for Flowchart {
             return match key {
                 "id" => Some(PropValue::Str(n.name.clone())),
                 "label" => Some(PropValue::Str(n.display_text().to_string())),
-                "markdown" => Some(PropValue::Bool(n.label.as_ref().is_some_and(|l| l.markdown))),
-                "shape" => Some(PropValue::Str(n.shape.clone())),
+                "markdown" => Some(PropValue::Bool(
+                    n.label.as_ref().is_some_and(|l| l.markdown),
+                )),
+                "shape" => Some(PropValue::Str(
+                    n.alias.clone().unwrap_or_else(|| n.shape.clone()),
+                )),
                 "classes" => Some(PropValue::Str(self.effective_classes(&n.name).join(" "))),
-                "icon" | "form" | "pos" | "h" | "w" | "img" | "constraint" => meta_prop(&n.meta, key),
+                "icon" | "form" | "pos" | "h" | "w" | "img" | "constraint" => {
+                    meta_prop(&n.meta, key)
+                }
                 _ => meta_prop(&n.meta, key),
             };
         }
@@ -1020,7 +1037,9 @@ impl DiagramModel for Flowchart {
                 "label" => Some(PropValue::Str(
                     e.label.as_ref().map(|l| l.text.clone()).unwrap_or_default(),
                 )),
-                "markdown" => Some(PropValue::Bool(e.label.as_ref().is_some_and(|l| l.markdown))),
+                "markdown" => Some(PropValue::Bool(
+                    e.label.as_ref().is_some_and(|l| l.markdown),
+                )),
                 "line" => Some(PropValue::Str(e.line.as_str().into())),
                 "start_marker" => Some(PropValue::Str(e.start.as_str().into())),
                 "end_marker" => Some(PropValue::Str(e.end.as_str().into())),
@@ -1053,9 +1072,15 @@ impl DiagramModel for Flowchart {
             "direction" => Some(PropValue::Str(
                 self.direction.unwrap_or(Direction::TB).as_str().into(),
             )),
-            "header" => Some(PropValue::Str(self.header.as_str().into())),
-            "acc_title" => self.acc_title.as_ref().map(|a| PropValue::Str(a.text.clone())),
-            "acc_descr" => self.acc_descr.as_ref().map(|a| PropValue::Str(a.text.clone())),
+            "header" => Some(PropValue::Str(self.header.into())),
+            "acc_title" => self
+                .acc_title
+                .as_ref()
+                .map(|a| PropValue::Str(a.text.clone())),
+            "acc_descr" => self
+                .acc_descr
+                .as_ref()
+                .map(|a| PropValue::Str(a.text.clone())),
             _ => None,
         }
     }
@@ -1108,7 +1133,7 @@ fn diag(sev: Severity, span: Span, code: &'static str, msg: impl Into<String>) -
 }
 
 /// Spans to rewrite to rename the id `name` to `to` everywhere it is mentioned.
-fn rename_edits(f: &Flowchart, name: &str, to: &str) -> Vec<TextEdit> {
+fn rename_edits(f: &GraphModel, name: &str, to: &str) -> Vec<TextEdit> {
     let mut seen: HashSet<(usize, usize)> = HashSet::new();
     let mut edits = Vec::new();
     for m in f.mentions.get(name).into_iter().flatten() {
@@ -1126,7 +1151,7 @@ fn rename_edits(f: &Flowchart, name: &str, to: &str) -> Vec<TextEdit> {
 }
 
 /// Semantic diagnostics of the model (spec §12.1 Validation, §9.3).
-fn validate(f: &Flowchart) -> Vec<Diagnostic> {
+fn validate(f: &GraphModel) -> Vec<Diagnostic> {
     let mut out = Vec::new();
 
     for n in f.nodes.values() {
@@ -1146,7 +1171,8 @@ fn validate(f: &Flowchart) -> Vec<Diagnostic> {
             }
             out.push(d);
         }
-        if let (Some(l), LabelSite::Classic(sp) | LabelSite::Data(sp)) = (&n.label, &n.spans.label) {
+        if let (Some(l), LabelSite::Classic(sp) | LabelSite::Data(sp)) = (&n.label, &n.spans.label)
+        {
             if l.text == "end" && !l.quoted {
                 let mut d = diag(
                     Severity::Warning,
@@ -1164,7 +1190,11 @@ fn validate(f: &Flowchart) -> Vec<Diagnostic> {
                 out.push(d);
             }
         }
-        if shapes::lookup(&n.shape).is_none() {
+        let keyword_shape = n
+            .keyword
+            .and_then(|k| f.dialect.keyword_node(k))
+            .is_some_and(|k| k.shape == n.shape);
+        if shapes::lookup(&n.shape).is_none() && !keyword_shape {
             let span = match &n.spans.shape {
                 ShapeSite::Data { value } => value.clone(),
                 _ => n.spans.id.clone(),
@@ -1196,13 +1226,8 @@ fn validate(f: &Flowchart) -> Vec<Diagnostic> {
         }
         for d in n.spans.data.iter() {
             for e in &d.entries {
-                if !NODE_META_KEYS.contains(&e.key.as_str()) {
-                    out.push(diag(
-                        Severity::Warning,
-                        e.key_span.clone(),
-                        "unknown-metadata-key",
-                        format!("Mermaid does not know the node metadata key `{}`; it is kept as written.", e.key),
-                    ));
+                if !f.dialect.known_meta(MetaClass::Node, &e.key) {
+                    out.push(meta_warning(f.dialect, "node", &e.key, &e.key_span));
                 }
             }
         }
@@ -1235,19 +1260,14 @@ fn validate(f: &Flowchart) -> Vec<Diagnostic> {
         }
         for d in &e.spans.data {
             for en in &d.entries {
-                if !EDGE_META_KEYS.contains(&en.key.as_str()) {
-                    out.push(diag(
-                        Severity::Warning,
-                        en.key_span.clone(),
-                        "unknown-metadata-key",
-                        format!("Mermaid does not know the edge metadata key `{}`; it is kept as written.", en.key),
-                    ));
+                if !f.dialect.known_meta(MetaClass::Edge, &en.key) {
+                    out.push(meta_warning(f.dialect, "edge", &en.key, &en.key_span));
                 }
             }
         }
     }
 
-    for s in &f.subgraphs {
+    for s in f.subgraphs.iter().filter(|s| s.semantic) {
         if s.name == "end" {
             out.push(diag(
                 Severity::Warning,
@@ -1258,13 +1278,8 @@ fn validate(f: &Flowchart) -> Vec<Diagnostic> {
         }
         for d in &s.spans.data {
             for en in &d.entries {
-                if !SUBGRAPH_META_KEYS.contains(&en.key.as_str()) {
-                    out.push(diag(
-                        Severity::Warning,
-                        en.key_span.clone(),
-                        "unknown-metadata-key",
-                        format!("Mermaid does not know the subgraph metadata key `{}`; it is kept as written.", en.key),
-                    ));
+                if !f.dialect.known_meta(MetaClass::Container, &en.key) {
+                    out.push(meta_warning(f.dialect, s.keyword, &en.key, &en.key_span));
                 }
             }
         }
@@ -1310,7 +1325,9 @@ fn validate(f: &Flowchart) -> Vec<Diagnostic> {
         for t in &a.targets {
             let known = f.nodes.contains_key(t)
                 || f.is_subgraph(t)
-                || f.edges.iter().any(|e| e.name.as_deref() == Some(t.as_str()));
+                || f.edges
+                    .iter()
+                    .any(|e| e.name.as_deref() == Some(t.as_str()));
             if !known {
                 out.push(diag(
                     Severity::Warning,
@@ -1331,7 +1348,20 @@ fn validate(f: &Flowchart) -> Vec<Diagnostic> {
             ));
         }
     }
+    if let Some(extra) = f.dialect.validate_extra {
+        out.extend(extra(f));
+    }
     out
+}
+
+/// The warning for a metadata key the dialect does not accept silently.
+fn meta_warning(d: &Dialect, class: &str, key: &str, span: &Span) -> Diagnostic {
+    let msg = if d.open_meta() {
+        format!("Mermaid removes the metadata key `{key}`; it is kept as written.")
+    } else {
+        format!("Mermaid does not know the {class} metadata key `{key}`; it is kept as written.")
+    };
+    diag(Severity::Warning, span.clone(), "unknown-metadata-key", msg)
 }
 
 #[cfg(test)]
@@ -1341,7 +1371,10 @@ mod tests {
     #[test]
     fn label_from_source_forms() {
         let l = Label::from_source(" Hello ");
-        assert_eq!((l.text.as_str(), l.quoted, l.markdown), ("Hello", false, false));
+        assert_eq!(
+            (l.text.as_str(), l.quoted, l.markdown),
+            ("Hello", false, false)
+        );
         let l = Label::from_source("\"A double quote:#quot;\"");
         assert_eq!(l.text, "A double quote:\"");
         assert!(l.quoted);
@@ -1362,7 +1395,12 @@ mod tests {
 
     #[test]
     fn enums_roundtrip_strings() {
-        for l in [LineStyle::Solid, LineStyle::Dotted, LineStyle::Thick, LineStyle::Invisible] {
+        for l in [
+            LineStyle::Solid,
+            LineStyle::Dotted,
+            LineStyle::Thick,
+            LineStyle::Invisible,
+        ] {
             assert_eq!(LineStyle::parse(l.as_str()), Some(l));
         }
         for m in [Marker::None, Marker::Arrow, Marker::Circle, Marker::Cross] {

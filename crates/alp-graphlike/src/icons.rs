@@ -116,8 +116,20 @@ mod tests {
 
     #[test]
     fn every_palette_icon_has_a_drawing() {
-        let pal = super::super::palette::palette();
-        for item in pal.sections.iter().flat_map(|s| &s.items) {
+        let mut items: Vec<_> = crate::palette::shape_sections(&[])
+            .into_iter()
+            .flat_map(|s| s.items)
+            .collect();
+        items.extend(crate::palette::edge_items(&[]));
+        items.push(crate::palette::container_item(
+            "subgraph",
+            "Subgraph",
+            &[],
+            "subgraph … end",
+            "subgraph",
+            Vec::new(),
+        ));
+        for item in &items {
             let sc = icon_scene(&item.icon_shape);
             assert!(
                 sc.is_some_and(|s| !s.is_empty()),

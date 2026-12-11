@@ -300,33 +300,7 @@ fn check_label_edit(f: &CorpusFile) -> Vec<String> {
 
 /// Documented gaps: (kind, file, check number). A listed failure is not reported; a listed gap
 /// that no longer fails is, so the entry gets removed. Each belongs to the kind's owner.
-const KNOWN_GAPS: &[(&str, &str, u8)] = &[
-    // Flowchart: `plan_edits` has no minimal edit for the `label` inside an `@{ ... }` block or
-    // for a multi-line markdown label, so the label edit regenerates the body (U-G).
-    ("flowchart", "023-process.mmd", 8),
-    ("flowchart", "024-event.mmd", 8),
-    ("flowchart", "025-terminal-point-stadium.mmd", 8),
-    ("flowchart", "026-subprocess.mmd", 8),
-    ("flowchart", "027-database-cylinder.mmd", 8),
-    ("flowchart", "028-start-circle.mmd", 8),
-    ("flowchart", "029-odd.mmd", 8),
-    ("flowchart", "030-decision-diamond.mmd", 8),
-    ("flowchart", "031-prepare-conditional-hexagon.mmd", 8),
-    ("flowchart", "032-data-input-output-lean-right.mmd", 8),
-    ("flowchart", "033-data-input-output-lean-left.mmd", 8),
-    (
-        "flowchart",
-        "035-priority-action-trapezoid-base-bottom.mmd",
-        8,
-    ),
-    (
-        "flowchart",
-        "036-manual-operation-trapezoid-base-top.mmd",
-        8,
-    ),
-    ("flowchart", "037-stop-double-circle.mmd", 8),
-    ("flowchart", "105-markdown-strings.mmd", 8),
-];
+const KNOWN_GAPS: &[(&str, &str, u8)] = &[];
 
 /// Run `check` on every file, catching panics so one bad file does not hide the rest. Failures
 /// listed in [`KNOWN_GAPS`] are dropped and recorded in `used`.

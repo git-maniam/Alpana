@@ -131,7 +131,7 @@ fn input_over_10_mb_is_rejected() {
             directives: &empty,
             site: &empty,
         },
-        &super::super::super::KIND.defaults(),
+        &KIND_DEFAULTS,
     );
     let input = ParseInput {
         src: &src,
@@ -140,7 +140,9 @@ fn input_over_10_mb_is_rejected() {
         config: &cfg,
         base: None,
     };
-    let ParseOutcome::Parsed(out) = super::super::parse(&input) else {
+    let ParseOutcome::Parsed(out) =
+        super::super::parse(&crate::dialect::test_dialect::TEST, &input)
+    else {
         panic!()
     };
     assert!(out.model.is_none());

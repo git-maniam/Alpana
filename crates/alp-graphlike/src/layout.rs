@@ -1,10 +1,10 @@
 //! Adapter between the flowchart model and the layered layout engine (`alp-layout`):
 //! `DiagramKind::auto_layout` and `DiagramKind::reroute`.
 
-use super::model::{Direction, Flowchart};
+use super::model::{Direction, GraphModel};
 use super::scene;
-use alp_core::ElementId;
 use alp_core::layout::{Geometry, LayoutOptions};
+use alp_core::ElementId;
 use alp_layout as lay;
 use alp_render::text::TextMeasurer;
 use kurbo::Rect;
@@ -31,7 +31,7 @@ fn map_direction(d: Direction) -> lay::Direction {
 
 /// A node that stands for `name` in an edge: the node itself, or the first node inside the
 /// subgraph (edges to subgraphs are routed to a member).
-fn representative(f: &Flowchart, name: &str) -> Option<u64> {
+fn representative(f: &GraphModel, name: &str) -> Option<u64> {
     if let Some(n) = f.nodes.get(name) {
         return Some(n.eid.0);
     }
@@ -42,21 +42,37 @@ fn representative(f: &Flowchart, name: &str) -> Option<u64> {
         if seen > f.subgraphs.len() + 1 {
             break;
         }
-        if let Some(n) = f.nodes.values().find(|n| n.parent.as_deref() == Some(cur.as_str())) {
+        if let Some(n) = f
+            .nodes
+            .values()
+            .find(|n| n.parent.as_deref() == Some(cur.as_str()))
+        {
             return Some(n.eid.0);
         }
-        stack.extend(f.subgraphs.iter().filter(|s| s.parent.as_deref() == Some(cur.as_str())).map(|s| s.name.clone()));
+        stack.extend(
+            f.subgraphs
+                .iter()
+                .filter(|s| s.semantic && s.parent.as_deref() == Some(cur.as_str()))
+                .map(|s| s.name.clone()),
+        );
     }
     None
 }
 
 /// Build the layout graph for `f`.
-pub fn prepare(f: &Flowchart, m: &dyn TextMeasurer) -> Prepared {
-    let cluster_of = |name: &str| f.subgraphs.iter().position(|s| s.name == name).map(|i| i as u32 + 1);
+pub fn prepare(f: &GraphModel, m: &dyn TextMeasurer) -> Prepared {
+    // Region markers (non-semantic containers) are not clusters; ids stay positional.
+    let cluster_of = |name: &str| {
+        f.subgraphs
+            .iter()
+            .position(|s| s.semantic && s.name == name)
+            .map(|i| i as u32 + 1)
+    };
     let clusters = f
         .subgraphs
         .iter()
         .enumerate()
+        .filter(|(_, s)| s.semantic)
         .map(|(i, s)| lay::Cluster {
             id: i as u32 + 1,
             parent: s.parent.as_deref().and_then(cluster_of),
@@ -64,7 +80,13 @@ pub fn prepare(f: &Flowchart, m: &dyn TextMeasurer) -> Prepared {
             direction: s.direction.map(map_direction),
         })
         .collect();
-    let cluster_ids = f.subgraphs.iter().enumerate().map(|(i, s)| (i as u32 + 1, s.eid)).collect();
+    let cluster_ids = f
+        .subgraphs
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.semantic)
+        .map(|(i, s)| (i as u32 + 1, s.eid))
+        .collect();
     let nodes = f
         .nodes
         .values()
@@ -79,7 +101,12 @@ pub fn prepare(f: &Flowchart, m: &dyn TextMeasurer) -> Prepared {
     for e in &f.edges {
         let (Some(a), Some(b)) = (representative(f, &e.from), representative(f, &e.to)) else {
             // Keep indices aligned with `edge_ids`: a dangling edge becomes a self loop on nothing.
-            edges.push(lay::Edge { from: u64::MAX, to: u64::MAX, min_len: 1, label: None });
+            edges.push(lay::Edge {
+                from: u64::MAX,
+                to: u64::MAX,
+                min_len: 1,
+                label: None,
+            });
             edge_ids.push(e.eid);
             continue;
         };
@@ -103,7 +130,8 @@ pub fn prepare(f: &Flowchart, m: &dyn TextMeasurer) -> Prepared {
     }
 }
 
-fn to_geometry(p: &Prepared, l: lay::Layout) -> Geometry {
+/// Convert a layered layout back to element geometry.
+pub fn to_geometry(p: &Prepared, l: lay::Layout) -> Geometry {
     let mut g = Geometry::default();
     for (id, r) in l.rects {
         g.rects.insert(ElementId(id), r);
@@ -138,7 +166,7 @@ fn options(opts: &LayoutOptions<'_>) -> lay::Options {
 
 /// Full layout when `opts.place` is empty, else incremental placement of those elements next to
 /// the fixed ones.
-pub fn auto_layout(f: &Flowchart, opts: &LayoutOptions<'_>) -> Geometry {
+pub fn auto_layout(f: &GraphModel, opts: &LayoutOptions<'_>) -> Geometry {
     let p = prepare(f, opts.measurer);
     let o = options(opts);
     let layout = if opts.place.is_empty() {
@@ -159,7 +187,7 @@ pub fn auto_layout(f: &Flowchart, opts: &LayoutOptions<'_>) -> Geometry {
 }
 
 /// Recompute routes and label positions from the rectangles in `g`.
-pub fn reroute(f: &Flowchart, g: &mut Geometry, m: &dyn TextMeasurer) {
+pub fn reroute(f: &GraphModel, g: &mut Geometry, m: &dyn TextMeasurer) {
     let p = prepare(f, m);
     let rects: HashMap<u64, Rect> = f
         .nodes

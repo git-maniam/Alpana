@@ -9,9 +9,9 @@
 //! The formatting helpers are `pub(super)` so the edit planner writes new statements with the
 //! same code.
 
+use super::dialect::{Dialect, IdRule};
 use super::model::{
-    ClickAction, Edge, Flowchart, Label, LineStyle, LinkTarget, Marker, MetaValue, Node,
-    Subgraph,
+    ClickAction, Edge, GraphModel, Label, LineStyle, LinkTarget, Marker, MetaValue, Node, Subgraph,
 };
 use super::shapes;
 use alp_core::model::SerializeStyle;
@@ -20,7 +20,7 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 
 /// Canonical Mermaid for the body (header line first, trailing newline).
-pub fn serialize(f: &Flowchart, style: &SerializeStyle) -> String {
+pub fn serialize(f: &GraphModel, style: &SerializeStyle) -> String {
     let mut w = Writer {
         f,
         style,
@@ -34,7 +34,7 @@ pub fn serialize(f: &Flowchart, style: &SerializeStyle) -> String {
 }
 
 /// Ids that appear as an edge end (such nodes need no declaration of their own).
-fn edge_endpoint_set(f: &Flowchart) -> HashSet<&str> {
+fn edge_endpoint_set(f: &GraphModel) -> HashSet<&str> {
     let mut s = HashSet::new();
     for e in &f.edges {
         s.insert(e.from.as_str());
@@ -44,7 +44,7 @@ fn edge_endpoint_set(f: &Flowchart) -> HashSet<&str> {
 }
 
 struct Writer<'a> {
-    f: &'a Flowchart,
+    f: &'a GraphModel,
     style: &'a SerializeStyle,
     out: String,
     edge_endpoints: HashSet<&'a str>,
@@ -60,7 +60,7 @@ impl Writer<'_> {
     }
 
     fn header(&mut self) {
-        let mut h = self.f.header.as_str().to_string();
+        let mut h = self.f.header.to_string();
         if let Some(d) = self.f.direction {
             h.push(' ');
             h.push_str(d.as_str());
@@ -85,13 +85,28 @@ impl Writer<'_> {
     /// One scope: `None` is the top level, `Some(name)` a subgraph body.
     fn scope(&mut self, parent: Option<&str>, level: usize) {
         let f = self.f;
-        for n in f.nodes.values().filter(|n| n.parent.as_deref() == parent) {
+        for s in f
+            .subgraphs
+            .iter()
+            .filter(|s| !s.semantic && s.parent.as_deref() == parent)
+        {
+            self.region(s, level);
+        }
+        for n in f
+            .nodes
+            .values()
+            .filter(|n| n.parent.as_deref() == parent && n.region.is_none())
+        {
             if self.needs_declaration(n) {
-                let text = node_decl(n, self.style);
+                let text = node_decl(n, self.style, f.dialect);
                 self.line(level, &text);
             }
         }
-        for s in f.subgraphs.iter().filter(|s| s.parent.as_deref() == parent) {
+        for s in f
+            .subgraphs
+            .iter()
+            .filter(|s| s.semantic && s.parent.as_deref() == parent)
+        {
             self.subgraph(s, level);
         }
         for e in f.edges.iter().filter(|e| e.scope.as_deref() == parent) {
@@ -112,11 +127,27 @@ impl Writer<'_> {
             || !n.meta.is_empty()
             || !n.classes.is_empty()
             || n.parent.is_some()
+            || n.keyword.is_some()
             || !self.edge_endpoints.contains(n.name.as_str())
     }
 
+    /// A region block (`global`): its keyword, the nodes declared in it, `end`.
+    fn region(&mut self, s: &Subgraph, level: usize) {
+        let f = self.f;
+        self.line(level, s.keyword);
+        for n in f
+            .nodes
+            .values()
+            .filter(|n| n.region.as_deref() == Some(s.name.as_str()))
+        {
+            let text = node_decl(n, self.style, f.dialect);
+            self.line(level + 1, &text);
+        }
+        self.line(level, "end");
+    }
+
     fn subgraph(&mut self, s: &Subgraph, level: usize) {
-        self.line(level, &subgraph_header(s));
+        self.line(level, &subgraph_header(s, self.f.dialect));
         if let Some(d) = s.direction {
             self.line(level + 1, &format!("direction {}", d.as_str()));
         }
@@ -147,7 +178,11 @@ impl Writer<'_> {
         for l in &f.link_styles {
             let target = match &l.target {
                 LinkTarget::Default => "default".to_string(),
-                LinkTarget::Indices(ix) => ix.iter().map(usize::to_string).collect::<Vec<_>>().join(","),
+                LinkTarget::Indices(ix) => ix
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(","),
             };
             let mut t = format!("linkStyle {target}");
             if let Some(i) = &l.interpolate {
@@ -211,7 +246,7 @@ pub(super) fn quote_always(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "#quot;"))
 }
 
-fn meta_value(v: &MetaValue) -> String {
+pub(super) fn meta_value(v: &MetaValue) -> String {
     if v.quoted {
         format!("\"{}\"", v.text.replace('"', "#quot;"))
     } else {
@@ -221,38 +256,60 @@ fn meta_value(v: &MetaValue) -> String {
 
 /// `{ key: value, … }`.
 pub(super) fn meta_block(meta: &IndexMap<String, MetaValue>) -> String {
-    let items: Vec<String> = meta.iter().map(|(k, v)| format!("{k}: {}", meta_value(v))).collect();
+    let items: Vec<String> = meta
+        .iter()
+        .map(|(k, v)| format!("{k}: {}", meta_value(v)))
+        .collect();
     format!("{{ {} }}", items.join(", "))
 }
 
 /// A node declaration: `id`, `id[label]`, `id@{ … }`, with a `:::class` suffix.
-pub(super) fn node_decl(n: &Node, style: &SerializeStyle) -> String {
+pub(super) fn node_decl(n: &Node, style: &SerializeStyle, d: &Dialect) -> String {
     let shape = shapes::canonical_key(&n.shape).unwrap_or(n.shape.as_str());
-    let classic = if style.prefer_classic_shapes && n.meta.is_empty() {
+    let keyword = n.keyword.and_then(|k| d.keyword_node(k));
+    // The shape a keyword implies is not written.
+    let default_shape = keyword.map_or(shapes::DEFAULT_SHAPE, |k| k.shape);
+    let classic = if style.prefer_classic_shapes && n.meta.is_empty() && keyword.is_none() {
         shapes::classic_for(shape)
     } else {
         None
     };
-    let mut out = n.name.clone();
-    if shape == shapes::DEFAULT_SHAPE && n.label.is_none() && n.meta.is_empty() {
+    let mut out = match keyword {
+        Some(k) => format!("{} {}", k.keyword, n.name),
+        None => n.name.clone(),
+    };
+    if shape == default_shape && n.label.is_none() && n.meta.is_empty() {
         // bare id
     } else if let Some((open, close)) = classic {
-        let text = n.label.as_ref().map_or_else(
-            || quote_if_needed(&n.name, false),
-            |l| fmt_label(l, false),
-        );
+        let text = n
+            .label
+            .as_ref()
+            .map_or_else(|| quote_if_needed(&n.name, false), |l| fmt_label(l, false));
         let _ = write!(out, "{open}{text}{close}");
-    } else if shape == shapes::DEFAULT_SHAPE && n.meta.is_empty() {
-        let text = n.label.as_ref().map_or_else(|| n.name.clone(), |l| fmt_label(l, false));
+    } else if shape == default_shape && n.meta.is_empty() {
+        let text = n
+            .label
+            .as_ref()
+            .map_or_else(|| n.name.clone(), |l| fmt_label(l, false));
         let _ = write!(out, "[{text}]");
     } else {
         let mut meta: IndexMap<String, MetaValue> = IndexMap::new();
         // Icons and images are selected by their own keys, not by `shape:`.
-        if shape != shapes::DEFAULT_SHAPE && !matches!(shape, "icon" | "img") {
-            meta.insert("shape".into(), MetaValue::bare(shape));
+        if shape != default_shape && !matches!(shape, "icon" | "img") {
+            let written = n
+                .alias
+                .as_deref()
+                .filter(|a| shapes::canonical_key(d.resolve_alias(a)) == Some(shape))
+                .unwrap_or(shape);
+            meta.insert("shape".into(), MetaValue::bare(written));
         }
         if let Some(l) = &n.label {
-            meta.insert("label".into(), MetaValue::quoted(l.text.clone()));
+            let text = if l.markdown {
+                format!("`{}`", l.text)
+            } else {
+                l.text.clone()
+            };
+            meta.insert("label".into(), MetaValue::quoted(text));
         }
         for (k, v) in &n.meta {
             meta.insert(k.clone(), v.clone());
@@ -322,18 +379,30 @@ pub(super) fn edge_line(e: &Edge) -> String {
     format!("{} {op}{label} {}", e.from, e.to)
 }
 
-/// `subgraph id [Title]` (or `subgraph "Title"` when the id was generated).
-pub(super) fn subgraph_header(s: &Subgraph) -> String {
+/// `subgraph id [Title]` (or `subgraph "Title"` when the id was generated); `kw id["Title"]`
+/// for a container keyword that needs an id; the bare keyword when it takes none.
+pub(super) fn subgraph_header(s: &Subgraph, d: &Dialect) -> String {
+    let kw = s.keyword;
+    match d.container(kw).map(|c| c.id) {
+        Some(IdRule::None) => return kw.to_string(),
+        Some(IdRule::Required) => {
+            if s.title.text == s.name && !s.title.quoted && !s.title.markdown {
+                return format!("{kw} {}", s.name);
+            }
+            return format!("{kw} {}[{}]", s.name, fmt_label(&s.title, false));
+        }
+        _ => {}
+    }
     if !s.explicit_id {
-        return format!("subgraph {}", quote_forced(&s.title));
+        return format!("{kw} {}", quote_forced(&s.title));
     }
     if s.title.text == s.name && !s.title.quoted && !s.title.markdown {
-        return format!("subgraph {}", s.name);
+        return format!("{kw} {}", s.name);
     }
-    format!("subgraph {} [{}]", s.name, fmt_label(&s.title, false))
+    format!("{kw} {} [{}]", s.name, fmt_label(&s.title, false))
 }
 
-fn quote_forced(l: &Label) -> String {
+pub(super) fn quote_forced(l: &Label) -> String {
     if l.markdown {
         quote_if_needed(&l.text, true)
     } else {
@@ -371,19 +440,47 @@ fn click_line(c: &super::model::Click) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::registry::flowchart::model::{Direction, HeaderKeyword, Label};
+    use crate::dialect::test_dialect::TEST;
+    use crate::model::{Direction, Label};
 
     #[test]
     fn operators() {
-        assert_eq!(edge_op(LineStyle::Solid, Marker::None, Marker::Arrow, 1), "-->");
-        assert_eq!(edge_op(LineStyle::Solid, Marker::None, Marker::None, 1), "---");
-        assert_eq!(edge_op(LineStyle::Solid, Marker::None, Marker::Arrow, 3), "---->");
-        assert_eq!(edge_op(LineStyle::Dotted, Marker::None, Marker::Arrow, 1), "-.->");
-        assert_eq!(edge_op(LineStyle::Dotted, Marker::None, Marker::None, 2), "-..-");
-        assert_eq!(edge_op(LineStyle::Thick, Marker::None, Marker::Arrow, 1), "==>");
-        assert_eq!(edge_op(LineStyle::Thick, Marker::Arrow, Marker::Arrow, 1), "<==>");
-        assert_eq!(edge_op(LineStyle::Solid, Marker::Circle, Marker::Circle, 1), "o--o");
-        assert_eq!(edge_op(LineStyle::Invisible, Marker::None, Marker::None, 1), "~~~");
+        assert_eq!(
+            edge_op(LineStyle::Solid, Marker::None, Marker::Arrow, 1),
+            "-->"
+        );
+        assert_eq!(
+            edge_op(LineStyle::Solid, Marker::None, Marker::None, 1),
+            "---"
+        );
+        assert_eq!(
+            edge_op(LineStyle::Solid, Marker::None, Marker::Arrow, 3),
+            "---->"
+        );
+        assert_eq!(
+            edge_op(LineStyle::Dotted, Marker::None, Marker::Arrow, 1),
+            "-.->"
+        );
+        assert_eq!(
+            edge_op(LineStyle::Dotted, Marker::None, Marker::None, 2),
+            "-..-"
+        );
+        assert_eq!(
+            edge_op(LineStyle::Thick, Marker::None, Marker::Arrow, 1),
+            "==>"
+        );
+        assert_eq!(
+            edge_op(LineStyle::Thick, Marker::Arrow, Marker::Arrow, 1),
+            "<==>"
+        );
+        assert_eq!(
+            edge_op(LineStyle::Solid, Marker::Circle, Marker::Circle, 1),
+            "o--o"
+        );
+        assert_eq!(
+            edge_op(LineStyle::Invisible, Marker::None, Marker::None, 1),
+            "~~~"
+        );
     }
 
     #[test]
@@ -391,14 +488,17 @@ mod tests {
         assert_eq!(quote_if_needed("Plain text", false), "Plain text");
         assert_eq!(quote_if_needed("In stock?", false), "In stock?");
         assert_eq!(quote_if_needed("a (b)", false), "\"a (b)\"");
-        assert_eq!(quote_if_needed("say \"hi\"", false), "\"say #quot;hi#quot;\"");
+        assert_eq!(
+            quote_if_needed("say \"hi\"", false),
+            "\"say #quot;hi#quot;\""
+        );
         assert_eq!(quote_if_needed("md", true), "\"`md`\"");
         assert_eq!(quote_if_needed("end", false), "\"end\"");
     }
 
     #[test]
     fn empty_chart() {
-        let f = Flowchart::new(HeaderKeyword::Flowchart, Some(Direction::LR));
+        let f = GraphModel::new(&TEST, Some(Direction::LR));
         assert_eq!(serialize(&f, &SerializeStyle::default()), "flowchart LR\n");
         let _ = Label::plain("x");
     }

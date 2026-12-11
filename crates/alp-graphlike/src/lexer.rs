@@ -8,7 +8,9 @@
 use super::model::{LineStyle, Marker};
 
 /// Characters Mermaid allows in an id besides letters and digits (`-` and `=` have extra rules).
-const ID_PUNCT: &[char] = &['!', '#', '$', '%', '\'', '*', '+', '.', '`', '?', '\\', '/', '_'];
+const ID_PUNCT: &[char] = &[
+    '!', '#', '$', '%', '\'', '*', '+', '.', '`', '?', '\\', '/', '_',
+];
 
 /// True for the horizontal whitespace the parser skips inside a line (not a line break).
 pub fn is_inline_ws(c: char) -> bool {
@@ -78,7 +80,10 @@ pub fn id_end(src: &str, pos: usize) -> usize {
     let mut i = pos;
     while let Some(c) = char_at(src, i) {
         let ok = match c {
-            '-' => !matches!(char_at(src, i + 1), None | Some('>') | Some('-') | Some('.')),
+            '-' => !matches!(
+                char_at(src, i + 1),
+                None | Some('>') | Some('-') | Some('.')
+            ),
             '=' => char_at(src, i + 1) != Some('='),
             '%' => char_at(src, i + 1) != Some('%'),
             _ => is_id_char(c),
@@ -548,7 +553,10 @@ mod tests {
     #[test]
     fn solid_links() {
         let l = link("-->").unwrap();
-        assert_eq!((l.len, l.line, l.end, l.min_len), (3, LineStyle::Solid, Marker::Arrow, 1));
+        assert_eq!(
+            (l.len, l.line, l.end, l.min_len),
+            (3, LineStyle::Solid, Marker::Arrow, 1)
+        );
         let l = link("--->").unwrap();
         assert_eq!((l.end, l.min_len), (Marker::Arrow, 2));
         let l = link("---->").unwrap();
@@ -574,13 +582,22 @@ mod tests {
     #[test]
     fn thick_dotted_invisible() {
         let l = link("==>").unwrap();
-        assert_eq!((l.line, l.end, l.min_len), (LineStyle::Thick, Marker::Arrow, 1));
+        assert_eq!(
+            (l.line, l.end, l.min_len),
+            (LineStyle::Thick, Marker::Arrow, 1)
+        );
         let l = link("===").unwrap();
-        assert_eq!((l.line, l.end, l.min_len), (LineStyle::Thick, Marker::None, 1));
+        assert_eq!(
+            (l.line, l.end, l.min_len),
+            (LineStyle::Thick, Marker::None, 1)
+        );
         let l = link("====>").unwrap();
         assert_eq!(l.min_len, 3);
         let l = link("-.->").unwrap();
-        assert_eq!((l.line, l.end, l.min_len, l.len), (LineStyle::Dotted, Marker::Arrow, 1, 4));
+        assert_eq!(
+            (l.line, l.end, l.min_len, l.len),
+            (LineStyle::Dotted, Marker::Arrow, 1, 4)
+        );
         let l = link("-.-").unwrap();
         assert_eq!((l.end, l.min_len), (Marker::None, 1));
         let l = link("-...->").unwrap();
@@ -603,7 +620,10 @@ mod tests {
         let s = match_start_link("<-- t -->", 0).unwrap();
         assert_eq!((s.len, s.start), (3, Marker::Arrow));
         let t = scan_edge_text("-- This is the text! ---B", 3, Family::Solid).unwrap();
-        assert_eq!(&"-- This is the text! ---B"[3..t.text_end], "This is the text!");
+        assert_eq!(
+            &"-- This is the text! ---B"[3..t.text_end],
+            "This is the text!"
+        );
         assert_eq!(t.link.min_len, 1);
         assert!(scan_edge_text("-- no end", 3, Family::Solid).is_none());
         let t = scan_edge_text("-. text .-> B", 3, Family::Dotted).unwrap();
@@ -626,7 +646,11 @@ mod tests {
         let src = "@{ shape: diam, label: \"hi, there\", h: 60 }";
         let b = scan_block(src, 0).unwrap();
         assert_eq!(b.end, src.len());
-        let kv: Vec<_> = b.entries.iter().map(|e| (e.key.as_str(), e.value.as_str())).collect();
+        let kv: Vec<_> = b
+            .entries
+            .iter()
+            .map(|e| (e.key.as_str(), e.value.as_str()))
+            .collect();
         assert_eq!(kv, [("shape", "diam"), ("label", "hi, there"), ("h", "60")]);
         assert!(b.entries[1].quoted);
         let src = "@{\n  shape: rect\n  label: 'it''s'\n}";

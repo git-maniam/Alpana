@@ -1,38 +1,54 @@
-//! Model mutation for flowchart commands (`DiagramModel::apply`). The text side of the same
+//! Model mutation for graph-like commands (`DiagramModel::apply`). The text side of the same
 //! commands is in [`super::plan`]; the engine checks that both agree (spec §10.3).
 
+use super::dialect::Dialect;
 use super::model::{
-    Direction, Edge, EdgeSpans, Flowchart, Label, LineStyle, LinkTarget, Marker, MetaValue, Node,
-    NodeSpans, Subgraph, SubgraphSpans,
+    Direction, Edge, EdgeSpans, GraphModel, Label, LabelSite, LineStyle, LinkTarget, Marker,
+    MetaValue, Node, NodeSpans, Subgraph, SubgraphSpans,
 };
+use super::serialize;
 use super::shapes;
-use alp_core::ElementId;
 use alp_core::model::{EdgeEnd, ModelCommand, ModelError, PropValue};
+use alp_core::ElementId;
 use indexmap::IndexMap;
 
-/// Words that must not be used as generated or renamed ids.
-const RESERVED: &[&str] = &[
-    "end", "graph", "flowchart", "flowchart-elk", "subgraph", "style", "class", "classDef", "click",
-    "linkStyle", "direction", "default", "call", "href", "interpolate",
-];
-
-/// True when `id` can be used as a node or subgraph id.
-pub fn valid_id(id: &str) -> bool {
+/// True when `id` can be used as a node or container id in `d`.
+pub fn valid_id(d: &Dialect, id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
-        && !RESERVED.contains(&id)
-        && id
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '$' | '#' | '*' | '+' | '!' | '?'))
+        && !d.reserved_ids.contains(&id)
+        && id.chars().all(|c| {
+            c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '$' | '#' | '*' | '+' | '!' | '?')
+        })
         && !id.starts_with(['-', '.'])
 }
 
-/// A free id: `hint` when valid and unused, else `A`, `B`, … `Z`, `A1`, `B1`, …
-pub fn fresh_id(f: &Flowchart, hint: Option<&str>) -> String {
-    let taken = |s: &str| f.nodes.contains_key(s) || f.is_subgraph(s) || f.edges.iter().any(|e| e.name.as_deref() == Some(s));
+/// A free id: `hint` when valid and unused, else the dialect's generated form: `A`, `B`, ...
+/// `Z`, `A1`, `B1`, ... without a prefix, or the prefix and a counter (`n1`, `lane1`).
+/// `container` selects the container prefix.
+pub fn fresh_id(f: &GraphModel, hint: Option<&str>, container: bool) -> String {
+    let d = f.dialect;
+    let taken = |s: &str| {
+        f.nodes.contains_key(s)
+            || f.is_subgraph(s)
+            || f.edges.iter().any(|e| e.name.as_deref() == Some(s))
+    };
     if let Some(h) = hint {
-        if valid_id(h) && !taken(h) {
+        if valid_id(d, h) && !taken(h) {
             return h.to_string();
+        }
+    }
+    let prefix = if container {
+        d.id_prefix.1
+    } else {
+        d.id_prefix.0
+    };
+    if !prefix.is_empty() {
+        for n in 1u64.. {
+            let id = format!("{prefix}{n}");
+            if valid_id(d, &id) && !taken(&id) {
+                return id;
+            }
         }
     }
     for round in 0u32.. {
@@ -42,7 +58,7 @@ pub fn fresh_id(f: &Flowchart, hint: Option<&str>) -> String {
             } else {
                 format!("{}{round}", c as char)
             };
-            if valid_id(&id) && !taken(&id) {
+            if valid_id(d, &id) && !taken(&id) {
                 return id;
             }
         }
@@ -50,7 +66,7 @@ pub fn fresh_id(f: &Flowchart, hint: Option<&str>) -> String {
     unreachable!("the id space is unbounded")
 }
 
-fn next_eid(f: &Flowchart) -> ElementId {
+fn next_eid(f: &GraphModel) -> ElementId {
     let max = f
         .nodes
         .values()
@@ -63,7 +79,7 @@ fn next_eid(f: &Flowchart) -> ElementId {
 }
 
 /// Apply `cmd` to the model.
-pub fn apply(f: &mut Flowchart, cmd: &ModelCommand) -> Result<(), ModelError> {
+pub fn apply(f: &mut GraphModel, cmd: &ModelCommand) -> Result<(), ModelError> {
     match cmd {
         ModelCommand::Batch(cmds) => {
             let backup = f.clone();
@@ -75,9 +91,12 @@ pub fn apply(f: &mut Flowchart, cmd: &ModelCommand) -> Result<(), ModelError> {
             }
             Ok(())
         }
-        ModelCommand::AddElement { kind, id_hint, props, parent } => {
-            add_element(f, &kind.0, id_hint.as_deref(), props, *parent)
-        }
+        ModelCommand::AddElement {
+            kind,
+            id_hint,
+            props,
+            parent,
+        } => add_element(f, &kind.0, id_hint.as_deref(), props, *parent),
         ModelCommand::RemoveElements { ids, keep_children } => remove(f, ids, *keep_children),
         ModelCommand::SetProperty { ids, key, value } => {
             for id in ids {
@@ -89,18 +108,73 @@ pub fn apply(f: &mut Flowchart, cmd: &ModelCommand) -> Result<(), ModelError> {
         ModelCommand::Reconnect { edge, end, to } => reconnect(f, *edge, *end, *to),
         ModelCommand::Reparent { ids, parent } => reparent(f, ids, *parent),
         ModelCommand::SetDiagramProperty { key, value } => set_diagram(f, key, value),
-        // Implemented with subgraph blocks in M4 (U-G).
-        ModelCommand::Reorder { .. } => Err(ModelError::Unsupported),
+        ModelCommand::Reorder { id, before } => reorder(f, *id, *before),
     }
 }
 
-fn name_of(f: &Flowchart, id: ElementId) -> Option<String> {
+/// Move a container (or a node) within its parent's statement order: directly before the
+/// sibling `before`, or after the last sibling when `None`.
+fn reorder(f: &mut GraphModel, id: ElementId, before: Option<ElementId>) -> Result<(), ModelError> {
+    if let Some(from) = f.subgraphs.iter().position(|s| s.eid == id && s.semantic) {
+        let parent = f.subgraphs[from].parent.clone();
+        if before == Some(id) {
+            return Ok(());
+        }
+        let s = f.subgraphs.remove(from);
+        let at = match before {
+            Some(b) => f
+                .subgraphs
+                .iter()
+                .position(|x| x.eid == b && x.semantic && x.parent == parent)
+                .ok_or_else(|| {
+                    ModelError::Invalid("the sibling is not in the same container".into())
+                })?,
+            None => f
+                .subgraphs
+                .iter()
+                .rposition(|x| x.semantic && x.parent == parent)
+                .map_or(f.subgraphs.len(), |i| i + 1),
+        };
+        f.subgraphs.insert(at, s);
+        return Ok(());
+    }
+    if let Some(from) = f.nodes.values().position(|n| n.eid == id) {
+        let parent = f.nodes[from].parent.clone();
+        if before == Some(id) {
+            return Ok(());
+        }
+        let mut order: Vec<String> = f.nodes.keys().cloned().collect();
+        let name = order.remove(from);
+        let at = match before {
+            Some(b) => order
+                .iter()
+                .position(|k| f.nodes[k].eid == b && f.nodes[k].parent == parent)
+                .ok_or_else(|| {
+                    ModelError::Invalid("the sibling is not in the same container".into())
+                })?,
+            None => order
+                .iter()
+                .rposition(|k| f.nodes[k].parent == parent)
+                .map_or(order.len(), |i| i + 1),
+        };
+        order.insert(at, name);
+        let mut nodes = std::mem::take(&mut f.nodes);
+        f.nodes = order
+            .into_iter()
+            .filter_map(|k| nodes.shift_remove(&k).map(|v| (k, v)))
+            .collect();
+        return Ok(());
+    }
+    Err(ModelError::UnknownElement)
+}
+
+fn name_of(f: &GraphModel, id: ElementId) -> Option<String> {
     f.node_by_eid(id)
         .map(|n| n.name.clone())
         .or_else(|| f.subgraph_by_eid(id).map(|s| s.name.clone()))
 }
 
-fn container_name(f: &Flowchart, parent: Option<ElementId>) -> Result<Option<String>, ModelError> {
+fn container_name(f: &GraphModel, parent: Option<ElementId>) -> Result<Option<String>, ModelError> {
     match parent {
         None => Ok(None),
         Some(p) => f
@@ -127,12 +201,13 @@ fn meta_value(v: &PropValue) -> Option<MetaValue> {
 }
 
 /// Meta values are written bare when they are simple words, quoted otherwise.
-fn meta_for(key: &str, v: &PropValue) -> Option<MetaValue> {
+pub(crate) fn meta_for(key: &str, v: &PropValue) -> Option<MetaValue> {
     let mut m = meta_value(v)?;
     if let PropValue::Str(s) = v {
         let quote = matches!(key, "icon" | "img" | "label")
             || s.is_empty()
-            || s.chars().any(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+            || s.chars()
+                .any(|c| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'));
         m.quoted = quote;
     }
     Some(m)
@@ -147,27 +222,40 @@ fn label_from(text: &str, markdown: bool) -> Label {
 }
 
 fn add_element(
-    f: &mut Flowchart,
+    f: &mut GraphModel,
     kind: &str,
     hint: Option<&str>,
     props: &[(String, PropValue)],
     parent: Option<ElementId>,
 ) -> Result<(), ModelError> {
+    let d = f.dialect;
+    let keyword_node = d.keyword_nodes.iter().find(|k| k.element_kind == kind);
+    let container = d.container_of_kind(kind).filter(|c| c.semantic);
+    if keyword_node.is_none() && container.is_none() && kind != "node" {
+        return Err(ModelError::Invalid(format!(
+            "unknown element kind `{kind}`"
+        )));
+    }
     let parent = container_name(f, parent)?;
     let seq = f.bump_seq();
     let eid = next_eid(f);
-    let name = fresh_id(f, hint);
-    match kind {
-        "node" => {
+    let name = fresh_id(f, hint, container.is_some());
+    match (kind, container) {
+        (_, None) => {
             let mut node = Node {
                 eid,
                 seq,
                 name: name.clone(),
                 label: None,
-                shape: shapes::DEFAULT_SHAPE.to_string(),
+                shape: keyword_node
+                    .map_or(shapes::DEFAULT_SHAPE, |k| k.shape)
+                    .to_string(),
                 meta: IndexMap::new(),
                 classes: Vec::new(),
                 parent,
+                region: None,
+                alias: None,
+                keyword: keyword_node.map(|k| k.keyword),
                 spans: NodeSpans::default(),
             };
             let mut markdown = false;
@@ -177,7 +265,11 @@ fn add_element(
                     ("label", PropValue::Str(s)) => text = Some(s.clone()),
                     ("markdown", PropValue::Bool(b)) => markdown = *b,
                     ("shape", PropValue::Str(s)) => {
-                        node.shape = shapes::canonical_key(s).unwrap_or(s.as_str()).to_string();
+                        let resolved = d.resolve_alias(s);
+                        node.alias = (resolved != s.as_str()).then(|| s.clone());
+                        node.shape = shapes::canonical_key(resolved)
+                            .unwrap_or(resolved)
+                            .to_string();
                     }
                     (_, PropValue::None) => {}
                     (k, v) => {
@@ -190,7 +282,7 @@ fn add_element(
             node.label = text.map(|t| label_from(&t, markdown));
             f.nodes.insert(name, node);
         }
-        "subgraph" => {
+        (_, Some(c)) => {
             let mut title = Label::plain(name.clone());
             let mut markdown = false;
             let mut text = None;
@@ -208,6 +300,8 @@ fn add_element(
                 eid,
                 seq,
                 name,
+                keyword: c.keyword,
+                semantic: true,
                 explicit_id: true,
                 title,
                 direction: None,
@@ -217,13 +311,12 @@ fn add_element(
                 spans: SubgraphSpans::default(),
             });
         }
-        _ => return Err(ModelError::Invalid(format!("unknown element kind `{kind}`"))),
     }
     Ok(())
 }
 
 /// Every subgraph id that is `root` or nested inside it.
-fn subtree(f: &Flowchart, root: &str) -> Vec<String> {
+fn subtree(f: &GraphModel, root: &str) -> Vec<String> {
     let mut out = vec![root.to_string()];
     let mut i = 0;
     while i < out.len() && out.len() <= f.subgraphs.len() + 1 {
@@ -238,7 +331,7 @@ fn subtree(f: &Flowchart, root: &str) -> Vec<String> {
     out
 }
 
-fn remove(f: &mut Flowchart, ids: &[ElementId], keep_children: bool) -> Result<(), ModelError> {
+fn remove(f: &mut GraphModel, ids: &[ElementId], keep_children: bool) -> Result<(), ModelError> {
     let mut gone_nodes: Vec<String> = Vec::new();
     let mut gone_subs: Vec<String> = Vec::new();
     let mut gone_edges: Vec<ElementId> = Vec::new();
@@ -250,7 +343,11 @@ fn remove(f: &mut Flowchart, ids: &[ElementId], keep_children: bool) -> Result<(
                 gone_subs.push(s.name.clone());
             } else {
                 for name in subtree(f, &s.name) {
-                    for n in f.nodes.values().filter(|n| n.parent.as_deref() == Some(name.as_str())) {
+                    for n in f
+                        .nodes
+                        .values()
+                        .filter(|n| n.parent.as_deref() == Some(name.as_str()))
+                    {
                         gone_nodes.push(n.name.clone());
                     }
                     gone_subs.push(name);
@@ -265,19 +362,34 @@ fn remove(f: &mut Flowchart, ids: &[ElementId], keep_children: bool) -> Result<(
     if keep_children {
         for name in &gone_subs {
             let up = f.subgraph(name).and_then(|s| s.parent.clone());
-            for n in f.nodes.values_mut().filter(|n| n.parent.as_deref() == Some(name.as_str())) {
+            for n in f
+                .nodes
+                .values_mut()
+                .filter(|n| n.parent.as_deref() == Some(name.as_str()))
+            {
                 n.parent = up.clone();
             }
-            for s in f.subgraphs.iter_mut().filter(|s| s.parent.as_deref() == Some(name.as_str())) {
+            for s in f
+                .subgraphs
+                .iter_mut()
+                .filter(|s| s.parent.as_deref() == Some(name.as_str()))
+            {
                 s.parent = up.clone();
             }
-            for e in f.edges.iter_mut().filter(|e| e.scope.as_deref() == Some(name.as_str())) {
+            for e in f
+                .edges
+                .iter_mut()
+                .filter(|e| e.scope.as_deref() == Some(name.as_str()))
+            {
                 e.scope = up.clone();
             }
         }
     }
     let ends_gone = |e: &Edge| {
-        gone_nodes.iter().chain(gone_subs.iter()).any(|g| *g == e.from || *g == e.to)
+        gone_nodes
+            .iter()
+            .chain(gone_subs.iter())
+            .any(|g| *g == e.from || *g == e.to)
             || (!keep_children && e.scope.as_ref().is_some_and(|s| gone_subs.contains(s)))
     };
     // linkStyle indices follow the surviving edges.
@@ -302,14 +414,19 @@ fn remove(f: &mut Flowchart, ids: &[ElementId], keep_children: bool) -> Result<(
     f.edges.retain(|_| keep.next().is_some_and(Option::is_some));
     for ls in &mut f.link_styles {
         if let LinkTarget::Indices(ix) = &mut ls.target {
-            *ix = ix.iter().filter_map(|&i| new_index.get(i).copied().flatten()).collect();
+            *ix = ix
+                .iter()
+                .filter_map(|&i| new_index.get(i).copied().flatten())
+                .collect();
         }
     }
     f.link_styles
         .retain(|l| !matches!(&l.target, LinkTarget::Indices(ix) if ix.is_empty()));
     f.nodes.retain(|name, _| !gone_nodes.contains(name));
     f.subgraphs.retain(|s| !gone_subs.contains(&s.name));
-    let dead = |t: &String| gone_nodes.contains(t) || gone_subs.contains(t) || removed_edge_names.contains(t);
+    let dead = |t: &String| {
+        gone_nodes.contains(t) || gone_subs.contains(t) || removed_edge_names.contains(t)
+    };
     for a in &mut f.class_assigns {
         a.targets.retain(|t| !dead(t));
     }
@@ -320,15 +437,17 @@ fn remove(f: &mut Flowchart, ids: &[ElementId], keep_children: bool) -> Result<(
 }
 
 /// Rename a node or subgraph everywhere in the model.
-fn rename(f: &mut Flowchart, old: &str, new: &str) -> Result<(), ModelError> {
+fn rename(f: &mut GraphModel, old: &str, new: &str) -> Result<(), ModelError> {
     if old == new {
         return Ok(());
     }
-    if !valid_id(new) {
+    if !valid_id(f.dialect, new) {
         return Err(ModelError::Invalid(format!("`{new}` is not a valid id")));
     }
     if f.nodes.contains_key(new) || f.is_subgraph(new) {
-        return Err(ModelError::Invalid(format!("the id `{new}` is already used")));
+        return Err(ModelError::Invalid(format!(
+            "the id `{new}` is already used"
+        )));
     }
     if f.nodes.contains_key(old) {
         let mut rebuilt: IndexMap<String, Node> = IndexMap::with_capacity(f.nodes.len());
@@ -384,7 +503,12 @@ fn rename(f: &mut Flowchart, old: &str, new: &str) -> Result<(), ModelError> {
     Ok(())
 }
 
-fn set_property(f: &mut Flowchart, id: ElementId, key: &str, value: &PropValue) -> Result<(), ModelError> {
+fn set_property(
+    f: &mut GraphModel,
+    id: ElementId,
+    key: &str,
+    value: &PropValue,
+) -> Result<(), ModelError> {
     if let Some(name) = f.node_by_eid(id).map(|n| n.name.clone()) {
         return set_node_property(f, &name, key, value);
     }
@@ -398,7 +522,8 @@ fn set_property(f: &mut Flowchart, id: ElementId, key: &str, value: &PropValue) 
 }
 
 fn str_of(v: &PropValue) -> Result<&str, ModelError> {
-    v.as_str().ok_or_else(|| ModelError::Invalid("expected text".into()))
+    v.as_str()
+        .ok_or_else(|| ModelError::Invalid("expected text".into()))
 }
 
 fn set_label(slot: &mut Option<Label>, value: &PropValue) -> Result<(), ModelError> {
@@ -418,7 +543,12 @@ fn set_markdown(label: &mut Label, on: bool) {
     }
 }
 
-fn set_node_property(f: &mut Flowchart, name: &str, key: &str, value: &PropValue) -> Result<(), ModelError> {
+fn set_node_property(
+    f: &mut GraphModel,
+    name: &str,
+    key: &str,
+    value: &PropValue,
+) -> Result<(), ModelError> {
     match key {
         "id" => return rename(f, name, str_of(value)?),
         "classes" => {
@@ -436,9 +566,24 @@ fn set_node_property(f: &mut Flowchart, name: &str, key: &str, value: &PropValue
         }
         _ => {}
     }
+    let dialect = f.dialect;
     let n = f.nodes.get_mut(name).ok_or(ModelError::UnknownElement)?;
     match key {
-        "label" => set_label(&mut n.label, value)?,
+        "label" => {
+            set_label(&mut n.label, value)?;
+            if matches!(n.spans.label, LabelSite::Data(_)) {
+                // A label inside `@{ }` is always written quoted; the model keeps that form so
+                // it matches what is read back from the edited text.
+                if let Some(l) = n.label.as_mut() {
+                    l.raw = if l.markdown {
+                        serialize::quote_if_needed(&l.text, true)
+                    } else {
+                        serialize::quote_always(&l.text)
+                    };
+                    l.quoted = true;
+                }
+            }
+        }
         "markdown" => {
             if let (PropValue::Bool(b), Some(l)) = (value, n.label.as_mut()) {
                 set_markdown(l, *b);
@@ -446,9 +591,11 @@ fn set_node_property(f: &mut Flowchart, name: &str, key: &str, value: &PropValue
         }
         "shape" => {
             let s = str_of(value)?;
-            n.shape = shapes::canonical_key(s)
+            let resolved = dialect.resolve_alias(s);
+            n.shape = shapes::canonical_key(resolved)
                 .ok_or_else(|| ModelError::Invalid(format!("unknown shape `{s}`")))?
                 .to_string();
+            n.alias = (resolved != s).then(|| s.to_string());
         }
         k => match meta_for(k, value) {
             Some(m) => {
@@ -462,18 +609,26 @@ fn set_node_property(f: &mut Flowchart, name: &str, key: &str, value: &PropValue
     Ok(())
 }
 
-fn set_edge_property(f: &mut Flowchart, i: usize, key: &str, value: &PropValue) -> Result<(), ModelError> {
+fn set_edge_property(
+    f: &mut GraphModel,
+    i: usize,
+    key: &str,
+    value: &PropValue,
+) -> Result<(), ModelError> {
     if key == "id" {
         let new = match value {
             PropValue::None => None,
             v => {
                 let s = str_of(v)?;
-                if !valid_id(s) {
+                if !valid_id(f.dialect, s) {
                     return Err(ModelError::Invalid(format!("`{s}` is not a valid id")));
                 }
                 if f.nodes.contains_key(s)
                     || f.is_subgraph(s)
-                    || f.edges.iter().enumerate().any(|(j, e)| j != i && e.name.as_deref() == Some(s))
+                    || f.edges
+                        .iter()
+                        .enumerate()
+                        .any(|(j, e)| j != i && e.name.as_deref() == Some(s))
                 {
                     return Err(ModelError::Invalid(format!("the id `{s}` is already used")));
                 }
@@ -483,7 +638,10 @@ fn set_edge_property(f: &mut Flowchart, i: usize, key: &str, value: &PropValue) 
         let old = f.edges[i].name.take();
         if let (Some(o), Some(n)) = (&old, &new) {
             for a in &mut f.class_assigns {
-                a.targets.iter_mut().filter(|t| *t == o).for_each(|t| *t = n.clone());
+                a.targets
+                    .iter_mut()
+                    .filter(|t| *t == o)
+                    .for_each(|t| *t = n.clone());
             }
         }
         f.edges[i].name = new;
@@ -501,7 +659,8 @@ fn set_edge_property(f: &mut Flowchart, i: usize, key: &str, value: &PropValue) 
             }
         }
         "line" => {
-            e.line = LineStyle::parse(str_of(value)?).ok_or_else(|| ModelError::Invalid("unknown line style".into()))?;
+            e.line = LineStyle::parse(str_of(value)?)
+                .ok_or_else(|| ModelError::Invalid("unknown line style".into()))?;
         }
         "start_marker" => e.start = marker_of(value)?,
         "end_marker" => e.end = marker_of(value)?,
@@ -513,7 +672,11 @@ fn set_edge_property(f: &mut Flowchart, i: usize, key: &str, value: &PropValue) 
             Some(m) if e.name.is_some() => {
                 e.meta.insert(k.to_string(), m);
             }
-            Some(_) => return Err(ModelError::Invalid("give the edge an id before setting metadata".into())),
+            Some(_) => {
+                return Err(ModelError::Invalid(
+                    "give the edge an id before setting metadata".into(),
+                ))
+            }
             None => {
                 e.meta.shift_remove(k);
             }
@@ -522,11 +685,20 @@ fn set_edge_property(f: &mut Flowchart, i: usize, key: &str, value: &PropValue) 
     Ok(())
 }
 
-fn set_subgraph_property(f: &mut Flowchart, name: &str, key: &str, value: &PropValue) -> Result<(), ModelError> {
+fn set_subgraph_property(
+    f: &mut GraphModel,
+    name: &str,
+    key: &str,
+    value: &PropValue,
+) -> Result<(), ModelError> {
     if key == "id" {
         return rename(f, name, str_of(value)?);
     }
-    let s = f.subgraphs.iter_mut().find(|s| s.name == name).ok_or(ModelError::UnknownElement)?;
+    let s = f
+        .subgraphs
+        .iter_mut()
+        .find(|s| s.name == name)
+        .ok_or(ModelError::UnknownElement)?;
     match key {
         "title" | "label" => {
             let text = match value {
@@ -543,7 +715,10 @@ fn set_subgraph_property(f: &mut Flowchart, name: &str, key: &str, value: &PropV
         "direction" => {
             s.direction = match value {
                 PropValue::None => None,
-                v => Some(Direction::parse(str_of(v)?).ok_or_else(|| ModelError::Invalid("unknown direction".into()))?),
+                v => Some(
+                    Direction::parse(str_of(v)?)
+                        .ok_or_else(|| ModelError::Invalid("unknown direction".into()))?,
+                ),
             };
         }
         "collapsed" => match value {
@@ -567,7 +742,7 @@ fn set_subgraph_property(f: &mut Flowchart, name: &str, key: &str, value: &PropV
 }
 
 /// The scope an edge between two endpoints is written in: their common parent subgraph.
-pub fn common_scope(f: &Flowchart, from: &str, to: &str) -> Option<String> {
+pub fn common_scope(f: &GraphModel, from: &str, to: &str) -> Option<String> {
     let parent = |n: &str| {
         f.nodes
             .get(n)
@@ -580,7 +755,12 @@ pub fn common_scope(f: &Flowchart, from: &str, to: &str) -> Option<String> {
     }
 }
 
-fn connect(f: &mut Flowchart, from: ElementId, to: ElementId, props: &[(String, PropValue)]) -> Result<(), ModelError> {
+fn connect(
+    f: &mut GraphModel,
+    from: ElementId,
+    to: ElementId,
+    props: &[(String, PropValue)],
+) -> Result<(), ModelError> {
     let a = name_of(f, from).ok_or(ModelError::UnknownElement)?;
     let b = name_of(f, to).ok_or(ModelError::UnknownElement)?;
     let seq = f.bump_seq();
@@ -612,9 +792,18 @@ fn connect(f: &mut Flowchart, from: ElementId, to: ElementId, props: &[(String, 
     Ok(())
 }
 
-fn reconnect(f: &mut Flowchart, edge: ElementId, end: EdgeEnd, to: ElementId) -> Result<(), ModelError> {
+fn reconnect(
+    f: &mut GraphModel,
+    edge: ElementId,
+    end: EdgeEnd,
+    to: ElementId,
+) -> Result<(), ModelError> {
     let target = name_of(f, to).ok_or(ModelError::UnknownElement)?;
-    let e = f.edges.iter_mut().find(|e| e.eid == edge).ok_or(ModelError::UnknownElement)?;
+    let e = f
+        .edges
+        .iter_mut()
+        .find(|e| e.eid == edge)
+        .ok_or(ModelError::UnknownElement)?;
     match end {
         EdgeEnd::From => e.from = target,
         EdgeEnd::To => e.to = target,
@@ -622,17 +811,24 @@ fn reconnect(f: &mut Flowchart, edge: ElementId, end: EdgeEnd, to: ElementId) ->
     Ok(())
 }
 
-fn reparent(f: &mut Flowchart, ids: &[ElementId], parent: Option<ElementId>) -> Result<(), ModelError> {
+fn reparent(
+    f: &mut GraphModel,
+    ids: &[ElementId],
+    parent: Option<ElementId>,
+) -> Result<(), ModelError> {
     let new_parent = container_name(f, parent)?;
     for &id in ids {
         if let Some(name) = f.node_by_eid(id).map(|n| n.name.clone()) {
             if let Some(n) = f.nodes.get_mut(&name) {
                 n.parent = new_parent.clone();
+                n.region = None;
             }
         } else if let Some(name) = f.subgraph_by_eid(id).map(|s| s.name.clone()) {
             if let Some(p) = &new_parent {
                 if subtree(f, &name).contains(p) {
-                    return Err(ModelError::Invalid("a subgraph cannot be moved into itself".into()));
+                    return Err(ModelError::Invalid(
+                        "a subgraph cannot be moved into itself".into(),
+                    ));
                 }
             }
             if let Some(s) = f.subgraphs.iter_mut().find(|s| s.name == name) {
@@ -645,19 +841,25 @@ fn reparent(f: &mut Flowchart, ids: &[ElementId], parent: Option<ElementId>) -> 
     // Edge scopes follow their endpoints.
     for i in 0..f.edges.len() {
         let (a, b) = (f.edges[i].from.clone(), f.edges[i].to.clone());
-        if ids.iter().any(|id| name_of(f, *id).is_some_and(|n| n == a || n == b)) {
+        if ids
+            .iter()
+            .any(|id| name_of(f, *id).is_some_and(|n| n == a || n == b))
+        {
             f.edges[i].scope = common_scope(f, &a, &b);
         }
     }
     Ok(())
 }
 
-fn set_diagram(f: &mut Flowchart, key: &str, value: &PropValue) -> Result<(), ModelError> {
+fn set_diagram(f: &mut GraphModel, key: &str, value: &PropValue) -> Result<(), ModelError> {
     match key {
         "direction" => {
             f.direction = match value {
                 PropValue::None => None,
-                v => Some(Direction::parse(str_of(v)?).ok_or_else(|| ModelError::Invalid("unknown direction".into()))?),
+                v => Some(
+                    Direction::parse(str_of(v)?)
+                        .ok_or_else(|| ModelError::Invalid("unknown direction".into()))?,
+                ),
             };
         }
         "acc_title" | "accTitle" | "acc_descr" | "accDescr" => {
