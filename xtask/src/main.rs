@@ -1,6 +1,7 @@
-//! Build automation: `cargo xtask <bundle|check-minos|oracle|ci>`.
+//! Build automation: `cargo xtask <bundle|check-minos|oracle|corpus|icon-packs [--check]|ci>`.
 
 mod corpus;
+mod icon_packs;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -178,6 +179,7 @@ fn oracle() -> Result<(), String> {
 
 fn ci() -> Result<(), String> {
     let r = root();
+    icon_packs::run(&["--check".to_string()])?;
     run(Command::new("cargo")
         .args(["fmt", "--check"])
         .current_dir(&r))?;
@@ -219,8 +221,11 @@ fn main() -> ExitCode {
         "check-minos" => universal().and_then(|b| check_minos(&b)),
         "oracle" => oracle(),
         "corpus" => corpus::run(),
+        "icon-packs" => icon_packs::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         "ci" => ci(),
-        _ => Err("usage: cargo xtask <bundle|check-minos|oracle|ci>".into()),
+        _ => Err(
+            "usage: cargo xtask <bundle|check-minos|oracle|corpus|icon-packs [--check]|ci>".into(),
+        ),
     };
     match res {
         Ok(()) => ExitCode::SUCCESS,

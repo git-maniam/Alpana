@@ -4,7 +4,7 @@
 Mermaid code Alpana will write for it. AWS and Azure come from the zip listings (no
 extraction); GCP comes from the Iconify `gcp` set (@iconify-json/gcp icons.json).
 
-usage: python3 -I docs/enterprise-hld/gen_icon_tables.py ZipFiles docs/enterprise-hld <@iconify-json/gcp icons.json>
+usage: python3 -I docs/enterprise-hld/gen_icon_tables.py ZipFiles docs/enterprise-hld resources/icon-packs/vendor/gcp/icons.json
 """
 import re, sys, zipfile, collections, json
 from pathlib import PurePosixPath as P
@@ -32,16 +32,33 @@ def nice(s):
 rows = collections.defaultdict(list)  # vendor -> [(code, display, set, category, file)]
 
 # ---------------- AWS ----------------
-SIZE = re.compile(r"_(16|32|48|64)(_Dark)?$")
+SIZE = re.compile(r"_(16|32|48|64)$")
+VARIANT = re.compile(r"_(Light|Dark)$")
+
+
+def split_aws(stem):
+    """`<base>[_Light|_Dark]_<size>` or `<base>_<size>[_Light|_Dark]` -> (base, size, dark).
+    General resource icons use `Res_Users_48_Light` / `_48_Dark`; AWS Marketplace uses
+    `Arch_AWS-Marketplace_Light_64` / `_Dark_64`. Plain files are light."""
+    variant = None
+    m = VARIANT.search(stem)
+    if m:
+        variant, stem = m.group(1), stem[:m.start()]
+    m = SIZE.search(stem)
+    size = 0
+    if m:
+        size, stem = int(m.group(1)), stem[:m.start()]
+    m = VARIANT.search(stem)
+    if m and variant is None:
+        variant, stem = m.group(1), stem[:m.start()]
+    return stem, size, variant == "Dark"
+
+
 aws = collections.OrderedDict()
 pref = {"Arch": 64, "Res": 48, "Group": 32, "Cat": 64}
 for n in names("AWS Icons.zip"):
     p = P(n)
-    stem = p.stem
-    dark = stem.endswith("_Dark")
-    m = SIZE.search(stem)
-    size = int(m.group(1)) if m else 0
-    base = SIZE.sub("", stem)
+    base, size, dark = split_aws(p.stem)
     top = p.parts[0]
     if top.startswith("Architecture-Service"):
         kind, cat = "Service", p.parts[1].removeprefix("Arch_")
@@ -58,13 +75,12 @@ for n in names("AWS Icons.zip"):
         continue
     code = slug(base)
     e = aws.setdefault(code, {"code": code, "disp": nice(disp), "set": kind, "cat": nice(cat),
-                              "light": None, "dark": None, "lsize": 0})
-    if dark:
-        e["dark"] = n
-    else:
-        want = {"Service": 64, "Resource": 48, "Group": 32, "Category": 64}[kind]
-        if e["light"] is None or size == want or (e["lsize"] != want and size > e["lsize"]):
-            e["light"], e["lsize"] = n, size
+                              "light": None, "dark": None, "lsize": 0, "dsize": 0})
+    want = {"Service": 64, "Resource": 48, "Group": 32, "Category": 64}[kind]
+    slot = "dark" if dark else "light"
+    cur = e[slot[0] + "size"] if e[slot] is not None else None
+    if cur is None or size == want or (cur != want and size > cur):
+        e[slot], e[slot[0] + "size"] = n, size
 for e in aws.values():
     rows["aws"].append(e)
 

@@ -1,10 +1,10 @@
 # Appendix: Amazon Web Services icon codes
 
-Generated from `ZipFiles/AWS Icons.zip` by the icon-pack generator (spec §6). Do not edit by hand. 855 icons.
+Generated from `ZipFiles/AWS Icons.zip` by the icon-pack generator (spec §6). Do not edit by hand. 807 icons.
 
 Each code is written into Mermaid as `aws:<code>`, for example `service x(aws:arch-amazon-athena)[Amazon Athena]`.
 
-## Service icons (303)
+## Service icons (302)
 
 | Mermaid code | Name | Category | Source file | Dark variant |
 |---|---|---|---|---|
@@ -174,8 +174,7 @@ Each code is written into Mermaid as `aws:<code>`, for example `service x(aws:ar
 | `aws:arch-amazon-gamelift-servers` | Amazon GameLift Servers | Games | `Architecture-Service-Icons_07312026/Arch_Games/64/Arch_Amazon-GameLift-Servers_64.svg` |  |
 | `aws:arch-amazon-gamelift-streams` | Amazon GameLift Streams | Games | `Architecture-Service-Icons_07312026/Arch_Games/64/Arch_Amazon-GameLift-Streams_64.svg` |  |
 | `aws:arch-open-3d-engine` | Open 3D Engine | Games | `Architecture-Service-Icons_07312026/Arch_Games/64/Arch_Open-3D-Engine_64.svg` |  |
-| `aws:arch-aws-marketplace-dark` | AWS Marketplace Dark | General Icons | `Architecture-Service-Icons_07312026/Arch_General-Icons/64/Arch_AWS-Marketplace_Dark_64.svg` |  |
-| `aws:arch-aws-marketplace-light` | AWS Marketplace Light | General Icons | `Architecture-Service-Icons_07312026/Arch_General-Icons/64/Arch_AWS-Marketplace_Light_64.svg` |  |
+| `aws:arch-aws-marketplace` | AWS Marketplace | General Icons | `Architecture-Service-Icons_07312026/Arch_General-Icons/64/Arch_AWS-Marketplace_Light_64.svg` | yes |
 | `aws:arch-aws-iot-core` | AWS IoT Core | Internet of Things | `Architecture-Service-Icons_07312026/Arch_Internet-of-Things/64/Arch_AWS-IoT-Core_64.svg` |  |
 | `aws:arch-aws-iot-device-defender` | AWS IoT Device Defender | Internet of Things | `Architecture-Service-Icons_07312026/Arch_Internet-of-Things/64/Arch_AWS-IoT-Device-Defender_64.svg` |  |
 | `aws:arch-aws-iot-device-management` | AWS IoT Device Management | Internet of Things | `Architecture-Service-Icons_07312026/Arch_Internet-of-Things/64/Arch_AWS-IoT-Device-Management_64.svg` |  |
@@ -312,7 +311,7 @@ Each code is written into Mermaid as `aws:<code>`, for example `service x(aws:ar
 | `aws:arch-aws-snowball-edge` | AWS Snowball Edge | Storage | `Architecture-Service-Icons_07312026/Arch_Storage/64/Arch_AWS-Snowball-Edge_64.svg` |  |
 | `aws:arch-aws-storage-gateway` | AWS Storage Gateway | Storage | `Architecture-Service-Icons_07312026/Arch_Storage/64/Arch_AWS-Storage-Gateway_64.svg` |  |
 
-## Resource icons (513)
+## Resource icons (466)
 
 | Mermaid code | Name | Category | Source file | Dark variant |
 |---|---|---|---|---|
@@ -444,100 +443,53 @@ Each code is written into Mermaid as `aws:<code>`, for example `service x(aws:ar
 | `aws:res-amazon-location-service-routes` | Amazon Location Service Routes | Front End Web Mobile | `Resource-Icons_07312026/Res_Front-End-Web-Mobile/Res_Amazon-Location-Service_Routes_48.svg` |  |
 | `aws:res-amazon-location-service-track` | Amazon Location Service Track | Front End Web Mobile | `Resource-Icons_07312026/Res_Front-End-Web-Mobile/Res_Amazon-Location-Service_Track _48.svg` |  |
 | `aws:res-aws-amplify-aws-amplify-studio` | AWS Amplify AWS Amplify Studio | Front End Web Mobile | `Resource-Icons_07312026/Res_Front-End-Web-Mobile/Res_AWS-Amplify_AWS-Amplify-Studio_48.svg` |  |
-| `aws:res-alert` | Alert | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Alert_48_Dark.svg` | yes |
-| `aws:res-alert-48-light` | Alert 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Alert_48_Light.svg` |  |
-| `aws:res-authenticated-user` | Authenticated User | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Authenticated-User_48_Dark.svg` | yes |
-| `aws:res-authenticated-user-48-light` | Authenticated User 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Authenticated-User_48_Light.svg` |  |
-| `aws:res-aws-management-console` | AWS Management Console | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_AWS-Management-Console_48_Dark.svg` | yes |
-| `aws:res-aws-management-console-48-light` | AWS Management Console 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_AWS-Management-Console_48_Light.svg` |  |
-| `aws:res-camera` | Camera | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Camera_48_Dark.svg` | yes |
-| `aws:res-camera-48-light` | Camera 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Camera_48_Light.svg` |  |
-| `aws:res-chat` | Chat | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Chat_48_Dark.svg` | yes |
-| `aws:res-chat-48-light` | Chat 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Chat_48_Light.svg` |  |
-| `aws:res-client` | Client | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Client_48_Dark.svg` | yes |
-| `aws:res-client-48-light` | Client 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Client_48_Light.svg` |  |
-| `aws:res-cold-storage` | Cold Storage | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Cold-Storage_48_Dark.svg` | yes |
-| `aws:res-cold-storage-48-light` | Cold Storage 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Cold-Storage_48_Light.svg` |  |
-| `aws:res-credentials` | Credentials | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Credentials_48_Dark.svg` | yes |
-| `aws:res-credentials-48-light` | Credentials 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Credentials_48_Light.svg` |  |
-| `aws:res-data-stream` | Data Stream | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Data-Stream_48_Dark.svg` | yes |
-| `aws:res-data-stream-48-light` | Data Stream 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Data-Stream_48_Light.svg` |  |
-| `aws:res-data-table` | Data Table | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Data-Table_48_Dark.svg` | yes |
-| `aws:res-data-table-48-light` | Data Table 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Data-Table_48_Light.svg` |  |
-| `aws:res-database` | Database | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Database_48_Dark.svg` | yes |
-| `aws:res-database-48-light` | Database 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Database_48_Light.svg` |  |
-| `aws:res-disk` | Disk | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Disk_48_Dark.svg` | yes |
-| `aws:res-disk-48-light` | Disk 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Disk_48_Light.svg` |  |
-| `aws:res-document` | Document | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Document_48_Dark.svg` | yes |
-| `aws:res-document-48-light` | Document 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Document_48_Light.svg` |  |
-| `aws:res-documents` | Documents | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Documents_48_Dark.svg` | yes |
-| `aws:res-documents-48-light` | Documents 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Documents_48_Light.svg` |  |
-| `aws:res-email` | Email | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Email_48_Dark.svg` | yes |
-| `aws:res-email-48-light` | Email 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Email_48_Light.svg` |  |
-| `aws:res-firewall` | Firewall | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Firewall_48_Dark.svg` | yes |
-| `aws:res-firewall-48-light` | Firewall 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Firewall_48_Light.svg` |  |
-| `aws:res-folder` | Folder | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Folder_48_Dark.svg` | yes |
-| `aws:res-folder-48-light` | Folder 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Folder_48_Light.svg` |  |
-| `aws:res-folders` | Folders | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Folders_48_Dark.svg` | yes |
-| `aws:res-folders-48-light` | Folders 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Folders_48_Light.svg` |  |
-| `aws:res-forums` | Forums | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Forums_48_Dark.svg` | yes |
-| `aws:res-forums-48-light` | Forums 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Forums_48_Light.svg` |  |
-| `aws:res-gear` | Gear | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Gear_48_Dark.svg` | yes |
-| `aws:res-gear-48-light` | Gear 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Gear_48_Light.svg` |  |
-| `aws:res-generic-application` | Generic Application | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Generic-Application_48_Dark.svg` | yes |
-| `aws:res-generic-application-48-light` | Generic Application 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Generic-Application_48_Light.svg` |  |
-| `aws:res-git-repository` | Git Repository | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Git-Repository_48_Dark.svg` | yes |
-| `aws:res-git-repository-48-light` | Git Repository 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Git-Repository_48_Light.svg` |  |
-| `aws:res-globe` | Globe | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Globe_48_Dark.svg` | yes |
-| `aws:res-globe-48-light` | Globe 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Globe_48_Light.svg` |  |
-| `aws:res-internet` | Internet | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Internet_48_Dark.svg` | yes |
-| `aws:res-internet-48-light` | Internet 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Internet_48_Light.svg` |  |
-| `aws:res-internet-alt1` | Internet alt1 | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Internet-alt1_48_Dark.svg` | yes |
-| `aws:res-internet-alt1-48-light` | Internet alt1 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Internet-alt1_48_Light.svg` |  |
-| `aws:res-internet-alt2` | Internet alt2 | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Internet-alt2_48_Dark.svg` | yes |
-| `aws:res-internet-alt2-48-light` | Internet alt2 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Internet-alt2_48_Light.svg` |  |
-| `aws:res-json-script` | JSON Script | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_JSON-Script_48_Dark.svg` | yes |
-| `aws:res-json-script-48-light` | JSON Script 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_JSON-Script_48_Light.svg` |  |
-| `aws:res-logs` | Logs | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Logs_48_Dark.svg` | yes |
-| `aws:res-logs-48-light` | Logs 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Logs_48_Light.svg` |  |
-| `aws:res-magnifying-glass` | Magnifying Glass | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Magnifying-Glass_48_Dark.svg` | yes |
-| `aws:res-magnifying-glass-48-light` | Magnifying Glass 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Magnifying-Glass_48_Light.svg` |  |
-| `aws:res-metrics` | Metrics | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Metrics_48_Dark.svg` | yes |
-| `aws:res-metrics-48-light` | Metrics 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Metrics_48_Light.svg` |  |
-| `aws:res-mobile-client` | Mobile client | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Mobile-client_48_Dark.svg` | yes |
-| `aws:res-mobile-client-48-light` | Mobile client 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Mobile-client_48_Light.svg` |  |
-| `aws:res-multimedia` | Multimedia | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Multimedia_48_Dark.svg` | yes |
-| `aws:res-multimedia-48-light` | Multimedia 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Multimedia_48_Light.svg` |  |
-| `aws:res-office-building` | Office building | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Office-building_48_Dark.svg` | yes |
-| `aws:res-office-building-48-light` | Office building 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Office-building_48_Light.svg` |  |
-| `aws:res-programming-language` | Programming Language | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Programming-Language_48_Dark.svg` | yes |
-| `aws:res-programming-language-48-light` | Programming Language 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Programming-Language_48_Light.svg` |  |
-| `aws:res-question` | Question | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Question_48_Dark.svg` | yes |
-| `aws:res-question-48-light` | Question 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Question_48_Light.svg` |  |
-| `aws:res-recover` | Recover | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Recover_48_Dark.svg` | yes |
-| `aws:res-recover-48-light` | Recover 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Recover_48_Light.svg` |  |
-| `aws:res-saml-token` | SAML token | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_SAML-token_48_Dark.svg` | yes |
-| `aws:res-saml-token-48-light` | SAML token 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_SAML-token_48_Light.svg` |  |
-| `aws:res-sdk` | SDK | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_SDK_48_Dark.svg` | yes |
-| `aws:res-sdk-48-light` | SDK 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_SDK_48_Light.svg` |  |
-| `aws:res-server` | Server | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Server_48_Dark.svg` | yes |
-| `aws:res-server-48-light` | Server 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Server_48_Light.svg` |  |
-| `aws:res-servers` | Servers | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Servers_48_Dark.svg` | yes |
-| `aws:res-servers-48-light` | Servers 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Servers_48_Light.svg` |  |
-| `aws:res-shield` | Shield | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Shield_48_Dark.svg` | yes |
-| `aws:res-shield-48-light` | Shield 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Shield_48_Light.svg` |  |
-| `aws:res-source-code` | Source Code | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Source-Code_48_Dark.svg` | yes |
-| `aws:res-source-code-48-light` | Source Code 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Source-Code_48_Light.svg` |  |
-| `aws:res-ssl-padlock` | SSL padlock | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_SSL-padlock_48_Dark.svg` | yes |
-| `aws:res-ssl-padlock-48-light` | SSL padlock 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_SSL-padlock_48_Light.svg` |  |
-| `aws:res-tape-storage` | Tape storage | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Tape-storage_48_Dark.svg` | yes |
-| `aws:res-tape-storage-48-light` | Tape storage 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Tape-storage_48_Light.svg` |  |
-| `aws:res-toolkit` | Toolkit | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Toolkit_48_Dark.svg` | yes |
-| `aws:res-toolkit-48-light` | Toolkit 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Toolkit_48_Light.svg` |  |
-| `aws:res-user` | User | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_User_48_Dark.svg` | yes |
-| `aws:res-user-48-light` | User 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_User_48_Light.svg` |  |
-| `aws:res-users` | Users | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Dark/Res_Users_48_Dark.svg` | yes |
-| `aws:res-users-48-light` | Users 48 Light | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Users_48_Light.svg` |  |
+| `aws:res-alert` | Alert | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Alert_48_Light.svg` | yes |
+| `aws:res-authenticated-user` | Authenticated User | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Authenticated-User_48_Light.svg` | yes |
+| `aws:res-aws-management-console` | AWS Management Console | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_AWS-Management-Console_48_Light.svg` | yes |
+| `aws:res-camera` | Camera | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Camera_48_Light.svg` | yes |
+| `aws:res-chat` | Chat | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Chat_48_Light.svg` | yes |
+| `aws:res-client` | Client | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Client_48_Light.svg` | yes |
+| `aws:res-cold-storage` | Cold Storage | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Cold-Storage_48_Light.svg` | yes |
+| `aws:res-credentials` | Credentials | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Credentials_48_Light.svg` | yes |
+| `aws:res-data-stream` | Data Stream | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Data-Stream_48_Light.svg` | yes |
+| `aws:res-data-table` | Data Table | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Data-Table_48_Light.svg` | yes |
+| `aws:res-database` | Database | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Database_48_Light.svg` | yes |
+| `aws:res-disk` | Disk | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Disk_48_Light.svg` | yes |
+| `aws:res-document` | Document | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Document_48_Light.svg` | yes |
+| `aws:res-documents` | Documents | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Documents_48_Light.svg` | yes |
+| `aws:res-email` | Email | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Email_48_Light.svg` | yes |
+| `aws:res-firewall` | Firewall | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Firewall_48_Light.svg` | yes |
+| `aws:res-folder` | Folder | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Folder_48_Light.svg` | yes |
+| `aws:res-folders` | Folders | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Folders_48_Light.svg` | yes |
+| `aws:res-forums` | Forums | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Forums_48_Light.svg` | yes |
+| `aws:res-gear` | Gear | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Gear_48_Light.svg` | yes |
+| `aws:res-generic-application` | Generic Application | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Generic-Application_48_Light.svg` | yes |
+| `aws:res-git-repository` | Git Repository | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Git-Repository_48_Light.svg` | yes |
+| `aws:res-globe` | Globe | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Globe_48_Light.svg` | yes |
+| `aws:res-internet` | Internet | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Internet_48_Light.svg` | yes |
+| `aws:res-internet-alt1` | Internet alt1 | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Internet-alt1_48_Light.svg` | yes |
+| `aws:res-internet-alt2` | Internet alt2 | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Internet-alt2_48_Light.svg` | yes |
+| `aws:res-json-script` | JSON Script | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_JSON-Script_48_Light.svg` | yes |
+| `aws:res-logs` | Logs | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Logs_48_Light.svg` | yes |
+| `aws:res-magnifying-glass` | Magnifying Glass | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Magnifying-Glass_48_Light.svg` | yes |
+| `aws:res-metrics` | Metrics | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Metrics_48_Light.svg` | yes |
+| `aws:res-mobile-client` | Mobile client | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Mobile-client_48_Light.svg` | yes |
+| `aws:res-multimedia` | Multimedia | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Multimedia_48_Light.svg` | yes |
+| `aws:res-office-building` | Office building | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Office-building_48_Light.svg` | yes |
+| `aws:res-programming-language` | Programming Language | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Programming-Language_48_Light.svg` | yes |
+| `aws:res-question` | Question | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Question_48_Light.svg` | yes |
+| `aws:res-recover` | Recover | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Recover_48_Light.svg` | yes |
+| `aws:res-saml-token` | SAML token | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_SAML-token_48_Light.svg` | yes |
+| `aws:res-sdk` | SDK | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_SDK_48_Light.svg` | yes |
+| `aws:res-server` | Server | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Server_48_Light.svg` | yes |
+| `aws:res-servers` | Servers | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Servers_48_Light.svg` | yes |
+| `aws:res-shield` | Shield | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Shield_48_Light.svg` | yes |
+| `aws:res-source-code` | Source Code | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Source-Code_48_Light.svg` | yes |
+| `aws:res-ssl-padlock` | SSL padlock | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_SSL-padlock_48_Light.svg` | yes |
+| `aws:res-tape-storage` | Tape storage | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Tape-storage_48_Light.svg` | yes |
+| `aws:res-toolkit` | Toolkit | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Toolkit_48_Light.svg` | yes |
+| `aws:res-user` | User | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_User_48_Light.svg` | yes |
+| `aws:res-users` | Users | General Icons | `Resource-Icons_07312026/Res_General-Icons/Res_48_Light/Res_Users_48_Light.svg` | yes |
 | `aws:res-aws-iot-action` | AWS IoT Action | IoT | `Resource-Icons_07312026/Res_IoT/Res_AWS-IoT_Action_48.svg` |  |
 | `aws:res-aws-iot-actuator` | AWS IoT Actuator | IoT | `Resource-Icons_07312026/Res_IoT/Res_AWS-IoT_Actuator_48.svg` |  |
 | `aws:res-aws-iot-alexa-enabled-device` | AWS IoT Alexa Enabled Device | IoT | `Resource-Icons_07312026/Res_IoT/Res_AWS-IoT_Alexa_Enabled-Device_48.svg` |  |

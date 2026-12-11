@@ -64,7 +64,7 @@ The pages also write `n1{ icon: … }`. That is a typo for flowchart's `n1@{ ico
 
 | Zip | SVGs (after removing `__MACOSX`, sizes and `_Dark` duplicates) | Sets |
 |---|---|---|
-| `AWS Icons.zip` (asset package dated 07/31/2026) | **855** codes: 303 service, 513 resource, 13 group, 26 category. 49 have a `_Dark` variant. | `Architecture-Service-Icons`, `Resource-Icons`, `Architecture-Group-Icons`, `Category-Icons` |
+| `AWS Icons.zip` (asset package dated 07/31/2026) | **807** codes: 302 service, 466 resource, 13 group, 26 category. 50 have a dark variant. | `Architecture-Service-Icons`, `Resource-Icons`, `Architecture-Group-Icons`, `Category-Icons` |
 | `Azure Icons.zip` | **645** codes (721 files; 76 appear in two folders, for example `00001-icon-service-Monitor.svg`) | 29 folders (`compute`, `networking`, `security`, …) |
 | `GCP-products-icons.zip` + `GCP-category-icons.zip` | 45 icons (19 products, 26 categories). **Not used** (D5): GCP comes from `@iconify-json/gcp` (214 icons). | — |
 
@@ -176,7 +176,7 @@ The palette is built from the preset's data (§9), never from code that names a 
 
 5. **Basic shapes.** The `shape:` pack (§5.4).
 6. **Built-in.** `cloud`, `database`, `disk`, `internet`, `server`. Also a **Text service** item (`service x "API"[Gateway]`) and a **No-icon service** item (`service x[Name]`), both native v12.3 syntax (§2.4).
-7. **All <vendor> icons…** Opens the icon browser, a sheet with a category tree on the left and a searchable grid. It holds all 855, 645 or 45 icons, too many for a palette grid.
+7. **All <vendor> icons…** Opens the icon browser, a sheet with a category tree on the left and a searchable grid. It holds all 807, 645 or 214 icons, too many for a palette grid.
 
 ### 3.4 Inspector
 
@@ -259,7 +259,7 @@ Spec §12.24 already defines these. Plus:
 | Vendor | Source file pattern | Mermaid code | Example | Confidence |
 |---|---|---|---|---|
 | AWS service | `Architecture-Service-Icons_*/Arch_<Cat>/<size>/Arch_<Name>_<size>.svg` | `aws:` + slug(`Arch_<Name>`) | `Arch_Amazon-EC2_64.svg` → `aws:arch-amazon-ec2` | High (matches the published example) |
-| AWS resource | `Resource-Icons_*/Res_<Cat>/Res_<Name>_48[_Dark].svg` | `aws:` + slug(`Res_<Name>`) | `Res_Amazon-VPC_NAT-Gateway_48.svg` → `aws:res-amazon-vpc-nat-gateway` | Medium |
+| AWS resource | `Resource-Icons_*/Res_<Cat>/Res_<Name>_48[_Light\|_Dark].svg` | `aws:` + slug(`Res_<Name>`) | `Res_Amazon-VPC_NAT-Gateway_48.svg` → `aws:res-amazon-vpc-nat-gateway` | Medium |
 | AWS group | `Architecture-Group-Icons_*/<Name>_32[_Dark].svg` | `aws:` + slug(`<Name>`) | `Virtual-private-cloud-VPC_32.svg` → `aws:virtual-private-cloud-vpc` | Low |
 | AWS category | `Category-Icons_*/Arch-Category_<size>/Arch-Category_<Name>_<size>.svg` | `aws:` + slug(`Arch-Category_<Name>`) | → `aws:arch-category-compute` | Low |
 | Azure | `Icons/<folder>/<NNNNN>-icon-service-<Name>.svg` | `azure:` + slug(stem) | `10021-icon-service-Virtual-Machine.svg` → `azure:10021-icon-service-virtual-machine` | Medium (slug matches; number unconfirmed) |
@@ -268,7 +268,7 @@ Spec §12.24 already defines these. Plus:
 **Which file is used:**
 
 - AWS sizes: service icons use the 64 px SVG and category icons the 64 px SVG; resource icons use 48 px and group icons 32 px. All are vectors, so the size only picks the artwork variant.
-- `_Dark` files: the dark-appearance variant of the **same code**. The code in Mermaid never changes; the canvas picks the variant (§7.3).
+- `_Dark` files: the dark-appearance variant of the **same code**. The code in Mermaid never changes; the canvas picks the variant (§7.3). The suffix comes in two orders, `Res_Users_48_Light` / `Res_Users_48_Dark` (the General resource icons) and `Arch_AWS-Marketplace_Light_64` / `Arch_AWS-Marketplace_Dark_64`; `_Light` and `_Dark` are stripped on either side of the size, so both give one code (`aws:res-users`, `aws:arch-aws-marketplace`). The dark file is picked with the same size preference as the light one. (The first prototype missed this and produced 48 bogus `…-48-light` codes; fixed in M-HLD.1.)
 - Azure duplicates: the same file name in two folders is one code. The first folder alphabetically is its category, and the others are listed as "also in".
 - The generator **fails the build** if two files map to the same code, or if a code breaks the pattern in §4.1.
 
@@ -360,14 +360,18 @@ resources/icon-packs/
   presets/azure.toml
   presets/gcp.toml
   aliases/aws.tsv                 old/alt code → preferred code (§6.4)
-  vendor/gcp/icons.json           copy of @iconify-json/gcp 1.2.3 icons.json + info.json (Apache-2.0); input
+  vendor/gcp/icons.json           unmodified copy of @iconify-json/gcp 1.2.3 icons.json, info.json and
+  vendor/gcp/info.json            package.json (Apache-2.0); input. The version is read from package.json
+  vendor/gcp/package.json
   vendor/gcp/LICENSE              Apache-2.0 text and attribution ("Google Cloud Icons", Google Cloud)
   generated/                      written by the generator; committed
-    aws.json.zst                  Iconify JSON, zstd-compressed (or deflate, see §6.3)
-    azure.json.zst
-    gcp.json.zst
-    shape.json.zst
-    manifest.json                 code → {name, set, category, also, dark?, confidence}
+    aws.json.gz                   Iconify JSON, gzip (deflate via flate2, mtime 0), see §6.3
+    aws-dark.json.gz              AWS dark artwork under the same codes (prefix "aws-dark"); canvas only,
+                                  never registered with Mermaid
+    azure.json.gz
+    gcp.json.gz
+    shape.json.gz
+    manifest.json                 packs, plus "<prefix>:<code>" → {name, set, category, also?, dark?, confidence}
 docs/enterprise-hld/icons-*.md    the appendices (generated)
 ```
 
@@ -380,22 +384,27 @@ Steps:
 3. **Sanitise each SVG** with an allow-list:
    - Remove `<script>`, `<foreignObject>`, event attributes (`on*`), and `href` / `xlink:href` that aren't a local `#fragment`.
    - Remove external `url(...)` and `<style>` `@import`.
-   - Prefix every `id` with `<vendor>-<code>-`, so icons on one page can't clash.
-   - Keep `viewBox`.
+   - Rename every `id` to `<vendor>-<code>-<n>` (n is the document order in base 36, which is shorter than keeping the vendors' UUIDs), so icons on one page can't clash. Every reference follows: `url(#…)` in attributes, `style` and `<style>`, and `href` / `xlink:href`. A reference to an id that doesn't exist becomes `none` or is removed.
+   - Prefix every class the same way, in `class=` and in `<style>` selectors: an inlined `<style>` applies to the whole page, so Azure's `.cls-1` would otherwise restyle the next icon.
+   - Move the root `<svg>`'s presentation attributes (for example AWS's `fill="none"`) to a `<g>` wrapping the body; Iconify keeps only the body.
+   - Drop `<title>`, `<desc>`, `<metadata>`, comments, `version`, `data-*` and whitespace (including a stray U+200B in one Azure file).
+   - **Fail** on any element or attribute outside the allow-list (built from a survey of every supplied file), and on a DTD. A new vendor release that uses something unreviewed must be looked at, not silently mis-drawn.
+   - The view box gives `width` and `height`; its origin must be `0 0`. One Azure file spells it `xviewBox`, so `width` / `height` are the fallback. Some Azure sizes are fractional (for example 13.989); Iconify accepts that.
 4. Write Iconify JSON: `{ "prefix": "aws", "icons": { "<code>": { "body": "<inner svg>", "width": W, "height": H } }, "info": {...} }`. This is the format `registerIconPacks` takes, so the same file serves the canvas, the oracle and exports (§11).
-5. **GCP is not read from a zip.** The generator copies `vendor/gcp/icons.json` (`@iconify-json/gcp` 1.2.3), keeps every icon name unchanged, and still runs step 3's sanitiser and id prefixing on each `body`. It records the package version and licence in `manifest.json`.
-6. Write `manifest.json` and the Markdown appendices.
-7. **Determinism:** codes are sorted and the output is byte-identical across runs. CI runs the generator and fails on a diff (`--check`).
+5. **GCP is not read from a zip.** The generator reads `vendor/gcp/icons.json` (`@iconify-json/gcp` 1.2.3), keeps every icon name unchanged, and still runs step 3's sanitiser and id renaming on each `body`. It records the package version and licence in `manifest.json`.
+6. **Dark variants** go to a separate pack, `aws-dark`, under the same codes. Iconify JSON has no slot for a variant, and a key like `<code>--dark` would break Iconify's name pattern.
+7. Write `manifest.json` and the Markdown appendices.
+8. **Determinism:** codes are sorted and the output is byte-identical across runs. `cargo xtask ci` runs `cargo xtask icon-packs --check` first, which regenerates in memory and fails on any difference. Packs are compared after decompression, so a change of deflate backend can't fail the check.
 
-`docs/enterprise-hld/gen_icon_tables.py` is the Python prototype that produced the current appendices. The Rust generator must reproduce its code lists exactly; a test compares the two.
+`docs/enterprise-hld/gen_icon_tables.py` is the Python prototype that produced the first appendices. The Rust generator (`xtask/src/icon_packs.rs`, sanitiser in `xtask/src/icon_packs/svg.rs`) reproduces its appendices byte for byte, so `--check` against the committed appendices is the parity test. When the rules change, change both and confirm that `python3 -I docs/enterprise-hld/gen_icon_tables.py ZipFiles <dir> resources/icon-packs/vendor/gcp/icons.json` writes the same files.
 
 ### 6.3 Size budget
 
-All the source SVGs together are about 16 MB uncompressed for AWS and 2 MB for Azure; the GCP Iconify JSON is already compact. After `body` extraction and compression we expect **≤ 3 MB in total** in the bundle.
+All the source SVGs together are about 16 MB uncompressed for AWS and 2 MB for Azure; the GCP Iconify JSON is already compact. The budget is **≤ 3 MB in total** in the bundle.
 
+- **Measured in M-HLD.1 (2026-12-11): 1.5 MB.** `aws.json.gz` 769 KiB (2.3 MiB raw), `azure.json.gz` 384 KiB (1.6 MiB raw), `gcp.json.gz` 48 KiB, `aws-dark.json.gz` 30 KiB, `shape.json.gz` < 1 KiB, and `manifest.json` 0.3 MB uncompressed.
 - Packs are decompressed lazily, on first use of a prefix.
-- Compression is zstd if `zstd` passes the minimum-macOS check. Otherwise it is deflate, through the already-present `flate2`.
-- The bundle size must be measured in M-HLD.1 (§13.2).
+- **Compression is gzip (deflate) through `flate2`**, which the workspace already uses. zstd was dropped: deflate is well within budget and adds no crate.
 
 ### 6.4 Aliases
 
@@ -420,7 +429,7 @@ A new crate, **`alp-icons`**, at layer 6 next to `alp-render`. It has three part
 
 ### 7.2 Dependencies and ADR
 
-ADR-0014 adds `resvg`, `usvg`, `tiny-skia` and `zip` (xtask only), plus `zstd` if chosen. Before merging:
+ADR-0014 adds `resvg`, `usvg` and `tiny-skia`. The generator's `zip` and `roxmltree` are xtask-only (host tools, never shipped; zstd was dropped, §6.3). Before merging:
 
 1. `cargo xtask check-minos` on both slices: 10.12 for x86_64, 11.0 for arm64.
 2. `cargo deny` for licences. resvg and tiny-skia are MIT or Apache.
@@ -870,7 +879,7 @@ What Alpana does about it:
 ## 14. Acceptance criteria
 
 1. The gallery shows **Enterprise Diagrams (HLD)** with three tiles. Each opens a valid `architecture-beta` document that renders in `mmdc` with the packs registered.
-2. Dragging any of the AWS (855), Azure (645) or GCP (214) icons onto the canvas writes `service <id>(<vendor>:<code>)[<Name>]`, with the code from the appendix exactly.
+2. Dragging any of the AWS (807), Azure (645) or GCP (214) icons onto the canvas writes `service <id>(<vendor>:<code>)[<Name>]`, with the code from the appendix exactly.
 3. Ports, groups (nested), junctions, arrows (`-->`, `<--`, `<-->`, `--`), `{group}` and `align` all round-trip, and canvas edits change only the affected lines.
 4. Edge labels are written as native `-[label]-` and render in `mmdc`. Dotted, dashed and curved connectors and basic-shape styling work on the canvas and in SVG and PNG export; the Mermaid body is unchanged by them, and the status chip counts them.
 5. An unchanged document re-saves byte-identical. An unknown icon shows a placeholder and a Problems entry, and never makes a network request.
@@ -896,6 +905,31 @@ What Alpana does about it:
 | O10 | Update `Alpana_Specification.md` §12.24 to match the 12.3 grammar: edge labels, text icons, optional icon and title, quoted titles. Today it follows the docs page, which omits these. | Engineering | Step 3 |
 
 ---
+
+## 16. Handoff bookmark (implementation status)
+
+Updated at every step boundary and committed, so work can resume with "Restart from last point".
+
+**Last updated:** 2026-12-11, after M-HLD step 1.
+
+| Step | Status |
+|---|---|
+| 1 Icon-pack generator | **Done.** `cargo xtask icon-packs [--check]` (`xtask/src/icon_packs.rs`, sanitiser `xtask/src/icon_packs/svg.rs`). It writes `resources/icon-packs/generated/*` and the appendices, and `cargo xtask ci` runs `--check` first. The 12 `shape:` SVGs are in `resources/icon-packs/shape/` and GCP inputs in `resources/icon-packs/vendor/gcp/`. Bundle 1.5 MB (§6.3). The AWS `_Light`/`_Dark` naming fix is in both the prototype and the generator (807 AWS codes). |
+| 2 `alp-icons` crate, `Prim::Icon`, ADR-0014 | **Next.** |
+| 3–10 | Not started. |
+
+**Next actions (step 2):**
+
+1. Check `resvg`/`usvg`/`tiny-skia` versions for the minimum macOS (10.12 x86_64, 11.0 arm64): `cargo xtask check-minos`. Pin and record them in ADR-0014. Reuse `roxmltree` 0.21 if usvg allows, to avoid duplicates.
+2. Create `crates/alp-icons` (layer 6). Its registry loads `generated/*.json.gz` lazily per prefix (flate2 `GzDecoder`) and `manifest.json`. `resolve("aws:arch-amazon-ec2")` returns the icon and its dark variant (`aws-dark` pack). The step also covers the alias TSV (empty for now), the rasteriser (wrap the body in `<svg viewBox="0 0 W H">`, then usvg and resvg into a tiny-skia pixmap) and an LRU keyed by `(code, px, dark)` with a 64 MB budget.
+3. Add `Prim::Icon { code, rect, dark_variant }` in `alp-render`, an egui texture path in `alp-canvas`, and the placeholder for unknown codes (§7.3).
+4. Tests: every manifest code resolves and rasterises without error. Cover the placeholder and a cache hit. Then make `cargo xtask ci` green, update this bookmark, commit and push.
+
+**Gotchas found so far:**
+- `cargo-deny` isn't installed locally (CI runs it).
+- Packs are gzip, not zstd.
+- Ids in bodies are renamed to `<prefix>-<code>-<n>`.
+- The `aws-dark` pack must never be registered with Mermaid.
 
 ## Sources
 
