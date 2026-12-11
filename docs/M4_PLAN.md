@@ -79,8 +79,8 @@ Findings were checked against the pinned oracle in `tools/oracle` (mermaid@12.3.
 5. **Home of the shared grammar (ADR-0007).**
    - Finding: ADR-0007 puts the graph-like grammar in `alp-mermaid-common`, which would need a
      crate cycle.
-   - Decision: `alp-graphlike`, recorded in ADR-0010. Spec §4.1, §4.2 and §11's crate list gain
-     it.
+   - Decision: `alp-graphlike`, recorded in ADR-0010. Spec §4.1 and §4.2 gain it, and
+     CLAUDE.md's crate layering list.
 6. **`Reorder` command (EXECUTION_PLAN decision 3, §5.5).**
    - Finding: it is in the plan but was never added to `ModelCommand`.
    - Decision: U-C1 adds it.
@@ -504,7 +504,7 @@ ADR-0011 records the algorithms and the fact that the defaults stay unchanged un
   example no longer crosses.
 
 ### U-UI: New Diagram gallery (minimal §7.2)
-- `alp_ui::gallery::Gallery` lists `registry().kinds()` grouped by `GalleryCategory` in
+- `alp_ui::gallery::Gallery` lists `registry().all()` grouped by `GalleryCategory` in
   `ALL` order, with search over `display_name`, `synonyms` and header keywords. Beta types get a
   "β" badge; types without a parser get a "Code only" badge.
 - Choosing a card opens a new document.
@@ -975,3 +975,297 @@ rejects them):
 - the placement command for a drop and for a resize;
 - reorder diff tests;
 - the misplaced-styling corpus files report the expected diagnostic.
+
+### K-Swimlane (single `swimlane.rs`, on `alp-graphlike`)
+
+**Dialect:**
+- headers `swimlane-beta [TB|TD|BT|LR|RL]` (default TB);
+- container `subgraph`, optional id, semantic;
+- flowchart's closed metadata policy and reserved ids;
+- id prefixes `n` and `lane`;
+- `validate_extra`:
+  - a node listed in two lanes: warning (the first lane wins);
+  - a lane left empty because of that: warning (Mermaid removes it);
+  - a subgraph nested in a lane: warning ("drawn as a plain box").
+
+**Semantics:**
+- Every top-level subgraph is a lane.
+- Nodes outside every lane are allowed; Mermaid draws them as they are. Check the corpus and
+  keep them in a trailing "unassigned" band.
+
+**Layout:**
+- `alp_graphlike::prepare`, then `alp_layout::layered_partitioned`, with lane index as the
+  partition and lanes in source order.
+- Bands are full height in TB/BT and full width in LR/RL, with a header strip.
+
+**`placement_command`:** dragging a lane header past its neighbour gives `Reorder` of the lane.
+A node dropped into another lane already arrives as `Reparent` from the canvas, and U-G's
+minimal reparent covers the simple case.
+
+**Scene:**
+- `alp_graphlike::build_scene`, with an `underlay` hook that draws the bands (theme lane fills)
+  and headers;
+- cross-lane edges get a small hand-off dot where they cross a band edge.
+
+**Defaults:** redux-color and neo, as `defaults()` already says.
+
+**Palette:** Lane; the Basic shapes (`shape_sections(&["basic"])`); "More shapes…" (the full
+catalogue); edges as in flowchart.
+
+**Inspector:** lane id, label and order; node and edge fields from `alp-graphlike`.
+
+**Edits:**
+
+| Command | Plan |
+|---|---|
+| everything flowchart already plans | minimal |
+| lane Reorder | minimal (U-G) |
+| a node into a lane | minimal when its declaration is alone on its line, else fallback |
+
+**Deferred:** the "label cross-lane hand-offs" suggestion.
+
+**Tests:**
+- the lane diagnostics;
+- every node rect lies inside its lane band;
+- lane reorder and node-into-lane diff tests.
+
+### K-Agentflow (single `agentflow.rs`, on `alp-graphlike`)
+
+**Dialect:**
+- headers `agentflow-beta` and `agentflow`; `new_header = "agentflow-beta"` (§1 item 1);
+- containers: `flow` (required id, semantic, element kind `flow`) and `global` (no id, not
+  semantic);
+- `keyword_nodes`: `connector id["Label"]`;
+- shape aliases: task→`rounded`, tool→`subroutine`, input→`lean-r`, decision→`diam`,
+  refdoc→`lin-doc`, action→`hex`. Use the canonical keys in `alp_graphlike::shapes`. The alias
+  is kept on output;
+- `MetaPolicy::Open`:
+  - acted on: shape, label, labelType, view, algorithm, curve, animate, animation;
+  - convention keys: description, instruction, model, params, returns, value, example,
+    connectorRef;
+  - every other key is kept, with a warning on `__proto__`, `constructor` and `prototype`;
+- `grid_inline: true`;
+- id prefixes `n` and `flow`.
+
+**Semantic warnings** (`validate_extra`):
+- a reference edge `-.-` whose target is not a refdoc or a connector;
+- a `connectorRef` whose part before the dot names no declared connector.
+- Read the Agentflow guide pages (shapes, triggers, diagnostics, cheat sheet). They are not in
+  the corpus.
+  - Fetch them read-only from `packages/mermaid/src/docs/agentflow/` at commit `2086904e`.
+  - If there is no network, implement only §12.33 and the corpus, and list the gap in the
+    `//!` header.
+
+**Layout:**
+- layered; flows are clusters;
+- a `view: collapsed` flow is laid out as a single node, with its edges redirected to it;
+- `algorithm` is stored but ignored, and that is documented.
+
+**Scene:**
+- `build_scene` with `node_badges`: the `model` and `connectorRef` pills;
+- `container_style`: flows use the theme's `flowContainerStroke`; `global` has a dashed border
+  and the label "global";
+- connectors use the connector shape.
+
+**Palette** per §12.33.
+
+**Inspector:**
+- node: id, label, shape alias, the convention keys as Text, and the extra metadata as
+  `MultilineText` of `key: value` lines;
+- flow: id, label, instruction, model, collapsed, algorithm;
+- connector: id, label, protocol, endpoint.
+
+**Edits:**
+
+| Command | Plan |
+|---|---|
+| every metadata key | minimal: through U-G's open-policy set and remove |
+| everything flowchart plans | minimal |
+| global-block membership changes | fallback |
+
+**Tests:**
+- the alias is kept;
+- unknown metadata keys round-trip in order;
+- multi-line `@{ }` blocks;
+- connectors;
+- `global`;
+- collapsed flows;
+- the oracle uses the `agentflow-beta` header.
+
+### K-Grid (single `grid_layout.rs`)
+
+**`parse`:**
+- Requires `input.base`; without it, report an error diagnostic.
+- Calls `base.parse(input)` and wraps the result as
+  `GridModel { base_kind, base: Box<dyn DiagramModel>, map, cfg }`.
+  - `map` is `config.grid.placements`, read with `config::deep_get`.
+  - `cfg` holds columns, the gaps, padding, `titleGap`, the alignments and `edgeCornerRadius`.
+
+**`DiagramModel`:**
+- Delegates to `base`; `kind_id` is `grid_layout`.
+- `property` for `row`, `column`, `horizontalAlign` and `verticalAlign`: the inline value
+  wins, then the map value.
+- `validate` adds:
+  - `GRID_INVALID_COORDINATE`: not a safe integer;
+  - `GRID_CELL_ALIGNMENT_CONFLICT`;
+  - a warning for map keys starting with `__`.
+
+**`plan_edits`, `templates`, `palette`, `inspector_schema`:**
+- `plan_edits` delegates to `base_kind.plan_edits(&*grid.base, …)`.
+- `templates`: "Flowchart grid" (the §12.2 example) and "Agentflow grid"
+  (`agentflow-beta`), both with `layout: grid` frontmatter.
+- `palette` is the base kind's.
+- `inspector_schema` is the base kind's plus a "Grid cell" section: row, column, horizontal
+  align, vertical align.
+
+**`derived_geometry() = true`.**
+
+**`auto_layout`** (written in this kind):
+1. Ask `base_kind.auto_layout` for sizes only.
+2. Place by the §12.2 rules:
+   - explicit cells first;
+   - row only: first free column;
+   - column only: first free row;
+   - neither: row-major scan with `columns`, or `ceil(sqrt(n))`;
+   - siblings in the same cell stack in declaration order;
+   - sparse tracks collapse;
+   - coordinates are local to the parent container, with padding and `titleGap`;
+   - direction does not rotate the grid.
+3. Route with `alp_layout::route_orthogonal`, then `place_labels`.
+
+**`build_scene`:** the track guides (one empty track on each side) under the scene of
+`base_kind.build_scene(&*base, …)`.
+
+**`placement_command`:**
+- Inline-capable bases (dialects with `grid_inline`, which in practice means
+  `base.property(id, "row")` is supported): the target cell becomes
+  `Batch[SetProperty row, SetProperty column]`, planned minimally by U-G's metadata batch.
+- Other bases: `None`, plus an info diagnostic: "placement-map editing comes later; edit
+  `config.grid.placements` in Code".
+
+**Corpus** (hand-written, about 10 `x-*.mmd` files, each detected as `grid_layout`):
+- the §12.2 example;
+- a map plus inline placement (inline wins);
+- zero and negative coordinates;
+- sparse collapse;
+- stacking;
+- a nested subgraph with its local grid;
+- row-only and column-only placement;
+- an invalid coordinate (in `INVALID`);
+- an agentflow base;
+- a state base using the map.
+
+**Deferred:**
+- placement-map writes, and with them the "Inline placements" preference;
+- Normalise grid;
+- line hops;
+- `GRID_ROUTE_NOT_FOUND`.
+
+**Tests:**
+- the placement algorithm table;
+- a drag gives a minimal inline edit of one line;
+- a state-base grid renders and refuses the drag;
+- the oracle accepts the output (§1 item 2).
+
+## 7. Definition of done
+
+**Every unit:**
+- `cargo fmt --all -- --check` passes in the unit's worktree.
+- `cargo clippy --workspace --all-targets -- -D warnings` passes.
+- `cargo test --workspace` passes.
+- No `unsafe`.
+- No colour literal outside `alp-render/src/mermaid_theme.rs` and the generated brand file.
+  Check with `git diff | grep -nE '#[0-9a-fA-F]{3,8}\b|Color\([0-9]'`.
+- No file outside the unit's list was touched (check `git status`).
+
+**Kind units, in addition:**
+- `ALPANA_KIND=<id> cargo test -p alp-sync --test conformance` passes.
+- `ALPANA_REQUIRE_ORACLE=1 ALPANA_KIND=<id> cargo test -p alp-sync --test oracle_kinds -- --ignored`
+  passes.
+- `cargo test -p alp-ui --test journey_<id>` passes.
+- The `insta` summary snapshot has been reviewed.
+- The `//!` header is updated.
+- `INVALID` matches what the oracle rejects.
+
+**M4 exit (INT):**
+- `cargo xtask ci` is green, oracle included. Confirm the oracle tests ran: search the output
+  for `oracle_`.
+- `cargo test -p alp-layout --release --test perf` passes, and so does
+  `cargo bench -p alp-canvas --bench frame` (both budgets).
+- `cargo xtask bundle`, then manually, for each of the nine types:
+  1. gallery → create;
+  2. add, connect, edit and delete;
+  3. check the code;
+  4. paste the docs example;
+  5. save, reopen, and check the layout is kept.
+- Parent edits the spec:
+  - §4.1 and §4.2: `alp-graphlike`;
+  - §5.3 and §5.5: the new trait methods and `Reorder`;
+  - §12.2, §12.12 and §12.33: §1 items 1–3;
+  - §16.2: item 7;
+  - Appendix G.1 and G.2: M4 status and gaps (the deferrals listed per type).
+- Parent updates `docs/EXECUTION_PLAN.md` and `CLAUDE.md` ("M4 done", the new crate).
+- Commit and push to `main`, then stop for the user's review (milestone pacing).
+
+## 8. Worker brief (paste into every worker prompt, with the unit's section)
+
+- **Repo and task.**
+  - Repo `/Users/rsubramaniam/Projects/Alpana`. Read `CLAUDE.md`, this plan's §0–§3, and your
+    unit's section.
+  - For a kind unit, also read: ADR-0007 and ADR-0009; `crates/alp-core/src/{kind,model,schema,layout}.rs`;
+    the type's spec section; and the type's docs page (`corpus/<kind>/` holds every example).
+  - Flowchart (`crates/alp-graphlike` after U-G, `crates/alp-diagrams/src/flowchart/` before)
+    is the template for parser, planner and tests.
+- **Files.**
+  - Touch only the files your unit owns. If you need a change elsewhere, stop and report it in
+    your handback; do not make it.
+  - Do not edit `Alpana_Specification.md`; the parent does. Report spec and docs disagreements
+    in your handback.
+  - Do not touch `registry.rs`, `Cargo.lock` or any `Cargo.toml` unless your unit owns them.
+    No new external crates.
+- **Writing files.**
+  - At most about 300 lines per `Write` or `Edit` call. Build big files in chunks: write the
+    first part, then append. Larger tool calls time out.
+  - In a kind with a folder, keep each submodule under about 800 lines. Single-file kinds may
+    grow to ADR-0007's limit of about 3,000 lines; report it if yours would go past that.
+  - Move code with `git mv` and `sed`; never retype moved code.
+- **Rules.**
+  - `unsafe` is forbidden.
+  - No hard-coded hex or RGB colours: use `alp_render::mermaid_theme` and never brand
+    colours. If a Mermaid theme variable is missing, use the closest existing one and say so in
+    the handback.
+  - Kind files never import another kind. Shared crates never name a concrete kind or match on
+    a `DiagramTypeId`.
+  - Treat input as untrusted: no panics (no unchecked indexing or slicing on char boundaries),
+    no recursion on input depth (scope stacks capped at 1,000), a 10 MB input cap.
+  - Never execute `click`, `callback` or `link` targets; record them only.
+  - The official Mermaid 12.3 docs and corpus are the truth. Where the spec disagrees, follow
+    the docs and report it.
+  - Every planner wraps its plan in `alp_core::plan_check::checked_plan`. A wrong plan must
+    return `None`, never reach the engine's debug panic.
+- **Testing.**
+  - Name oracle tests `oracle_*` and mark them `#[ignore = "oracle"]`.
+  - Before finishing, run `cargo fmt --all` in your worktree (only your files should change;
+    revert anything else), then the DoD commands (§7).
+  - Do not commit, branch or push. Leave the changes in the worktree.
+- **Handback.**
+  - Which files changed.
+  - Test results, with the counts of corpus files passed and invalid.
+  - What was deferred.
+  - Spec flags.
+  - Anything you needed from another unit.
+
+## 9. Risks
+
+| Risk | Mitigation |
+|---|---|
+| The U-G move breaks Flowchart in subtle ways (paths, visibility, behaviour). | Pure `git mv` first, checked against the byte-identical canonical output of 116 files and the green flowchart oracle. Dialect hooks come in a second step. |
+| Parallel worktrees conflict in shared files. | Ownership table (§4). Shared contracts land first (wave 1). The only cross-cutting edit (the `Reorder` arm) is U-C1's. The registry needs no edits. |
+| Orthogonal routing is the hardest algorithm and could stall the kinds. | Kinds compile against the step-1 skeleton and keep today's routing until U-L lands. U-L3 switches the defaults last. |
+| Grid Layout semantics cannot be checked by the 12.3.0 oracle. | §1 item 2: follow §12.2 exactly, with unit tests of the placement rules; flagged in G.2. |
+| A kind blows its size budget (Class, Use Case). | The deferrals are listed per type. Minimal plans may fall back for rare commands; acceptance 4 needs "a single canvas edit changes only the affected lines" for the common ones, which are listed as minimal. |
+| A debug panic from a failed plan. | `checked_plan` everywhere; the conformance label-edit check runs in debug. |
+| Cold builds in each worktree are slow. | Expected. Run the per-crate tests (`-p alp-diagrams`, `--test conformance`) while working and the whole workspace once at the end. |
+| A theme variable is missing in `mermaid_theme`. | U-C2 fills in the full list first. Workers report gaps; they never add colours. |
+| `agentflow` and `agentflow-beta` drift in later Mermaid releases. | `new_header` is one constant in the dialect, chosen against the pinned oracle. |
+| ADR-0007's folder rule, and the user's main-only rule, when merging worktrees. | Parent confirms the folders with the user at kickoff. Worktree diffs are applied to `main` locally and no branch is pushed. |
