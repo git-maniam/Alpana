@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc cfe4029f15b4727ab37c68497b5f86c4ba51fc724ed5b0e9942c40f7d216e77c # shrinks to g = Graph { direction: LR, nodes: [Node { id: 3, size: 10.0W×10.0H, cluster: None }, Node { id: 10, size: 90.61849907314381W×10.0H, cluster: None }, Node { id: 17, size: 10.0W×10.0H, cluster: None }], edges: [Edge { from: 10, to: 17, min_len: 1, label: None }, Edge { from: 17, to: 3, min_len: 1, label: None }, Edge { from: 10, to: 17, min_len: 1, label: Some(40.0W×16.0H) }, Edge { from: 10, to: 17, min_len: 1, label: Some(40.0W×16.0H) }, Edge { from: 3, to: 10, min_len: 1, label: None }, Edge { from: 10, to: 10, min_len: 1, label: None }, Edge { from: 3, to: 17, min_len: 1, label: None }, Edge { from: 3, to: 17, min_len: 1, label: None }, Edge { from: 3, to: 17, min_len: 1, label: None }, Edge { from: 3, to: 17, min_len: 1, label: None }, Edge { from: 3, to: 17, min_len: 1, label: None }, Edge { from: 17, to: 3, min_len: 1, label: None }], clusters: [] }

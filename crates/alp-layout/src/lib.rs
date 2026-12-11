@@ -22,6 +22,7 @@
 mod clusters;
 mod component;
 mod coord;
+mod coord_bk;
 mod cycles;
 mod flat;
 mod free_route;
@@ -32,6 +33,7 @@ mod partition;
 mod prep;
 mod rank;
 mod route;
+mod route_orth;
 
 use std::collections::HashMap;
 
@@ -204,8 +206,7 @@ pub fn route_edges(
     clusters: &HashMap<u32, Rect>,
     o: &Options,
 ) -> (Vec<Vec<Point>>, Vec<Option<Point>>) {
-    let _ = clusters;
-    route::route_all(g, rects, &HashMap::new(), o)
+    route::route_all(g, rects, clusters, &HashMap::new(), o)
 }
 
 /// Lays out `g` with every node in its partition (`partition[node id]`,

@@ -3,10 +3,11 @@
 use kurbo::{Point, Size};
 
 use crate::coord::{assign_x, CoordInput};
+use crate::coord_bk::assign_x as assign_x_bk;
 use crate::cycles::reversed_edges;
 use crate::order::{initial_layers, reduce_crossings, Adj};
 use crate::rank::assign_ranks;
-use crate::Options;
+use crate::{CoordAlgo, Options};
 
 /// An edge of a component (local node indices, sizes in the TB frame).
 pub(crate) struct CompEdge {
@@ -88,13 +89,17 @@ pub(crate) fn layout_component(sizes: &[Size], edges: &[CompEdge], o: &Options) 
     let mut layers = initial_layers(&rank, &adj, nlayers);
     reduce_crossings(&mut layers, &adj, total);
     let is_dummy: Vec<bool> = (0..total).map(|v| v >= n).collect();
-    let x = assign_x(&CoordInput {
+    let input = CoordInput {
         layers: &layers,
         adj: &adj,
         width: &width,
         dummy: &is_dummy,
         spacing: o.node_spacing,
-    });
+    };
+    let x = match o.coord {
+        CoordAlgo::Barycentric => assign_x(&input),
+        CoordAlgo::BrandesKoepf => assign_x_bk(&input),
+    };
     let gap = if doubled {
         o.rank_spacing / 2.0
     } else {

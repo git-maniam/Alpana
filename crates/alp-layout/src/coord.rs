@@ -51,7 +51,7 @@ fn separation(i: &CoordInput<'_>, u: usize, v: usize) -> f64 {
 }
 
 /// Weighted isotonic regression of `t` (pool adjacent violators).
-fn isotonic(t: &[f64], w: &[f64]) -> Vec<f64> {
+pub(crate) fn isotonic(t: &[f64], w: &[f64]) -> Vec<f64> {
     // Each block: (weighted sum, weight, count).
     let mut blocks: Vec<(f64, f64, usize)> = Vec::with_capacity(t.len());
     for (&ti, &wi) in t.iter().zip(w) {

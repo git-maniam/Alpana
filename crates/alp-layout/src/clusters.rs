@@ -27,6 +27,10 @@ struct Level {
     inner: Vec2,
     /// Real edge index per flat edge.
     edge_ids: Vec<usize>,
+    /// Whether both ends of each flat edge are plain nodes of this level.
+    local: Vec<bool>,
+    /// Flow direction of this level.
+    dir: Direction,
 }
 
 /// Extra width reserved to the right of a node that has a self loop.
@@ -106,6 +110,7 @@ pub(crate) fn layout_hierarchy(g: &Graph, p: &Prepared, o: &Options) -> Layout {
             .collect();
         let mut fedges = Vec::new();
         let mut edge_ids = Vec::new();
+        let mut local = Vec::new();
         for &(a, b, i) in edges_of.get(&s).map_or(&[][..], |v| v.as_slice()) {
             if let (Some(&u), Some(&v)) = (index.get(&a), index.get(&b)) {
                 fedges.push(FEdge {
@@ -115,6 +120,7 @@ pub(crate) fn layout_hierarchy(g: &Graph, p: &Prepared, o: &Options) -> Layout {
                     label: g.edges[i].label.map(clean),
                 });
                 edge_ids.push(i);
+                local.push(matches!((a, b), (Item::Node(_), Item::Node(_))));
             }
         }
         let dir = effective_direction(g, p, cluster);
@@ -134,6 +140,8 @@ pub(crate) fn layout_hierarchy(g: &Graph, p: &Prepared, o: &Options) -> Layout {
             res,
             inner,
             edge_ids,
+            local,
+            dir,
         });
     }
     // Top-down: the root level was pushed last.
@@ -169,11 +177,13 @@ pub(crate) fn layout_hierarchy(g: &Graph, p: &Prepared, o: &Options) -> Layout {
                 Waypoints {
                     points: ch.points.iter().map(|&q| q + base.to_vec2()).collect(),
                     label: ch.label.map(|q| q + base.to_vec2()),
+                    dir: lv.dir,
+                    local: lv.local[k],
                 },
             );
         }
     }
-    let (routes, labels) = route_all(g, &out.rects, &way, o);
+    let (routes, labels) = route_all(g, &out.rects, &out.clusters, &way, o);
     out.routes = routes;
     out.label_pos = labels;
     out

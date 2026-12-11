@@ -4,7 +4,7 @@ mod support;
 
 use std::time::Instant;
 
-use alp_layout::{layered, Direction, Options};
+use alp_layout::{layered, CoordAlgo, Direction, Options, Routing};
 
 /// Deterministic pseudo-random graph with mostly forward edges and a few back edges.
 pub fn big(n: usize, m: usize) -> alp_layout::Graph {
@@ -27,9 +27,13 @@ pub fn big(n: usize, m: usize) -> alp_layout::Graph {
 }
 
 fn run(n: usize, m: usize, budget_ms: Option<u128>) {
+    run_with(n, m, budget_ms, &Options::default());
+}
+
+fn run_with(n: usize, m: usize, budget_ms: Option<u128>, o: &Options) {
     let g = big(n, m);
     let t = Instant::now();
-    let l = layered(&g, &Options::default());
+    let l = layered(&g, o);
     let ms = t.elapsed().as_millis();
     eprintln!("layered {n} nodes / {m} edges: {ms} ms");
     assert_eq!(l.rects.len(), n);
@@ -46,4 +50,24 @@ fn five_hundred_nodes() {
 #[test]
 fn two_thousand_nodes() {
     run(2000, 2800, (!cfg!(debug_assertions)).then_some(5000));
+}
+
+#[test]
+fn five_hundred_nodes_brandes_koepf_orthogonal() {
+    let o = Options {
+        coord: CoordAlgo::BrandesKoepf,
+        routing: Routing::Orthogonal,
+        ..Options::default()
+    };
+    run_with(500, 700, (!cfg!(debug_assertions)).then_some(500), &o);
+}
+
+#[test]
+fn two_thousand_nodes_brandes_koepf_orthogonal() {
+    let o = Options {
+        coord: CoordAlgo::BrandesKoepf,
+        routing: Routing::Orthogonal,
+        ..Options::default()
+    };
+    run_with(2000, 2800, (!cfg!(debug_assertions)).then_some(5000), &o);
 }

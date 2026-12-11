@@ -1,6 +1,6 @@
 //! Criterion benchmarks for the layered layout.
 
-use alp_layout::{layered, Direction, Edge, Graph, Node, Options, Size};
+use alp_layout::{layered, CoordAlgo, Direction, Edge, Graph, Node, Options, Routing, Size};
 use criterion::{criterion_group, criterion_main, Criterion};
 
 fn graph(n: usize, m: usize) -> Graph {
@@ -43,6 +43,28 @@ fn bench(c: &mut Criterion) {
     let large = graph(2000, 2800);
     c.bench_function("layered_500_nodes_700_edges", |b| {
         b.iter(|| layered(&small, &o))
+    });
+    let bk = Options {
+        coord: CoordAlgo::BrandesKoepf,
+        ..Options::default()
+    };
+    c.bench_function("layered_500_nodes_brandes_koepf", |b| {
+        b.iter(|| layered(&small, &bk))
+    });
+    let ortho = Options {
+        routing: Routing::Orthogonal,
+        ..Options::default()
+    };
+    c.bench_function("layered_500_nodes_orthogonal", |b| {
+        b.iter(|| layered(&small, &ortho))
+    });
+    let both = Options {
+        coord: CoordAlgo::BrandesKoepf,
+        routing: Routing::Orthogonal,
+        ..Options::default()
+    };
+    c.bench_function("layered_500_nodes_bk_orthogonal", |b| {
+        b.iter(|| layered(&small, &both))
     });
     let mut group = c.benchmark_group("large");
     group.sample_size(10);

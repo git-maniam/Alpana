@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use kurbo::{Point, Rect, Vec2};
 
-use crate::{Graph, Options};
+use crate::{Direction, Graph, Options, Routing};
 
 /// Reach of a self loop beyond the right border of its node.
 pub(crate) const LOOP_REACH: f64 = 20.0;
@@ -18,6 +18,24 @@ pub(crate) struct Waypoints {
     pub points: Vec<Point>,
     /// Label centre, when the layout reserved one.
     pub label: Option<Point>,
+    /// Flow direction of the level the chain was laid out in.
+    pub dir: Direction,
+    /// True when both ends are direct items of that level (no cluster in
+    /// between), so the chain is consistent with the end rectangles.
+    pub local: bool,
+}
+
+/// Route and label centre of the `k`-th self loop of a node.
+pub(crate) fn self_loop(ra: Rect, k: usize, has_label: bool) -> (Vec<Point>, Option<Point>) {
+    let reach = LOOP_REACH + 8.0 * k as f64;
+    let (cy, q) = (ra.center().y, ra.height() / 4.0);
+    let route = vec![
+        Point::new(ra.x1, cy - q),
+        Point::new(ra.x1 + reach, cy - q),
+        Point::new(ra.x1 + reach, cy + q),
+        Point::new(ra.x1, cy + q),
+    ];
+    (route, has_label.then(|| Point::new(ra.x1 + reach, cy)))
 }
 
 /// Point where the ray from the centre of `r` towards `target` leaves `r`.
@@ -64,9 +82,13 @@ fn midpoint(path: &[Point]) -> Option<Point> {
 pub(crate) fn route_all(
     g: &Graph,
     rects: &HashMap<u64, Rect>,
+    boxes: &HashMap<u32, Rect>,
     way: &HashMap<usize, Waypoints>,
-    _o: &Options,
+    o: &Options,
 ) -> (Vec<Vec<Point>>, Vec<Option<Point>>) {
+    if o.routing == Routing::Orthogonal {
+        return crate::route_orth::route_all(g, rects, boxes, way, o);
+    }
     // Parallel groups: unordered endpoint pair -> edge indices.
     let mut groups: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
     for (i, e) in g.edges.iter().enumerate() {
@@ -89,16 +111,10 @@ pub(crate) fn route_all(
         };
         if e.from == e.to {
             let k = loops.entry(e.from).or_insert(0);
-            let reach = LOOP_REACH + 8.0 * *k as f64;
+            let (route, label) = self_loop(ra, *k, e.label.is_some());
             *k += 1;
-            let (cy, q) = (ra.center().y, ra.height() / 4.0);
-            routes.push(vec![
-                Point::new(ra.x1, cy - q),
-                Point::new(ra.x1 + reach, cy - q),
-                Point::new(ra.x1 + reach, cy + q),
-                Point::new(ra.x1, cy + q),
-            ]);
-            labels.push(e.label.map(|_| Point::new(ra.x1 + reach, cy)));
+            routes.push(route);
+            labels.push(label);
             continue;
         }
         let w = way.get(&i);

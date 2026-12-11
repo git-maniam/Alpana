@@ -276,7 +276,7 @@ pub(crate) fn place(g: &Graph, fixed: &HashMap<u64, Rect>, o: &Options) -> Layou
         hull = Some(hull.map_or(guard, |h| h.union(guard)));
     }
     let clusters = cluster_rects(g, &p, &rects, o);
-    let (routes, label_pos) = route_all(g, &rects, &HashMap::new(), o);
+    let (routes, label_pos) = route_all(g, &rects, &clusters, &HashMap::new(), o);
     Layout {
         rects,
         clusters,
