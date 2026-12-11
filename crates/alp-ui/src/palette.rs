@@ -14,7 +14,7 @@ use egui::{
 use kurbo::{PathEl, Shape as _};
 
 use crate::theme::chrome::empty_state;
-use crate::theme::{Theme, CORNER_RADIUS, S1, S2, SMALL_SIZE};
+use crate::theme::{Theme, CORNER_RADIUS, S2, SMALL_SIZE};
 use crate::toolbar::{icon_only, paint_icon, ToolIcon, ICON_ONLY_SIZE};
 
 /// Number of items the "Recent" section remembers.
@@ -199,9 +199,9 @@ impl PalettePanel {
                 .hint_text("Search shapes")
                 .margin(Margin {
                     left: SEARCH_GLYPH_INSET as i8,
-                    right: 4,
-                    top: 2,
-                    bottom: 2,
+                    right: 6,
+                    top: 5,
+                    bottom: 5,
                 })
                 .desired_width(w)
                 .show(ui);
@@ -223,7 +223,7 @@ impl PalettePanel {
                 self.search.clear();
             }
         });
-        ui.add_space(S1);
+        ui.add_space(S2 * 2.0);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -365,13 +365,7 @@ impl PalettePanel {
                 egui::StrokeKind::Inside,
             );
         } else if resp.hovered() {
-            painter.rect_filled(rect, radius, theme.card_bg());
-            painter.rect_stroke(
-                rect,
-                radius,
-                Stroke::new(1.0, theme.border_strong()),
-                egui::StrokeKind::Inside,
-            );
+            painter.rect_filled(rect, radius, theme.control_hover());
         }
 
         let icon_rect = Rect::from_min_size(
@@ -461,10 +455,11 @@ fn paint_drag_ghost(
         Id::unique("alp_palette_ghost"),
     ));
     let rect = Rect::from_center_size(pos, egui::vec2(CELL_W - 12.0, ICON_H + 8.0));
-    painter.rect_filled(rect, 6.0, theme.panel_bg().gamma_multiply(0.85));
+    painter.add(theme.shadow(3).as_shape(rect, 8.0));
+    painter.rect_filled(rect, 8.0, theme.card_bg());
     painter.rect_stroke(
         rect,
-        6.0,
+        8.0,
         Stroke::new(1.0, theme.accent()),
         egui::StrokeKind::Inside,
     );

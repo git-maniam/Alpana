@@ -16,9 +16,9 @@ use egui::{
 };
 
 use crate::theme::chrome::{
-    bar_frame, card_frame, empty_state, focus_ring, hairline, panel_frame, pill, section_header,
+    bar_frame, card_frame, empty_state, focus_ring, pill, section_header, ANIM_TIME,
 };
-use crate::theme::{Theme, BODY_SIZE, CORNER_RADIUS, RADIUS_SM, S1, S2, S3, S4, S5};
+use crate::theme::{Theme, BODY_SIZE, CORNER_RADIUS, S2, S3, S4, S5, S6, S7};
 use crate::toolbar::{paint_icon, ToolIcon};
 
 /// UI strings of the gallery. Mermaid keywords and type names are never translated.
@@ -47,12 +47,16 @@ pub mod strings {
     pub const CREATE: &str = "Create";
 }
 
-const CARD_W: f32 = 168.0;
-const CARD_H: f32 = 128.0;
+const CARD_W: f32 = 200.0;
+const CARD_H: f32 = 160.0;
 /// Height of the thumbnail well at the top of a card.
-const WELL_H: f32 = 80.0;
-const SIDEBAR_W: f32 = 168.0;
-const ROW_H: f32 = 28.0;
+const WELL_H: f32 = 108.0;
+const SIDEBAR_W: f32 = 184.0;
+const ROW_H: f32 = 32.0;
+/// How far a hovered card lifts, in points.
+const LIFT: f32 = 2.0;
+/// Height of the footer buttons.
+const BUTTON_H: f32 = 32.0;
 /// Height of the creeper band under the header.
 const BAND_H: f32 = 6.0;
 /// Width of one leaf-and-curl unit of the creeper band.
@@ -299,7 +303,12 @@ impl Gallery {
         }
 
         egui::Panel::top("alp_gallery_header")
-            .frame(panel_frame(theme))
+            .frame(
+                egui::Frame::new()
+                    .fill(theme.panel_bg())
+                    .inner_margin(Margin::symmetric(S7 as i8, S6 as i8)),
+            )
+            .show_separator_line(false)
             .show(ui, |ui| self.header(ui, theme));
 
         egui::Panel::top("alp_gallery_band")
@@ -308,10 +317,9 @@ impl Gallery {
             .show(ui, |ui| paint_creeper_band(ui, theme));
 
         egui::Panel::bottom("alp_gallery_footer")
-            .frame(bar_frame(theme))
+            .frame(bar_frame(theme).inner_margin(Margin::symmetric(S7 as i8, S5 as i8)))
+            .show_separator_line(false)
             .show(ui, |ui| {
-                hairline(ui, theme);
-                ui.add_space(S3);
                 if let Some(e) = self.footer(ui, theme) {
                     event = Some(e);
                 }
@@ -320,11 +328,20 @@ impl Gallery {
         egui::Panel::left("alp_gallery_sidebar")
             .resizable(false)
             .exact_size(SIDEBAR_W)
-            .frame(panel_frame(theme).fill(theme.panel_bg_alt()))
+            .frame(
+                egui::Frame::new()
+                    .fill(theme.panel_bg())
+                    .inner_margin(Margin::symmetric(S5 as i8, S4 as i8)),
+            )
+            .show_separator_line(false)
             .show(ui, |ui| self.sidebar(ui, theme));
 
         egui::CentralPanel::default()
-            .frame(panel_frame(theme))
+            .frame(
+                egui::Frame::new()
+                    .fill(theme.panel_bg())
+                    .inner_margin(Margin::symmetric(S7 as i8, S4 as i8)),
+            )
             .show(ui, |ui| {
                 if let Some(e) = self.cards(ui, theme) {
                     event = Some(e);
@@ -342,9 +359,9 @@ impl Gallery {
                     .hint_text(strings::SEARCH_HINT)
                     .margin(Margin {
                         left: SEARCH_INSET as i8,
-                        right: 6,
-                        top: 4,
-                        bottom: 4,
+                        right: 8,
+                        top: 7,
+                        bottom: 7,
                     })
                     .desired_width(260.0)
                     .show(ui);
@@ -394,19 +411,25 @@ impl Gallery {
             ui.add_space(S2);
         }
         ui.horizontal(|ui| {
-            if ui.button(strings::OPEN_FILE).clicked() {
+            if ui
+                .add(egui::Button::new(strings::OPEN_FILE).min_size(vec2(0.0, BUTTON_H)))
+                .clicked()
+            {
                 event = Some(GalleryEvent::OpenFile);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let create =
                     egui::Button::new(RichText::new(strings::CREATE).color(theme.on_accent()))
                         .fill(theme.accent())
-                        .min_size(vec2(CREATE_MIN_W, 0.0));
+                        .min_size(vec2(CREATE_MIN_W, BUTTON_H));
                 let can_create = self.selected.is_some();
                 if ui.add_enabled(can_create, create).clicked() {
                     event = self.create_event();
                 }
-                if ui.button(strings::CANCEL).clicked() {
+                if ui
+                    .add(egui::Button::new(strings::CANCEL).min_size(vec2(0.0, BUTTON_H)))
+                    .clicked()
+                {
                     event = Some(GalleryEvent::Cancel);
                 }
             });
@@ -426,11 +449,11 @@ impl Gallery {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (category, ids) in groups {
-                    ui.add_space(S4);
+                    ui.add_space(S6);
                     section_header(ui, theme, category.label(), false);
-                    ui.add_space(S2);
+                    ui.add_space(S3);
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(S5, S5);
+                        ui.spacing_mut().item_spacing = vec2(S6, S6);
                         for i in ids {
                             match self.card(ui, i, theme) {
                                 CardClick::None => {}
@@ -450,16 +473,37 @@ impl Gallery {
     fn card(&self, ui: &mut Ui, index: usize, theme: &Theme) -> CardClick {
         let entry = self.entries[index];
         let selected = self.selected == Some(index);
-        let (_, rect) = ui.allocate_space(vec2(CARD_W, CARD_H));
-        let hovered = ui.rect_contains_pointer(rect);
-        let frame = card_frame(theme, selected, hovered);
+        let (_, slot) = ui.allocate_space(vec2(CARD_W, CARD_H));
+        let hovered = ui.rect_contains_pointer(slot);
+        // Hover lift: the card rises 2 pt and its shadow grows.
+        let lift = ui.ctx().animate_bool_with_time(
+            ui.scope_id().with(("alp_gallery_lift", index)),
+            hovered,
+            ANIM_TIME,
+        );
+        let rect = slot.translate(vec2(0.0, -LIFT * lift));
+        let mut frame = card_frame(theme, selected, hovered);
+        let (rest, up) = (theme.shadow(1), theme.shadow(3));
+        let mix = |a: f32, b: f32| a + (b - a) * lift;
+        frame.shadow = egui::Shadow {
+            offset: [
+                0,
+                mix(f32::from(rest.offset[1]), f32::from(up.offset[1])) as i8,
+            ],
+            blur: mix(f32::from(rest.blur), f32::from(up.blur)) as u8,
+            spread: 0,
+            color: egui::Color32::from_black_alpha(mix(
+                f32::from(rest.color.a()),
+                f32::from(up.color.a()),
+            ) as u8),
+        };
         let content = rect - frame.total_margin();
         ui.painter().add(frame.paint(content));
 
         // Thumbnail well: the starter source on the canvas colour.
         let well = Rect::from_min_size(content.min, vec2(content.width(), WELL_H));
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(well, CornerRadius::same(RADIUS_SM), theme.canvas_bg());
+        let painter = ui.painter_at(rect.expand(24.0));
+        painter.rect_filled(well, CornerRadius::same(CORNER_RADIUS), theme.canvas_bg());
         let text = starter_text(entry.kind, 0);
         for (row, line) in text.lines().take(PREVIEW_LINES).enumerate() {
             let shown: String = line.chars().take(PREVIEW_COLS).collect();
@@ -472,7 +516,7 @@ impl Gallery {
             );
         }
         painter.text(
-            pos2(content.left() + S1, content.bottom() - S1),
+            pos2(content.left() + S2, content.bottom() - S2),
             Align2::LEFT_BOTTOM,
             entry.name(),
             FontId::proportional(BODY_SIZE),
@@ -507,7 +551,7 @@ impl Gallery {
 
         // Created last so it is on top of the badges and takes the clicks.
         let resp = ui.interact(
-            rect,
+            slot,
             ui.scope_id().with(("alp_gallery_card", index)),
             Sense::click(),
         );
@@ -527,20 +571,15 @@ impl Gallery {
     }
 }
 
-/// One 28 pt sidebar row. Selected rows get an `accent_soft` fill and a 3 pt accent bar.
+/// One 32 pt sidebar pill. Selected rows get an `accent_soft` fill.
 fn sidebar_row(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
     if ui.is_rect_visible(rect) {
-        let radius = CornerRadius::same(CORNER_RADIUS);
+        // Fully rounded pill rows.
+        let radius = CornerRadius::same((rect.height() / 2.0) as u8);
         if selected {
             ui.painter().rect_filled(rect, radius, theme.accent_soft());
-            let bar = Rect::from_min_size(
-                rect.min + vec2(0.0, S2),
-                vec2(3.0, rect.height() - 2.0 * S2),
-            );
-            ui.painter()
-                .rect_filled(bar, CornerRadius::same(1), theme.accent());
         } else if resp.hovered() {
             ui.painter()
                 .rect_filled(rect, radius, theme.control_hover());

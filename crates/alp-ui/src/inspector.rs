@@ -29,7 +29,7 @@ use egui::{
 };
 use serde_json::Value;
 
-use crate::theme::chrome::{empty_state, focus_ring, hairline};
+use crate::theme::chrome::{empty_state, focus_ring, hairline, ANIM_TIME};
 use crate::theme::{Theme, BODY_SIZE, CORNER_RADIUS, RADIUS_SM, S1, S2, SMALL_SIZE, TITLE_SIZE};
 use crate::toolbar::{paint_icon, ToolIcon};
 
@@ -694,7 +694,7 @@ fn diagram_fields(
 /// Width of the label column of a [`field_row`].
 const LABEL_COL_W: f32 = 84.0;
 /// Height of a single-line control.
-const CONTROL_H: f32 = 24.0;
+const CONTROL_H: f32 = 28.0;
 
 /// A labelled control. Side by side (84 pt label column, 24 pt row) unless `stacked`, which puts
 /// the label above the control. `add` receives the label's id for `labelled_by`.
@@ -811,15 +811,24 @@ fn tab_switch(
     ];
     let size = egui::vec2(ui.available_width(), CONTROL_H + 4.0);
     let (track, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect(
+    // Recessed rounded track; the raised thumb below slides to the selected segment.
+    ui.painter().rect_filled(
         track,
-        CornerRadius::same(CORNER_RADIUS),
-        theme.control_bg(),
-        Stroke::new(1.0, theme.border()),
-        egui::StrokeKind::Inside,
+        CornerRadius::same(CORNER_RADIUS + 2),
+        theme.panel_bg_alt(),
     );
     let inner = track.shrink(2.0);
     let w = inner.width() / 2.0;
+    let radius = CornerRadius::same(CORNER_RADIUS);
+    let sel_i = usize::from(current == InspectorTab::Diagram);
+    // The tab follows the selection on its own, so the thumb snaps instead of sliding.
+    let thumb_x = inner.min.x + w * sel_i as f32;
+    let thumb = Rect::from_min_size(
+        egui::pos2(thumb_x, inner.min.y),
+        egui::vec2(w, inner.height()),
+    );
+    ui.painter().add(theme.shadow(1).as_shape(thumb, radius));
+    ui.painter().rect_filled(thumb, radius, theme.card_bg());
     let mut clicked = None;
     for (i, (tab, label, enabled)) in tabs.into_iter().enumerate() {
         let rect = Rect::from_min_size(
@@ -834,22 +843,21 @@ fn tab_switch(
         let resp = ui.interact(rect, ui.scope_id().with(("alp_insp_tab", label)), sense);
         let selected = current == tab;
         resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, selected, label));
-        let radius = CornerRadius::same(RADIUS_SM);
-        if resp.is_pointer_button_down_on() {
+        let hover = ui.ctx().animate_bool_with_time(
+            resp.id.with("hover"),
+            resp.hovered() && enabled && !selected,
+            ANIM_TIME,
+        );
+        if hover > 0.0 {
             ui.painter()
-                .rect_filled(rect, radius, theme.control_active());
-        } else if resp.hovered() && enabled {
-            ui.painter()
-                .rect_filled(rect, radius, theme.control_hover());
-        } else if selected {
-            ui.painter().rect_filled(rect, radius, theme.accent_soft());
+                .rect_filled(rect, radius, theme.control_hover().gamma_multiply(hover));
         }
         let color = if !enabled {
             theme.text_secondary().gamma_multiply(0.5)
-        } else if selected {
-            theme.accent()
-        } else {
+        } else if selected || resp.hovered() {
             theme.text_primary()
+        } else {
+            theme.text_secondary()
         };
         ui.painter().text(
             rect.center(),
@@ -1264,12 +1272,6 @@ fn shape_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
         } else {
             theme.control_fill()
         },
-    );
-    p.rect_stroke(
-        rect,
-        f32::from(crate::theme::CORNER_RADIUS),
-        Stroke::new(1.0, theme.border()),
-        egui::StrokeKind::Inside,
     );
     let icon_rect = Rect::from_min_size(rect.min + egui::vec2(6.0, 4.0), egui::vec2(28.0, 20.0));
     if !pc.mixed {

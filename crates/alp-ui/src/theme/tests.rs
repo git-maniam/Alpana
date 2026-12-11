@@ -154,7 +154,11 @@ fn style_uses_spec_sizes_and_tokens() {
         assert_eq!(s.visuals.panel_fill, t.panel_bg());
         assert_eq!(
             s.visuals.widgets.inactive.corner_radius,
-            CornerRadius::same(6)
+            CornerRadius::same(8)
+        );
+        assert!(
+            s.visuals.widgets.inactive.bg_stroke.is_empty(),
+            "resting controls have no stroke"
         );
         assert_eq!(s.visuals.dark_mode, appearance.is_dark());
         assert_eq!(s.visuals.error_fg_color, t.error());
@@ -171,10 +175,14 @@ fn style_uses_spec_sizes_and_tokens() {
             s.visuals.window_corner_radius,
             CornerRadius::same(RADIUS_XL)
         );
-        assert_eq!(s.spacing.button_padding, egui::vec2(8.0, 4.0));
-        // Journey tests click at fixed coordinates: these two must not move.
+        assert_eq!(s.spacing.button_padding, egui::vec2(10.0, 5.0));
+        // Journey tests click at fixed coordinates: item spacing must not move.
         assert_eq!(s.spacing.item_spacing, egui::vec2(8.0, 6.0));
-        assert_eq!(s.spacing.interact_size, egui::vec2(36.0, 22.0));
+        assert_eq!(s.spacing.interact_size, egui::vec2(36.0, 24.0));
+        assert!(
+            s.visuals.window_stroke.is_empty(),
+            "popups and windows have no border"
+        );
         assert_eq!(s.interaction.tooltip_delay, 0.35);
     }
 }
@@ -279,6 +287,16 @@ struct KnownException {
 const KNOWN_EXCEPTIONS: &[KnownException] = &[
     KnownException {
         dark: true,
+        fg: "accent",
+        bg: "controlFill",
+        min: GLYPH,
+        floor: 2.4,
+        why: "Dark resting controls sit on the elevated card (#38383B), so their fill must be lighter \
+              than the card; the fixed brand accent #E0574C is then 2.5:1 on it. Selected controls \
+              use accentSoft, never controlFill; focus uses the ring and halo.",
+    },
+    KnownException {
+        dark: true,
         fg: "onAccent",
         bg: "accent",
         min: TEXT,
@@ -317,14 +335,6 @@ const KNOWN_EXCEPTIONS: &[KnownException] = &[
         bg: "editorBg",
         min: TEXT,
         floor: 3.3,
-        why: "F.3 mandates the standard macOS system red for errors; as body text it is below 4.5:1. Errors are always paired with an icon and a message in primary text, never colour alone.",
-    },
-    KnownException {
-        dark: true,
-        fg: "error",
-        bg: "panelBg",
-        min: TEXT,
-        floor: 4.1,
         why: "F.3 mandates the standard macOS system red for errors; as body text it is below 4.5:1. Errors are always paired with an icon and a message in primary text, never colour alone.",
     },
     KnownException {

@@ -15,9 +15,10 @@ use alp_ui::editor::Editor;
 use alp_ui::gallery::{Gallery, GalleryEvent};
 use alp_ui::problems::{paint_severity_icon, ProblemAction, ProblemsPanel};
 use alp_ui::theme::chrome::{
-    bar_frame, focus_ring, hairline, panel_frame, pill, section_header, segmented, vdivider,
+    bar_frame, floating_card, focus_ring, gutter_frame, hairline, pill, round_corner_mask,
+    section_header, segmented, vdivider,
 };
-use alp_ui::theme::{AppearancePreference, Theme, RADIUS_SM, S3, SMALL_SIZE};
+use alp_ui::theme::{AppearancePreference, Theme, RADIUS_LG, S3, SMALL_SIZE};
 use alp_ui::toolbar::{icon_button, icon_only, paint_icon, ToolIcon};
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
@@ -353,12 +354,12 @@ impl App {
     }
 }
 
-/// Toolbar height including its margins (spec 44 pt).
-const TOOLBAR_H: f32 = 44.0;
+/// Toolbar height including its margins: a slim 48 pt bar with 32 pt buttons.
+const TOOLBAR_H: f32 = 48.0;
 /// Status bar height including its margins.
-const STATUS_H: f32 = 24.0;
+const STATUS_H: f32 = 28.0;
 /// Height of the vertical dividers in the toolbar.
-const DIVIDER_H: f32 = 20.0;
+const DIVIDER_H: f32 = 16.0;
 
 /// The glyph in front of a status bar chip.
 #[derive(Clone, Copy)]
@@ -385,7 +386,10 @@ fn status_chip(
             f32::INFINITY,
             egui::TextStyle::Small,
         );
-    let size = egui::vec2(S3 * 2.0 + GLYPH + GAP + galley.size().x, STATUS_H - S3);
+    let size = egui::vec2(
+        S3 * 2.0 + GLYPH + GAP + galley.size().x,
+        STATUS_H - 2.0 * S3,
+    );
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let wash = if resp.is_pointer_button_down_on() {
@@ -396,8 +400,11 @@ fn status_chip(
             None
         };
         if let Some(fill) = wash {
-            ui.painter()
-                .rect_filled(rect, egui::CornerRadius::same(RADIUS_SM), fill);
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same((rect.height() / 2.0) as u8),
+                fill,
+            );
         }
         let g = egui::Rect::from_center_size(
             egui::pos2(rect.left() + S3 + GLYPH / 2.0, rect.center().y),
@@ -435,9 +442,11 @@ impl App {
         let ctx = ui.ctx().clone();
         egui::Panel::top("toolbar")
             .frame(bar_frame(theme))
+            .show_separator_line(false)
             .exact_size(TOOLBAR_H)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     let before = self.tab;
                     let tabs = [
                         (Some(ToolIcon::Canvas), "Canvas"),
@@ -569,7 +578,8 @@ impl App {
         let status = self.status.clone();
         let mut toggle = false;
         egui::Panel::bottom("status")
-            .frame(bar_frame(theme))
+            .frame(bar_frame(theme).inner_margin(egui::Margin::symmetric(16, 4)))
+            .show_separator_line(false)
             .exact_size(STATUS_H)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
@@ -623,36 +633,39 @@ impl App {
         let t = *theme;
         self.problems = std::mem::take(&mut self.problems).ok_color(move || t.success());
         egui::Panel::bottom("problems")
-            .frame(panel_frame(theme))
+            .frame(gutter_frame())
+            .show_separator_line(false)
             .resizable(true)
-            .default_size(160.0)
+            .default_size(176.0)
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    section_header(ui, theme, "Problems", false);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_only(ui, ToolIcon::Close, "Close Problems", false).clicked() {
-                            self.show_problems = false;
-                        }
+                floating_card(ui, theme, |ui| {
+                    ui.horizontal(|ui| {
+                        section_header(ui, theme, "Problems", false);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if icon_only(ui, ToolIcon::Close, "Close Problems", false).clicked() {
+                                self.show_problems = false;
+                            }
+                        });
                     });
-                });
-                hairline(ui, theme);
-                let action = self.problems.show(
-                    ui,
-                    &self.editor.engine().analysis().diagnostics,
-                    self.editor.source(),
-                );
-                match action {
-                    Some(ProblemAction::Goto(span)) => {
-                        self.tab = Tab::Code;
-                        self.code.set_cursor(span.start);
-                        self.code.scroll_to(span.start);
+                    hairline(ui, theme);
+                    let action = self.problems.show(
+                        ui,
+                        &self.editor.engine().analysis().diagnostics,
+                        self.editor.source(),
+                    );
+                    match action {
+                        Some(ProblemAction::Goto(span)) => {
+                            self.tab = Tab::Code;
+                            self.code.set_cursor(span.start);
+                            self.code.scroll_to(span.start);
+                        }
+                        Some(ProblemAction::ApplyFix {
+                            diag_index,
+                            fix_index,
+                        }) => self.apply_fix(diag_index, fix_index),
+                        None => {}
                     }
-                    Some(ProblemAction::ApplyFix {
-                        diag_index,
-                        fix_index,
-                    }) => self.apply_fix(diag_index, fix_index),
-                    None => {}
-                }
+                });
             });
     }
 }
@@ -716,10 +729,13 @@ impl eframe::App for App {
             self.problems_dock(ui, &theme);
         }
 
-        // The code editor paints its own background edge to edge.
+        // The canvas paints its own background edge to edge; the code tab is a rounded card on the
+        // app background.
         let central = match self.tab {
-            Tab::Canvas => egui::Frame::central_panel(ui.style()),
-            Tab::Code => egui::Frame::NONE,
+            Tab::Canvas => egui::Frame::NONE,
+            Tab::Code => egui::Frame::new()
+                .fill(theme.panel_bg())
+                .inner_margin(egui::Margin::symmetric(12, 4)),
         };
         egui::CentralPanel::default()
             .frame(central)
@@ -751,7 +767,12 @@ impl eframe::App for App {
                     let cx = CodeEditorCtx::new(&highlight, &color)
                         .diagnostics(&diagnostics)
                         .folded_tail(tail);
+                    let card = ui.available_rect_before_wrap();
+                    let radius = f32::from(RADIUS_LG);
+                    let shadow = theme.shadow(2).as_shape(card, radius);
+                    ui.painter().add(shadow);
                     let out = self.code.show(ui, &mut self.buffer, &cx);
+                    round_corner_mask(ui.painter(), card, radius, theme.panel_bg());
                     if out.changed {
                         let pasted = ctx
                             .input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));

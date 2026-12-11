@@ -3,7 +3,8 @@
 use super::Editor;
 use crate::inspector::{InspectorEdit, InspectorSelection, ShapeCatalogue};
 use crate::palette::PaletteEvent;
-use crate::theme::{Appearance, Theme, BODY_SIZE, RADIUS_LG, S3, S4, S5};
+use crate::theme::chrome::{floating_card, gutter_frame};
+use crate::theme::{Appearance, Theme, BODY_SIZE, S3, S4, S5};
 use alp_canvas::{CanvasAction, CanvasColors, EguiMeasurer, ElementClass};
 use alp_core::ElementId;
 use kurbo::Point;
@@ -37,32 +38,44 @@ impl Editor {
         self.cache.refresh(&self.engine);
         self.palette_panel.set_armed(self.view.armed.clone());
 
+        // The canvas colour runs under the floating panels, so they sit on the canvas.
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, theme.canvas_bg());
+
         let mut events = Vec::new();
         if self.show_palette {
             egui::Panel::left("alp_editor_palette")
+                .frame(gutter_frame())
+                .show_separator_line(false)
                 .resizable(true)
                 .default_size(232.0)
                 .size_range(180.0..=380.0)
                 .show(ui, |ui| {
-                    let palette = self.cache.palette().clone();
-                    let kind = self.engine.kind().or_else(|| {
-                        super::source::is_blank(&self.engine)
-                            .then(super::source::starter_kind)
-                            .flatten()
+                    floating_card(ui, theme, |ui| {
+                        let palette = self.cache.palette().clone();
+                        let kind = self.engine.kind().or_else(|| {
+                            super::source::is_blank(&self.engine)
+                                .then(super::source::starter_kind)
+                                .flatten()
+                        });
+                        let icon = |item: &alp_core::PaletteItem| {
+                            kind.and_then(|k| k.icon_scene(&item.icon_shape))
+                        };
+                        events = self.palette_panel.show(ui, &palette, theme, &icon);
                     });
-                    let icon = |item: &alp_core::PaletteItem| {
-                        kind.and_then(|k| k.icon_scene(&item.icon_shape))
-                    };
-                    events = self.palette_panel.show(ui, &palette, theme, &icon);
                 });
         }
         let mut edits: Vec<InspectorEdit> = Vec::new();
         if self.show_inspector {
             egui::Panel::right("alp_editor_inspector")
+                .frame(gutter_frame())
+                .show_separator_line(false)
                 .resizable(true)
                 .default_size(280.0)
                 .show(ui, |ui| {
-                    edits = self.inspector_ui(ui, theme);
+                    floating_card(ui, theme, |ui| {
+                        edits = self.inspector_ui(ui, theme);
+                    });
                 });
         }
 
@@ -205,7 +218,7 @@ fn canvas_colors(theme: &Theme) -> CanvasColors {
     }
 }
 
-/// A floating pill (card background, error border, error icon) painted over the canvas,
+/// A floating pill (card background, soft shadow, error icon) painted over the canvas,
 /// centred on `cx` with its top at `top`. Painted only, so it takes no layout space and never
 /// intercepts the pointer. Returns its height.
 fn paint_notice(ui: &egui::Ui, theme: &Theme, cx: f32, top: f32, text: &str) -> f32 {
@@ -225,13 +238,9 @@ fn paint_notice(ui: &egui::Ui, theme: &Theme, cx: f32, top: f32, text: &str) -> 
     );
     let pill = egui::Rect::from_min_size(egui::pos2(cx - size.x / 2.0, top), size);
     let painter = ui.painter();
-    painter.rect_filled(pill, RADIUS_LG, theme.card_bg());
-    painter.rect_stroke(
-        pill,
-        RADIUS_LG,
-        egui::Stroke::new(1.0, theme.error()),
-        egui::StrokeKind::Inside,
-    );
+    let radius = egui::CornerRadius::same((size.y / 2.0) as u8);
+    painter.add(theme.shadow(2).as_shape(pill, radius));
+    painter.rect_filled(pill, radius, theme.card_bg());
     // Error glyph: a red disc with an exclamation mark.
     let c = egui::pos2(pill.left() + pad.x + icon / 2.0, pill.center().y);
     painter.circle_filled(c, icon / 2.0, theme.error());

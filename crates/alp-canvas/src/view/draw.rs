@@ -307,22 +307,17 @@ impl CanvasView {
         mm: egui::Rect,
         col: &CanvasColors,
     ) {
+        // A borderless rounded card lifted off the canvas by a soft shadow.
         painter.add(
             egui::Shadow {
-                offset: [0, 2],
-                blur: 8,
+                offset: [0, 3],
+                blur: 12,
                 spread: 0,
-                color: egui::Color32::from_black_alpha(36),
+                color: egui::Color32::from_black_alpha(44),
             }
-            .as_shape(mm, 8.0),
+            .as_shape(mm, 12.0),
         );
-        painter.rect_filled(mm, 8.0, col.minimap_bg);
-        painter.rect_stroke(
-            mm,
-            8.0,
-            Stroke::new(1.0, col.minimap_border),
-            egui::StrokeKind::Inside,
-        );
+        painter.rect_filled(mm, 12.0, col.minimap_bg);
         let map = self.minimap_map(src, mm);
         let mut mesh = egui::Mesh::default();
         let c = col.minimap_item;

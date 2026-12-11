@@ -45,14 +45,14 @@ pub const S6: f32 = 16.0;
 /// Spacing scale: 24 pt.
 pub const S7: f32 = 24.0;
 
-/// Corner radius, in points, of buttons, panels and popups.
-pub const CORNER_RADIUS: u8 = 6;
-/// Small radius: text fields, list rows, chips.
-pub const RADIUS_SM: u8 = 4;
-/// Large radius: menus, floating pills, the minimap.
-pub const RADIUS_LG: u8 = 8;
+/// Corner radius, in points, of buttons and other controls.
+pub const CORNER_RADIUS: u8 = 8;
+/// Small radius: list rows, small thumbs, focus rings.
+pub const RADIUS_SM: u8 = 6;
+/// Large radius: cards, floating panels, menus, tooltips and the minimap.
+pub const RADIUS_LG: u8 = 12;
 /// Extra large radius: windows and dialogs.
-pub const RADIUS_XL: u8 = 10;
+pub const RADIUS_XL: u8 = 14;
 
 /// Which colour set is in use. The canvas can follow it even where the OS has no Dark Mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -257,6 +257,23 @@ impl Theme {
         brand_band,
     }
 
+    /// A soft drop shadow. Level 1 is a resting card, 2 a floating panel, 3 a lifted (hovered)
+    /// card or a popup. Panel-sized shadows stay within 8 pt so a panel gutter does not clip them.
+    pub fn shadow(&self, level: u8) -> egui::Shadow {
+        let dark = self.appearance.is_dark();
+        let (offset, blur, light_a) = match level {
+            0 | 1 => (1, 6, 14u8),
+            2 => (2, 12, 26),
+            _ => (6, 20, 40),
+        };
+        egui::Shadow {
+            offset: [0, offset],
+            blur,
+            spread: 0,
+            color: Color32::from_black_alpha(if dark { light_a * 3 } else { light_a }),
+        }
+    }
+
     /// Selection tint (alias of [`Theme::selection_fill`]).
     pub fn selection(&self) -> Color32 {
         self.selection_fill()
@@ -321,8 +338,8 @@ impl Theme {
 
         let sp = &mut style.spacing;
         sp.item_spacing = egui::vec2(8.0, 6.0);
-        sp.button_padding = egui::vec2(8.0, 4.0);
-        sp.interact_size = egui::vec2(36.0, 22.0);
+        sp.button_padding = egui::vec2(10.0, 5.0);
+        sp.interact_size = egui::vec2(36.0, 24.0);
         sp.window_margin = Margin::same(12);
         sp.menu_margin = Margin::same(6);
         sp.indent = 16.0;
@@ -344,22 +361,22 @@ impl Theme {
         v.warn_fg_color = self.warning_text();
         v.error_fg_color = self.error();
         v.panel_fill = self.panel_bg();
-        v.window_fill = self.panel_bg();
-        v.window_stroke = Stroke::new(1.0, self.border_strong());
+        v.window_fill = self.card_bg();
+        v.window_stroke = Stroke::NONE;
         v.window_corner_radius = CornerRadius::same(RADIUS_XL);
         v.menu_corner_radius = CornerRadius::same(RADIUS_LG);
         v.indent_has_left_vline = false;
         v.collapsing_header_frame = false;
-        let shadow_alpha = if dark { 110 } else { 48 };
+        let shadow_alpha = if dark { 130 } else { 42 };
         v.window_shadow = egui::Shadow {
-            offset: [0, 6],
-            blur: 18,
+            offset: [0, 10],
+            blur: 28,
             spread: 0,
             color: Color32::from_black_alpha(shadow_alpha),
         };
         v.popup_shadow = egui::Shadow {
-            offset: [0, 4],
-            blur: 12,
+            offset: [0, 6],
+            blur: 20,
             spread: 0,
             color: Color32::from_black_alpha(shadow_alpha),
         };
@@ -378,19 +395,19 @@ impl Theme {
         w.noninteractive.fg_stroke = text;
         w.inactive.bg_fill = self.control_fill();
         w.inactive.weak_bg_fill = self.control_fill();
-        w.inactive.bg_stroke = Stroke::new(1.0, self.border());
+        w.inactive.bg_stroke = Stroke::NONE;
         w.inactive.fg_stroke = text;
         w.hovered.bg_fill = self.control_hover();
         w.hovered.weak_bg_fill = self.control_hover();
-        w.hovered.bg_stroke = Stroke::new(1.0, self.border_strong());
+        w.hovered.bg_stroke = Stroke::NONE;
         w.hovered.fg_stroke = text;
         w.active.bg_fill = self.control_active();
         w.active.weak_bg_fill = self.control_active();
-        w.active.bg_stroke = Stroke::new(1.5, self.accent());
+        w.active.bg_stroke = Stroke::NONE;
         w.active.fg_stroke = text;
         w.open.bg_fill = self.control_active();
         w.open.weak_bg_fill = self.control_active();
-        w.open.bg_stroke = Stroke::new(1.0, self.border_strong());
+        w.open.bg_stroke = Stroke::NONE;
         w.open.fg_stroke = text;
         for wv in [
             &mut w.noninteractive,

@@ -18,7 +18,7 @@ use crate::theme::{Appearance, Theme, BODY_SIZE, MONO_SIZE, RADIUS_SM, S1, S2, S
 use crate::toolbar::{paint_icon, ToolIcon};
 
 /// Height of one problem row.
-const ROW_H: f32 = 24.0;
+const ROW_H: f32 = 28.0;
 
 /// What the user asked for in the Problems panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
