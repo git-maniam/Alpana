@@ -3,7 +3,7 @@
 use crate::camera::Camera;
 use alp_render::{Color, Prim, Scene};
 use egui::epaint::PathShape;
-use egui::{Align2, FontId, Pos2, Shape};
+use egui::{Align2, Pos2, Shape};
 use kurbo::{PathEl, Point};
 
 fn color(c: Color) -> egui::Color32 {
@@ -84,9 +84,8 @@ pub fn paint_scene(
                 }
                 let (x, y) = cam.world_to_screen(*center);
                 let pos = Pos2::new(origin.x + x, origin.y + y);
-                let galley = ctx.fonts_mut(|f| {
-                    f.layout_no_wrap(text.clone(), FontId::proportional(px.min(400.0)), color(*c))
-                });
+                let font = crate::diagram_font(ctx, px.min(400.0));
+                let galley = ctx.fonts_mut(|f| f.layout_no_wrap(text.clone(), font, color(*c)));
                 let r = Align2::CENTER_CENTER.anchor_size(pos, galley.size());
                 out.push(Shape::galley(r.min, galley, color(*c)));
             }

@@ -3,7 +3,12 @@
 //! Icons are painted with strokes in the current text colour, so they follow the theme and need
 //! no font glyphs or image assets.
 
-use egui::{pos2, vec2, Color32, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, WidgetText};
+use egui::{
+    pos2, vec2, Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, WidgetText,
+};
+
+use crate::theme::chrome::focus_ring;
+use crate::theme::{Appearance, Theme, RADIUS_SM};
 
 /// The icons the toolbar uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,10 +21,81 @@ pub enum ToolIcon {
     ActualSize,
     Arrange,
     Export,
+    SidebarLeft,
+    SidebarRight,
+    Minimap,
+    Grid,
+    Problems,
+    Sun,
+    Moon,
+    Auto,
+    Search,
+    Close,
+    ChevronDown,
+    ChevronRight,
+    Check,
+    Plus,
+    Folder,
 }
 
 const ICON: f32 = 14.0;
 const GAP: f32 = 5.0;
+
+/// Points of a circular arc in the 0..1 icon box, angles in degrees (y grows downwards).
+fn arc(cx: f32, cy: f32, radius: f32, from_deg: f32, to_deg: f32) -> Vec<(f32, f32)> {
+    let steps = 16;
+    (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32;
+            let a = (from_deg + (to_deg - from_deg) * t).to_radians();
+            (cx + radius * a.cos(), cy + radius * a.sin())
+        })
+        .collect()
+}
+
+/// Width and height of an [`icon_only`] button.
+pub const ICON_ONLY_SIZE: egui::Vec2 = egui::vec2(28.0, 24.0);
+
+/// A frameless 28 x 24 icon button. The tooltip is shown on hover and is the widget label.
+///
+/// Transparent at rest; `control_hover` under the pointer, `control_active` while pressed;
+/// `accent_soft` fill with an accent glyph when `selected`; a focus ring on keyboard focus.
+pub fn icon_only(ui: &mut Ui, icon: ToolIcon, tooltip: &str, selected: bool) -> Response {
+    let theme = Theme::new(Appearance::from_egui(ui.ctx().theme()));
+    let enabled = ui.is_enabled();
+    let (rect, response) = ui.allocate_exact_size(ICON_ONLY_SIZE, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let radius = egui::CornerRadius::same(RADIUS_SM);
+        let fill = if response.is_pointer_button_down_on() {
+            Some(theme.control_active())
+        } else if response.hovered() && enabled {
+            Some(theme.control_hover())
+        } else if selected {
+            Some(theme.accent_soft())
+        } else {
+            None
+        };
+        if let Some(fill) = fill {
+            ui.painter().rect_filled(rect, radius, fill);
+        }
+        let mut color = if selected {
+            theme.accent()
+        } else {
+            theme.text_primary()
+        };
+        if !enabled {
+            color = theme.text_secondary().gamma_multiply(0.5);
+        }
+        let icon_rect = Rect::from_center_size(rect.center(), vec2(ICON, ICON));
+        paint_icon(ui.painter(), icon, icon_rect, Stroke::new(1.4, color));
+        if response.has_focus() {
+            focus_ring(ui.painter(), rect, &theme);
+        }
+    }
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, tooltip));
+    response.on_hover_text(tooltip)
+}
 
 /// A toolbar button with an icon. `selected` draws it as the active tab or tool.
 pub fn icon_button(ui: &mut Ui, icon: ToolIcon, label: &str, selected: bool) -> Response {
@@ -51,7 +127,7 @@ pub fn icon_button(ui: &mut Ui, icon: ToolIcon, label: &str, selected: bool) -> 
             pos2(rect.left() + pad.x + ICON / 2.0, rect.center().y),
             vec2(ICON, ICON),
         );
-        paint_icon(ui, icon, icon_rect, Stroke::new(1.4, color));
+        paint_icon(ui.painter(), icon, icon_rect, Stroke::new(1.4, color));
         let text_pos = pos2(
             icon_rect.right() + GAP,
             rect.center().y - galley.size().y / 2.0,
@@ -64,8 +140,8 @@ pub fn icon_button(ui: &mut Ui, icon: ToolIcon, label: &str, selected: bool) -> 
     response
 }
 
-fn paint_icon(ui: &Ui, icon: ToolIcon, r: Rect, s: Stroke) {
-    let p = ui.painter();
+/// Paints `icon` with strokes of `stroke` inside `r` (a square works best).
+pub fn paint_icon(p: &Painter, icon: ToolIcon, r: Rect, s: Stroke) {
     // Points in a 0..1 box mapped onto `r`.
     let at = |x: f32, y: f32| -> Pos2 { pos2(r.left() + x * r.width(), r.top() + y * r.height()) };
     let line = |a: Pos2, b: Pos2| p.line_segment([a, b], s);
@@ -84,6 +160,9 @@ fn paint_icon(ui: &Ui, icon: ToolIcon, r: Rect, s: Stroke) {
             s,
             egui::StrokeKind::Inside,
         );
+    };
+    let dot = |c: Pos2| {
+        p.circle_filled(c, (s.width * 0.75).max(0.9), s.color);
     };
     match icon {
         ToolIcon::Canvas => {
@@ -158,5 +237,85 @@ fn paint_icon(ui: &Ui, icon: ToolIcon, r: Rect, s: Stroke) {
             line(at(0.5, 0.7), at(0.5, 0.0));
             poly(&[at(0.25, 0.25), at(0.5, 0.0), at(0.75, 0.25)], false);
         }
+        ToolIcon::SidebarLeft | ToolIcon::SidebarRight => {
+            boxr(0.0, 0.1, 1.0, 0.9);
+            let x = if icon == ToolIcon::SidebarLeft {
+                0.38
+            } else {
+                0.62
+            };
+            line(at(x, 0.1), at(x, 0.9));
+        }
+        ToolIcon::Minimap => {
+            boxr(0.0, 0.1, 1.0, 0.9);
+            boxr(0.18, 0.3, 0.6, 0.7);
+            dot(at(0.8, 0.3));
+        }
+        ToolIcon::Grid => {
+            for x in [0.15, 0.5, 0.85] {
+                for y in [0.15, 0.5, 0.85] {
+                    dot(at(x, y));
+                }
+            }
+        }
+        ToolIcon::Problems => {
+            poly(&[at(0.5, 0.05), at(1.0, 0.92), at(0.0, 0.92)], true);
+            line(at(0.5, 0.38), at(0.5, 0.64));
+            dot(at(0.5, 0.78));
+        }
+        ToolIcon::Sun => {
+            p.circle_stroke(at(0.5, 0.5), 0.22 * r.width(), s);
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                let (sn, cs) = a.sin_cos();
+                line(
+                    at(0.5 + 0.36 * cs, 0.5 + 0.36 * sn),
+                    at(0.5 + 0.5 * cs, 0.5 + 0.5 * sn),
+                );
+            }
+        }
+        ToolIcon::Moon => {
+            // Outer arc around (0.5, 0.5), then the inner arc around (0.72, 0.32) back.
+            let mut pts = arc(0.5, 0.5, 0.45, 12.0, 270.0);
+            let mut inner = arc(0.72, 0.32, 0.35, 51.0, 231.0);
+            inner.reverse();
+            pts.extend(inner);
+            let pts: Vec<Pos2> = pts.into_iter().map(|(x, y)| at(x, y)).collect();
+            poly(&pts, true);
+        }
+        ToolIcon::Auto => {
+            p.circle_stroke(at(0.5, 0.5), 0.45 * r.width(), s);
+            let half: Vec<Pos2> = arc(0.5, 0.5, 0.45, 90.0, 270.0)
+                .into_iter()
+                .map(|(x, y)| at(x, y))
+                .collect();
+            p.add(Shape::convex_polygon(half, s.color, Stroke::NONE));
+        }
+        ToolIcon::Search => {
+            p.circle_stroke(at(0.42, 0.42), 0.32 * r.width(), s);
+            line(at(0.65, 0.65), at(0.95, 0.95));
+        }
+        ToolIcon::Close => {
+            line(at(0.15, 0.15), at(0.85, 0.85));
+            line(at(0.85, 0.15), at(0.15, 0.85));
+        }
+        ToolIcon::ChevronDown => poly(&[at(0.15, 0.35), at(0.5, 0.7), at(0.85, 0.35)], false),
+        ToolIcon::ChevronRight => poly(&[at(0.35, 0.15), at(0.7, 0.5), at(0.35, 0.85)], false),
+        ToolIcon::Check => poly(&[at(0.1, 0.55), at(0.38, 0.82), at(0.92, 0.2)], false),
+        ToolIcon::Plus => {
+            line(at(0.5, 0.1), at(0.5, 0.9));
+            line(at(0.1, 0.5), at(0.9, 0.5));
+        }
+        ToolIcon::Folder => poly(
+            &[
+                at(0.0, 0.2),
+                at(0.38, 0.2),
+                at(0.5, 0.32),
+                at(1.0, 0.32),
+                at(1.0, 0.9),
+                at(0.0, 0.9),
+            ],
+            true,
+        ),
     }
 }

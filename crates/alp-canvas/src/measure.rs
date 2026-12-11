@@ -2,11 +2,11 @@
 //! canvas paints.
 
 use alp_render::text::TextMeasurer;
-use egui::{Color32, FontId};
+use egui::Color32;
 use kurbo::Size;
 
-/// Measures text with the fonts loaded into an egui [`egui::Context`]. When the app has loaded
-/// Trebuchet MS into the proportional family, that is the font measured.
+/// Measures text with the fonts loaded into an egui [`egui::Context`], using the diagram font
+/// family ([`crate::diagram_font`]) so layout agrees with what the canvas paints.
 ///
 /// egui has no bold face by default, so bold text is measured as regular text widened by 8 %.
 #[derive(Clone)]
@@ -28,13 +28,10 @@ impl TextMeasurer for EguiMeasurer {
         } else {
             14.0
         };
-        let galley = self.ctx.fonts_mut(|f| {
-            f.layout_no_wrap(
-                text.to_owned(),
-                FontId::proportional(size as f32),
-                Color32::WHITE,
-            )
-        });
+        let font = crate::diagram_font(&self.ctx, size as f32);
+        let galley = self
+            .ctx
+            .fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, Color32::WHITE));
         let s = galley.size();
         let widen = if bold { 1.08 } else { 1.0 };
         Size::new(f64::from(s.x) * widen, f64::from(s.y))

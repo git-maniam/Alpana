@@ -581,27 +581,56 @@ impl eframe::App for App {
 /// not bundled; egui's built-in fonts remain as fallback for glyphs they lack.
 fn load_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    let mut add = |name: &str, path: &str, family: egui::FontFamily| {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts.font_data.insert(
-                name.into(),
-                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
-            );
-            if let Some(f) = fonts.families.get_mut(&family) {
-                f.insert(0, name.into());
+    // Registers the font file under `name` and returns whether it was found.
+    let mut load = |name: &str, path: &str| -> bool {
+        match std::fs::read(path) {
+            Ok(bytes) => {
+                fonts.font_data.insert(
+                    name.into(),
+                    std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+                );
+                true
             }
+            Err(_) => false,
         }
     };
-    add(
+    // The chrome uses the system UI font (spec F.7); the variable SF font, else Helvetica Neue.
+    let ui_font = if load("SF UI", "/System/Library/Fonts/SFNS.ttf") {
+        Some("SF UI")
+    } else if load("Helvetica Neue", "/System/Library/Fonts/HelveticaNeue.ttc") {
+        Some("Helvetica Neue")
+    } else {
+        None
+    };
+    // Diagram text keeps Trebuchet MS, in its own family, with egui's default fonts as fallback.
+    let diagram = load(
         "Trebuchet MS",
         "/System/Library/Fonts/Supplemental/Trebuchet MS.ttf",
-        egui::FontFamily::Proportional,
     );
-    add(
-        "Menlo",
-        "/System/Library/Fonts/Menlo.ttc",
-        egui::FontFamily::Monospace,
-    );
+    let menlo = load("Menlo", "/System/Library/Fonts/Menlo.ttc");
+    let fallback = fonts
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(name) = ui_font {
+        if let Some(f) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            f.insert(0, name.into());
+        }
+    }
+    if diagram {
+        let mut stack = vec!["Trebuchet MS".to_owned()];
+        stack.extend(fallback);
+        fonts.families.insert(
+            egui::FontFamily::Name(alp_canvas::DIAGRAM_FONT.into()),
+            stack,
+        );
+    }
+    if menlo {
+        if let Some(f) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+            f.insert(0, "Menlo".into());
+        }
+    }
     ctx.set_fonts(fonts);
 }
 

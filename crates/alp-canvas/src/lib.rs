@@ -26,3 +26,47 @@ pub use source::{
     CanvasAction, CanvasElement, CanvasSource, EdgeEnd, ElementClass, PaletteDragPayload,
 };
 pub use view::{export_svg, CanvasColors, CanvasView, FrameStats, Tool};
+
+/// Name of the font family the app registers for diagram text (Trebuchet MS), kept apart from
+/// the system UI font used by the chrome (spec F.7).
+pub const DIAGRAM_FONT: &str = "alp-diagram";
+
+/// The font for diagram text at `px`: the [`DIAGRAM_FONT`] family when the app has registered
+/// it, otherwise the proportional family (tests and any app that loads no fonts).
+pub fn diagram_font(ctx: &egui::Context, px: f32) -> egui::FontId {
+    let family = egui::FontFamily::Name(DIAGRAM_FONT.into());
+    let registered = ctx.fonts(|f| f.families().contains(&family));
+    if registered {
+        egui::FontId::new(px, family)
+    } else {
+        egui::FontId::proportional(px)
+    }
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::*;
+
+    #[test]
+    fn falls_back_to_proportional_without_the_family() {
+        let ctx = egui::Context::default();
+        let f = diagram_font(&ctx, 14.0);
+        assert_eq!(f.family, egui::FontFamily::Proportional);
+        assert_eq!(f.size, 14.0);
+    }
+
+    #[test]
+    fn uses_the_registered_family() {
+        let ctx = egui::Context::default();
+        let mut defs = egui::FontDefinitions::default();
+        defs.families.insert(
+            egui::FontFamily::Name(DIAGRAM_FONT.into()),
+            vec!["Hack".into()],
+        );
+        ctx.set_fonts(defs);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        let f = diagram_font(&ctx, 12.0);
+        assert_eq!(f.family, egui::FontFamily::Name(DIAGRAM_FONT.into()));
+    }
+}

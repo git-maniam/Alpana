@@ -7,6 +7,7 @@
 //! the text styles that the application already installed.
 
 pub mod brand;
+pub mod chrome;
 mod preview;
 
 use alp_mermaid_common::highlight::TokenClass;
@@ -20,8 +21,38 @@ pub use preview::{preview, preview_with};
 pub const BODY_SIZE: f32 = 13.0;
 /// Small text size in points (spec: 11 pt).
 pub const SMALL_SIZE: f32 = 11.0;
+/// Caption text size in points (badges, counters).
+pub const CAPTION_SIZE: f32 = 10.0;
+/// Title text size in points (panel and element titles).
+pub const TITLE_SIZE: f32 = 15.0;
+/// Display text size in points ([`TextStyle::Heading`]).
+pub const DISPLAY_SIZE: f32 = 20.0;
+/// Monospace text size in points.
+pub const MONO_SIZE: f32 = 12.0;
+
+/// Spacing scale: 2 pt.
+pub const S1: f32 = 2.0;
+/// Spacing scale: 4 pt.
+pub const S2: f32 = 4.0;
+/// Spacing scale: 6 pt.
+pub const S3: f32 = 6.0;
+/// Spacing scale: 8 pt.
+pub const S4: f32 = 8.0;
+/// Spacing scale: 12 pt.
+pub const S5: f32 = 12.0;
+/// Spacing scale: 16 pt.
+pub const S6: f32 = 16.0;
+/// Spacing scale: 24 pt.
+pub const S7: f32 = 24.0;
+
 /// Corner radius, in points, of buttons, panels and popups.
 pub const CORNER_RADIUS: u8 = 6;
+/// Small radius: text fields, list rows, chips.
+pub const RADIUS_SM: u8 = 4;
+/// Large radius: menus, floating pills, the minimap.
+pub const RADIUS_LG: u8 = 8;
+/// Extra large radius: windows and dialogs.
+pub const RADIUS_XL: u8 = 10;
 
 /// Which colour set is in use. The canvas can follow it even where the OS has no Dark Mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -208,6 +239,22 @@ impl Theme {
         warning,
         /// Text-safe warning colour.
         warning_text,
+        /// Raised card surface (gallery cards, floating pills, palette hover).
+        card_bg,
+        /// Hairline between sections and bars; softer than [`Theme::border`].
+        separator,
+        /// Soft accent wash for selected rows, segments and toolbar toggles.
+        accent_soft,
+        /// Halo around a focused control (drawn outside the control).
+        focus_halo,
+        /// Code editor gutter background.
+        gutter_bg,
+        /// Code editor line numbers.
+        line_number,
+        /// Band behind the caret line in the code editor.
+        current_line,
+        /// Gallery creeper band stroke (never exported).
+        brand_band,
     }
 
     /// Selection tint (alias of [`Theme::selection_fill`]).
@@ -264,8 +311,8 @@ impl Theme {
             (TextStyle::Small, SMALL_SIZE),
             (TextStyle::Body, BODY_SIZE),
             (TextStyle::Button, BODY_SIZE),
-            (TextStyle::Heading, 16.0),
-            (TextStyle::Monospace, 12.0),
+            (TextStyle::Heading, DISPLAY_SIZE),
+            (TextStyle::Monospace, MONO_SIZE),
         ] {
             if let Some(f) = style.text_styles.get_mut(&ts) {
                 f.size = size;
@@ -274,12 +321,13 @@ impl Theme {
 
         let sp = &mut style.spacing;
         sp.item_spacing = egui::vec2(8.0, 6.0);
-        sp.button_padding = egui::vec2(10.0, 3.0);
+        sp.button_padding = egui::vec2(8.0, 4.0);
         sp.interact_size = egui::vec2(36.0, 22.0);
-        sp.window_margin = Margin::same(10);
-        sp.menu_margin = Margin::same(4);
+        sp.window_margin = Margin::same(12);
+        sp.menu_margin = Margin::same(6);
         sp.indent = 16.0;
         sp.scroll = egui::style::ScrollStyle::floating();
+        style.interaction.tooltip_delay = 0.35;
 
         let radius = CornerRadius::same(CORNER_RADIUS);
         let v = &mut style.visuals;
@@ -298,8 +346,10 @@ impl Theme {
         v.panel_fill = self.panel_bg();
         v.window_fill = self.panel_bg();
         v.window_stroke = Stroke::new(1.0, self.border_strong());
-        v.window_corner_radius = radius;
-        v.menu_corner_radius = radius;
+        v.window_corner_radius = CornerRadius::same(RADIUS_XL);
+        v.menu_corner_radius = CornerRadius::same(RADIUS_LG);
+        v.indent_has_left_vline = false;
+        v.collapsing_header_frame = false;
         let shadow_alpha = if dark { 110 } else { 48 };
         v.window_shadow = egui::Shadow {
             offset: [0, 6],
@@ -324,7 +374,7 @@ impl Theme {
         let text = Stroke::new(1.0, self.text_primary());
         w.noninteractive.bg_fill = self.panel_bg();
         w.noninteractive.weak_bg_fill = self.panel_bg();
-        w.noninteractive.bg_stroke = Stroke::new(1.0, self.border());
+        w.noninteractive.bg_stroke = Stroke::new(1.0, self.separator());
         w.noninteractive.fg_stroke = text;
         w.inactive.bg_fill = self.control_fill();
         w.inactive.weak_bg_fill = self.control_fill();

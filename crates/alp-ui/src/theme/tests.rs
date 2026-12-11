@@ -158,6 +158,24 @@ fn style_uses_spec_sizes_and_tokens() {
         );
         assert_eq!(s.visuals.dark_mode, appearance.is_dark());
         assert_eq!(s.visuals.error_fg_color, t.error());
+        assert_eq!(s.text_styles[&TextStyle::Heading].size, DISPLAY_SIZE);
+        assert_eq!(s.text_styles[&TextStyle::Monospace].size, MONO_SIZE);
+        assert_eq!(
+            s.visuals.widgets.noninteractive.bg_stroke.color,
+            t.separator()
+        );
+        assert!(!s.visuals.indent_has_left_vline);
+        assert!(!s.visuals.collapsing_header_frame);
+        assert_eq!(s.visuals.menu_corner_radius, CornerRadius::same(RADIUS_LG));
+        assert_eq!(
+            s.visuals.window_corner_radius,
+            CornerRadius::same(RADIUS_XL)
+        );
+        assert_eq!(s.spacing.button_padding, egui::vec2(8.0, 4.0));
+        // Journey tests click at fixed coordinates: these two must not move.
+        assert_eq!(s.spacing.item_spacing, egui::vec2(8.0, 6.0));
+        assert_eq!(s.spacing.interact_size, egui::vec2(36.0, 22.0));
+        assert_eq!(s.interaction.tooltip_delay, 0.35);
     }
 }
 
@@ -220,6 +238,11 @@ const PAIRS: &[(&str, &str, f64)] = &[
     ("warningText", "panelBg", TEXT),
     ("warningText", "editorBg", TEXT),
     ("onAccent", "accent", TEXT),
+    // Cards, code gutter.
+    ("textPrimary", "cardBg", TEXT),
+    ("textSecondary", "cardBg", TEXT),
+    ("accent", "cardBg", GLYPH),
+    ("lineNumber", "gutterBg", GLYPH),
     // Error text (problems list, status bar). macOS system red, per F.3.
     ("error", "panelBg", TEXT),
     ("error", "canvasBg", TEXT),
