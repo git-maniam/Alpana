@@ -284,7 +284,7 @@ mod tests {
                 let b = path.bounding_box();
                 [b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite())
             }
-            Prim::Text { center, size, .. } => {
+            Prim::Text { center, size, .. } | Prim::RotatedText { center, size, .. } => {
                 center.x.is_finite() && center.y.is_finite() && size.is_finite()
             }
             Prim::Group { children, .. } => finite(children),

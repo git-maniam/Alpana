@@ -251,7 +251,7 @@ fn band_tokens_match_the_design() {
     assert_eq!(hex(LIGHT.panel_bg), "#F7F8FA");
     assert_eq!(hex(DARK.panel_bg), "#1E2127");
     assert_eq!(LIGHT.gutter_bg, LIGHT.panel_bg);
-    assert_eq!(DARK.gutter_bg, Color32::from_rgb(0x1A, 0x1D, 0x22));
+    assert_eq!(hex(DARK.gutter_bg), "#1A1D22");
     assert_eq!(hex(LIGHT.error), "#D70015");
 }
 

@@ -49,7 +49,17 @@ fn round_trip_and_minimal_point_add_move_resize() {
     let (m2, _) = parse_doc(&ser);
     assert_eq!(ser, m2.serialize(&SerializeStyle::default()));
 
-    let geo = KIND.auto_layout(&*model, &LayoutOptions::new(&ApproxMeasurer));
+    let fixed = alp_core::layout::Geometry::default();
+    let geo = KIND.auto_layout(
+        &*model,
+        &LayoutOptions {
+            measurer: &ApproxMeasurer,
+            node_spacing: 50.0,
+            rank_spacing: 50.0,
+            fixed: &fixed,
+            place: &[],
+        },
+    );
 
     // Slot drop adds a point at normalized coordinates.
     let raw_add = ModelCommand::AddElement {

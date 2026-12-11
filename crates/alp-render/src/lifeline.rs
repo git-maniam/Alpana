@@ -628,6 +628,7 @@ mod tests {
                 [b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite())
             }
             Prim::Text { center, .. } => pt_ok(*center),
+            Prim::RotatedText { center, angle, .. } => pt_ok(*center) && angle.is_finite(),
             Prim::Group { children, .. } => finite(children),
         })
     }

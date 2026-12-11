@@ -371,7 +371,7 @@ mod tests {
         let mut out = Vec::new();
         for p in prims {
             match p {
-                Prim::Text { text, .. } => out.push(text.clone()),
+                Prim::Text { text, .. } | Prim::RotatedText { text, .. } => out.push(text.clone()),
                 Prim::Group { children, .. } => out.extend(texts(children)),
                 Prim::Path { .. } => {}
             }
@@ -386,6 +386,9 @@ mod tests {
                 [b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite())
             }
             Prim::Text { center, .. } => center.x.is_finite() && center.y.is_finite(),
+            Prim::RotatedText { center, angle, .. } => {
+                center.x.is_finite() && center.y.is_finite() && angle.is_finite()
+            }
             Prim::Group { children, .. } => all_finite(children),
         })
     }
