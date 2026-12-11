@@ -21,6 +21,7 @@ Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/r
 - `cargo xtask check-minos`: verifies each slice's minimum macOS.
 - `cargo xtask oracle`: runs the `#[ignore = "oracle"]` tests that render with the pinned `mmdc`. Setup: `cd tools/oracle && npm ci --ignore-scripts && npx puppeteer browsers install chrome-headless-shell`. Without it the tests SKIP; `ALPANA_REQUIRE_ORACLE=1` makes that a failure.
 - `cargo bench -p alp-canvas --bench frame`: CPU cost of one canvas frame with 5,000 shapes (budget 16 ms). `cargo test -p alp-layout --release --test perf` checks 500 nodes in under 500 ms.
+- `cargo xtask icon-packs` regenerates the AWS, Azure, GCP and `shape:` icon packs (`resources/icon-packs/generated/`, the alias TSVs and `docs/enterprise-hld/icons-*.md`) from `ZipFiles/` and `resources/icon-packs/`; `--check` (run by `ci`) fails if they are stale, and `--review` opens `target/icon-review.html` with every icon and its Mermaid code. See `docs/ENTERPRISE_HLD_SPEC.md` §6.
 - `cargo xtask corpus` refreshes `corpus/` from the official Mermaid 12.3 docs (committed; `corpus/README.md`). `cargo test -p alp-testkit --test corpus` runs every file through the pipeline.
 - Brand colours: edit `resources/brand/tokens.json`; `alp-ui/build.rs` regenerates the constants. `cargo run -p alp-ui --example theme_preview` shows both appearances.
 - Dev switch: `ALPANA_TAB=code` opens the Code tab.

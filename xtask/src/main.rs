@@ -1,4 +1,4 @@
-//! Build automation: `cargo xtask <bundle|check-minos|oracle|corpus|icon-packs [--check]|ci>`.
+//! Build automation: `cargo xtask <bundle|check-minos|oracle|corpus|icon-packs [--check|--review]|ci>`.
 
 mod corpus;
 mod icon_packs;
@@ -224,7 +224,7 @@ fn main() -> ExitCode {
         "icon-packs" => icon_packs::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         "ci" => ci(),
         _ => Err(
-            "usage: cargo xtask <bundle|check-minos|oracle|corpus|icon-packs [--check]|ci>".into(),
+            "usage: cargo xtask <bundle|check-minos|oracle|corpus|icon-packs [--check|--review]|ci>".into(),
         ),
     };
     match res {

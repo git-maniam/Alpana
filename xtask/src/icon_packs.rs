@@ -1,4 +1,4 @@
-//! `cargo xtask icon-packs [--check]`: build the bundled icon packs (spec
+//! `cargo xtask icon-packs [--check | --review]`: build the bundled icon packs (spec
 //! `docs/ENTERPRISE_HLD_SPEC.md` §6).
 //!
 //! Inputs:
@@ -15,9 +15,12 @@
 //!   Python prototype `docs/enterprise-hld/gen_icon_tables.py`; this generator reproduces them
 //!   byte for byte, so `--check` is also the parity test against the prototype.
 //!
+//! `--review` writes `target/icon-review.html`, a page with every icon and its code, and opens it.
+//!
 //! `--check` regenerates in memory and fails if any output differs. Packs are compared after
 //! decompression, so a change of deflate backend cannot fail the check.
 
+mod review;
 mod svg;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,6 +66,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let check = args.iter().any(|a| a == "--check");
     let root = crate::root();
     let outputs = generate(&root)?;
+    if args.iter().any(|a| a == "--review") {
+        return review(&root, &outputs);
+    }
     if check {
         verify(&root, &outputs)
     } else {
@@ -649,6 +655,30 @@ fn gunzip(bytes: &[u8]) -> Result<String, String> {
 }
 
 const GENERATED: &str = "resources/icon-packs/generated";
+
+/// Write `target/icon-review.html` and open it (macOS `open`, elsewhere `xdg-open` if present).
+/// Committed files are not touched.
+fn review(root: &Path, o: &Outputs) -> Result<(), String> {
+    let html = review::page(o)?;
+    let dir = root.join("target");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("icon-review.html");
+    fs::write(&path, html).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("icon-packs: review page at {}", path.display());
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    if std::process::Command::new(opener)
+        .arg(&path)
+        .status()
+        .is_err()
+    {
+        println!("(open it in a browser)");
+    }
+    Ok(())
+}
 
 /// File names `generated/` should hold.
 fn expected_generated(o: &Outputs) -> BTreeSet<String> {
