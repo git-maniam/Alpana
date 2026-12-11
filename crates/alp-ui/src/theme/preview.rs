@@ -2,11 +2,13 @@
 
 use alp_mermaid_common::highlight::TokenClass as T;
 use egui::{
-    pos2, text::LayoutJob, vec2, Align2, Color32, FontId, Frame, Margin, Rect, RichText, Sense,
-    Stroke, StrokeKind, TextFormat, Ui,
+    pos2, text::LayoutJob, vec2, Align, Align2, Color32, FontId, Frame, Layout, Rect, RichText,
+    Sense, Stroke, StrokeKind, TextFormat, Ui,
 };
 
-use super::{Appearance, Theme, CORNER_RADIUS};
+use super::chrome::{bar_frame, empty_state, hairline, pill, section_header, segmented, vdivider};
+use super::{Appearance, Theme, CORNER_RADIUS, SMALL_SIZE};
+use crate::toolbar::{icon_button, icon_only, paint_icon, ToolIcon};
 
 /// A Mermaid snippet pre-split into token classes, as the code editor would colour it.
 const SAMPLE: &[&[(&str, T)]] = &[
@@ -76,27 +78,72 @@ pub fn preview_with(ui: &mut Ui, theme: &Theme) {
 }
 
 fn toolbar(ui: &mut Ui, theme: &Theme) {
-    Frame::new()
-        .fill(theme.panel_bg_alt())
-        .inner_margin(Margin::symmetric(8, 4))
+    bar_frame(theme)
         .corner_radius(CORNER_RADIUS)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 let id = ui.make_persistent_id("tab");
                 let mut tab: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
-                ui.selectable_value(&mut tab, 0, "Canvas");
-                ui.selectable_value(&mut tab, 1, "Code");
+                let tabs = [
+                    (Some(ToolIcon::Canvas), "Canvas"),
+                    (Some(ToolIcon::Code), "Code"),
+                ];
+                if let Some(i) = segmented(ui, theme, "preview-tabs", &tabs, tab, false) {
+                    tab = i;
+                }
                 ui.data_mut(|d| d.insert_temp(id, tab));
-                ui.separator();
-                let _ = ui.button("Fit");
-                let _ = ui.button("100%");
+                vdivider(ui, theme, 20.0);
+                let tool_id = ui.make_persistent_id("tool");
+                let mut tool: usize = ui.data(|d| d.get_temp(tool_id)).unwrap_or(0);
+                let tools = [
+                    (Some(ToolIcon::Select), "Select (V)"),
+                    (Some(ToolIcon::Hand), "Hand (H)"),
+                ];
+                if let Some(i) = segmented(ui, theme, "preview-tools", &tools, tool, true) {
+                    tool = i;
+                }
+                ui.data_mut(|d| d.insert_temp(tool_id, tool));
+                vdivider(ui, theme, 20.0);
+                icon_only(ui, ToolIcon::Fit, "Zoom to Fit", false);
+                icon_only(ui, ToolIcon::ActualSize, "Actual Size", false);
+                pill(
+                    ui,
+                    theme,
+                    "100%",
+                    theme.text_secondary(),
+                    theme.control_bg(),
+                );
+                vdivider(ui, theme, 20.0);
+                icon_button(ui, ToolIcon::Arrange, "Auto-arrange", false);
+                icon_only(ui, ToolIcon::Export, "Export SVG", false);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let appearance_id = ui.make_persistent_id("appearance");
+                    let mut pick: usize = ui.data(|d| d.get_temp(appearance_id)).unwrap_or(0);
+                    let items = [
+                        (Some(ToolIcon::Auto), "Auto"),
+                        (Some(ToolIcon::Sun), "Light"),
+                        (Some(ToolIcon::Moon), "Dark"),
+                    ];
+                    if let Some(i) = segmented(ui, theme, "preview-appearance", &items, pick, true)
+                    {
+                        pick = i;
+                    }
+                    ui.data_mut(|d| d.insert_temp(appearance_id, pick));
+                    vdivider(ui, theme, 20.0);
+                    icon_only(ui, ToolIcon::SidebarRight, "Inspector", true);
+                    icon_only(ui, ToolIcon::SidebarLeft, "Palette", true);
+                    icon_only(ui, ToolIcon::Minimap, "Minimap", false);
+                    icon_only(ui, ToolIcon::Grid, "Snap to grid", false);
+                });
+            });
+            ui.horizontal(|ui| {
+                // Disabled and framed controls, to judge the interaction states side by side.
+                let _ = ui.button("Secondary");
                 let _ = ui.add(
-                    egui::Button::new(RichText::new("Export").color(theme.on_accent()))
+                    egui::Button::new(RichText::new("Primary").color(theme.on_accent()))
                         .fill(theme.accent()),
                 );
                 let _ = ui.add_enabled(false, egui::Button::new("Disabled"));
-                let mut snap = true;
-                ui.checkbox(&mut snap, "Snap");
                 let mut text = String::from("Search");
                 ui.add(egui::TextEdit::singleline(&mut text).desired_width(90.0));
             });
@@ -208,18 +255,56 @@ fn canvas_pane(ui: &mut Ui, theme: &Theme) {
 }
 
 fn status_row(ui: &mut Ui, theme: &Theme) {
+    bar_frame(theme)
+        .corner_radius(CORNER_RADIUS)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Flowchart \u{b7} TD \u{b7} 3 elements \u{b7} 100%")
+                        .size(SMALL_SIZE)
+                        .color(theme.text_secondary()),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    // Right to left: the last chip added is leftmost.
+                    chip(
+                        ui,
+                        theme,
+                        Some(ToolIcon::Check),
+                        "Valid Mermaid",
+                        theme.success(),
+                    );
+                    chip(ui, theme, None, "1 warning", theme.warning_text());
+                    chip(ui, theme, None, "1 error", theme.error());
+                });
+            });
+        });
+    hairline(ui, theme);
     ui.horizontal(|ui| {
-        let chip = |ui: &mut Ui, text: &str, c: Color32| {
-            ui.label(RichText::new(text).color(c));
-        };
-        chip(ui, "Valid Mermaid", theme.success());
-        chip(ui, "Warning text", theme.warning_text());
-        chip(ui, "Syntax error", theme.error());
         ui.hyperlink_to("Docs", "https://mermaid.js.org");
         ui.label(
             RichText::new("Secondary text")
                 .color(theme.text_secondary())
                 .small(),
         );
+    });
+    section_header(ui, theme, "Section header", true);
+    empty_state(
+        ui,
+        theme,
+        ToolIcon::Check,
+        "No problems",
+        "Empty-state placeholder",
+    );
+}
+
+/// A status bar chip stand-in: glyph (when given) and text in `color`.
+fn chip(ui: &mut Ui, theme: &Theme, icon: Option<ToolIcon>, text: &str, color: Color32) {
+    let _ = theme;
+    ui.horizontal(|ui| {
+        if let Some(icon) = icon {
+            let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::empty());
+            paint_icon(ui.painter(), icon, r, Stroke::new(1.5, color));
+        }
+        ui.label(RichText::new(text).size(SMALL_SIZE).color(color));
     });
 }

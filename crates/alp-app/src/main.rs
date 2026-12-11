@@ -7,15 +7,18 @@ mod prefs;
 use alp_canvas::Tool;
 use alp_io::TextFile;
 use alp_mermaid_common::lex::{highlight_all, LexConfig, LineComment};
-use alp_mermaid_common::{apply_edits, HighlightSpan, TokenClass};
+use alp_mermaid_common::{apply_edits, HighlightSpan, Severity, TokenClass};
 use alp_sync::pipeline::Analysis;
 use alp_sync::{Debounce, SourceChange};
 use alp_ui::code_editor::{CodeEditor, CodeEditorCtx};
 use alp_ui::editor::Editor;
 use alp_ui::gallery::{Gallery, GalleryEvent};
-use alp_ui::problems::{ProblemAction, ProblemsPanel};
-use alp_ui::theme::{AppearancePreference, Theme};
-use alp_ui::toolbar::{icon_button, ToolIcon};
+use alp_ui::problems::{paint_severity_icon, ProblemAction, ProblemsPanel};
+use alp_ui::theme::chrome::{
+    bar_frame, focus_ring, hairline, panel_frame, pill, section_header, segmented, vdivider,
+};
+use alp_ui::theme::{AppearancePreference, Theme, RADIUS_SM, S3, SMALL_SIZE};
+use alp_ui::toolbar::{icon_button, icon_only, paint_icon, ToolIcon};
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use prefs::Prefs;
@@ -350,6 +353,310 @@ impl App {
     }
 }
 
+/// Toolbar height including its margins (spec 44 pt).
+const TOOLBAR_H: f32 = 44.0;
+/// Status bar height including its margins.
+const STATUS_H: f32 = 24.0;
+/// Height of the vertical dividers in the toolbar.
+const DIVIDER_H: f32 = 20.0;
+
+/// The glyph in front of a status bar chip.
+#[derive(Clone, Copy)]
+enum ChipGlyph {
+    Check,
+    Severity(Severity),
+}
+
+/// A clickable status bar chip: glyph and SMALL text in `color`, hover wash, tooltip.
+fn status_chip(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    glyph: ChipGlyph,
+    text: &str,
+    color: egui::Color32,
+    tooltip: &str,
+) -> egui::Response {
+    const GLYPH: f32 = 12.0;
+    const GAP: f32 = 4.0;
+    let galley = egui::WidgetText::from(egui::RichText::new(text).size(SMALL_SIZE).color(color))
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Small,
+        );
+    let size = egui::vec2(S3 * 2.0 + GLYPH + GAP + galley.size().x, STATUS_H - S3);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let wash = if resp.is_pointer_button_down_on() {
+            Some(theme.control_active())
+        } else if resp.hovered() {
+            Some(theme.control_hover())
+        } else {
+            None
+        };
+        if let Some(fill) = wash {
+            ui.painter()
+                .rect_filled(rect, egui::CornerRadius::same(RADIUS_SM), fill);
+        }
+        let g = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + S3 + GLYPH / 2.0, rect.center().y),
+            egui::vec2(GLYPH, GLYPH),
+        );
+        match glyph {
+            ChipGlyph::Check => {
+                paint_icon(
+                    ui.painter(),
+                    ToolIcon::Check,
+                    g,
+                    egui::Stroke::new(1.5, color),
+                );
+            }
+            ChipGlyph::Severity(s) => paint_severity_icon(ui.painter(), g, s, ui.visuals()),
+        }
+        let pos = egui::pos2(g.right() + GAP, rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(pos, galley, color);
+        if resp.has_focus() {
+            focus_ring(ui.painter(), rect, theme);
+        }
+    }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
+    resp.on_hover_text(tooltip)
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+impl App {
+    /// The 44 pt toolbar: view and tool switches on the left, panel toggles and the appearance
+    /// control on the right.
+    fn toolbar(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let ctx = ui.ctx().clone();
+        egui::Panel::top("toolbar")
+            .frame(bar_frame(theme))
+            .exact_size(TOOLBAR_H)
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let before = self.tab;
+                    let tabs = [
+                        (Some(ToolIcon::Canvas), "Canvas"),
+                        (Some(ToolIcon::Code), "Code"),
+                    ];
+                    let selected = usize::from(self.tab == Tab::Code);
+                    match segmented(ui, theme, "tabs", &tabs, selected, false) {
+                        Some(0) => self.tab = Tab::Canvas,
+                        Some(_) => self.tab = Tab::Code,
+                        None => {}
+                    }
+                    if before == Tab::Code && self.tab == Tab::Canvas {
+                        self.flush_code();
+                    }
+                    if self.tab == Tab::Canvas {
+                        self.canvas_tools(ui, theme);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.appearance_control(ui, theme, &ctx);
+                        if self.tab == Tab::Canvas {
+                            vdivider(ui, theme, DIVIDER_H);
+                            self.panel_toggles(ui);
+                        }
+                    });
+                });
+            });
+    }
+
+    /// Tool switch, zoom controls and arrange/export (Canvas tab only).
+    fn canvas_tools(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        vdivider(ui, theme, DIVIDER_H);
+        let tools = [
+            (Some(ToolIcon::Select), "Select (V)"),
+            (Some(ToolIcon::Hand), "Hand (H)"),
+        ];
+        let selected = usize::from(self.editor.view.tool == Tool::Hand);
+        match segmented(ui, theme, "tools", &tools, selected, true) {
+            Some(0) => self.editor.view.tool = Tool::Select,
+            Some(_) => self.editor.view.tool = Tool::Hand,
+            None => {}
+        }
+        vdivider(ui, theme, DIVIDER_H);
+        if icon_only(ui, ToolIcon::Fit, "Zoom to Fit \u{21e7}\u{2318}1", false).clicked() {
+            self.editor.view.request_fit_all();
+        }
+        if icon_only(ui, ToolIcon::ActualSize, "Actual Size (100%)", false).clicked() {
+            self.editor.view.request_zoom_100();
+        }
+        let zoom = format!("{:.0}%", self.editor.view.camera.zoom_percent());
+        pill(ui, theme, &zoom, theme.text_secondary(), theme.control_bg());
+        vdivider(ui, theme, DIVIDER_H);
+        if icon_button(ui, ToolIcon::Arrange, "Auto-arrange", false).clicked() {
+            self.flush_code();
+            self.editor.auto_arrange();
+        }
+        if icon_only(ui, ToolIcon::Export, "Export SVG\u{2026}", false).clicked() {
+            self.export_svg();
+        }
+    }
+
+    /// Grid snap, minimap and side panel toggles. Added right to left, so the last one added
+    /// ends up leftmost.
+    fn panel_toggles(&mut self, ui: &mut egui::Ui) {
+        let e = &mut self.editor;
+        if icon_only(ui, ToolIcon::SidebarRight, "Inspector", e.show_inspector).clicked() {
+            e.show_inspector = !e.show_inspector;
+        }
+        if icon_only(ui, ToolIcon::SidebarLeft, "Palette", e.show_palette).clicked() {
+            e.show_palette = !e.show_palette;
+        }
+        if icon_only(ui, ToolIcon::Minimap, "Minimap", e.view.show_minimap).clicked() {
+            e.view.show_minimap = !e.view.show_minimap;
+        }
+        if icon_only(ui, ToolIcon::Grid, "Snap to grid", e.view.snap_grid).clicked() {
+            e.view.snap_grid = !e.view.snap_grid;
+        }
+    }
+
+    /// The Auto | Light | Dark switch; persists the choice.
+    fn appearance_control(&mut self, ui: &mut egui::Ui, theme: &Theme, ctx: &egui::Context) {
+        let items = [
+            (Some(ToolIcon::Auto), "Auto (match system)"),
+            (Some(ToolIcon::Sun), "Light"),
+            (Some(ToolIcon::Moon), "Dark"),
+        ];
+        let selected = AppearancePreference::ALL
+            .iter()
+            .position(|a| *a == self.appearance)
+            .unwrap_or(0);
+        if let Some(i) = segmented(ui, theme, "appearance", &items, selected, true) {
+            let choice = AppearancePreference::ALL[i];
+            if choice != self.appearance {
+                self.appearance = choice;
+                self.appearance.apply(ctx);
+                self.prefs.appearance = self.appearance.as_str().to_owned();
+                self.prefs.save();
+            }
+        }
+    }
+}
+
+impl App {
+    /// "kind · direction · n elements · zoom %" in the facts line.
+    fn facts_line(&self) -> String {
+        let a = self.analysis();
+        let mut parts = vec![a.kind_name.unwrap_or("Unknown diagram type").to_owned()];
+        let direction = a
+            .model
+            .as_ref()
+            .and_then(|m| m.diagram_property("direction"))
+            .and_then(|v| v.as_str().map(str::to_owned));
+        parts.extend(direction);
+        parts.push(plural(
+            self.editor.engine().elements().len(),
+            "element",
+            "elements",
+        ));
+        if self.tab == Tab::Canvas {
+            parts.push(format!("{:.0}%", self.editor.view.camera.zoom_percent()));
+        }
+        parts.join(" \u{b7} ")
+    }
+
+    /// The 24 pt status bar: facts and status text on the left, validity chips on the right.
+    fn status_bar(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let facts = self.facts_line();
+        let (errors, warnings) = (self.analysis().errors(), self.analysis().warnings());
+        let error_text = self.editor.last_error.clone();
+        let status = self.status.clone();
+        let mut toggle = false;
+        egui::Panel::bottom("status")
+            .frame(bar_frame(theme))
+            .exact_size(STATUS_H)
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new(facts)
+                            .size(SMALL_SIZE)
+                            .color(theme.text_secondary()),
+                    );
+                    if let Some(e) = &error_text {
+                        ui.label(egui::RichText::new(e).size(SMALL_SIZE).color(theme.error()));
+                    } else if !status.is_empty() {
+                        ui.label(
+                            egui::RichText::new(&status)
+                                .size(SMALL_SIZE)
+                                .color(theme.text_secondary()),
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let tip = "Toggle Problems (\u{21e7}\u{2318}E)";
+                        // Right to left: warnings first so errors end up on the left.
+                        if errors == 0 && warnings == 0 {
+                            let c = theme.success();
+                            toggle |=
+                                status_chip(ui, theme, ChipGlyph::Check, "Valid Mermaid", c, tip)
+                                    .clicked();
+                        }
+                        if warnings > 0 {
+                            let text = plural(warnings, "warning", "warnings");
+                            let glyph = ChipGlyph::Severity(Severity::Warning);
+                            toggle |=
+                                status_chip(ui, theme, glyph, &text, theme.warning_text(), tip)
+                                    .clicked();
+                        }
+                        if errors > 0 {
+                            let text = plural(errors, "error", "errors");
+                            let glyph = ChipGlyph::Severity(Severity::Error);
+                            toggle |=
+                                status_chip(ui, theme, glyph, &text, theme.error(), tip).clicked();
+                        }
+                    });
+                });
+            });
+        if toggle {
+            self.show_problems = !self.show_problems;
+        }
+    }
+
+    /// The resizable Problems dock above the status bar.
+    fn problems_dock(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        // The callback captures this frame's theme, so the colour follows appearance changes.
+        let t = *theme;
+        self.problems = std::mem::take(&mut self.problems).ok_color(move || t.success());
+        egui::Panel::bottom("problems")
+            .frame(panel_frame(theme))
+            .resizable(true)
+            .default_size(160.0)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    section_header(ui, theme, "Problems", false);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if icon_only(ui, ToolIcon::Close, "Close Problems", false).clicked() {
+                            self.show_problems = false;
+                        }
+                    });
+                });
+                hairline(ui, theme);
+                let action = self.problems.show(
+                    ui,
+                    &self.editor.engine().analysis().diagnostics,
+                    self.editor.source(),
+                );
+                match action {
+                    Some(ProblemAction::Goto(span)) => {
+                        self.tab = Tab::Code;
+                        self.code.set_cursor(span.start);
+                        self.code.scroll_to(span.start);
+                    }
+                    Some(ProblemAction::ApplyFix {
+                        diag_index,
+                        fix_index,
+                    }) => self.apply_fix(diag_index, fix_index),
+                    None => {}
+                }
+            });
+    }
+}
+
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         while let Ok(ev) = self.menu_rx.try_recv() {
@@ -392,138 +699,8 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let theme = Theme::new(self.appearance.resolve(&ctx));
 
-        egui::Panel::top("toolbar").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let before = self.tab;
-                if icon_button(ui, ToolIcon::Canvas, "Canvas", self.tab == Tab::Canvas).clicked() {
-                    self.tab = Tab::Canvas;
-                }
-                if icon_button(ui, ToolIcon::Code, "Code", self.tab == Tab::Code).clicked() {
-                    self.tab = Tab::Code;
-                }
-                if before == Tab::Code && self.tab == Tab::Canvas {
-                    self.flush_code();
-                }
-                if self.tab == Tab::Canvas {
-                    ui.separator();
-                    let v = &mut self.editor.view;
-                    if icon_button(ui, ToolIcon::Select, "Select", v.tool == Tool::Select).clicked()
-                    {
-                        v.tool = Tool::Select;
-                    }
-                    if icon_button(ui, ToolIcon::Hand, "Hand", v.tool == Tool::Hand).clicked() {
-                        v.tool = Tool::Hand;
-                    }
-                    ui.separator();
-                    if icon_button(ui, ToolIcon::Fit, "Fit", false).clicked() {
-                        v.request_fit_all();
-                    }
-                    if icon_button(ui, ToolIcon::ActualSize, "100%", false).clicked() {
-                        v.request_zoom_100();
-                    }
-                    ui.separator();
-                    if icon_button(ui, ToolIcon::Arrange, "Auto-arrange", false).clicked() {
-                        self.flush_code();
-                        self.editor.auto_arrange();
-                    }
-                    if icon_button(ui, ToolIcon::Export, "Export SVG…", false).clicked() {
-                        self.export_svg();
-                    }
-                    ui.separator();
-                    ui.menu_button("View", |ui| {
-                        ui.checkbox(&mut self.editor.view.snap_grid, "Snap to grid");
-                        ui.checkbox(&mut self.editor.view.show_minimap, "Minimap");
-                        ui.checkbox(&mut self.editor.show_palette, "Palette");
-                        ui.checkbox(&mut self.editor.show_inspector, "Inspector");
-                    });
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let before = self.appearance;
-                    egui::ComboBox::from_id_salt("appearance")
-                        .selected_text(self.appearance.as_str())
-                        .show_ui(ui, |ui| {
-                            for a in AppearancePreference::ALL {
-                                ui.selectable_value(&mut self.appearance, a, a.as_str());
-                            }
-                        });
-                    if before != self.appearance {
-                        self.appearance.apply(&ctx);
-                        self.prefs.appearance = self.appearance.as_str().to_owned();
-                        self.prefs.save();
-                    }
-                });
-            });
-        });
-
-        egui::Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let message = self
-                    .editor
-                    .last_error
-                    .clone()
-                    .unwrap_or_else(|| self.status.clone());
-                ui.label(message);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let a = self.analysis();
-                    let (e, w) = (a.errors(), a.warnings());
-                    let kind = a.kind_name.unwrap_or("Unknown diagram type");
-                    let text = format!(
-                        "{e} error{}, {w} warning{}",
-                        if e == 1 { "" } else { "s" },
-                        if w == 1 { "" } else { "s" }
-                    );
-                    let color = if e > 0 {
-                        theme.error()
-                    } else if w > 0 {
-                        theme.warning_text()
-                    } else {
-                        theme.success()
-                    };
-                    if ui
-                        .add(egui::Button::new(egui::RichText::new(text).color(color)).frame(false))
-                        .clicked()
-                    {
-                        self.show_problems = !self.show_problems;
-                    }
-                    ui.label(kind);
-                    if self.tab == Tab::Canvas {
-                        ui.separator();
-                        ui.label(format!(
-                            "{:.0}%  ·  {} elements",
-                            self.editor.view.camera.zoom_percent(),
-                            self.editor.engine().elements().len()
-                        ));
-                    }
-                });
-            });
-        });
-
-        if self.show_problems {
-            egui::Panel::bottom("problems")
-                .resizable(true)
-                .default_size(150.0)
-                .show(ui, |ui| {
-                    let action = self.problems.show(
-                        ui,
-                        &self.editor.engine().analysis().diagnostics,
-                        self.editor.source(),
-                    );
-                    match action {
-                        Some(ProblemAction::Goto(span)) => {
-                            self.tab = Tab::Code;
-                            self.code.set_cursor(span.start);
-                            self.code.scroll_to(span.start);
-                        }
-                        Some(ProblemAction::ApplyFix {
-                            diag_index,
-                            fix_index,
-                        }) => self.apply_fix(diag_index, fix_index),
-                        None => {}
-                    }
-                });
-        }
-
         if let Some(gallery) = self.gallery.as_mut() {
+            // The gallery owns the whole window: no toolbar, status bar or Problems dock.
             let ev = egui::CentralPanel::default()
                 .show(ui, |ui| gallery.show(ui, &theme))
                 .inner;
@@ -533,47 +710,60 @@ impl eframe::App for App {
             return;
         }
 
-        egui::CentralPanel::default().show(ui, |ui| match self.tab {
-            Tab::Canvas => {
-                self.editor.ui_with_theme(ui, &theme);
-                if let Some((_, span)) = self.editor.take_reveal() {
-                    self.tab = Tab::Code;
-                    self.code.set_cursor(span.start);
-                    self.code.scroll_to(span.start);
+        self.toolbar(ui, &theme);
+        self.status_bar(ui, &theme);
+        if self.show_problems {
+            self.problems_dock(ui, &theme);
+        }
+
+        // The code editor paints its own background edge to edge.
+        let central = match self.tab {
+            Tab::Canvas => egui::Frame::central_panel(ui.style()),
+            Tab::Code => egui::Frame::NONE,
+        };
+        egui::CentralPanel::default()
+            .frame(central)
+            .show(ui, |ui| match self.tab {
+                Tab::Canvas => {
+                    self.editor.ui_with_theme(ui, &theme);
+                    if let Some((_, span)) = self.editor.take_reveal() {
+                        self.tab = Tab::Code;
+                        self.code.set_cursor(span.start);
+                        self.code.scroll_to(span.start);
+                    }
                 }
-            }
-            Tab::Code => {
-                let (keywords, headers, comment) = lex_config(self.analysis());
-                let highlight = move |t: &str| -> Vec<HighlightSpan> {
-                    highlight_all(
-                        t,
-                        &LexConfig {
-                            keywords: &keywords,
-                            header_keywords: &headers,
-                            line_comment: comment,
-                        },
-                    )
-                };
-                let color = |c: TokenClass| theme.syntax_color(c);
-                let tail = self.editor.engine().tail().to_owned();
-                let tail = (!tail.is_empty()).then_some(tail.as_str());
-                let diagnostics = self.editor.engine().analysis().diagnostics.clone();
-                let cx = CodeEditorCtx::new(&highlight, &color)
-                    .diagnostics(&diagnostics)
-                    .folded_tail(tail);
-                let out = self.code.show(ui, &mut self.buffer, &cx);
-                if out.changed {
-                    let pasted =
-                        ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
-                    self.pending = if pasted {
-                        SourceChange::Paste
-                    } else {
-                        SourceChange::Typing { burst: self.burst }
+                Tab::Code => {
+                    let (keywords, headers, comment) = lex_config(self.analysis());
+                    let highlight = move |t: &str| -> Vec<HighlightSpan> {
+                        highlight_all(
+                            t,
+                            &LexConfig {
+                                keywords: &keywords,
+                                header_keywords: &headers,
+                                line_comment: comment,
+                            },
+                        )
                     };
-                    self.debounce.on_edit(Instant::now(), pasted);
+                    let color = |c: TokenClass| theme.syntax_color(c);
+                    let tail = self.editor.engine().tail().to_owned();
+                    let tail = (!tail.is_empty()).then_some(tail.as_str());
+                    let diagnostics = self.editor.engine().analysis().diagnostics.clone();
+                    let cx = CodeEditorCtx::new(&highlight, &color)
+                        .diagnostics(&diagnostics)
+                        .folded_tail(tail);
+                    let out = self.code.show(ui, &mut self.buffer, &cx);
+                    if out.changed {
+                        let pasted = ctx
+                            .input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+                        self.pending = if pasted {
+                            SourceChange::Paste
+                        } else {
+                            SourceChange::Typing { burst: self.burst }
+                        };
+                        self.debounce.on_edit(Instant::now(), pasted);
+                    }
                 }
-            }
-        });
+            });
     }
 }
 
