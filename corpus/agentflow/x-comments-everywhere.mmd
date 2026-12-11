@@ -1,0 +1,11 @@
+%% leading comment
+agentflow-beta TB %% after the header
+  %% before a node
+  a["A"]@{ shape: input } %% after a node
+  %% between
+  flow f["F"] %% after a flow
+    %% inside
+    b["B"]@{ shape: task }
+    a --> b %% after an edge
+  end %% after end
+  %% last

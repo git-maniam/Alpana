@@ -1,0 +1,244 @@
+== 001-basic-example.mmd (0 errors, 0 warnings)
+  flow reviewer "Review Agent" in -
+  node changes "Gather changes" in reviewer Str("input")
+  node analyse "Analyse diff" in reviewer Str("task")
+  node lint "run_linter" in reviewer Str("tool")
+  node ok "Clean?" in reviewer Str("decision")
+  edge changes→analyse#0 "" in reviewer changes => analyse
+  edge analyse→lint#0 "" in reviewer analyse => lint
+  edge lint→ok#0 "" in reviewer lint => ok
+== 002-with-the-defaults.mmd (0 errors, 0 warnings)
+  node brief "Release brief" in - Str("input")
+  flow writer "Drafting Agent" in -
+  node draft "Draft the notes" in writer Str("task")
+  node lookup "changelog_search" in writer Str("tool")
+  node guide "Tone of voice" in writer Str("refdoc")
+  edge draft→lookup#0 "" in writer draft => lookup
+  edge draft→guide#0 "" in writer draft => guide
+  flow reviewer "Review Agent" in -
+  node check "Check the claims" in reviewer Str("task")
+  node ok "Accurate?" in reviewer Str("decision")
+  edge check→ok#0 "" in reviewer check => ok
+  node publish "Publish" in - Str("action")
+  edge brief→writer#0 "" in - brief => writer
+  edge writer→reviewer#0 "" in - writer => reviewer
+  edge ok→publish#0 "" in - ok => publish
+== 003-the-previous-appearance.mmd (0 errors, 0 warnings)
+  node brief "Release brief" in - Str("input")
+  flow writer "Drafting Agent" in -
+  node draft "Draft the notes" in writer Str("task")
+  node lookup "changelog_search" in writer Str("tool")
+  node guide "Tone of voice" in writer Str("refdoc")
+  edge draft→lookup#0 "" in writer draft => lookup
+  edge draft→guide#0 "" in writer draft => guide
+  flow reviewer "Review Agent" in -
+  node check "Check the claims" in reviewer Str("task")
+  node ok "Accurate?" in reviewer Str("decision")
+  edge check→ok#0 "" in reviewer check => ok
+  node publish "Publish" in - Str("action")
+  edge brief→writer#0 "" in - brief => writer
+  edge writer→reviewer#0 "" in - writer => reviewer
+  edge ok→publish#0 "" in - ok => publish
+== 004-nodes-and-shapes.mmd (0 errors, 0 warnings)
+  node brief "Brief" in - Str("input")
+  node draft "Draft copy" in - Str("task")
+  node spellcheck "spell_check" in - Str("tool")
+  node guide "Style guide" in - Str("refdoc")
+  node publish "Publish" in - Str("action")
+  edge brief→draft#0 "" in - brief => draft
+  edge draft→spellcheck#0 "" in - draft => spellcheck
+  edge spellcheck→publish#0 "" in - spellcheck => publish
+  edge draft→guide#0 "" in - draft => guide
+== 005-edges.mmd (0 errors, 0 warnings)
+  node check "Tests pass?" in - Str("decision")
+  node ship "Ship it" in - Str("action")
+  node fix "Fix the build" in - Str("task")
+  node logs "Build logs" in - Str("refdoc")
+  edge check→ship#0 "yes" in - check => ship
+  edge check→fix#0 "no" in - check => fix
+  edge fix→check#0 "" in - fix => check
+  edge fix→logs#0 "" in - fix => logs
+== 006-containers.mmd (0 errors, 0 warnings)
+  flow team "Content Team" in -
+  flow researcher "Researcher" in team
+  node gather "Gather sources" in researcher Str("task")
+  flow writer "Writer" in team
+  node compose "Compose draft" in writer Str("task")
+  edge researcher→writer#0 "" in team researcher => writer
+== 007-the-global-block.mmd (0 errors, 0 warnings)
+  node corpus "Shared corpus" in - Str("refdoc")
+  flow summariser "Summariser" in -
+  node summarise "Summarise" in summariser Str("task")
+  edge summarise→corpus#0 "" in summariser summarise => corpus
+  flow indexer "Indexer" in -
+  node index "Build index" in indexer Str("task")
+  edge index→corpus#0 "" in indexer index => corpus
+== 008-collapsing-a-container.mmd (0 errors, 0 warnings)
+  flow intake "Intake" in -
+  node receive "Receive request" in intake Str("input")
+  flow processing "Processing" in -
+  node validate "Validate" in processing Str("task")
+  node enrich "Enrich" in processing Str("task")
+  edge validate→enrich#0 "" in processing validate => enrich
+  flow output "Output" in -
+  node publish "Publish" in output Str("action")
+  edge receive→validate#0 "" in - receive => validate
+  edge enrich→publish#0 "" in - enrich => publish
+== 009-connectors.mmd (0 errors, 0 warnings)
+  connector github "GitHub API" in - Str("cyl")
+  node title "Issue title" in - Str("input")
+  node create "create_issue" in - Str("tool")
+  edge title→create#0 "" in - title => create
+== 010-a-worked-example.mmd (0 errors, 0 warnings)
+  connector llm "LLM API" in - Str("cyl")
+  flow coffee_team "Coffee Team" in -
+  node city "city" in coffee_team Str("input")
+  flow researcher "Researcher" in coffee_team
+  node research "research_location" in researcher Str("tool")
+  node write "write_copy" in researcher Str("tool")
+  edge city→research#0 "" in researcher city => research
+  edge research→write#0 "" in researcher research => write
+  flow designer "Designer" in coffee_team
+  node render "generate_html" in designer Str("tool")
+  node brand "Nordic Brand Guide" in designer Str("refdoc")
+  edge render→brand#0 "" in designer render => brand
+  edge researcher→designer#0 "" in coffee_team researcher => designer
+== 011-configuration.mmd (0 errors, 0 warnings)
+  node a "A" in - Str("rect")
+  node b "B" in - Str("rect")
+  edge a→b#0 "" in - a => b
+== 012-layout.mmd (0 errors, 0 warnings)
+  flow tools "Tools" in -
+  node a "a" in tools Str("tool")
+  node b "b" in tools Str("tool")
+== x-comments-everywhere.mmd (0 errors, 0 warnings)
+  node a "A" in f Str("input")
+  flow f "F" in -
+  node b "B" in f Str("task")
+  edge a→b#0 "" in f a => b
+== x-crlf-and-bom.mmd (0 errors, 0 warnings)
+  node a "A" in - Str("input")
+  flow f "F" in -
+  node b "B" in f Str("task")
+  edge a→b#0 "" in - a => b
+== x-edge-kinds.mmd (0 errors, 0 warnings)
+  node a "A" in - Str("task")
+  node b "B" in - Str("decision")
+  node c "C" in - Str("refdoc")
+  node d "D" in - Str("action")
+  edge a→b#0 "" in - a => b
+  edge b→d#0 "yes" in - b => d
+  edge b→a#0 "no" in - b => a
+  edge a→c#0 "" in - a => c
+  edge a→b#1 "" in - a => b
+  edge b→d#1 "" in - b => d
+== x-frontmatter-and-directive.mmd (0 errors, 0 warnings)
+  node a "A" in - Str("input")
+  node b "B" in - Str("action")
+  edge a→b#0 "" in - a => b
+== x-global-and-collapsed.mmd (0 errors, 0 warnings)
+  node shared "Shared" in - Str("refdoc")
+  flow outer "Outer" in -
+  flow inner "Inner" in outer
+  node work "Work" in inner Str("task")
+  edge work→shared#0 "" in inner work => shared
+  node start "Start" in outer Str("input")
+  edge start→work#0 "" in outer start => work
+  node after "After" in - Str("action")
+  edge work→after#0 "" in - work => after
+== x-grid-placement.mmd (0 errors, 0 warnings)
+  node a "A" in - Str("task")
+  node b "B" in - Str("task")
+  edge a→b#0 "" in - a => b
+== x-invalid-bidirectional.mmd (1 errors, 0 warnings)
+  node a "A" in - Str("rect")
+  node b "B" in - Str("rect")
+  node c "C" in - Str("rect")
+  edge a→b#0 "" in - a => b
+== x-invalid-removed-operator.mmd (1 errors, 0 warnings)
+  node a "A" in - Str("rect")
+  node b "B" in - Str("rect")
+  edge a→b#0 "" in - a => b
+== x-invalid-unknown-shape.mmd (1 errors, 0 warnings)
+  node a "A" in - Str("not-a-shape")
+== x-long-label.mmd (0 errors, 0 warnings)
+  node a "A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. A very long label that keeps going and going. " in - Str("task")
+  node b "B" in - Str("rect")
+  edge a→b#0 "" in - a => b
+== x-multiline-metadata.mmd (0 errors, 0 warnings)
+  connector api "API" in - Str("cyl")
+  node search "search" in - Str("tool")
+  node ask "Ask" in - Str("input")
+  edge ask→search#0 "" in - ask => search
+== x-nesting-50.mmd (0 errors, 0 warnings)
+  flow f0 "Level 0" in -
+  flow f1 "Level 1" in f0
+  flow f2 "Level 2" in f1
+  flow f3 "Level 3" in f2
+  flow f4 "Level 4" in f3
+  flow f5 "Level 5" in f4
+  flow f6 "Level 6" in f5
+  flow f7 "Level 7" in f6
+  flow f8 "Level 8" in f7
+  flow f9 "Level 9" in f8
+  flow f10 "Level 10" in f9
+  flow f11 "Level 11" in f10
+  flow f12 "Level 12" in f11
+  flow f13 "Level 13" in f12
+  flow f14 "Level 14" in f13
+  flow f15 "Level 15" in f14
+  flow f16 "Level 16" in f15
+  flow f17 "Level 17" in f16
+  flow f18 "Level 18" in f17
+  flow f19 "Level 19" in f18
+  flow f20 "Level 20" in f19
+  flow f21 "Level 21" in f20
+  flow f22 "Level 22" in f21
+  flow f23 "Level 23" in f22
+  flow f24 "Level 24" in f23
+  flow f25 "Level 25" in f24
+  flow f26 "Level 26" in f25
+  flow f27 "Level 27" in f26
+  flow f28 "Level 28" in f27
+  flow f29 "Level 29" in f28
+  flow f30 "Level 30" in f29
+  flow f31 "Level 31" in f30
+  flow f32 "Level 32" in f31
+  flow f33 "Level 33" in f32
+  flow f34 "Level 34" in f33
+  flow f35 "Level 35" in f34
+  flow f36 "Level 36" in f35
+  flow f37 "Level 37" in f36
+  flow f38 "Level 38" in f37
+  flow f39 "Level 39" in f38
+  flow f40 "Level 40" in f39
+  flow f41 "Level 41" in f40
+  flow f42 "Level 42" in f41
+  flow f43 "Level 43" in f42
+  flow f44 "Level 44" in f43
+  flow f45 "Level 45" in f44
+  flow f46 "Level 46" in f45
+  flow f47 "Level 47" in f46
+  flow f48 "Level 48" in f47
+  flow f49 "Level 49" in f48
+  node leaf "Leaf" in f49 Str("task")
+== x-prototype-key.mmd (0 errors, 1 warnings)
+  node a "A" in - Str("task")
+== x-removed-shape.mmd (0 errors, 1 warnings)
+  node a "A" in - Str("circle")
+  node b "B" in - Str("rect")
+  edge a→b#0 "" in - a => b
+== x-style-and-classes.mmd (0 errors, 0 warnings)
+  node a "A" in - Str("rect")
+  node b "B" in - Str("rect")
+  edge a→b#0 "" in - a => b
+== x-unicode-and-entities.mmd (0 errors, 0 warnings)
+  node a "Zażółć gęślą jaźń" in - Str("task")
+  node b "日本語のラベル" in - Str("tool")
+  node c "Quote \"here\" and # hash" in - Str("decision")
+  edge a→b#0 "" in - a => b
+  edge b→c#0 "ok ✓" in - b => c
+== x-warn-reference-and-connector.mmd (0 errors, 2 warnings)
+  node t "T" in - Str("tool")
+  node a "A" in - Str("task")
+  edge t→a#0 "" in - t => a

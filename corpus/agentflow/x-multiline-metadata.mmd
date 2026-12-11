@@ -1,0 +1,15 @@
+agentflow-beta TB
+  connector api["API"]
+  api@{
+    protocol: "http",
+    endpoint: "https://api.example.com"
+  }
+  search["search"]@{
+    shape: tool,
+    connectorRef: "api.search",
+    params: "query :: String",
+    returns: "Hits",
+    custom_key: 42
+  }
+  ask["Ask"]@{ shape: input, description: "The question", example: "What is Mermaid?" }
+  ask --> search

@@ -21,7 +21,12 @@ const FULL: &str = "agentflow-beta TB\n  connector llm[\"LLM API\"]\n  llm@{ pro
 fn every_agentflow_corpus_file_parses_and_round_trips() {
     let files = alp_testkit::corpus::list("agentflow");
     assert!(files.len() >= 10, "corpus missing? {}", files.len());
+    let invalid = alp_testkit::corpus::invalid("agentflow");
     for f in &files {
+        // Files the kind lists in INVALID are meant to report errors.
+        if invalid.iter().any(|(n, _)| *n == f.name) {
+            continue;
+        }
         let (g, cst, errors) = parse(&AGENT, &f.text);
         assert_eq!(errors, 0, "{}", f.name);
         cst.verify().unwrap_or_else(|e| panic!("{}: {e}", f.name));

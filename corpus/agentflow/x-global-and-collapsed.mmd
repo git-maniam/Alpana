@@ -1,0 +1,15 @@
+agentflow-beta TB
+  global
+    shared["Shared"]@{ shape: refdoc }
+  end
+  flow outer["Outer"]
+    flow inner["Inner"]
+      work["Work"]@{ shape: task }
+      work -.- shared
+    end
+    inner@{ view: collapsed }
+    start["Start"]@{ shape: input }
+    start --> work
+  end
+  after["After"]@{ shape: action }
+  work --> after

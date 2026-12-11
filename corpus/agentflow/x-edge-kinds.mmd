@@ -1,0 +1,10 @@
+agentflow-beta TB
+  a["A"]@{ shape: task }
+  b["B"]@{ shape: decision }
+  c["C"]@{ shape: refdoc }
+  d["D"]@{ shape: action }
+  a --> b
+  b -- yes --> d
+  b -- no --x a
+  a -.- c
+  a --> b --> d

@@ -1,0 +1,9 @@
+# Files mmdc 12.3.0 rejects: `file<TAB>code` of the error our parser must report.
+# All 12 generated files (NNN-*.mmd, from the official docs) render, so none is listed. mmdc also
+# rejects `agentflow TB` (the header without `-beta`), which Alpana accepts on purpose (M4 plan §1
+# item 1); that case is covered by a unit test in crates/alp-diagrams/src/agentflow.rs, as are the
+# syntax errors (an unterminated `flow`, the `subgraph` keyword, a `flow` without an id), because
+# the alp-graphlike dialect test parses every file in this folder and expects no parse errors.
+x-invalid-bidirectional.mmd	edge-operator-unsupported
+x-invalid-removed-operator.mmd	edge-operator-unsupported
+x-invalid-unknown-shape.mmd	unknown-shape
