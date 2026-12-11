@@ -52,6 +52,8 @@ mod syntax;
 #[cfg(test)]
 mod tests_edits;
 #[cfg(test)]
+mod tests_layout;
+#[cfg(test)]
 mod tests_parse;
 
 /// The Architecture diagram type.

@@ -920,17 +920,19 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 | 2 `alp-icons` crate, `Prim::Icon`, ADR-0014 | **Done.** `crates/alp-icons` (registry, aliases, appearance rule, resvg rasteriser), `Prim::Icon` with SVG export (`<symbol>`/`<use>`), canvas textures + LRU + placeholder (`alp-canvas/src/icons.rs`), PNG-export compositing. All 3,356 light/dark renders pass; cold draw of 300 icons 33–56 ms (budget 150). Dark artwork ids now `<prefix>-dark-<code>-`. |
 | 3 Architecture parser, CST, model, serializer | **Done.** `crates/alp-diagrams/src/architecture/` (`syntax`, `parser`, `model`, `serialize`, `layout`, `scene`, `tests_parse`): the full 12.3 grammar with a lossless CST, Mermaid's database checks as errors, icon warnings, canonical serializer, a first layered layout (groups as clusters) with port-based routes, and a scene with real icons. Conformance green for all 12 corpus files, including the six `x-hld-*` vendor diagrams. |
 | 4 Edit planner | **Done.** `architecture/edits.rs` (atomic `apply`: add/remove service, group, junction; label, icon; connect, reconnect, reparent; edge label, sides, arrows; batch) and `architecture/plan.rs` (one generic plan: statements matched by `seq`, changed lines rewritten in place keeping indentation and `%%` comments, removed lines deleted, new lines after the last statement of their family; verified by `checked_plan`). New ids avoid reserved words and Mermaid's lexer traps. 12 edit tests. |
-| 5 Layout seeded by ports, built-in icons | **Next.** |
-| 6–10 | Not started. |
+| 5 Layout seeded by ports, built-in icons | **Done.** `builtin` pack (Mermaid's six built-in icons, MIT, `resources/icon-packs/builtin/`; the registry answers unprefixed names such as `cloud` through it). Layout (`architecture/layout.rs`): Mermaid's method, where `a:R -- L:b` puts `b` right of `a`; components walked on a grid and packed in rows; `align row\|column`; group frames derived from their members (they follow a dragged node on `reroute`); a separation pass moves overlapping sibling groups and services apart; incremental placement for new nodes. 5 layout tests. Screenshots of all six vendor files and the official examples taken. Port dragging on the canvas is **not** built: it moves to step 7 with the inspector's side pickers. |
+| 6 Sidecar presets and canvas-only styles | **Next.** |
+| 7–10 | Not started. |
 
-**Next actions (step 5):**
+**Next actions (step 6):**
 
-1. Bundle Mermaid's built-in icons (`architectureIcons.ts` at 12.3: database, server, disk, internet, cloud, unknown, blank; MIT) as a pack the registry resolves for unprefixed names, so official examples stop showing `?`. No pack name in Rust: e.g. a generated `builtin` pack plus a registry rule "unprefixed → builtin".
-2. Placement seeded by ports: for each edge, `a:R -- L:b` means b is right of a (T/B vertical); BFS from a root per connected component as Mermaid does (`architectureDb.ts` spatial map), then snap to a grid, apply `align row|column`, groups as bounding frames with padding. Keep `layout::port_route` for routes.
-3. Port interaction on the canvas (dragging an edge end onto a side sets `from_port`/`to_port`), if the canvas supports it; otherwise note for step 7.
-4. Screenshots of all six `x-hld-*` files (light and dark), update this bookmark, hand commit + push to Haiku.
+1. Read Appendix E of `Alpana_Specification.md` and the sidecar code in `alp-io` / `alp-sync` (layout-block codec, `hash`, reconcile). Extend schema v1 additively with `preset` and `style` (§5.1); ADR-0015.
+2. Canvas-only styles per edge (`line` solid|dashed|dotted, `curve`, `labelT`, `width`, `color`), group `frame`, `shape:` fill/stroke/text; undo as commands that touch only the sidecar; reconcile moves styles with their element, drops orphans (§5.2).
+3. Scene reads the styles (dash tables from `alp-graphlike/icons.rs`; curved = cubic Bézier, 0.4 × distance); exports draw them; Mermaid export drops them after a confirmation (§5.3).
+4. Status chip for the preset in the status bar (§3.5).
 
 **Gotchas found so far:**
+- **Dark appearance is unreadable for Mermaid-themed scenes** (service titles, edge lines, labels use the `default` Mermaid theme's dark ink on the dark canvas). App-wide, seen first in Sequence; not specific to Architecture. Needs a decision: map the app appearance to a Mermaid theme in `SceneContext`, or tint scenes.
 - Text icons are `service x "λ"[T]` (a bare STRING in the 12.3 grammar), not `("λ")`.
 - Settled with `mmdc` 12.2 (Node 26 installed via Homebrew; oracle set up in `tools/oracle`): ids starting with a capital L/R/T/B or with `title` are rejected (now the `id-split` error, unit-tested; mmdc draws an error diagram with exit 0, which the oracle does not yet detect: add the SVG check in step 9, §11.3), digit-first ids are fine, text icons are `service x "λ"`, an edge to a group crashes the renderer. `mmdc` exits 0 on a syntax error (it draws an error diagram): check the SVG for "Syntax error". Oracle green for every architecture file.
 - Built-in icons (`cloud`, `database`, `disk`, `internet`, `server`) show the `?` placeholder until bundled (step 5).

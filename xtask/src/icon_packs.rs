@@ -4,7 +4,8 @@
 //! Inputs:
 //! - `ZipFiles/AWS Icons.zip` and `ZipFiles/Azure Icons.zip` (vendor asset packages, read in memory);
 //! - `resources/icon-packs/vendor/gcp/icons.json` (`@iconify-json/gcp`, Apache-2.0; names verbatim);
-//! - `resources/icon-packs/shape/*.svg` (Alpana's basic shapes).
+//! - `resources/icon-packs/shape/*.svg` (Alpana's basic shapes);
+//! - `resources/icon-packs/builtin/*.svg` (Mermaid's built-in architecture icons, MIT).
 //!
 //! Outputs (committed):
 //! - `resources/icon-packs/generated/<prefix>.json.gz`: Iconify JSON (`registerIconPacks` format),
@@ -82,13 +83,14 @@ fn generate(root: &Path) -> Result<Outputs, String> {
     let (aws, aws_aliases) = aws_icons(&zips.join("AWS Icons.zip"))?;
     let azure = azure_icons(&zips.join("Azure Icons.zip"))?;
     let (gcp, gcp_version) = gcp_icons(&res.join("vendor/gcp"))?;
-    let shape = shape_icons(&res.join("shape"))?;
+    let shape = dir_icons(&res.join("shape"), "Shape", "Basic shapes")?;
+    let builtin = dir_icons(&res.join("builtin"), "Builtin", "Mermaid built-in")?;
 
     let mut out = Outputs::default();
     let mut manifest_icons = Map::new();
     let mut manifest_packs = Map::new();
     let mut removed_total = 0usize;
-    let vendors: [(&str, &str, &str, &Vec<Icon>); 4] = [
+    let vendors: [(&str, &str, &str, &Vec<Icon>); 5] = [
         ("aws", "Amazon Web Services", "AWS Architecture Icons", &aws),
         (
             "azure",
@@ -98,6 +100,12 @@ fn generate(root: &Path) -> Result<Outputs, String> {
         ),
         ("gcp", "Google Cloud", "Google Cloud Icons", &gcp),
         ("shape", "Alpana basic shapes", "Alpana", &shape),
+        (
+            "builtin",
+            "Mermaid built-in icons",
+            "Mermaid architecture icons",
+            &builtin,
+        ),
     ];
     for (prefix, title, set_name, icons) in vendors {
         check_codes(prefix, icons)?;
@@ -144,7 +152,7 @@ fn generate(root: &Path) -> Result<Outputs, String> {
             m.insert("confidence".into(), json!(i.confidence));
             manifest_icons.insert(format!("{prefix}:{}", i.code), Value::Object(m));
         }
-        if prefix != "shape" {
+        if !matches!(prefix, "shape" | "builtin") {
             let md = appendix(prefix, title, icons, &gcp_version);
             out.text
                 .insert(format!("docs/enterprise-hld/icons-{prefix}.md"), md);
@@ -170,11 +178,12 @@ fn generate(root: &Path) -> Result<Outputs, String> {
     out.text
         .insert("resources/icon-packs/generated/manifest.json".into(), text);
     eprintln!(
-        "icon-packs: aws {}, azure {}, gcp {}, shape {}; {removed_total} active items removed",
+        "icon-packs: aws {}, azure {}, gcp {}, shape {}, builtin {}; {removed_total} active items removed",
         aws.len(),
         azure.len(),
         gcp.len(),
-        shape.len()
+        shape.len(),
+        builtin.len()
     );
     Ok(out)
 }
@@ -465,7 +474,8 @@ fn gcp_icons(dir: &Path) -> Result<(Vec<Icon>, String), String> {
     Ok((out, version))
 }
 
-fn shape_icons(dir: &Path) -> Result<Vec<Icon>, String> {
+/// Icons from the `*.svg` files of a directory in `resources/icon-packs/` (code = file stem).
+fn dir_icons(dir: &Path, set: &'static str, category: &str) -> Result<Vec<Icon>, String> {
     let mut paths: Vec<PathBuf> = fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -477,16 +487,19 @@ fn shape_icons(dir: &Path) -> Result<Vec<Icon>, String> {
         let code = p
             .file_stem()
             .and_then(|s| s.to_str())
-            .ok_or("bad shape file name")?
+            .ok_or("bad icon file name")?
             .to_string();
         let svg = fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         out.push(Icon {
             name: nice(&code),
             code: code.clone(),
-            set: "Shape",
-            category: "Basic shapes".into(),
+            set,
+            category: category.into(),
             also: Vec::new(),
-            source: format!("resources/icon-packs/shape/{code}.svg"),
+            source: format!(
+                "{}/{code}.svg",
+                dir.strip_prefix(crate::root()).unwrap_or(dir).display()
+            ),
             light: Some(svg),
             dark: None,
             confidence: "high",

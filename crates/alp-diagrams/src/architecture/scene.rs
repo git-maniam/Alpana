@@ -50,11 +50,6 @@ pub fn icon_box(r: Rect) -> Rect {
     Rect::new(x0, r.y0, x0 + s, r.y0 + s)
 }
 
-pub fn label_size(text: &str, meas: &dyn TextMeasurer) -> Size {
-    let s = meas.measure(text, LABEL_FONT, false);
-    Size::new(s.width + 8.0, s.height + 4.0)
-}
-
 struct Pal {
     text: Color,
     line: Color,

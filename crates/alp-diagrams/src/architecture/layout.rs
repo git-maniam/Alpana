@@ -1,100 +1,389 @@
-//! First layout for Architecture (M-HLD step 3): the layered engine with groups as clusters, and
-//! edges routed from the sides their ports name. Step 5 replaces the placement with one seeded
-//! by the ports and `align` hints; the port routing stays.
+//! Architecture layout (M-HLD step 5), after Mermaid's own method (`architectureDb.ts`
+//! `getDataStructures`): the sides an edge names decide where its ends go. `a:R -- L:b` puts `b`
+//! in the cell to the right of `a`, `a:B -- T:b` puts it below. Each connected component is
+//! placed on a grid by walking its edges from its first service; components are packed in rows;
+//! `align row|column` then moves members onto one row or column. Cells become pixels with the
+//! widest node of each column and the tallest of each row, and every group is the frame around its
+//! members (derived, so it follows a dragged node on `reroute`). Edges are routed from their ports.
+//!
+//! Incremental layout (`opts.place` not empty) keeps the fixed rectangles and puts each new node
+//! next to a placed neighbour on the side its edge names, else to the right of everything.
 //!
 //! Every group, service and junction gets a rectangle (an empty group gets a default-sized frame
 //! below the diagram), and every edge with two placed ends gets a route.
 
 use super::model::Architecture;
-use super::scene::{icon_box, label_size, service_size, JUNCTION};
-use super::syntax::Port;
+use super::scene::{icon_box, service_size, JUNCTION};
+use super::syntax::{AlignDir, Port};
 use alp_core::layout::{Geometry, LayoutOptions};
 use alp_core::ElementId;
-use alp_layout as lay;
 use alp_render::text::TextMeasurer;
 use kurbo::{Point, Rect, Size};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Length of the straight piece leaving a port before the first bend.
 const STUB: f64 = 20.0;
 /// Size of a group with nothing in it.
 const EMPTY_GROUP: Size = Size::new(160.0, 90.0);
+/// Space between a group's frame and its members, and the room for its title row.
+const GROUP_PAD: f64 = 24.0;
+const GROUP_TITLE: f64 = 32.0;
+/// Gap between neighbouring cells.
+const GAP_X: f64 = 90.0;
+const GAP_Y: f64 = 80.0;
+/// Extra gap per level of group nesting (a frame is drawn between two cells).
+const GAP_PER_DEPTH: f64 = 30.0;
+/// Components wrap into a new row beyond this many cells.
+const PACK_COLUMNS: i32 = 7;
 
 fn horizontal(p: Port) -> bool {
     matches!(p, Port::L | Port::R)
 }
 
-pub fn auto_layout(m: &Architecture, opts: &LayoutOptions<'_>) -> Geometry {
-    let meas = opts.measurer;
-    let gidx: HashMap<&str, u32> = m.groups.iter().enumerate().map(|(i, g)| (g.id.as_str(), i as u32)).collect();
-    let cluster = |p: &Option<String>| p.as_deref().and_then(|p| gidx.get(p).copied());
-    let mut nodes = Vec::new();
+fn shift(p: Port) -> (i32, i32) {
+    match p {
+        Port::R => (1, 0),
+        Port::L => (-1, 0),
+        Port::B => (0, 1),
+        Port::T => (0, -1),
+    }
+}
+
+/// A node to place: a service or a junction.
+struct Node {
+    eid: ElementId,
+    id: String,
+    size: Size,
+}
+
+fn nodes_of(m: &Architecture, meas: &dyn TextMeasurer) -> Vec<Node> {
+    let mut v: Vec<(u32, Node)> = Vec::new();
     for s in &m.services {
-        nodes.push(lay::Node { id: s.eid.0, size: service_size(s, meas), cluster: cluster(&s.parent) });
+        v.push((s.seq, Node { eid: s.eid, id: s.id.clone(), size: service_size(s, meas) }));
     }
     for j in &m.junctions {
-        nodes.push(lay::Node { id: j.eid.0, size: Size::new(JUNCTION, JUNCTION), cluster: cluster(&j.parent) });
+        v.push((j.seq, Node { eid: j.eid, id: j.id.clone(), size: Size::new(JUNCTION, JUNCTION) }));
     }
-    // Most edges horizontal → left to right, else top to bottom. Each layout edge runs from the
-    // end that the port puts first in that direction, so `a:L -- R:b` places `b` before `a`.
-    let horiz = m.edges.iter().filter(|e| horizontal(e.lhs.port)).count();
-    let lr = horiz * 2 >= m.edges.len().max(1) && !m.edges.is_empty();
-    let mut edges = Vec::new();
+    v.sort_by_key(|(seq, _)| *seq);
+    v.into_iter().map(|(_, n)| n).collect()
+}
+
+/// Neighbours of each node: `(side of this node the edge leaves by, other node)`.
+fn adjacency(m: &Architecture, index: &HashMap<&str, usize>, n: usize) -> Vec<Vec<(Port, usize)>> {
+    let mut adj = vec![Vec::new(); n];
     for e in &m.edges {
-        let (Some(a), Some(b)) = (m.eid_of(&e.lhs.id), m.eid_of(&e.rhs.id)) else {
-            continue;
-        };
-        let back = matches!(e.lhs.port, Port::L | Port::T);
-        let (from, to) = if back { (b.0, a.0) } else { (a.0, b.0) };
-        edges.push(lay::Edge { from, to, min_len: 1, label: e.title.as_deref().map(|t| label_size(t, meas)) });
-    }
-    let clusters = m
-        .groups
-        .iter()
-        .map(|g| lay::Cluster {
-            id: gidx[g.id.as_str()],
-            parent: cluster(&g.parent),
-            title: Size::new(
-                g.title.as_deref().map_or(0.0, |t| label_size(t, meas).width) + 40.0,
-                32.0,
-            ),
-            direction: None,
-        })
-        .collect();
-    let graph = lay::Graph {
-        direction: if lr { lay::Direction::LR } else { lay::Direction::TB },
-        nodes,
-        edges,
-        clusters,
-    };
-    let o = lay::Options {
-        coord: lay::CoordAlgo::BrandesKoepf,
-        routing: lay::Routing::Orthogonal,
-        node_spacing: opts.node_spacing.max(40.0),
-        rank_spacing: opts.rank_spacing.max(60.0),
-        ..lay::Options::default()
-    };
-    let layout = lay::layered(&graph, &o);
-    let mut g = Geometry::default();
-    for (id, r) in &layout.rects {
-        g.rects.insert(ElementId(*id), *r);
-    }
-    for (i, grp) in m.groups.iter().enumerate() {
-        if let Some(r) = layout.clusters.get(&(i as u32)) {
-            g.rects.insert(grp.eid, *r);
+        if let (Some(&a), Some(&b)) = (index.get(e.lhs.id.as_str()), index.get(e.rhs.id.as_str())) {
+            if a != b {
+                adj[a].push((e.lhs.port, b));
+                adj[b].push((e.rhs.port, a));
+            }
         }
     }
-    // Groups the engine did not place (empty ones): a row of frames below everything.
+    adj
+}
+
+/// Grid cell of every node.
+fn grid_cells(m: &Architecture, nodes: &[Node]) -> Vec<(i32, i32)> {
+    let index: HashMap<&str, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
+    let adj = adjacency(m, &index, nodes.len());
+    let mut local: Vec<Option<(i32, i32)>> = vec![None; nodes.len()];
+    let mut components: Vec<Vec<usize>> = Vec::new();
+    for start in 0..nodes.len() {
+        if local[start].is_some() {
+            continue;
+        }
+        let mut occupied: HashSet<(i32, i32)> = HashSet::from([(0, 0)]);
+        local[start] = Some((0, 0));
+        let mut members = vec![start];
+        let mut queue = VecDeque::from([start]);
+        while let Some(cur) = queue.pop_front() {
+            let (cx, cy) = local[cur].unwrap_or((0, 0));
+            for &(port, other) in &adj[cur] {
+                if local[other].is_some() {
+                    continue;
+                }
+                let (dx, dy) = shift(port);
+                let (mut x, mut y) = (cx + dx, cy + dy);
+                // A taken cell: keep going the same way until one is free.
+                while occupied.contains(&(x, y)) {
+                    x += dx;
+                    y += dy;
+                }
+                occupied.insert((x, y));
+                local[other] = Some((x, y));
+                members.push(other);
+                queue.push_back(other);
+            }
+        }
+        components.push(members);
+    }
+    // Pack components in rows.
+    let mut cells = vec![(0, 0); nodes.len()];
+    let (mut ox, mut oy, mut row_h) = (0, 0, 0);
+    for members in components {
+        let (min_x, max_x) = members.iter().fold((i32::MAX, i32::MIN), |a, &i| (a.0.min(local[i].map_or(0, |c| c.0)), a.1.max(local[i].map_or(0, |c| c.0))));
+        let (min_y, max_y) = members.iter().fold((i32::MAX, i32::MIN), |a, &i| (a.0.min(local[i].map_or(0, |c| c.1)), a.1.max(local[i].map_or(0, |c| c.1))));
+        let (w, h) = (max_x - min_x + 1, max_y - min_y + 1);
+        if ox > 0 && ox + w > PACK_COLUMNS {
+            ox = 0;
+            oy += row_h + 1;
+            row_h = 0;
+        }
+        for &i in &members {
+            let (x, y) = local[i].unwrap_or((0, 0));
+            cells[i] = (ox + x - min_x, oy + y - min_y);
+        }
+        ox += w + 1;
+        row_h = row_h.max(h);
+    }
+    // `align`: members onto the first member's row or column, sliding along it past taken cells.
+    for a in &m.aligns {
+        let ids: Vec<usize> = a.members.iter().filter_map(|id| index.get(id.as_str()).copied()).collect();
+        let Some(&first) = ids.first() else { continue };
+        let target = cells[first];
+        for &i in &ids[1..] {
+            let taken: HashSet<(i32, i32)> = cells.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, c)| *c).collect();
+            let mut c = match a.dir {
+                AlignDir::Row => (cells[i].0, target.1),
+                AlignDir::Column => (target.0, cells[i].1),
+            };
+            while taken.contains(&c) {
+                match a.dir {
+                    AlignDir::Row => c.0 += 1,
+                    AlignDir::Column => c.1 += 1,
+                }
+            }
+            cells[i] = c;
+        }
+    }
+    cells
+}
+
+/// Nesting depth of the deepest group.
+fn max_depth(m: &Architecture) -> usize {
+    m.groups
+        .iter()
+        .map(|g| {
+            let (mut d, mut cur) = (1, g.parent.as_deref());
+            while let Some(p) = cur {
+                d += 1;
+                if d > 64 {
+                    break;
+                }
+                cur = m.parent_of(p);
+            }
+            d
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+pub fn auto_layout(m: &Architecture, opts: &LayoutOptions<'_>) -> Geometry {
+    let nodes = nodes_of(m, opts.measurer);
+    let mut g = Geometry::default();
+    if opts.place.is_empty() {
+        let cells = grid_cells(m, &nodes);
+        let depth = max_depth(m) as f64;
+        let (gx, gy) = (GAP_X + GAP_PER_DEPTH * depth, GAP_Y + GAP_PER_DEPTH * depth + if depth > 0.0 { GROUP_TITLE } else { 0.0 });
+        let (cols, rows) = (
+            cells.iter().map(|c| c.0).max().map_or(0, |x| x + 1) as usize,
+            cells.iter().map(|c| c.1).max().map_or(0, |y| y + 1) as usize,
+        );
+        let mut col_w = vec![0.0f64; cols];
+        let mut row_h = vec![0.0f64; rows];
+        for (n, &(x, y)) in nodes.iter().zip(&cells) {
+            col_w[x as usize] = col_w[x as usize].max(n.size.width);
+            row_h[y as usize] = row_h[y as usize].max(n.size.height);
+        }
+        let offsets = |sizes: &[f64], gap: f64| -> Vec<f64> {
+            let mut acc = 0.0;
+            sizes.iter().map(|s| { let o = acc; acc += s + gap; o }).collect()
+        };
+        let (xs, ys) = (offsets(&col_w, gx), offsets(&row_h, gy));
+        for (n, &(x, y)) in nodes.iter().zip(&cells) {
+            let (x, y) = (x as usize, y as usize);
+            let cx = xs[x] + col_w[x] / 2.0;
+            let top = ys[y] + (row_h[y] - n.size.height) / 2.0;
+            g.rects.insert(n.eid, Rect::from_origin_size((cx - n.size.width / 2.0, top), n.size));
+        }
+    } else {
+        place_incremental(m, &nodes, opts, &mut g);
+    }
+    if opts.place.is_empty() {
+        separate_siblings(m, &mut g, opts.measurer);
+    }
+    group_frames(m, &mut g, opts.measurer);
+    reroute(m, &mut g, opts.measurer);
+    g
+}
+
+/// Space kept between two siblings (services or group frames) after separation.
+const SEPARATION: f64 = 24.0;
+
+/// Push apart siblings whose frames overlap or touch: in each scope (the top level and each
+/// group), two entities (a service, a junction or a whole group) that overlap move apart along
+/// the axis with the smaller overlap, the later one moving, and a group moves with everything in
+/// it. The grid keeps the order the ports ask for; this only opens the room that frames need.
+fn separate_siblings(m: &Architecture, g: &mut Geometry, meas: &dyn TextMeasurer) {
+    // Scope of an entity = its parent group id; entity = Ok(node eid) or Err(group index).
+    let scopes: Vec<Option<&str>> = std::iter::once(None).chain(m.groups.iter().map(|x| Some(x.id.as_str()))).collect();
+    for _ in 0..2000 {
+        group_frames(m, g, meas);
+        let mut moved = false;
+        for scope in &scopes {
+            let mut ents: Vec<(Result<ElementId, usize>, Rect)> = Vec::new();
+            for s in m.services.iter().filter(|x| x.parent.as_deref() == *scope) {
+                ents.extend(g.rects.get(&s.eid).map(|r| (Ok(s.eid), *r)));
+            }
+            for j in m.junctions.iter().filter(|x| x.parent.as_deref() == *scope) {
+                ents.extend(g.rects.get(&j.eid).map(|r| (Ok(j.eid), *r)));
+            }
+            for (i, grp) in m.groups.iter().enumerate().filter(|(_, x)| x.parent.as_deref() == *scope) {
+                ents.extend(g.rects.get(&grp.eid).map(|r| (Err(i), *r)));
+            }
+            'pairs: for i in 0..ents.len() {
+                for k in i + 1..ents.len() {
+                    let (a, b) = (ents[i].1, ents[k].1);
+                    let ox = a.x1.min(b.x1) - a.x0.max(b.x0) + SEPARATION;
+                    let oy = a.y1.min(b.y1) - a.y0.max(b.y0) + SEPARATION;
+                    if ox <= 1e-6 || oy <= 1e-6 {
+                        continue;
+                    }
+                    // Move `later` away from `earlier` along the axis of smaller overlap.
+                    let (earlier, later) = if (a.center().x, a.center().y) <= (b.center().x, b.center().y) { (&ents[i], &ents[k]) } else { (&ents[k], &ents[i]) };
+                    let d = if ox <= oy {
+                        kurbo::Vec2::new(if later.1.center().x >= earlier.1.center().x { ox } else { -ox }, 0.0)
+                    } else {
+                        kurbo::Vec2::new(0.0, if later.1.center().y >= earlier.1.center().y { oy } else { -oy })
+                    };
+                    shift_entity(m, g, &later.0, d);
+                    moved = true;
+                    break 'pairs;
+                }
+            }
+            if moved {
+                break;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+}
+
+/// Move a service or junction, or every node inside a group (at any depth), by `d`.
+fn shift_entity(m: &Architecture, g: &mut Geometry, e: &Result<ElementId, usize>, d: kurbo::Vec2) {
+    let mut ids: Vec<ElementId> = Vec::new();
+    match e {
+        Ok(id) => ids.push(*id),
+        Err(gi) => {
+            let mut stack = vec![m.groups[*gi].id.as_str()];
+            while let Some(gid) = stack.pop() {
+                ids.extend(m.services.iter().filter(|x| x.parent.as_deref() == Some(gid)).map(|x| x.eid));
+                ids.extend(m.junctions.iter().filter(|x| x.parent.as_deref() == Some(gid)).map(|x| x.eid));
+                stack.extend(m.groups.iter().filter(|x| x.parent.as_deref() == Some(gid)).map(|x| x.id.as_str()));
+            }
+        }
+    }
+    for id in ids {
+        if let Some(r) = g.rects.get_mut(&id) {
+            *r = *r + d;
+        }
+    }
+}
+
+/// Keep the fixed rectangles; put each new node beside a placed neighbour, on the side its edge
+/// names, else to the right of everything.
+fn place_incremental(m: &Architecture, nodes: &[Node], opts: &LayoutOptions<'_>, g: &mut Geometry) {
+    let placing: HashSet<ElementId> = opts.place.iter().copied().collect();
+    for n in nodes.iter().filter(|n| !placing.contains(&n.eid)) {
+        if let Some(r) = opts.fixed.rects.get(&n.eid) {
+            g.rects.insert(n.eid, *r);
+        }
+    }
+    for n in nodes.iter().filter(|n| placing.contains(&n.eid)) {
+        let mut spot: Option<(Rect, Port)> = None;
+        for e in &m.edges {
+            let (mine, other) = if e.lhs.id == n.id { (&e.lhs, &e.rhs) } else if e.rhs.id == n.id { (&e.rhs, &e.lhs) } else { continue };
+            let _ = mine;
+            // The neighbour's own side decides: `other:R -- L:n` puts n to the right of other.
+            if let Some(r) = m.eid_of(&other.id).and_then(|id| g.rects.get(&id)) {
+                spot = Some((*r, other.port));
+                break;
+            }
+        }
+        let bounds = g.bounds();
+        let origin = match spot {
+            Some((r, port)) => {
+                let (dx, dy) = shift(port);
+                Point::new(
+                    if dx > 0 { r.x1 + GAP_X } else if dx < 0 { r.x0 - GAP_X - n.size.width } else { r.center().x - n.size.width / 2.0 },
+                    if dy > 0 { r.y1 + GAP_Y } else if dy < 0 { r.y0 - GAP_Y - n.size.height } else { r.center().y - n.size.height / 2.0 },
+                )
+            }
+            None => bounds.map_or(Point::ZERO, |b| Point::new(b.x1 + GAP_X, b.y0)),
+        };
+        let mut rect = Rect::from_origin_size(origin, n.size);
+        // Slide past anything in the way, along the side the edge names (else to the right).
+        let step = spot.map_or((1.0, 0.0), |(_, p)| { let (dx, dy) = shift(p); (f64::from(dx), f64::from(dy)) });
+        let mut guard = 0;
+        while g.rects.values().any(|o| overlaps(o.inflate(10.0, 10.0), rect)) && guard < 100 {
+            rect = rect + kurbo::Vec2::new(step.0 * 40.0, step.1 * 40.0);
+            guard += 1;
+        }
+        g.rects.insert(n.eid, rect);
+    }
+}
+
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+}
+
+/// Every group is the frame around its members; an empty group gets a default frame in a row below
+/// everything.
+fn group_frames(m: &Architecture, g: &mut Geometry, meas: &dyn TextMeasurer) {
+    let depth = |id: &str| {
+        let (mut d, mut cur) = (0, m.parent_of(id));
+        while let Some(p) = cur {
+            d += 1;
+            if d > 64 {
+                break;
+            }
+            cur = m.parent_of(p);
+        }
+        d
+    };
+    let mut order: Vec<&super::model::Group> = m.groups.iter().collect();
+    order.sort_by_key(|grp| std::cmp::Reverse(depth(&grp.id)));
+    let mut empty = Vec::new();
+    for grp in order {
+        let members = m
+            .services
+            .iter()
+            .filter(|x| x.parent.as_deref() == Some(&grp.id))
+            .map(|x| x.eid)
+            .chain(m.junctions.iter().filter(|x| x.parent.as_deref() == Some(&grp.id)).map(|x| x.eid))
+            .chain(m.groups.iter().filter(|x| x.parent.as_deref() == Some(&grp.id)).map(|x| x.eid));
+        let union = members.filter_map(|id| g.rects.get(&id).copied()).reduce(|a, b| a.union(b));
+        match union {
+            Some(u) => {
+                let mut r = Rect::new(u.x0 - GROUP_PAD, u.y0 - GROUP_PAD - GROUP_TITLE, u.x1 + GROUP_PAD, u.y1 + GROUP_PAD);
+                // Wide enough for the title row (icon, gap and text).
+                let title_w = grp.title.as_deref().map_or(0.0, |t| meas.measure(t, super::scene::FONT, false).width) + 24.0 + 18.0;
+                if r.width() < title_w {
+                    r.x1 = r.x0 + title_w;
+                }
+                g.rects.insert(grp.eid, r);
+            }
+            None => empty.push(grp.eid),
+        }
+    }
     let bottom = g.bounds().map_or(0.0, |b| b.y1 + 40.0);
     let mut x = g.bounds().map_or(0.0, |b| b.x0);
-    for grp in &m.groups {
-        if let std::collections::hash_map::Entry::Vacant(v) = g.rects.entry(grp.eid) {
-            v.insert(Rect::from_origin_size((x, bottom), EMPTY_GROUP));
-            x += EMPTY_GROUP.width + 40.0;
-        }
+    for eid in empty {
+        g.rects.insert(eid, Rect::from_origin_size((x, bottom), EMPTY_GROUP));
+        x += EMPTY_GROUP.width + 40.0;
     }
-    reroute(m, &mut g, meas);
-    g
 }
 
 /// The attachment point of `port` on rectangle `r` and the outward direction.
@@ -155,21 +444,19 @@ fn simplify(pts: Vec<Point>) -> Vec<Point> {
     out
 }
 
-/// Recompute every edge route and label position from the rectangles in `g`.
-pub fn reroute(m: &Architecture, g: &mut Geometry, _meas: &dyn TextMeasurer) {
+/// Recompute group frames, edge routes and label positions from the node rectangles in `g`.
+pub fn reroute(m: &Architecture, g: &mut Geometry, meas: &dyn TextMeasurer) {
+    group_frames(m, g, meas);
     g.routes.clear();
     g.label_pos.clear();
-    let attach = |id: &str| -> Option<Rect> {
+    let attach = |g: &Geometry, id: &str| -> Option<Rect> {
         let eid = m.eid_of(id)?;
         let r = *g.rects.get(&eid)?;
-        Some(match m.services.iter().find(|s| s.eid == eid) {
-            Some(_) => icon_box(r),
-            None => r,
-        })
+        Some(if m.service_by_eid(eid).is_some() { icon_box(r) } else { r })
     };
     let mut routes = Vec::new();
     for e in &m.edges {
-        let (Some(a), Some(b)) = (attach(&e.lhs.id), attach(&e.rhs.id)) else {
+        let (Some(a), Some(b)) = (attach(g, &e.lhs.id), attach(g, &e.rhs.id)) else {
             continue;
         };
         let route = port_route(a, e.lhs.port, b, e.rhs.port);

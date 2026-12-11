@@ -27,6 +27,11 @@
       "title": "Alpana basic shapes",
       "file": "shape.json.gz",
       "count": 12
+    },
+    "builtin": {
+      "title": "Mermaid built-in icons",
+      "file": "builtin.json.gz",
+      "count": 6
     }
   },
   "icons": {
@@ -10342,6 +10347,42 @@
       "name": "rounded",
       "set": "Shape",
       "category": "Basic shapes",
+      "confidence": "high"
+    },
+    "builtin:blank": {
+      "name": "blank",
+      "set": "Builtin",
+      "category": "Mermaid built-in",
+      "confidence": "high"
+    },
+    "builtin:cloud": {
+      "name": "cloud",
+      "set": "Builtin",
+      "category": "Mermaid built-in",
+      "confidence": "high"
+    },
+    "builtin:database": {
+      "name": "database",
+      "set": "Builtin",
+      "category": "Mermaid built-in",
+      "confidence": "high"
+    },
+    "builtin:disk": {
+      "name": "disk",
+      "set": "Builtin",
+      "category": "Mermaid built-in",
+      "confidence": "high"
+    },
+    "builtin:internet": {
+      "name": "internet",
+      "set": "Builtin",
+      "category": "Mermaid built-in",
+      "confidence": "high"
+    },
+    "builtin:server": {
+      "name": "server",
+      "set": "Builtin",
+      "category": "Mermaid built-in",
       "confidence": "high"
     }
   }

@@ -17,6 +17,7 @@ const SECTIONS: &[(&str, &str)] = &[
     ("azure", "Microsoft Azure"),
     ("gcp", "Google Cloud (Iconify gcp)"),
     ("shape", "Alpana basic shapes"),
+    ("builtin", "Mermaid built-in icons (unprefixed names)"),
 ];
 
 pub(super) fn page(o: &Outputs) -> Result<String, String> {
@@ -168,7 +169,7 @@ mod tests {
     fn page_lists_icons_dark_variants_and_aliases() {
         let mut o = Outputs::default();
         let icon = r#"{"body":"<path d=\"M0 0\"/>","width":48,"height":48}"#;
-        for p in ["aws", "aws-dark", "azure", "gcp", "shape"] {
+        for p in ["aws", "aws-dark", "azure", "gcp", "shape", "builtin"] {
             o.packs.insert(
                 format!("{p}.json.gz"),
                 format!(r#"{{"prefix":"{p}","icons":{{"x":{icon}}}}}"#),
@@ -178,7 +179,7 @@ mod tests {
         o.text.insert(
             "resources/icon-packs/generated/manifest.json".into(),
             format!(
-                r#"{{"icons":{{"aws:x":{entry},"azure:x":{entry},"gcp:x":{entry},"shape:x":{entry}}}}}"#
+                r#"{{"icons":{{"aws:x":{entry},"azure:x":{entry},"gcp:x":{entry},"shape:x":{entry},"builtin:x":{entry}}}}}"#
             ),
         );
         o.text.insert(
@@ -190,6 +191,6 @@ mod tests {
         assert!(html.contains("<b>X &amp; Y</b>"));
         assert!(html.contains(r#"class="dk""#), "AWS dark variant is shown");
         assert!(html.contains("<code>aws:x-48-light</code>"));
-        assert!(html.contains("Every one of the 4 icons"));
+        assert!(html.contains("Every one of the 5 icons"));
     }
 }

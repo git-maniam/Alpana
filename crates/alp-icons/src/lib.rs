@@ -27,6 +27,9 @@ mod raster;
 #[cfg(feature = "raster")]
 pub use raster::{rasterize, Rgba, MAX_PX};
 
+/// Pack that answers names written without a prefix (`cloud`, `database`, …).
+pub const BUILTIN_PREFIX: &str = "builtin";
+
 /// Suffix of the pack that holds dark-appearance artwork for `<prefix>`.
 const DARK_SUFFIX: &str = "-dark";
 
@@ -159,6 +162,12 @@ impl Registry {
     /// Resolve `prefix:name` (aliases followed once). `None` for an unknown prefix or name, or a
     /// pack that failed to load.
     pub fn resolve(&self, code: &str) -> Option<Resolved> {
+        // A name without a prefix is one of the diagram language's own built-in icons.
+        if !code.contains(':') {
+            let mut r = self.resolve(&format!("{BUILTIN_PREFIX}:{code}"))?;
+            r.code = code.to_string();
+            return Some(r);
+        }
         let (code, aliased) = match self.aliases.get().and_then(|a| a.get(code)) {
             Some(preferred) => (preferred.as_str(), true),
             None => (code, false),
@@ -263,6 +272,11 @@ mod tests {
         assert!(r.resolve("aws:arch-amazon-ec3").is_none());
         assert!(r.resolve("nope:x").is_none());
         assert!(r.resolve("no-colon").is_none());
+        let cloud = r
+            .resolve("cloud")
+            .expect("built-in icons resolve without a prefix");
+        assert_eq!(cloud.code, "cloud");
+        assert!(r.resolve("unknown").is_none() && r.resolve("nonsense").is_none());
         assert!(
             r.resolve("aws-dark:res-users").is_none(),
             "dark packs are not addressable"
