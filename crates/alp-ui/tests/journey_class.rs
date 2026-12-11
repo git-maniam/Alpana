@@ -59,7 +59,11 @@ fn journey_class_draw_edit_save_and_reopen() {
     .unwrap();
 
     let r = ed
-        .dispatch(CanvasAction::Connect { from: a, to: b })
+        .dispatch(CanvasAction::Connect {
+            from: a,
+            to: b,
+            at: kurbo::Point::ZERO,
+        })
         .unwrap();
     assert_eq!(r.new_elements.len(), 1, "one relation");
 

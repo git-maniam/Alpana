@@ -10,6 +10,7 @@ use alp_render::{Lod, Scene};
 use kurbo::{Point, Rect, Vec2};
 use std::collections::HashMap;
 
+pub use alp_core::layout::{DragAxis, ElementBehaviour, ResizeEdges};
 pub use alp_core::EdgeEnd;
 
 /// How the canvas treats an element.
@@ -40,6 +41,11 @@ pub struct CanvasElement {
     pub label: String,
     /// For edges: source and target.
     pub ends: Option<(ElementId, ElementId)>,
+    /// How a drag moves it and which resize handles it has. [`ElementBehaviour::NODE`] for
+    /// nodes and containers, [`ElementBehaviour::EDGE`] for edges unless the source says
+    /// otherwise. An edge that is not locked is dragged by its body and emits
+    /// [`CanvasAction::SetRects`] with its own `rect`.
+    pub behaviour: ElementBehaviour,
 }
 
 /// What the canvas needs from a document. Every method is called on the UI thread, once or more
@@ -72,6 +78,14 @@ pub trait CanvasSource {
 
     /// The bounds of all content, if any (used for fit-to-view and the minimap).
     fn bounds(&self) -> Option<Rect>;
+
+    /// Structured kinds: the line (in world coordinates) where `moving` (a dragged element) or a
+    /// new element (`None`: a palette item or connector being held) would land if released at
+    /// `at`. The canvas draws it as one overlay line. Default: none.
+    fn drop_indicator(&self, moving: Option<ElementId>, at: Point) -> Option<(Point, Point)> {
+        let _ = (moving, at);
+        None
+    }
 }
 
 /// A request from the canvas to the host. The canvas emits them; it never changes the document.
@@ -113,6 +127,9 @@ pub enum CanvasAction {
         from: ElementId,
         /// Target element.
         to: ElementId,
+        /// Where the connector was released, in world coordinates (a structured kind reads the
+        /// row or time from it).
+        at: Point,
     },
     /// Move one end of an edge onto another element.
     Reconnect {

@@ -894,3 +894,166 @@ fn derived_geometry_with_a_placement_command_applies_it_in_one_undo_step() {
     assert_eq!(rect_of(&e, "a"), start);
     assert!(!e.can_undo());
 }
+
+// ---- structured kinds: slot commands, refusals and behaviour ----------------------------------
+
+fn slot_engine() -> DocumentEngine {
+    engine_for(&SLOT_TOY, HAND)
+}
+
+fn first_edge(e: &DocumentEngine) -> ElementId {
+    e.elements()
+        .iter()
+        .find(|el| el.ends.is_some())
+        .map(|el| el.id)
+        .expect("an edge")
+}
+
+#[test]
+fn a_slot_command_rewrites_an_add_at_a_point_into_one_planned_insert() {
+    let mut e = slot_engine();
+    let rep = e
+        .apply_command_at(add_node("d", "Delta"), Some(pt(350.0, 10.0)), &M)
+        .unwrap();
+    assert!(rep.body_changed && !rep.fell_back && rep.refused.is_none());
+    let (removed, added) = line_diff(HAND, e.body());
+    assert!(removed.is_empty(), "{removed:?}");
+    assert_eq!(added.len(), 1, "one minimal insert: {added:?}");
+    assert!(added[0].contains("node d \"Delta@2\""), "{added:?}");
+    e.undo().expect("one step");
+    assert_eq!(e.body(), HAND);
+    assert!(!e.can_undo(), "the add was a single undo step");
+}
+
+#[test]
+fn a_slot_command_rewrites_a_connect_by_the_release_point() {
+    let mut e = slot_engine();
+    let (a, c) = (node_id(&e, "a"), node_id(&e, "c"));
+    let rep = e
+        .apply_command_at(connect(a, c), Some(pt(-5.0, 0.0)), &M)
+        .unwrap();
+    assert!(!rep.fell_back && rep.refused.is_none());
+    let (removed, added) = line_diff(HAND, e.body());
+    assert!(removed.is_empty() && added.len() == 1, "{added:?}");
+    assert!(added[0].contains("edge c a"), "reversed: {added:?}");
+    e.undo().expect("one step");
+    assert_eq!(e.body(), HAND);
+    let rep = e
+        .apply_command_at(connect(a, c), Some(pt(5.0, 0.0)), &M)
+        .unwrap();
+    assert!(!rep.fell_back);
+    assert!(e.body().contains("edge a c"), "{}", e.body());
+}
+
+#[test]
+fn slot_commands_need_a_point_and_a_derived_kind() {
+    // No point: the command is applied as given.
+    let mut e = slot_engine();
+    e.apply_command(add_node("d", "Delta"), &M).unwrap();
+    assert!(e.body().contains("node d \"Delta\""), "{}", e.body());
+    assert!(!e.body().contains('@'), "{}", e.body());
+    // A kind with sidecar geometry never gets its slot hook called, point or not.
+    let mut e = engine_for(&SLOT_FREE_TOY, HAND);
+    e.apply_command_at(add_node("d", "Delta"), Some(pt(350.0, 10.0)), &M)
+        .unwrap();
+    assert!(e.body().contains("node d \"Delta\""), "{}", e.body());
+    assert!(e.slot_indicator(None, pt(350.0, 10.0)).is_none());
+    // The default hooks of a free-graph kind do nothing.
+    let mut e = engine(HAND);
+    e.apply_command_at(add_node("d", "Delta"), Some(pt(350.0, 10.0)), &M)
+        .unwrap();
+    assert!(e.body().contains("node d \"Delta\""), "{}", e.body());
+    assert!(e.slot_indicator(None, pt(350.0, 10.0)).is_none());
+}
+
+#[test]
+fn a_refused_slot_command_leaves_the_document_alone_and_says_why() {
+    let mut e = slot_engine();
+    let before_rev = e.revision();
+    let rep = e
+        .apply_command_at(add_node("d", "Delta"), Some(pt(10.0, -5.0)), &M)
+        .unwrap();
+    assert_eq!(rep.refused.as_deref(), Some("no property slot_above"));
+    assert!(rep.is_noop(), "{rep:?}");
+    assert_eq!(e.body(), HAND);
+    assert!(!e.can_undo());
+    assert_eq!(e.revision(), before_rev);
+    // A command that is refused without a slot rewrite keeps being an error.
+    let bad = ModelCommand::SetProperty {
+        ids: Vec::new(),
+        key: "nope".into(),
+        value: alp_core::PropValue::None,
+    };
+    assert!(e.apply_command_at(bad, Some(pt(10.0, 10.0)), &M).is_err());
+}
+
+#[test]
+fn a_refused_placement_snaps_back_with_the_reason() {
+    let mut e = slot_engine();
+    let a = node_id(&e, "a");
+    let start = rect_of(&e, "a");
+    let rep = e.apply_layout(vec![(a, Rect::new(-90.0, 10.0, -10.0, 50.0))], Some(3));
+    assert_eq!(rep.refused.as_deref(), Some("no property left_of_origin"));
+    assert!(!rep.body_changed);
+    assert_eq!(rect_of(&e, "a"), start, "snapped back");
+    assert_eq!(e.body(), HAND);
+    assert!(!e.can_undo());
+    // The same refusal on a kind with sidecar geometry: the move itself still happens.
+    let mut e = engine_for(&SLOT_FREE_TOY, HAND);
+    let a = node_id(&e, "a");
+    let to = Rect::new(-90.0, 10.0, -10.0, 50.0);
+    let rep = e.apply_layout(vec![(a, to)], None);
+    assert_eq!(rep.refused.as_deref(), Some("no property left_of_origin"));
+    assert!(rep.geometry_changed && !rep.body_changed);
+    assert_eq!(rect_of(&e, "a"), to);
+    // An accepted placement carries no reason.
+    let mut e = slot_engine();
+    let a = node_id(&e, "a");
+    let rep = e.apply_layout(vec![(a, Rect::new(300.0, 10.0, 380.0, 50.0))], None);
+    assert!(rep.body_changed && rep.refused.is_none());
+}
+
+#[test]
+fn an_edge_row_is_a_rectangle_that_reaches_placement_command() {
+    let mut e = slot_engine();
+    let edge = first_edge(&e);
+    let row = e.geometry().rects[&edge];
+    let rep = e.apply_layout(vec![(edge, row + kurbo::Vec2::new(0.0, 40.0))], None);
+    assert_eq!(rep.refused.as_deref(), Some("no property moved_edge"));
+    assert_eq!(e.geometry().rects[&edge], row, "snapped back");
+    assert_eq!(e.body(), HAND);
+}
+
+#[test]
+fn element_behaviour_and_the_drop_indicator_come_from_the_kind() {
+    use alp_core::layout::{DragAxis, ElementBehaviour, ResizeEdges};
+    let e = slot_engine();
+    let kind = e.kind().expect("kind");
+    let model = e.model().expect("model");
+    let a = node_id(&e, "a");
+    let edge = first_edge(&e);
+    let node = kind.element_behaviour(&**model, a);
+    assert_eq!(node.drag, DragAxis::Horizontal);
+    assert_eq!(node.resize, ResizeEdges::E | ResizeEdges::W);
+    assert!(node.drag.allows_x() && !node.drag.allows_y());
+    let row = kind.element_behaviour(&**model, edge);
+    assert_eq!(row.drag, DragAxis::Vertical);
+    assert!(row.resize.is_empty());
+    assert!(e.geometry().rects.contains_key(&edge), "a draggable row");
+    assert_eq!(
+        e.slot_indicator(Some(a), pt(350.0, 10.0)),
+        Some((pt(280.0, 0.0), pt(280.0, 80.0)))
+    );
+    // A free-graph kind that does not override keeps the defaults.
+    let e = engine(HAND);
+    let kind = e.kind().expect("kind");
+    let model = e.model().expect("model");
+    assert_eq!(
+        kind.element_behaviour(&**model, node_id(&e, "a")),
+        ElementBehaviour::NODE
+    );
+    assert_eq!(
+        kind.element_behaviour(&**model, first_edge(&e)),
+        ElementBehaviour::EDGE
+    );
+}

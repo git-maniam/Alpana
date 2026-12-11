@@ -9,6 +9,7 @@ use alp_canvas::{
     CanvasAction, CanvasElement, CanvasSource, CanvasView, EdgeEnd, ElementClass,
     PaletteDragPayload, Tool,
 };
+use alp_core::layout::{DragAxis, ElementBehaviour, ResizeEdges};
 use alp_core::{ElementId, ElementKind, Palette, PaletteAction, PaletteItem, PaletteSection};
 use alp_render::text::{ApproxMeasurer, TextMeasurer};
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
@@ -31,6 +32,8 @@ struct GraphSource {
     palette: Palette,
     editable: bool,
     rev: u64,
+    /// Every `drop_indicator` query, in order.
+    indicator_calls: std::cell::RefCell<Vec<(Option<ElementId>, Point)>>,
 }
 
 fn item(id: &str, name: &str, aliases: &[&str]) -> PaletteItem {
@@ -56,6 +59,7 @@ fn node(id: ElementId, rect: Rect, label: &str, parent: Option<ElementId>) -> Ca
         parent,
         label: label.into(),
         ends: None,
+        behaviour: ElementBehaviour::NODE,
     }
 }
 
@@ -75,6 +79,7 @@ impl GraphSource {
         els.push(CanvasElement {
             kind: ElementClass::Edge,
             ends: Some((A, B)),
+            behaviour: ElementBehaviour::EDGE,
             ..node(E1, Rect::new(160.0, 40.0, 300.0, 40.0), "link", None)
         });
         let mut palette = Palette::default();
@@ -103,6 +108,7 @@ impl GraphSource {
             palette,
             editable: true,
             rev: 1,
+            indicator_calls: std::cell::RefCell::new(Vec::new()),
         }
     }
 }
@@ -160,6 +166,10 @@ impl CanvasSource for GraphSource {
     }
     fn bounds(&self) -> Option<Rect> {
         self.els.iter().map(|e| e.rect).reduce(|a, b| a.union(b))
+    }
+    fn drop_indicator(&self, moving: Option<ElementId>, at: Point) -> Option<(Point, Point)> {
+        self.indicator_calls.borrow_mut().push((moving, at));
+        Some((Point::new(at.x, 0.0), Point::new(at.x, 100.0)))
     }
 }
 
@@ -299,9 +309,12 @@ fn dragging_a_handle_onto_another_element_connects_them() {
         (80.0, 240.0),
         Modifiers::NONE,
     );
-    assert_eq!(
-        take_log(&mut h),
-        vec![CanvasAction::Connect { from: A, to: C }]
+    assert!(
+        matches!(
+            take_log(&mut h)[..],
+            [CanvasAction::Connect { from: A, to: C, .. }]
+        ),
+        "one Connect A to C"
     );
     assert!(!h.state().view.is_connecting());
 }
@@ -331,9 +344,12 @@ fn releasing_on_the_source_makes_a_self_loop() {
         (80.0, 40.0),
         Modifiers::NONE,
     );
-    assert_eq!(
-        take_log(&mut h),
-        vec![CanvasAction::Connect { from: A, to: A }]
+    assert!(
+        matches!(
+            take_log(&mut h)[..],
+            [CanvasAction::Connect { from: A, to: A, .. }]
+        ),
+        "one self-loop Connect"
     );
 }
 
@@ -1069,6 +1085,7 @@ fn a_source_with_non_finite_geometry_does_not_crash_the_canvas() {
     h.state_mut().src.els.push(CanvasElement {
         kind: ElementClass::Edge,
         ends: Some((A, ElementId(99))),
+        behaviour: ElementBehaviour::EDGE,
         ..node(ElementId(98), bad, "", None)
     });
     h.state_mut().src.routes.insert(
@@ -1084,4 +1101,147 @@ fn a_source_with_non_finite_geometry_does_not_crash_the_canvas() {
     h.run();
     h.state_mut().view.focus_element(ElementId(99));
     h.run();
+}
+
+// --- structured behaviour: axes, resize sides, edge rows, release point, drop indicator -------
+
+fn set_behaviour(h: &mut Harness<'_, St>, id: ElementId, drag: DragAxis, resize: ResizeEdges) {
+    let st = h.state_mut();
+    for e in st.src.els.iter_mut().filter(|e| e.id == id) {
+        e.behaviour = ElementBehaviour { drag, resize };
+    }
+    st.src.rev += 1;
+    h.run();
+}
+
+fn rects_of(log: &[CanvasAction]) -> Vec<(ElementId, Rect)> {
+    log.iter()
+        .filter_map(|a| match a {
+            CanvasAction::SetRects(r) => Some(r.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+#[test]
+fn a_horizontal_element_moves_only_sideways() {
+    let mut h = setup();
+    set_behaviour(&mut h, A, DragAxis::Horizontal, ResizeEdges::ALL);
+    drag(&mut h, (80.0, 40.0), (130.0, 100.0), Modifiers::NONE);
+    assert_eq!(
+        rects_of(&take_log(&mut h)),
+        vec![(A, A_RECT + Vec2::new(50.0, 0.0))]
+    );
+    let mut h = setup();
+    set_behaviour(&mut h, A, DragAxis::Vertical, ResizeEdges::ALL);
+    drag(&mut h, (80.0, 40.0), (130.0, 100.0), Modifiers::NONE);
+    assert_eq!(
+        rects_of(&take_log(&mut h)),
+        vec![(A, A_RECT + Vec2::new(0.0, 60.0))]
+    );
+}
+
+#[test]
+fn a_locked_axis_element_does_not_move() {
+    let mut h = setup();
+    set_behaviour(&mut h, A, DragAxis::Locked, ResizeEdges::ALL);
+    drag(&mut h, (80.0, 40.0), (130.0, 100.0), Modifiers::NONE);
+    assert!(rects_of(&take_log(&mut h)).is_empty());
+}
+
+#[test]
+fn arrow_keys_respect_the_drag_axis() {
+    let mut h = setup();
+    set_behaviour(&mut h, A, DragAxis::Horizontal, ResizeEdges::ALL);
+    click(&mut h, (80.0, 40.0));
+    take_log(&mut h);
+    key(&mut h, Modifiers::NONE, Key::ArrowDown);
+    assert!(
+        rects_of(&take_log(&mut h)).is_empty(),
+        "down is not allowed"
+    );
+    key(&mut h, Modifiers::NONE, Key::ArrowRight);
+    assert_eq!(
+        rects_of(&take_log(&mut h)),
+        vec![(A, A_RECT + Vec2::new(1.0, 0.0))]
+    );
+}
+
+#[test]
+fn an_edge_that_is_not_locked_is_dragged_by_its_body_and_returns_its_row() {
+    let mut h = setup();
+    let row = Rect::new(160.0, 40.0, 300.0, 40.0);
+    // The default edge cannot be dragged.
+    drag(&mut h, (230.0, 40.0), (260.0, 90.0), Modifiers::NONE);
+    assert!(rects_of(&take_log(&mut h)).is_empty());
+    set_behaviour(&mut h, E1, DragAxis::Vertical, ResizeEdges::NONE);
+    drag(&mut h, (230.0, 40.0), (260.0, 90.0), Modifiers::NONE);
+    assert_eq!(
+        rects_of(&take_log(&mut h)),
+        vec![(E1, row + Vec2::new(0.0, 50.0))]
+    );
+}
+
+#[test]
+fn only_the_allowed_resize_handles_work() {
+    let mut h = setup();
+    set_behaviour(&mut h, A, DragAxis::Free, ResizeEdges::E | ResizeEdges::W);
+    click(&mut h, (80.0, 40.0));
+    take_log(&mut h);
+    // East handle: resizes.
+    drag(&mut h, (160.0, 40.0), (200.0, 40.0), Modifiers::NONE);
+    assert_eq!(
+        rects_of(&take_log(&mut h)),
+        vec![(A, Rect::new(0.0, 0.0, 200.0, 80.0))]
+    );
+    // North handle: not offered, so the press does not resize.
+    click(&mut h, (80.0, 40.0));
+    take_log(&mut h);
+    drag(&mut h, (80.0, 0.0), (80.0, -30.0), Modifiers::NONE);
+    assert!(rects_of(&take_log(&mut h)).is_empty(), "no north resize");
+}
+
+#[test]
+fn a_connect_carries_the_release_point() {
+    let mut h = setup();
+    drag(
+        &mut h,
+        handle(A_RECT, Side::S),
+        (80.0, 240.0),
+        Modifiers::NONE,
+    );
+    let log = take_log(&mut h);
+    let [CanvasAction::Connect { at, .. }] = log[..] else {
+        panic!("one Connect, got {log:?}");
+    };
+    assert!(at.distance(Point::new(80.0, 240.0)) < 1.5, "{at:?}");
+}
+
+#[test]
+fn the_source_is_asked_for_a_drop_indicator_while_dragging() {
+    let mut h = setup();
+    drag(&mut h, (80.0, 40.0), (130.0, 100.0), Modifiers::NONE);
+    let calls = h.state().src.indicator_calls.borrow().clone();
+    assert!(
+        calls.iter().any(|(m, _)| *m == Some(A)),
+        "a moved element is the `moving` argument: {calls:?}"
+    );
+    let mut h = setup();
+    drag(
+        &mut h,
+        handle(A_RECT, Side::S),
+        (80.0, 240.0),
+        Modifiers::NONE,
+    );
+    let calls = h.state().src.indicator_calls.borrow().clone();
+    assert!(
+        calls.iter().any(|(m, _)| m.is_none()),
+        "a connector has no moving element: {calls:?}"
+    );
+    // Nothing is asked when idle.
+    let mut h = setup();
+    h.hover_at(screen(&h, 400.0, 400.0));
+    h.run();
+    assert!(h.state().src.indicator_calls.borrow().is_empty());
 }

@@ -14,8 +14,10 @@ use crate::handles::{self, Side};
 use crate::hit::HitIndex;
 use crate::quickadd;
 use crate::resize::{hit_handle, resize_rect, Handle};
-use crate::snap::{snap_move, snap_to_grid, Guide};
-use crate::source::{CanvasAction, CanvasElement, CanvasSource, EdgeEnd, ElementClass};
+use crate::snap::{snap_move, snap_to_grid, Axis, Guide};
+use crate::source::{
+    CanvasAction, CanvasElement, CanvasSource, DragAxis, EdgeEnd, ElementClass, ResizeEdges,
+};
 use alp_core::ElementId;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Sense, Vec2 as EVec2};
 use kurbo::{Point, Rect, Size, Vec2};
@@ -145,6 +147,35 @@ enum PendingFit {
     Zoom100,
 }
 
+/// The sides of an element that `h` moves: a corner needs both of its sides.
+pub(super) fn handle_sides(h: Handle) -> ResizeEdges {
+    match h {
+        Handle::NW => ResizeEdges::N | ResizeEdges::W,
+        Handle::N => ResizeEdges::N,
+        Handle::NE => ResizeEdges::N | ResizeEdges::E,
+        Handle::E => ResizeEdges::E,
+        Handle::SE => ResizeEdges::S | ResizeEdges::E,
+        Handle::S => ResizeEdges::S,
+        Handle::SW => ResizeEdges::S | ResizeEdges::W,
+        Handle::W => ResizeEdges::W,
+    }
+}
+
+/// The resize handle of `e` within `radius` of `p`, among the sides its behaviour allows.
+fn hit_allowed_handle(e: &CanvasElement, p: Point, radius: f64) -> Option<Handle> {
+    let allowed = e.behaviour.resize;
+    if allowed == ResizeEdges::ALL {
+        return hit_handle(e.rect, p, radius);
+    }
+    Handle::ALL
+        .into_iter()
+        .filter(|h| allowed.contains(handle_sides(*h)))
+        .map(|h| (h, h.position(e.rect).distance(p)))
+        .filter(|(_, d)| *d <= radius)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(h, _)| h)
+}
+
 /// What a palette item dragged over the canvas would land on.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DropHint {
@@ -196,6 +227,7 @@ pub struct CanvasView {
     pending_focus: Option<ElementId>,
     hover: Option<ElementId>,
     drop_hint: Option<DropHint>,
+    drop_line: Option<(Point, Point)>,
     last_item: Option<String>,
     last_placed: f64,
     quick_add: Option<QuickAdd>,
@@ -231,6 +263,7 @@ impl Default for CanvasView {
             pending_focus: None,
             hover: None,
             drop_hint: None,
+            drop_line: None,
             last_item: None,
             last_placed: f64::NEG_INFINITY,
             quick_add: None,
@@ -377,16 +410,30 @@ impl CanvasView {
         out
     }
 
-    /// Selected elements the user may move: nodes and containers that are not locked.
+    /// Selected elements the user may move: those that are not locked and whose behaviour lets
+    /// the body be dragged (nodes and containers by default, an edge only when its kind says so).
     fn movable_selection(&self, src: &dyn CanvasSource) -> Vec<ElementId> {
         self.selection
             .iter()
             .copied()
             .filter(|id| {
                 self.el(src, *id)
-                    .is_some_and(|e| e.kind != ElementClass::Edge && !e.locked)
+                    .is_some_and(|e| e.behaviour.drag != DragAxis::Locked && !e.locked)
             })
             .collect()
+    }
+
+    /// Whether a drag of `roots` may change x and y: every root must allow the axis.
+    fn drag_axes(&self, src: &dyn CanvasSource, roots: &[ElementId]) -> (bool, bool) {
+        roots
+            .iter()
+            .filter_map(|id| self.el(src, *id))
+            .fold((true, true), |(x, y), e| {
+                (
+                    x && e.behaviour.drag.allows_x(),
+                    y && e.behaviour.drag.allows_y(),
+                )
+            })
     }
 
     fn rects_of(&self, src: &dyn CanvasSource, ids: &[ElementId]) -> Vec<(ElementId, Rect)> {
@@ -551,6 +598,7 @@ impl CanvasView {
             self.minimap_input(r, mm_rect, src);
         }
         self.context_menu(&resp, rect, src, &mut out);
+        self.update_drop_line(ui, &resp, rect, src);
         self.stats.visible = self.paint(ui, rect, src, mm_rect);
         self.stats.build_ms = t0.elapsed().as_secs_f32() * 1000.0;
         out
@@ -698,6 +746,7 @@ impl CanvasView {
             self.tool = Tool::Select;
             self.armed = None;
             self.drop_hint = None;
+            self.drop_line = None;
         }
         if consume(Modifiers::NONE, Key::Enter) && editable {
             if let [only] = self.selection[..] {
@@ -733,14 +782,18 @@ impl CanvasView {
                     self.camera
                         .pan_by_screen(-(dx as f32) * px, -(dy as f32) * px);
                 } else if editable {
-                    let d = Vec2::new(dx * step, dy * step);
                     let roots = self.movable_selection(src);
+                    let (ax, ay) = self.drag_axes(src, &roots);
+                    let d = Vec2::new(
+                        if ax { dx * step } else { 0.0 },
+                        if ay { dy * step } else { 0.0 },
+                    );
                     let sets: Vec<_> = self
                         .rects_of(src, &self.with_descendants(&roots))
                         .into_iter()
                         .map(|(id, r)| (id, r + d))
                         .collect();
-                    if !sets.is_empty() {
+                    if !sets.is_empty() && d != Vec2::ZERO {
                         out.push(CanvasAction::SetRects(sets));
                     }
                 }
@@ -855,11 +908,9 @@ impl CanvasView {
                     }
                 }
                 // A resize handle of the selected node.
-                if let Some((id, r, h)) =
-                    el.filter(|e| e.kind != ElementClass::Edge).and_then(|e| {
-                        hit_handle(e.rect, w, HANDLE_PX / zoom).map(|h| (e.id, e.rect, h))
-                    })
-                {
+                if let Some((id, r, h)) = el.and_then(|e| {
+                    hit_allowed_handle(e, w, HANDLE_PX / zoom).map(|h| (e.id, e.rect, h))
+                }) {
                     return Drag::Resize {
                         id,
                         handle: h,
@@ -971,15 +1022,22 @@ impl CanvasView {
             }
             Drag::Move {
                 start,
+                roots,
                 orig,
                 moving,
                 delta,
                 duplicate,
                 drop_target,
-                ..
             } => {
                 if let Some(c) = cur {
-                    let raw = c - *start;
+                    let (ax, ay) = self.drag_axes(src, roots);
+                    let mut raw = c - *start;
+                    if !ax {
+                        raw.x = 0.0;
+                    }
+                    if !ay {
+                        raw.y = 0.0;
+                    }
                     let union = orig
                         .iter()
                         .map(|(_, r)| *r)
@@ -997,7 +1055,15 @@ impl CanvasView {
                         .map(|e| e.rect)
                         .collect();
                     let grid = self.snapping(mods).then_some(GRID);
-                    let snap = snap_move(moved, &others, grid, thr);
+                    let mut snap = snap_move(moved, &others, grid, thr);
+                    if !ax {
+                        snap.delta.x = 0.0;
+                        snap.guides.retain(|g| g.axis != Axis::Vertical);
+                    }
+                    if !ay {
+                        snap.delta.y = 0.0;
+                        snap.guides.retain(|g| g.axis != Axis::Horizontal);
+                    }
                     *delta = raw + snap.delta;
                     self.guides = snap.guides;
                     *drop_target = if *duplicate {
@@ -1078,7 +1144,7 @@ impl CanvasView {
             }
             Drag::Connect { from, cur, .. } => {
                 if let Some(to) = self.connect_target(src, cur) {
-                    out.push(CanvasAction::Connect { from, to });
+                    out.push(CanvasAction::Connect { from, to, at: cur });
                 } else if src.editable() {
                     let p = ui
                         .input(|i| i.pointer.latest_pos())
@@ -1257,8 +1323,7 @@ impl CanvasView {
             _ => match (resp.hover_pos(), self.selection.len()) {
                 (Some(h), 1) if editable => self
                     .el(src, self.selection[0])
-                    .filter(|e| e.kind != ElementClass::Edge)
-                    .and_then(|e| hit_handle(e.rect, world(h), HANDLE_PX / zoom))
+                    .and_then(|e| hit_allowed_handle(e, world(h), HANDLE_PX / zoom))
                     .map_or(egui::CursorIcon::Default, |h| match h {
                         Handle::N | Handle::S => egui::CursorIcon::ResizeVertical,
                         Handle::E | Handle::W => egui::CursorIcon::ResizeHorizontal,

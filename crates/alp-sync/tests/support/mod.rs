@@ -16,6 +16,7 @@ use alp_core::kind::{
     DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, ParseInput, ParseOutcome,
     ParseOutput, Since, SyntaxStatus,
 };
+use alp_core::layout::{DragAxis, ElementBehaviour, ResizeEdges};
 use alp_core::{
     DiagramModel, ElementId, ElementKind, ElementRef, Geometry, LayoutOptions, ModelCommand,
     ModelError, PropValue, SerializeStyle, SpanMap, TextMeasurerRef,
@@ -52,41 +53,79 @@ pub struct ToyKind {
     pub placement: bool,
     /// Geometry is computed from the model (`derived_geometry`).
     pub derived: bool,
+    /// A structured kind: `slot_command`, `slot_indicator`, directional `element_behaviour`,
+    /// edge rows in `Geometry::rects`, and refusals from `placement_command`.
+    pub slots: bool,
 }
 
 pub static TOY: ToyKind = ToyKind {
     mode: Mode::Good,
     placement: false,
     derived: false,
+    slots: false,
 };
 pub static BAD_TOY: ToyKind = ToyKind {
     mode: Mode::BadPlan,
     placement: false,
     derived: false,
+    slots: false,
 };
 pub static NOPLAN_TOY: ToyKind = ToyKind {
     mode: Mode::NoPlan,
     placement: false,
     derived: false,
+    slots: false,
 };
 /// A kind with a placement command and sidecar geometry.
 pub static PLACE_TOY: ToyKind = ToyKind {
     mode: Mode::Good,
     placement: true,
     derived: false,
+    slots: false,
 };
 /// A kind with derived geometry and no placement command.
 pub static DERIVED_TOY: ToyKind = ToyKind {
     mode: Mode::Good,
     placement: false,
     derived: true,
+    slots: false,
 };
 /// A kind with derived geometry and a placement command.
 pub static DERIVED_PLACE_TOY: ToyKind = ToyKind {
     mode: Mode::Good,
     placement: true,
     derived: true,
+    slots: false,
 };
+
+/// A structured kind: derived geometry, slot commands and directional behaviour.
+pub static SLOT_TOY: ToyKind = ToyKind {
+    mode: Mode::Good,
+    placement: true,
+    derived: true,
+    slots: true,
+};
+/// The same slot hooks on a kind with sidecar geometry: `slot_command` must not run for it.
+pub static SLOT_FREE_TOY: ToyKind = ToyKind {
+    mode: Mode::Good,
+    placement: true,
+    derived: false,
+    slots: true,
+};
+
+/// The command `SLOT_TOY` makes of a drop at `at`: the label records the column.
+pub fn slot_label(label: &str, at: Point) -> String {
+    format!("{label}@{}", (at.x / CELL_W).floor() as i64)
+}
+
+/// A command the toy model refuses with the reason `no property <key>`.
+fn refused(key: &str) -> ModelCommand {
+    ModelCommand::SetProperty {
+        ids: Vec::new(),
+        key: key.to_owned(),
+        value: PropValue::None,
+    }
+}
 
 pub fn resolver() -> Arc<dyn KindResolver> {
     Arc::new(FixedKind(&TOY))
@@ -762,6 +801,83 @@ impl DiagramKind for ToyKind {
         self.derived
     }
 
+    /// `AddElement` at `at`: the label gets `@<column>`, and a drop above the canvas
+    /// (`y < 0`) is refused. `Connect` released left of the origin (`x < 0`) is reversed.
+    fn slot_command(
+        &self,
+        _model: &dyn DiagramModel,
+        _geometry: &Geometry,
+        cmd: &ModelCommand,
+        at: Point,
+        _measurer: TextMeasurerRef<'_>,
+    ) -> Option<ModelCommand> {
+        if !self.slots {
+            return None;
+        }
+        match cmd {
+            ModelCommand::AddElement { .. } if at.y < 0.0 => Some(refused("slot_above")),
+            ModelCommand::AddElement {
+                kind,
+                id_hint,
+                props,
+                parent,
+            } => Some(ModelCommand::AddElement {
+                kind: kind.clone(),
+                id_hint: id_hint.clone(),
+                props: props
+                    .iter()
+                    .map(|(k, v)| match (k.as_str(), v.as_str()) {
+                        ("label", Some(l)) => (k.clone(), PropValue::Str(slot_label(l, at))),
+                        _ => (k.clone(), v.clone()),
+                    })
+                    .collect(),
+                parent: *parent,
+            }),
+            ModelCommand::Connect { from, to, props } if at.x < 0.0 => {
+                Some(ModelCommand::Connect {
+                    from: *to,
+                    to: *from,
+                    props: props.clone(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// A vertical bar at the left edge of the column under `at`.
+    fn slot_indicator(
+        &self,
+        _model: &dyn DiagramModel,
+        _geometry: &Geometry,
+        _moving: Option<ElementId>,
+        at: Point,
+    ) -> Option<(Point, Point)> {
+        self.slots.then(|| {
+            let x = (at.x / CELL_W).floor() * CELL_W;
+            (Point::new(x, 0.0), Point::new(x, CELL_H))
+        })
+    }
+
+    /// With `slots`: nodes move sideways and resize east and west, edges move up and down.
+    fn element_behaviour(&self, model: &dyn DiagramModel, id: ElementId) -> ElementBehaviour {
+        let edge = model
+            .elements()
+            .iter()
+            .any(|e| e.id == id && e.ends.is_some());
+        match (self.slots, edge) {
+            (true, true) => ElementBehaviour {
+                drag: DragAxis::Vertical,
+                resize: ResizeEdges::NONE,
+            },
+            (true, false) => ElementBehaviour {
+                drag: DragAxis::Horizontal,
+                resize: ResizeEdges::E | ResizeEdges::W,
+            },
+            (false, true) => ElementBehaviour::EDGE,
+            (false, false) => ElementBehaviour::NODE,
+        }
+    }
+
     fn placement_command(
         &self,
         model: &dyn DiagramModel,
@@ -769,6 +885,20 @@ impl DiagramKind for ToyKind {
         moved: &[(ElementId, Rect)],
         _measurer: TextMeasurerRef<'_>,
     ) -> Option<ModelCommand> {
+        if self.slots {
+            let edge = |id: ElementId| {
+                model
+                    .elements()
+                    .iter()
+                    .any(|e| e.id == id && e.ends.is_some())
+            };
+            if moved.iter().any(|(id, _)| edge(*id)) {
+                return Some(refused("moved_edge"));
+            }
+            if moved.iter().any(|(_, r)| r.x0 < 0.0) {
+                return Some(refused("left_of_origin"));
+            }
+        }
         if !self.placement {
             return None;
         }
@@ -829,7 +959,13 @@ impl DiagramKind for ToyKind {
         for e in m.elements() {
             if let Some((a, b)) = e.ends {
                 if let (Some(ra), Some(rb)) = (geometry.rects.get(&a), geometry.rects.get(&b)) {
-                    geometry.routes.insert(e.id, vec![ra.center(), rb.center()]);
+                    let (ca, cb) = (ra.center(), rb.center());
+                    geometry.routes.insert(e.id, vec![ca, cb]);
+                    if self.slots {
+                        // A structured kind gives its edges a row to drag by.
+                        let row = Rect::from_points(ca, cb).inflate(0.0, 4.0);
+                        geometry.rects.insert(e.id, row);
+                    }
                 }
             }
         }

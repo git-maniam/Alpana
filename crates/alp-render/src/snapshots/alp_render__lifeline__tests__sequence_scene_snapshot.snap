@@ -1,0 +1,35 @@
+---
+source: crates/alp-render/src/lifeline.rs
+expression: "crate::svg::to_svg(&s, Rect::new(0.0, 0.0, 300.0, 250.0))"
+---
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 250" width="300" height="250" font-family="Trebuchet MS, Verdana, sans-serif">
+<path d="M10,90 L290,90 L290,150 L10,150 Z" fill="#f9ffec"/>
+<path d="M10,3 C10,1.343 11.343,0 13,0 L67,0 C68.657,0 70,1.343 70,3 L70,57 C70,58.657 68.657,60 67,60 L13,60 C11.343,60 10,58.657 10,57 Z" fill="#ececff" stroke="#9370db" stroke-width="1"/>
+<text x="40" y="30" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#000000">P</text>
+<path d="M40,60 L40,240" fill="none" stroke="#9370db" stroke-width="0.5"/>
+<path d="M130,7.2 L130,52.8 C130,62.4 190,62.4 190,52.8 L190,7.2 C190,-2.4 130,-2.4 130,7.2 Z" fill="#ececff" stroke="#9370db" stroke-width="1"/>
+<path d="M130,7.2 C130,16.8 190,16.8 190,7.2" fill="none" stroke="#9370db" stroke-width="1"/>
+<text x="160" y="30" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#000000">P</text>
+<path d="M160,60 L160,240" fill="none" stroke="#9370db" stroke-width="0.5"/>
+<path d="M286.12,6.12 C286.12,9.498 283.378,12.24 280,12.24 C276.622,12.24 273.88,9.498 273.88,6.12 C273.88,2.742 276.622,0 280,0 C283.378,0 286.12,2.742 286.12,6.12 Z" fill="#ececff" stroke="#9370db" stroke-width="1"/>
+<path d="M280,12.24 L280,26.52 M267.76,18.666 L280,15.81 L292.24,18.666 M267.76,40.8 L280,26.52 L292.24,40.8" fill="none" stroke="#9370db" stroke-width="1"/>
+<text x="280" y="50.4" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#000000">P</text>
+<path d="M280,60 L280,240" fill="none" stroke="#9370db" stroke-width="0.5"/>
+<path d="M40,100 L151,100" fill="none" stroke="#333333" stroke-width="1.5"/>
+<path d="M160,100 L150,96 L150,100 Z" fill="#333333" stroke="#333333" stroke-width="1.5"/>
+<text x="100" y="88.2" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#333333">call</text>
+<path d="M160,130 L49,130" fill="none" stroke="#333333" stroke-width="1.5" stroke-dasharray="3 3"/>
+<path d="M40,130 L50,126 L50,134 Z" fill="#333333" stroke="#333333" stroke-width="1.5"/>
+<text x="100" y="118.2" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#333333">ok</text>
+<path d="M155,100 L165,100 L165,130 L155,130 Z" fill="#f4f4f4" stroke="#666666" stroke-width="1"/>
+<path d="M58,100 C58,103.311 55.311,106 52,106 C48.689,106 46,103.311 46,100 C46,96.689 48.689,94 52,94 C55.311,94 58,96.689 58,100 Z" fill="#333333"/>
+<text x="52" y="100" font-size="9.6" text-anchor="middle" dominant-baseline="central" fill="#ffffff">1</text>
+<path d="M20,150 L280,150 L280,220 L20,220 Z" fill="none" stroke="#9370db" stroke-width="2"/>
+<path d="M20,150 L70,150 L70,161.52 L62.32,169.2 L20,169.2 Z" fill="#ececff" stroke="#9370db" stroke-width="1"/>
+<text x="45" y="159.6" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#000000" font-weight="bold">alt</text>
+<text x="175" y="159.6" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#000000" font-weight="bold">[ready]</text>
+<path d="M20,190 L280,190" fill="none" stroke="#9370db" stroke-width="2" stroke-dasharray="3 3"/>
+<text x="150" y="199.6" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#000000" font-weight="bold">[else]</text>
+<path d="M180,160 L270,160 L270,182 L180,182 Z" fill="#fff5ad" stroke="#aaaa33" stroke-width="1"/>
+<text x="225" y="171" font-size="12" text-anchor="middle" dominant-baseline="central" fill="#000000">note</text>
+</svg>

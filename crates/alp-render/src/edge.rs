@@ -54,6 +54,16 @@ pub enum Marker {
     CrowOneOrMore,
     /// ER: zero or more (`}o`).
     CrowZeroOrMore,
+    /// Sequence half arrow, filled, on the left of the direction of travel (Mermaid's "top"
+    /// half: `-|\`). Full arrows are [`Marker::Arrow`] (filled), [`Marker::OpenArrow`] (open,
+    /// `-)`) and [`Marker::Cross`] (`-x`).
+    HalfTop,
+    /// Sequence half arrow, filled, on the right of the direction of travel (`-|/`).
+    HalfBottom,
+    /// Sequence stick half arrow: one stroke, on the left of the direction of travel (`-\\`).
+    StickTop,
+    /// Sequence stick half arrow on the right of the direction of travel (`-//`).
+    StickBottom,
 }
 
 fn unit(v: Vec2) -> Option<Vec2> {
@@ -103,7 +113,10 @@ pub fn retract(m: Marker) -> f64 {
         Marker::DiamondFilled | Marker::DiamondHollow => DIAMOND,
         Marker::Lollipop => 2.0 * LOLLIPOP,
         Marker::CirclePlus => 2.0 * CIRCLE_PLUS,
+        Marker::HalfTop | Marker::HalfBottom => ARROW - 1.0,
         Marker::None
+        | Marker::StickTop
+        | Marker::StickBottom
         | Marker::CrowExactlyOne
         | Marker::CrowZeroOrOne
         | Marker::CrowOneOrMore
@@ -181,6 +194,28 @@ pub fn marker_prims(
             path.line_to(tip);
             path.line_to(base - n * (ARROW * 0.4));
             vec![path_prim(path, None, Some(st))]
+        }
+        Marker::HalfTop | Marker::HalfBottom | Marker::StickTop | Marker::StickBottom => {
+            // `n` points to the right of travel on screen (y down); top is the left side.
+            let side = if matches!(m, Marker::HalfTop | Marker::StickTop) {
+                -n
+            } else {
+                n
+            };
+            let base = tip - d * ARROW;
+            let wing = base + side * (ARROW * 0.4);
+            if matches!(m, Marker::HalfTop | Marker::HalfBottom) {
+                vec![path_prim(
+                    polygon(&[tip, wing, base]),
+                    Some(stroke),
+                    Some(st),
+                )]
+            } else {
+                let mut path = BezPath::new();
+                path.move_to(wing);
+                path.line_to(tip);
+                vec![path_prim(path, None, Some(st))]
+            }
         }
         Marker::Circle => {
             let c = Circle::new(tip - d * 5.0, 4.5);
@@ -363,7 +398,11 @@ pub fn end_label_pos(route: &[Point], at_start: bool, offset: f64) -> Point {
 mod tests {
     use super::*;
 
-    const ALL: [Marker; 14] = [
+    const ALL: [Marker; 18] = [
+        Marker::HalfTop,
+        Marker::HalfBottom,
+        Marker::StickTop,
+        Marker::StickBottom,
         Marker::None,
         Marker::Arrow,
         Marker::OpenArrow,
@@ -431,6 +470,35 @@ mod tests {
             assert!(marker_prims(m, nan, Vec2::new(1.0, 0.0), BLACK, WHITE, 1.0).is_empty());
             assert!(retract(m).is_finite() && retract(m) >= 0.0);
         }
+    }
+
+    #[test]
+    fn half_arrows_sit_on_their_side_of_the_travel_direction() {
+        let bounds = |m, dir| {
+            let prims = marker_prims(m, Point::ORIGIN, dir, BLACK, WHITE, 1.0);
+            let Prim::Path { path, .. } = &prims[0] else {
+                panic!("path")
+            };
+            path.bounding_box()
+        };
+        // Travelling right on screen (y down): top is up (negative y), bottom is down.
+        let right = Vec2::new(1.0, 0.0);
+        for m in [Marker::HalfTop, Marker::StickTop] {
+            let b = bounds(m, right);
+            assert!(b.y0 < -1.0 && b.y1.abs() < 1e-9, "{m:?} {b:?}");
+        }
+        for m in [Marker::HalfBottom, Marker::StickBottom] {
+            let b = bounds(m, right);
+            assert!(b.y1 > 1.0 && b.y0.abs() < 1e-9, "{m:?} {b:?}");
+        }
+        // Travelling left, the marker turns with the line: top is down on screen.
+        assert!(bounds(Marker::HalfTop, Vec2::new(-1.0, 0.0)).y1 > 1.0);
+        // The half head is filled, the stick is not, and only the head retracts the line.
+        let head = marker_prims(Marker::HalfTop, Point::ORIGIN, right, BLACK, WHITE, 1.0);
+        assert!(matches!(&head[0], Prim::Path { fill: Some(_), .. }));
+        let stick = marker_prims(Marker::StickTop, Point::ORIGIN, right, BLACK, WHITE, 1.0);
+        assert!(matches!(&stick[0], Prim::Path { fill: None, .. }));
+        assert!(retract(Marker::HalfBottom) > 0.0 && retract(Marker::StickBottom) == 0.0);
     }
 
     #[test]

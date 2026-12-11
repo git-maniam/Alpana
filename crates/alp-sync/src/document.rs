@@ -134,6 +134,10 @@ pub struct ChangeReport {
     pub selection_hint: Vec<ElementId>,
     /// The minimal-edit plan failed verification and the body was regenerated canonically.
     pub fell_back: bool,
+    /// Why nothing changed: the kind's `placement_command` or `slot_command` produced a command
+    /// that the model refused with `ModelError::Invalid(reason)`. The canvas shows the reason and
+    /// the shapes snap back.
+    pub refused: Option<String>,
 }
 
 impl ChangeReport {
@@ -549,6 +553,14 @@ impl DocumentEngine {
         &self.geometry
     }
 
+    /// Where a command made at `at` would land in a structured kind: the line the canvas draws
+    /// while something is dragged (`moving`) or a palette item or connector is held (`None`).
+    /// `None` for kinds without a [`DiagramKind::slot_indicator`].
+    pub fn slot_indicator(&self, moving: Option<ElementId>, at: Point) -> Option<(Point, Point)> {
+        let kind = self.kind().filter(|k| k.derived_geometry())?;
+        kind.slot_indicator(&**self.model.as_ref()?, &self.geometry, moving, at)
+    }
+
     /// The elements of the last valid model in source order.
     pub fn elements(&self) -> &[ElementRef] {
         &self.elements
@@ -724,8 +736,26 @@ impl DocumentEngine {
         let kind = self.kind().ok_or(EngineError::UnknownKind)?;
         let style = SerializeStyle::default();
 
+        // A structured kind turns a command made at a canvas point into the slot under it.
+        let mut cmd = cmd;
+        let mut slotted = false;
+        if let Some(at) = opts.at.filter(|_| kind.derived_geometry()) {
+            if let Some(c) = kind.slot_command(&*model, &self.geometry, &cmd, at, measurer) {
+                cmd = c;
+                slotted = true;
+            }
+        }
         let mut expected = model.clone_box();
-        expected.apply(&cmd)?;
+        match expected.apply(&cmd) {
+            Ok(()) => {}
+            Err(ModelError::Invalid(reason)) if slotted => {
+                return Ok(ChangeReport {
+                    refused: Some(reason),
+                    ..ChangeReport::default()
+                });
+            }
+            Err(e) => return Err(e.into()),
+        }
         let expected_text = expected.serialize(&style);
 
         let planned = self
@@ -855,6 +885,7 @@ impl DocumentEngine {
             removed: a.removed,
             selection_hint,
             fell_back,
+            refused: None,
         }
     }
 
@@ -952,13 +983,14 @@ impl DocumentEngine {
             return ChangeReport::default();
         }
         let cmd = kind.and_then(|k| k.placement_command(&*model, &self.geometry, &moved, &*m));
+        let mut refused: Option<String> = None;
         if derived {
             let key = coalesce.map(|c| (Origin::Layout, c));
             if let Some(cmd) = cmd {
-                if let Ok(report) =
-                    self.apply_command_core(cmd, &*m, ApplyOptions::default(), key, None)
-                {
-                    return report;
+                match self.apply_command_core(cmd, &*m, ApplyOptions::default(), key, None) {
+                    Ok(report) => return report,
+                    Err(EngineError::Model(ModelError::Invalid(r))) => refused = Some(r),
+                    Err(_) => {}
                 }
             }
             // No command, or it was refused: the shapes snap back.
@@ -966,6 +998,7 @@ impl DocumentEngine {
             self.resolve_geometry(&[], None, &*m);
             return ChangeReport {
                 geometry_changed: old != self.geometry,
+                refused,
                 ..ChangeReport::default()
             };
         }
@@ -973,11 +1006,14 @@ impl DocumentEngine {
         if let Some(cmd) = cmd {
             // Rectangles and model change are one undo entry; a refused command leaves the
             // rectangles alone as a geometry-only step.
-            if let Ok(mut report) =
-                self.apply_command_core(cmd, &*m, ApplyOptions::default(), key, Some(before_side))
+            match self.apply_command_core(cmd, &*m, ApplyOptions::default(), key, Some(before_side))
             {
-                report.geometry_changed = true;
-                return report;
+                Ok(mut report) => {
+                    report.geometry_changed = true;
+                    return report;
+                }
+                Err(EngineError::Model(ModelError::Invalid(r))) => refused = Some(r),
+                Err(_) => {}
             }
         }
         if let Some(kind) = kind {
@@ -987,6 +1023,7 @@ impl DocumentEngine {
         self.revision += 1;
         ChangeReport {
             geometry_changed: true,
+            refused,
             ..ChangeReport::default()
         }
     }

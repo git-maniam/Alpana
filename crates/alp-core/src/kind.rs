@@ -10,7 +10,7 @@
 use std::fmt;
 
 use crate::doc::ElementId;
-use crate::layout::{Geometry, LayoutOptions, SceneContext, TextMeasurerRef};
+use crate::layout::{ElementBehaviour, Geometry, LayoutOptions, SceneContext, TextMeasurerRef};
 use crate::model::{DiagramModel, ModelCommand};
 use crate::schema::{InspectorSchema, Palette};
 use alp_mermaid_common::config::EffectiveConfig;
@@ -19,7 +19,7 @@ use alp_mermaid_common::diag::Span;
 use alp_mermaid_common::preamble::Preamble;
 use alp_mermaid_common::{Diagnostic, KindDefaults, TextEdit};
 use alp_render::Scene;
-use kurbo::Rect;
+use kurbo::{Point, Rect};
 
 /// Identifier of a diagram type: the file stem of its module in `alp-diagrams` (`"flowchart"`,
 /// `"grid_layout"`, ...).
@@ -297,6 +297,58 @@ pub trait DiagramKind: Send + Sync + 'static {
     ) -> Option<ModelCommand> {
         let _ = (model, geometry, moved, measurer);
         None
+    }
+
+    /// Structured kinds: rewrite a command created at canvas point `at` (palette drop, connect
+    /// release) so it lands in the slot under that point: insertion index, lane, section, time,
+    /// bit. Usually the same command with kind-specific slot props added. Called by the engine
+    /// for a kind with [`derived_geometry`](Self::derived_geometry) when the caller gives a
+    /// point; the result replaces `cmd`, so one command is one planned insert (minimal edit, no
+    /// `Batch` fallback). `None` (default) keeps `cmd`. A rewritten command that
+    /// [`DiagramModel::apply`] refuses with `ModelError::Invalid(reason)` leaves the document
+    /// unchanged and puts the reason in `ChangeReport::refused`.
+    fn slot_command(
+        &self,
+        model: &dyn DiagramModel,
+        geometry: &Geometry,
+        cmd: &ModelCommand,
+        at: Point,
+        measurer: TextMeasurerRef<'_>,
+    ) -> Option<ModelCommand> {
+        let _ = (model, geometry, cmd, at, measurer);
+        None
+    }
+
+    /// Where `moving` (or a new element when `None`: a palette drag, a connector) would land if
+    /// released at `at`: a line in canvas coordinates the canvas draws as the drop indicator
+    /// (insertion bar between two rows, lane edge). Must be cheap; called every frame of a drag.
+    /// Default: no indicator.
+    fn slot_indicator(
+        &self,
+        model: &dyn DiagramModel,
+        geometry: &Geometry,
+        moving: Option<ElementId>,
+        at: Point,
+    ) -> Option<(Point, Point)> {
+        let _ = (model, geometry, moving, at);
+        None
+    }
+
+    /// How the canvas lets the user drag and resize `id`. Default: nodes and containers move
+    /// freely and have all eight handles; edges are locked. A kind whose edge has a body to drag
+    /// (a message row, a bar) overrides this and puts the edge's rectangle in
+    /// [`Geometry::rects`]. Called once per element and revision for kinds with
+    /// [`derived_geometry`](Self::derived_geometry) only; other kinds always get the default.
+    fn element_behaviour(&self, model: &dyn DiagramModel, id: ElementId) -> ElementBehaviour {
+        if model
+            .elements()
+            .iter()
+            .any(|e| e.id == id && e.ends.is_some())
+        {
+            ElementBehaviour::EDGE
+        } else {
+            ElementBehaviour::NODE
+        }
     }
 
     /// All geometry is computed from the model (Grid Layout, Block). The engine lays the whole

@@ -44,7 +44,8 @@ impl Editor {
     pub fn dispatch(&mut self, action: CanvasAction) -> Result<ChangeReport, EditorError> {
         let result = self.dispatch_inner(action);
         match &result {
-            Ok(_) => self.last_error = None,
+            // A refused placement or slot command is a successful no-op with a reason.
+            Ok(r) => self.last_error = r.refused.clone(),
             Err(EditorError::NothingToDo) => {}
             Err(e) => self.last_error = Some(e.to_string()),
         }
@@ -91,9 +92,9 @@ impl Editor {
                 Ok(r)
             }
             CanvasAction::ConnectToNew { from, item, at } => self.connect_to_new(from, &item, at),
-            CanvasAction::Connect { from, to } => {
+            CanvasAction::Connect { from, to, at } => {
                 let props = self.default_edge.clone();
-                self.run(ModelCommand::Connect { from, to, props }, None, None)
+                self.run(ModelCommand::Connect { from, to, props }, Some(at), None)
             }
             CanvasAction::Reconnect { edge, end, to } => {
                 self.run(ModelCommand::Reconnect { edge, end, to }, None, None)
@@ -237,6 +238,10 @@ impl Editor {
             parent,
         };
         let mut report = self.run(add, Some(at), group)?;
+        if report.refused.is_some() {
+            // Nothing was added, so there is nothing to abandon.
+            return Ok(report);
+        }
         let Some(to) = self.new_node(&report) else {
             return Err(self.abandon(EditorError::NothingToDo));
         };
@@ -282,6 +287,9 @@ impl Editor {
             parent,
         };
         let mut report = self.run(add, at, group)?;
+        if report.refused.is_some() {
+            return Ok(report);
+        }
         let Some(new) = self.new_node(&report) else {
             return Err(self.abandon(EditorError::NothingToDo));
         };
@@ -403,6 +411,9 @@ fn merge(into: &mut ChangeReport, next: ChangeReport) {
     into.body_changed |= next.body_changed;
     into.geometry_changed |= next.geometry_changed;
     into.fell_back |= next.fell_back;
+    if into.refused.is_none() {
+        into.refused = next.refused;
+    }
     into.new_elements.extend(next.new_elements);
     into.removed.extend(next.removed);
 }

@@ -15,6 +15,7 @@ use alp_ui::editor::Editor;
 use alp_ui::gallery::{Gallery, GalleryEvent};
 use alp_ui::problems::{ProblemAction, ProblemsPanel};
 use alp_ui::theme::{AppearancePreference, Theme};
+use alp_ui::toolbar::{icon_button, ToolIcon};
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use prefs::Prefs;
@@ -394,29 +395,38 @@ impl eframe::App for App {
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let before = self.tab;
-                ui.selectable_value(&mut self.tab, Tab::Canvas, "Canvas");
-                ui.selectable_value(&mut self.tab, Tab::Code, "Code");
+                if icon_button(ui, ToolIcon::Canvas, "Canvas", self.tab == Tab::Canvas).clicked() {
+                    self.tab = Tab::Canvas;
+                }
+                if icon_button(ui, ToolIcon::Code, "Code", self.tab == Tab::Code).clicked() {
+                    self.tab = Tab::Code;
+                }
                 if before == Tab::Code && self.tab == Tab::Canvas {
                     self.flush_code();
                 }
                 if self.tab == Tab::Canvas {
                     ui.separator();
                     let v = &mut self.editor.view;
-                    ui.selectable_value(&mut v.tool, Tool::Select, "Select");
-                    ui.selectable_value(&mut v.tool, Tool::Hand, "Hand");
+                    if icon_button(ui, ToolIcon::Select, "Select", v.tool == Tool::Select).clicked()
+                    {
+                        v.tool = Tool::Select;
+                    }
+                    if icon_button(ui, ToolIcon::Hand, "Hand", v.tool == Tool::Hand).clicked() {
+                        v.tool = Tool::Hand;
+                    }
                     ui.separator();
-                    if ui.button("Fit").clicked() {
+                    if icon_button(ui, ToolIcon::Fit, "Fit", false).clicked() {
                         v.request_fit_all();
                     }
-                    if ui.button("100%").clicked() {
+                    if icon_button(ui, ToolIcon::ActualSize, "100%", false).clicked() {
                         v.request_zoom_100();
                     }
                     ui.separator();
-                    if ui.button("Auto-arrange").clicked() {
+                    if icon_button(ui, ToolIcon::Arrange, "Auto-arrange", false).clicked() {
                         self.flush_code();
                         self.editor.auto_arrange();
                     }
-                    if ui.button("Export SVG…").clicked() {
+                    if icon_button(ui, ToolIcon::Export, "Export SVG…", false).clicked() {
                         self.export_svg();
                     }
                     ui.separator();

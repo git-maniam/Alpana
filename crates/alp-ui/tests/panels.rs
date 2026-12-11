@@ -226,12 +226,12 @@ fn double_click_places_at_centre_and_disarms() {
 fn recent_section_lists_last_six_most_recent_first() {
     let mut h = palette_harness(PalettePanel::new());
     h.run();
-    assert!(h.query_by_label("Recent").is_none());
+    assert!(h.query_by_label("RECENT").is_none());
     click(&mut h, "Rectangle");
     click(&mut h, "Rounded");
     click(&mut h, "Decision");
     assert_eq!(h.state().panel.recent(), ["decision", "round", "rect"]);
-    assert!(h.query_by_label("Recent").is_some());
+    assert!(h.query_by_label("RECENT").is_some());
     // The items now appear twice: in "Recent" and in "Basic".
     assert_eq!(h.get_all_by_label("Decision").count(), 2);
     // Using an older item again moves it to the front without duplicates.
@@ -261,10 +261,10 @@ fn recent_is_capped_persisted_and_hidden_while_searching() {
     let mut h = palette_harness(panel);
     h.run();
     // Unknown ids ("a", "b") are skipped; the known ones are listed before the sections.
-    assert!(h.query_by_label("Recent").is_some());
+    assert!(h.query_by_label("RECENT").is_some());
     h.state_mut().panel.set_search("rect");
     h.run();
-    assert!(h.query_by_label("Recent").is_none());
+    assert!(h.query_by_label("RECENT").is_none());
 }
 
 #[test]

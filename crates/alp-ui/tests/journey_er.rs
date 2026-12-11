@@ -94,7 +94,11 @@ fn journey_er_template_draw_connect_edit_delete_save_reopen() {
     // Connect them: one more relationship, one more line.
     let lines_before = ed.source().lines().count();
     let r = ed
-        .dispatch(CanvasAction::Connect { from: a, to: b })
+        .dispatch(CanvasAction::Connect {
+            from: a,
+            to: b,
+            at: kurbo::Point::ZERO,
+        })
         .expect("connect");
     assert_eq!(r.new_elements.len(), 1, "one relationship");
     assert!(!r.fell_back, "connect is a minimal edit");

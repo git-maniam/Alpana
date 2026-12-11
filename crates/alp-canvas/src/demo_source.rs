@@ -1,7 +1,7 @@
 //! [`CanvasSource`] over the M1 demo shape document, so the canvas can be exercised (tests,
 //! benchmarks) without a real diagram type. It also shows how a host applies [`CanvasAction`]s.
 
-use crate::source::{CanvasAction, CanvasElement, CanvasSource, ElementClass};
+use crate::source::{CanvasAction, CanvasElement, CanvasSource, ElementBehaviour, ElementClass};
 use alp_core::{
     Command, Doc, ElementId, ElementKind, Palette, PaletteAction, PaletteItem, PaletteSection,
     Shape, ShapeKind, UndoStack,
@@ -106,6 +106,7 @@ impl DemoSource {
                 parent: None,
                 label: s.label.clone(),
                 ends: None,
+                behaviour: ElementBehaviour::NODE,
             })
             .collect();
         self.built_rev = Some(self.doc.rev());

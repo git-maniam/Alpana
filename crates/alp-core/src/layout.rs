@@ -11,7 +11,10 @@ use std::collections::{HashMap, HashSet};
 /// Resolved geometry for the elements of one model.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Geometry {
-    /// Bounding rectangle per element (nodes, containers). Edges have no entry here.
+    /// Bounding rectangle per element (nodes, containers). Edges have no entry here, except in a
+    /// kind with derived geometry whose edges can be dragged by their body (a sequence message's
+    /// row, a Gantt bar): such an edge's rectangle is what the canvas moves and returns in
+    /// `SetRects` (see [`ElementBehaviour`]).
     pub rects: HashMap<ElementId, Rect>,
     /// Polyline per edge in canvas points, source to target, including both endpoints on the
     /// shape outlines.
@@ -24,6 +27,97 @@ impl Geometry {
     /// The union of all rectangles.
     pub fn bounds(&self) -> Option<Rect> {
         self.rects.values().copied().reduce(|a, b| a.union(b))
+    }
+}
+
+/// Along which axes a drag moves an element on the canvas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum DragAxis {
+    /// Any direction (nodes and containers).
+    #[default]
+    Free,
+    /// Left and right only (sequence participants, Gantt bars).
+    Horizontal,
+    /// Up and down only (sequence messages, Kanban cards in a column).
+    Vertical,
+    /// Not draggable by its body (edges of a free graph).
+    Locked,
+}
+
+impl DragAxis {
+    /// True when the x coordinate may change.
+    pub fn allows_x(self) -> bool {
+        matches!(self, DragAxis::Free | DragAxis::Horizontal)
+    }
+
+    /// True when the y coordinate may change.
+    pub fn allows_y(self) -> bool {
+        matches!(self, DragAxis::Free | DragAxis::Vertical)
+    }
+}
+
+/// The sides of an element a resize handle may move. A corner handle needs both of its sides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ResizeEdges(u8);
+
+impl ResizeEdges {
+    /// No side: the element cannot be resized.
+    pub const NONE: Self = Self(0);
+    /// Top side.
+    pub const N: Self = Self(1);
+    /// Right side.
+    pub const E: Self = Self(2);
+    /// Bottom side.
+    pub const S: Self = Self(4);
+    /// Left side.
+    pub const W: Self = Self(8);
+    /// Every side.
+    pub const ALL: Self = Self(15);
+
+    /// True when every side of `other` is in `self`.
+    pub fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// True when no side is allowed.
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+impl std::ops::BitOr for ResizeEdges {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self {
+        Self(self.0 | rhs.0)
+    }
+}
+
+/// How the canvas lets the user drag and resize one element (spec §5.4). The default of a node
+/// or container is free movement and all eight handles; of an edge, locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ElementBehaviour {
+    /// Which way a drag by the body moves it.
+    pub drag: DragAxis,
+    /// Which sides have resize handles.
+    pub resize: ResizeEdges,
+}
+
+impl ElementBehaviour {
+    /// Nodes and containers: free movement, all handles.
+    pub const NODE: Self = Self {
+        drag: DragAxis::Free,
+        resize: ResizeEdges::ALL,
+    };
+    /// Edges: no body drag, no handles.
+    pub const EDGE: Self = Self {
+        drag: DragAxis::Locked,
+        resize: ResizeEdges::NONE,
+    };
+}
+
+impl Default for ElementBehaviour {
+    fn default() -> Self {
+        Self::NODE
     }
 }
 

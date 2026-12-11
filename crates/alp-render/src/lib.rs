@@ -1,8 +1,10 @@
 //! Scene primitives shared by the canvas painter and the SVG writer (spec §8.11).
 //! No UI toolkit types appear here.
 
+pub mod bands;
 pub mod basic_shapes;
 pub mod edge;
+pub mod lifeline;
 pub mod mermaid_theme;
 pub mod svg;
 pub mod text;

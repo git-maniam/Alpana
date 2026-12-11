@@ -65,8 +65,10 @@ pub enum EdgeEnd {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ModelCommand {
     /// Create an element. `id_hint` is a Mermaid id to use if free and valid; otherwise one is
-    /// generated (spec §5.2). `parent` is a container, or `None` for top level. `after` places
-    /// the new element after that sibling in the text (otherwise at the end of its container).
+    /// generated (spec §5.2). `parent` is a container, or `None` for top level. The new element
+    /// goes at the end of its container unless the kind reads a position from `props` (a slot
+    /// prop defined by the kind: insertion index, lane, section, time, bit; see
+    /// `DiagramKind::slot_command`).
     AddElement {
         /// Element kind (`"node"`, `"subgraph"`).
         kind: ElementKind,
@@ -129,6 +131,9 @@ pub enum ModelCommand {
     },
     /// Move an element within its container's statement order: directly before the sibling
     /// `before`, or to the end of the container when `None` (lanes, Block reading order).
+    /// `before` may also name a sibling of the same kind in another container, and the element
+    /// moves there (a Kanban card to another column, a Timeline period to another section).
+    /// [`ModelCommand::Reparent`] keeps its meaning: move to the end of the container.
     Reorder {
         /// The element to move.
         id: ElementId,

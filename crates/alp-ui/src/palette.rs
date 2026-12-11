@@ -19,11 +19,11 @@ use crate::theme::Theme;
 pub const RECENT_MAX: usize = 6;
 
 /// Width of an item cell in points.
-const CELL_W: f32 = 72.0;
+const CELL_W: f32 = 40.0;
 /// Height of an item cell in points.
-const CELL_H: f32 = 76.0;
+const CELL_H: f32 = 36.0;
 /// Height of the icon area inside a cell.
-const ICON_H: f32 = 32.0;
+const ICON_H: f32 = 22.0;
 /// Title of the synthesised "Recent" section.
 const RECENT_TITLE: &str = "Recent";
 
@@ -218,15 +218,20 @@ impl PalettePanel {
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
         events: &mut Vec<PaletteEvent>,
     ) {
-        let mut header = egui::CollapsingHeader::new(RichText::new(title).strong())
-            .id_salt(("alp_palette_section", title))
-            .default_open(true);
+        let mut header = egui::CollapsingHeader::new(
+            RichText::new(title.to_uppercase())
+                .small()
+                .strong()
+                .color(theme.text_secondary()),
+        )
+        .id_salt(("alp_palette_section", title))
+        .default_open(true);
         if force_open {
             header = header.open(Some(true));
         }
         header.show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
                 for item in items {
                     self.item_cell(ui, title, item, theme, icon, events);
                 }
@@ -331,31 +336,19 @@ impl PalettePanel {
             );
         } else if resp.hovered() {
             painter.rect_filled(rect, radius, theme.control_hover());
+            painter.rect_stroke(
+                rect,
+                radius,
+                Stroke::new(1.0, theme.accent().gamma_multiply(0.35)),
+                egui::StrokeKind::Inside,
+            );
         }
 
         let icon_rect = Rect::from_min_size(
-            rect.min + egui::vec2(8.0, 6.0),
-            egui::vec2(CELL_W - 16.0, ICON_H),
+            rect.min + egui::vec2(6.0, 7.0),
+            egui::vec2(CELL_W - 12.0, ICON_H),
         );
         paint_item_icon(painter, icon_rect, item, icon(item).as_ref(), theme);
-
-        let mut job = egui::text::LayoutJob::simple(
-            item.name.clone(),
-            FontId::proportional(crate::theme::SMALL_SIZE),
-            if selected {
-                theme.text_primary()
-            } else {
-                theme.text_secondary()
-            },
-            CELL_W - 8.0,
-        );
-        job.wrap.max_rows = 2;
-        job.wrap.break_anywhere = false;
-        job.halign = egui::Align::Center;
-        let galley = painter.layout_job(job);
-        // With `halign` centre the galley is centred on the anchor x.
-        let pos = Pos2::new(rect.center().x, rect.bottom() - galley.size().y - 5.0);
-        painter.galley(pos, galley, theme.text_primary());
     }
 }
 

@@ -7,3 +7,4 @@ pub mod inspector;
 pub mod palette;
 pub mod problems;
 pub mod theme;
+pub mod toolbar;

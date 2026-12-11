@@ -2,7 +2,7 @@
 //! palette drops (§7.4) and the right-click menu (§8.10).
 
 use super::draw::label_anchor;
-use super::{to_egui, CanvasView, DropHint};
+use super::{to_egui, CanvasView, Drag, DropHint};
 use crate::quickadd;
 use crate::source::{CanvasAction, CanvasSource, ElementClass, PaletteDragPayload};
 use alp_core::{ElementId, PaletteAction};
@@ -310,6 +310,40 @@ impl CanvasView {
                 parent: None,
             },
         });
+    }
+
+    // --- drop indicator ---------------------------------------------------------------------
+
+    /// Ask the source where the thing being dragged would land (structured kinds): a moved
+    /// element, a palette item held over the canvas or a connector being drawn.
+    pub(super) fn update_drop_line(
+        &mut self,
+        ui: &egui::Ui,
+        resp: &egui::Response,
+        rect: egui::Rect,
+        src: &dyn CanvasSource,
+    ) {
+        self.drop_line = None;
+        if !src.editable() {
+            return;
+        }
+        let moving = match &self.drag {
+            Drag::Move {
+                roots,
+                duplicate: false,
+                ..
+            } => roots.first().map(|id| Some(*id)),
+            Drag::Connect { .. } => Some(None),
+            Drag::None => resp
+                .dnd_hover_payload::<PaletteDragPayload>()
+                .filter(|p| !Self::is_edge_style(src, &p.0))
+                .map(|_| None),
+            _ => None,
+        };
+        let (Some(moving), Some(p)) = (moving, ui.input(|i| i.pointer.latest_pos())) else {
+            return;
+        };
+        self.drop_line = src.drop_indicator(moving, self.world_of(p, rect));
     }
 
     // --- context menu -----------------------------------------------------------------------

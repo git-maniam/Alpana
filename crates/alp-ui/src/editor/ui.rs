@@ -35,7 +35,8 @@ impl Editor {
         if self.show_palette {
             egui::Panel::left("alp_editor_palette")
                 .resizable(true)
-                .default_size(290.0)
+                .default_size(232.0)
+                .size_range(180.0..=380.0)
                 .show(ui, |ui| {
                     let palette = self.cache.palette().clone();
                     let kind = self.engine.kind();

@@ -107,6 +107,7 @@ fn journey_create_add_connect_edit_delete_save_reopen() {
         .dispatch(CanvasAction::Connect {
             from: fix,
             to: task,
+            at: kurbo::Point::ZERO,
         })
         .unwrap();
     assert_eq!(r.new_elements.len(), 1);

@@ -91,7 +91,11 @@ fn journey_create_add_connect_edit_delete_save_reopen() {
     // Connect them: one new line.
     let before = ed.source().to_owned();
     let r = ed
-        .dispatch(CanvasAction::Connect { from: a, to: b })
+        .dispatch(CanvasAction::Connect {
+            from: a,
+            to: b,
+            at: kurbo::Point::ZERO,
+        })
         .unwrap();
     assert_eq!(r.new_elements.len(), 1);
     assert!(!r.fell_back);

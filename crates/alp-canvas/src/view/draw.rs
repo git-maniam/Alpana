@@ -1,6 +1,6 @@
 //! Painting: grid, scene, selection and connection overlays, minimap, and SVG export.
 
-use super::{to_egui, CanvasColors, CanvasView, Drag, DropHint};
+use super::{handle_sides, to_egui, CanvasColors, CanvasView, Drag, DropHint};
 use crate::handles::{self, Side};
 use crate::resize::Handle;
 use crate::snap::Axis;
@@ -151,30 +151,30 @@ impl CanvasView {
         }
         if editable {
             if let [only] = self.selection.as_slice() {
-                match self.el(src, *only).map(|e| e.kind) {
-                    Some(ElementClass::Edge) => {
-                        if let Some(r) = src.route(*only).filter(|r| r.len() >= 2) {
-                            for p in [r[0], r[r.len() - 1]] {
-                                painter.circle(sc(p), 4.5, col.handle_fill, Stroke::new(1.5, sel));
-                            }
+                let el = self.el(src, *only);
+                if el.is_some_and(|e| e.kind == ElementClass::Edge) {
+                    if let Some(r) = src.route(*only).filter(|r| r.len() >= 2) {
+                        for p in [r[0], r[r.len() - 1]] {
+                            painter.circle(sc(p), 4.5, col.handle_fill, Stroke::new(1.5, sel));
                         }
                     }
-                    Some(_) => {
-                        if let Some(r) = rect_of(only) {
-                            for h in Handle::ALL {
-                                let c = sc(h.position(r));
-                                let hr = egui::Rect::from_center_size(c, egui::vec2(8.0, 8.0));
-                                painter.rect_filled(hr, 1.0, col.handle_fill);
-                                painter.rect_stroke(
-                                    hr,
-                                    1.0,
-                                    Stroke::new(1.5, sel),
-                                    egui::StrokeKind::Inside,
-                                );
-                            }
+                }
+                // Resize handles: only the sides the element's behaviour allows.
+                if let (Some(e), Some(r)) = (el, rect_of(only)) {
+                    for h in Handle::ALL {
+                        if !e.behaviour.resize.contains(handle_sides(h)) {
+                            continue;
                         }
+                        let c = sc(h.position(r));
+                        let hr = egui::Rect::from_center_size(c, egui::vec2(8.0, 8.0));
+                        painter.rect_filled(hr, 1.0, col.handle_fill);
+                        painter.rect_stroke(
+                            hr,
+                            1.0,
+                            Stroke::new(1.5, sel),
+                            egui::StrokeKind::Inside,
+                        );
                     }
-                    None => {}
                 }
             }
         }
@@ -216,6 +216,13 @@ impl CanvasView {
                     egui::StrokeKind::Outside,
                 );
             }
+        }
+
+        // Where a dragged or new element would land in a structured kind.
+        if let Some((a, b)) = self.drop_line {
+            painter.line_segment([sc(a), sc(b)], Stroke::new(3.0, sel));
+            painter.circle_filled(sc(a), 3.5, sel);
+            painter.circle_filled(sc(b), 3.5, sel);
         }
 
         for g in &self.guides {

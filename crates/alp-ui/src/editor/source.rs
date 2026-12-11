@@ -5,6 +5,7 @@
 //! diagram kind) changed. [`SourceCache::source`] refreshes the cache and hands out the adapter.
 
 use alp_canvas::{CanvasElement, CanvasSource, ElementClass};
+use alp_core::layout::ElementBehaviour;
 use alp_core::{
     DiagramKind, ElementId, FieldType, InspectorSchema, Palette, PaletteAction, SceneContext,
 };
@@ -123,8 +124,16 @@ fn bounding(route: &[Point]) -> Option<Rect> {
 }
 
 /// Containers first, then edges, then nodes: later elements are drawn above and hit first.
+///
+/// An edge's rectangle is its row in `Geometry::rects` when the kind gives one (a draggable
+/// message or bar), else the bounding box of its route. Only a kind with derived geometry is
+/// asked for [`DiagramKind::element_behaviour`]; every other kind keeps the free-graph defaults.
 fn canvas_elements(engine: &DocumentEngine) -> Vec<CanvasElement> {
     let geo = engine.geometry();
+    let custom = engine
+        .kind()
+        .filter(|k| k.derived_geometry())
+        .zip(engine.model());
     let mut containers = Vec::new();
     let mut edges = Vec::new();
     let mut nodes = Vec::new();
@@ -135,12 +144,20 @@ fn canvas_elements(engine: &DocumentEngine) -> Vec<CanvasElement> {
         } else if e.ends.is_some() {
             (
                 ElementClass::Edge,
-                geo.routes.get(&e.id).and_then(|r| bounding(r)),
+                geo.rects
+                    .get(&e.id)
+                    .copied()
+                    .or_else(|| geo.routes.get(&e.id).and_then(|r| bounding(r))),
             )
         } else {
             (ElementClass::Node, geo.rects.get(&e.id).copied())
         };
         let Some(rect) = rect else { continue };
+        let behaviour = match custom {
+            Some((kind, model)) => kind.element_behaviour(&**model, e.id),
+            None if class == ElementClass::Edge => ElementBehaviour::EDGE,
+            None => ElementBehaviour::NODE,
+        };
         let el = CanvasElement {
             id: e.id,
             rect,
@@ -149,6 +166,7 @@ fn canvas_elements(engine: &DocumentEngine) -> Vec<CanvasElement> {
             parent: e.parent,
             label: e.label.clone(),
             ends: e.ends,
+            behaviour,
         };
         match class {
             ElementClass::Container => containers.push(el),
@@ -217,6 +235,10 @@ impl CanvasSource for EngineSource<'_> {
 
     fn bounds(&self) -> Option<Rect> {
         self.engine.geometry().bounds()
+    }
+
+    fn drop_indicator(&self, moving: Option<ElementId>, at: Point) -> Option<(Point, Point)> {
+        self.engine.slot_indicator(moving, at)
     }
 }
 

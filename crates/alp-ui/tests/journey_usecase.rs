@@ -70,6 +70,7 @@ fn journey_usecase_template_edit_save_and_reopen() {
     ed.dispatch(CanvasAction::Connect {
         from: auditor,
         to: report,
+        at: kurbo::Point::ZERO,
     })
     .unwrap();
     let connected = ed.source().to_owned();
