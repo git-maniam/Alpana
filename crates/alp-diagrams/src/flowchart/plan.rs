@@ -47,7 +47,7 @@ fn verify(f: &Flowchart, text: &str, edits: &[TextEdit], cmd: &ModelCommand) -> 
         ConfigSources { frontmatter: &empty, directives: &empty, site: &empty },
         &super::KIND.defaults(),
     );
-    let input = ParseInput { src: &new_text, body_start: pre.body_start, preamble: &pre, config: &cfg };
+    let input = ParseInput { src: &new_text, body_start: pre.body_start, preamble: &pre, config: &cfg, base: None };
     match parser::parse(&input) {
         ParseOutcome::Parsed(out) => {
             !out.diagnostics.iter().any(|d| d.severity == alp_mermaid_common::Severity::Error)

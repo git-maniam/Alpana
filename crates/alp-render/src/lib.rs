@@ -1,8 +1,12 @@
 //! Scene primitives shared by the canvas painter and the SVG writer (spec §8.11).
 //! No UI toolkit types appear here.
 
+pub mod basic_shapes;
+pub mod edge;
+pub mod mermaid_theme;
 pub mod svg;
 pub mod text;
+pub mod uml;
 
 use kurbo::{BezPath, Point, Rect};
 

@@ -6,8 +6,12 @@ pub mod defaults;
 pub mod diag;
 pub mod entities;
 pub mod highlight;
+pub mod ident;
 pub mod lex;
 pub mod preamble;
+pub mod scan;
+pub mod styling;
+pub mod text;
 
 pub use defaults::KindDefaults;
 pub use diag::{apply_edits, Diagnostic, QuickFix, Severity, Span, TextEdit};

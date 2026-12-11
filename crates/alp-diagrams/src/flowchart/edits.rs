@@ -89,6 +89,8 @@ pub fn apply(f: &mut Flowchart, cmd: &ModelCommand) -> Result<(), ModelError> {
         ModelCommand::Reconnect { edge, end, to } => reconnect(f, *edge, *end, *to),
         ModelCommand::Reparent { ids, parent } => reparent(f, ids, *parent),
         ModelCommand::SetDiagramProperty { key, value } => set_diagram(f, key, value),
+        // Implemented with subgraph blocks in M4 (U-G).
+        ModelCommand::Reorder { .. } => Err(ModelError::Unsupported),
     }
 }
 

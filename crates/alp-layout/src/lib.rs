@@ -12,14 +12,23 @@
 //! ([`flat`]), subgraphs as nested layouts ([`clusters`]) and edge routing
 //! ([`route`]). [`place_incremental`] ([`incremental`]) positions only the
 //! nodes that are not yet placed.
+//!
+//! [`Options::coord`] picks the coordinate assignment (barycentric or
+//! Brandes–Köpf) and [`Options::routing`] the edge style (polylines or
+//! orthogonal). [`layered_partitioned`] adds lanes, [`route_orthogonal`] is a
+//! free orthogonal router for fixed rectangles and [`place_labels`] slides
+//! labels off nodes, routes and each other.
 
 mod clusters;
 mod component;
 mod coord;
 mod cycles;
 mod flat;
+mod free_route;
 mod incremental;
+mod labels;
 mod order;
+mod partition;
 mod prep;
 mod rank;
 mod route;
@@ -93,7 +102,27 @@ pub struct Graph {
     pub clusters: Vec<Cluster>,
 }
 
-/// Spacing parameters.
+/// Horizontal (cross-axis) coordinate assignment of the layered layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum CoordAlgo {
+    /// Iterative barycentre placement with an exact separation projection.
+    #[default]
+    Barycentric,
+    /// Brandes–Köpf: four aligned compactions balanced by their median.
+    BrandesKoepf,
+}
+
+/// Shape of edge routes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum Routing {
+    /// Straight segments through the layout's waypoints.
+    #[default]
+    Polyline,
+    /// Axis-aligned segments only.
+    Orthogonal,
+}
+
+/// Spacing parameters and algorithm choices.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     /// Gap between neighbouring nodes within a rank.
@@ -104,6 +133,10 @@ pub struct Options {
     pub cluster_padding: f64,
     /// Corner radius a renderer may apply to route bends.
     pub edge_corner_radius: f64,
+    /// Coordinate assignment of [`layered`].
+    pub coord: CoordAlgo,
+    /// Edge routing of [`layered`], [`place_incremental`] and [`route_edges`].
+    pub routing: Routing,
 }
 
 impl Default for Options {
@@ -113,6 +146,8 @@ impl Default for Options {
             rank_spacing: 50.0,
             cluster_padding: 24.0,
             edge_corner_radius: 5.0,
+            coord: CoordAlgo::Barycentric,
+            routing: Routing::Polyline,
         }
     }
 }
@@ -131,6 +166,18 @@ pub struct Layout {
     pub label_pos: Vec<Option<Point>>,
 }
 
+/// A layout whose nodes are grouped into partitions (lanes).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Partitioned {
+    /// The layout itself.
+    pub layout: Layout,
+    /// Band of every partition: a column in TB/BT, a row in LR/RL. Bands are
+    /// ordered by partition id along the cross axis, never overlap, span the
+    /// whole layout along the flow axis and contain every node of their
+    /// partition.
+    pub bands: HashMap<u32, Rect>,
+}
+
 /// Lays out the whole graph from scratch.
 pub fn layered(g: &Graph, o: &Options) -> Layout {
     let p = prep::Prepared::new(g, o);
@@ -146,8 +193,11 @@ pub fn place_incremental(g: &Graph, fixed: &HashMap<u64, Rect>, o: &Options) -> 
 }
 
 /// Routes every edge of `g` between the given rectangles. Returns the
-/// polylines and label positions (indexed like `Graph::edges`). Routes are
-/// straight segments through no waypoints, with parallel edges spread apart.
+/// polylines and label positions (indexed like `Graph::edges`).
+///
+/// With [`Routing::Polyline`] routes are straight segments through no
+/// waypoints, with parallel edges spread apart. With [`Routing::Orthogonal`]
+/// they come from [`route_orthogonal`], avoiding the other nodes.
 pub fn route_edges(
     g: &Graph,
     rects: &HashMap<u64, Rect>,
@@ -156,4 +206,37 @@ pub fn route_edges(
 ) -> (Vec<Vec<Point>>, Vec<Option<Point>>) {
     let _ = clusters;
     route::route_all(g, rects, &HashMap::new(), o)
+}
+
+/// Lays out `g` with every node in its partition (`partition[node id]`,
+/// missing ids go to partition 0). Ranks are shared by all partitions; each
+/// partition occupies its own band across the flow, ordered by partition id.
+pub fn layered_partitioned(g: &Graph, partition: &HashMap<u64, u32>, o: &Options) -> Partitioned {
+    partition::layout(g, partition, o)
+}
+
+/// Free orthogonal router: one axis-aligned route per `(from, to)` pair
+/// between the rectangles in `rects`, avoiding `obstacles` where it can.
+/// Routes start and end on the boundary of their end rectangles; a pair with
+/// an unknown id gets an empty route. Used to reroute after a drag and for
+/// grids.
+pub fn route_orthogonal(
+    edges: &[(u64, u64)],
+    rects: &HashMap<u64, Rect>,
+    obstacles: &[Rect],
+    o: &Options,
+) -> Vec<Vec<Point>> {
+    free_route::route(edges, rects, obstacles, o)
+}
+
+/// Places one label per route (`sizes[i]` is the label size of `routes[i]`,
+/// `None` for no label). Each label slides along its own route to the spot
+/// least cluttered by `nodes`, other routes and the labels placed before it.
+/// Returns the label centres, `None` where there is no label or no route.
+pub fn place_labels(
+    routes: &[Vec<Point>],
+    sizes: &[Option<Size>],
+    nodes: &[Rect],
+) -> Vec<Option<Point>> {
+    labels::place(routes, sizes, nodes)
 }

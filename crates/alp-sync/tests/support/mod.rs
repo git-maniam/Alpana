@@ -29,6 +29,8 @@ use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+pub mod kinds;
+
 pub const HEADER: NodeKind = NodeKind(1);
 pub const NODE: NodeKind = NodeKind(2);
 pub const EDGE: NodeKind = NodeKind(3);
@@ -46,13 +48,45 @@ pub enum Mode {
 
 pub struct ToyKind {
     pub mode: Mode,
+    /// A finished move also relabels the first moved node to `"Moved"` (`placement_command`).
+    pub placement: bool,
+    /// Geometry is computed from the model (`derived_geometry`).
+    pub derived: bool,
 }
 
-pub static TOY: ToyKind = ToyKind { mode: Mode::Good };
+pub static TOY: ToyKind = ToyKind {
+    mode: Mode::Good,
+    placement: false,
+    derived: false,
+};
 pub static BAD_TOY: ToyKind = ToyKind {
     mode: Mode::BadPlan,
+    placement: false,
+    derived: false,
 };
-pub static NOPLAN_TOY: ToyKind = ToyKind { mode: Mode::NoPlan };
+pub static NOPLAN_TOY: ToyKind = ToyKind {
+    mode: Mode::NoPlan,
+    placement: false,
+    derived: false,
+};
+/// A kind with a placement command and sidecar geometry.
+pub static PLACE_TOY: ToyKind = ToyKind {
+    mode: Mode::Good,
+    placement: true,
+    derived: false,
+};
+/// A kind with derived geometry and no placement command.
+pub static DERIVED_TOY: ToyKind = ToyKind {
+    mode: Mode::Good,
+    placement: false,
+    derived: true,
+};
+/// A kind with derived geometry and a placement command.
+pub static DERIVED_PLACE_TOY: ToyKind = ToyKind {
+    mode: Mode::Good,
+    placement: true,
+    derived: true,
+};
 
 pub fn resolver() -> Arc<dyn KindResolver> {
     Arc::new(FixedKind(&TOY))
@@ -722,6 +756,28 @@ impl DiagramKind for ToyKind {
             }
             _ => None,
         }
+    }
+
+    fn derived_geometry(&self) -> bool {
+        self.derived
+    }
+
+    fn placement_command(
+        &self,
+        model: &dyn DiagramModel,
+        _geometry: &Geometry,
+        moved: &[(ElementId, Rect)],
+        _measurer: TextMeasurerRef<'_>,
+    ) -> Option<ModelCommand> {
+        if !self.placement {
+            return None;
+        }
+        let first = moved.iter().map(|(id, _)| *id).min()?;
+        let is_node = model
+            .elements()
+            .iter()
+            .any(|e| e.id == first && e.ends.is_none());
+        is_node.then(|| rename(first, "Moved"))
     }
 
     fn auto_layout(&self, model: &dyn DiagramModel, opts: &LayoutOptions<'_>) -> Geometry {

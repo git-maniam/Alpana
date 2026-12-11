@@ -111,6 +111,41 @@ pub fn list(kind: &str) -> Vec<CorpusFile> {
         .collect()
 }
 
+/// The corpus files of `kind` that must be rejected, from `corpus/<kind>/INVALID`.
+///
+/// Each line is `file<TAB>code`: the file name and the diagnostic code the parser must report as
+/// an error for it. Blank lines and lines starting with `#` are ignored. A missing `INVALID` file
+/// means no invalid cases.
+///
+/// # Panics
+/// If the file exists but cannot be read, or a line has no tab or an empty field.
+pub fn invalid(kind: &str) -> Vec<(String, String)> {
+    let path = corpus_root().join(kind).join("INVALID");
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    parse_invalid(&text, &path.display().to_string())
+}
+
+fn parse_invalid(text: &str, origin: &str) -> Vec<(String, String)> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .map(|(i, l)| {
+            let (file, code) = l
+                .split_once('\t')
+                .unwrap_or_else(|| panic!("{origin}:{}: expected `file<TAB>code`", i + 1));
+            let (file, code) = (file.trim(), code.trim());
+            assert!(
+                !file.is_empty() && !code.is_empty(),
+                "{origin}:{}: empty file name or code",
+                i + 1
+            );
+            (file.to_owned(), code.to_owned())
+        })
+        .collect()
+}
+
 /// Every corpus file, ordered by kind then file name.
 pub fn all() -> Vec<CorpusFile> {
     kinds().iter().flat_map(|k| list(k)).collect()
@@ -119,6 +154,28 @@ pub fn all() -> Vec<CorpusFile> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_lists_parse_and_skip_comments() {
+        let got = parse_invalid(
+            "# why\n\n001-a.mmd\tbad-thing\n  \n002-b.mmd\t other \n",
+            "test",
+        );
+        assert_eq!(
+            got,
+            vec![
+                ("001-a.mmd".to_owned(), "bad-thing".to_owned()),
+                ("002-b.mmd".to_owned(), "other".to_owned())
+            ]
+        );
+        assert!(invalid("no-such-kind").is_empty());
+    }
+
+    #[test]
+    #[should_panic(expected = "expected `file<TAB>code`")]
+    fn invalid_line_without_a_tab_panics() {
+        parse_invalid("001-a.mmd bad\n", "test");
+    }
 
     #[test]
     fn corpus_dir_exists() {

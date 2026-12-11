@@ -127,6 +127,14 @@ pub enum ModelCommand {
         /// Value.
         value: PropValue,
     },
+    /// Move an element within its container's statement order: directly before the sibling
+    /// `before`, or to the end of the container when `None` (lanes, Block reading order).
+    Reorder {
+        /// The element to move.
+        id: ElementId,
+        /// The sibling it goes in front of; `None` means the end of the container.
+        before: Option<ElementId>,
+    },
     /// Several commands applied as one undo step.
     Batch(Vec<ModelCommand>),
 }

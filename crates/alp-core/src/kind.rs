@@ -9,6 +9,7 @@
 
 use std::fmt;
 
+use crate::doc::ElementId;
 use crate::layout::{Geometry, LayoutOptions, SceneContext, TextMeasurerRef};
 use crate::model::{DiagramModel, ModelCommand};
 use crate::schema::{InspectorSchema, Palette};
@@ -18,6 +19,7 @@ use alp_mermaid_common::diag::Span;
 use alp_mermaid_common::preamble::Preamble;
 use alp_mermaid_common::{Diagnostic, KindDefaults, TextEdit};
 use alp_render::Scene;
+use kurbo::Rect;
 
 /// Identifier of a diagram type: the file stem of its module in `alp-diagrams` (`"flowchart"`,
 /// `"grid_layout"`, ...).
@@ -283,6 +285,27 @@ pub trait DiagramKind: Send + Sync + 'static {
         let _ = (model, geometry, measurer);
     }
 
+    /// Position-semantic types (Grid Layout cells, Block columns, lane order): the model change a
+    /// finished move or resize stands for. Called once per drag end with the new rectangles.
+    /// `None` (default): geometry only, stored in the sidecar.
+    fn placement_command(
+        &self,
+        model: &dyn DiagramModel,
+        geometry: &Geometry,
+        moved: &[(ElementId, Rect)],
+        measurer: TextMeasurerRef<'_>,
+    ) -> Option<ModelCommand> {
+        let _ = (model, geometry, moved, measurer);
+        None
+    }
+
+    /// All geometry is computed from the model (Grid Layout, Block). The engine lays the whole
+    /// diagram out after every change, never stores sidecar positions for it, and a drag only
+    /// takes effect through [`placement_command`](Self::placement_command). Default: false.
+    fn derived_geometry(&self) -> bool {
+        false
+    }
+
     /// Turn model and geometry into drawable primitives. Default: empty scene.
     fn build_scene(
         &self,
@@ -315,6 +338,9 @@ pub struct ParseInput<'a> {
     pub preamble: &'a Preamble,
     /// Effective configuration (theme, look, layout, type-scoped keys).
     pub config: &'a EffectiveConfig,
+    /// Grid Layout only: the kind whose header starts the document (spec §9.6 rule 3). `None`
+    /// for every other document.
+    pub base: Option<&'static dyn DiagramKind>,
 }
 
 /// The result of a successful or partial parse.
@@ -397,6 +423,7 @@ mod tests {
         assert!(k.keywords().is_empty());
         assert!(k.synonyms().is_empty());
         assert!(!k.grid_capable());
+        assert!(!k.derived_geometry());
         let pre = alp_mermaid_common::preamble::parse_preamble("probe");
         let cfg = EffectiveConfig::resolve(
             alp_mermaid_common::config::ConfigSources {
@@ -411,6 +438,7 @@ mod tests {
             body_start: 0,
             preamble: &pre,
             config: &cfg,
+            base: None,
         };
         assert!(matches!(k.parse(&input), ParseOutcome::NotYetImplemented));
         assert!(k.templates().is_empty());

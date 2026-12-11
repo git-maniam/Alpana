@@ -97,6 +97,33 @@ fn effective_config(
     )
 }
 
+/// A detected kind and, for Grid Layout, its base kind.
+type Detected = (&'static dyn DiagramKind, Option<&'static dyn DiagramKind>);
+
+/// Detect the type of a document from its first statement and preamble (spec §9.6). For Grid
+/// Layout the second value is the base kind whose header starts the document; it goes to
+/// [`ParseInput::base`]. `Err` lists the supported header keywords.
+fn detect_kind(
+    pre: &alp_mermaid_common::preamble::Preamble,
+    first_statement: &str,
+) -> Result<Detected, Vec<&'static str>> {
+    let reg = registry();
+    let mut detection = reg.detect(first_statement, None);
+    if let Detection::Known { id, .. } = &detection {
+        if let Some(k) = reg.get(*id) {
+            let eff = effective_config(pre, k);
+            detection = reg.detect(first_statement, Some(eff.layout()));
+        }
+    }
+    match detection {
+        Detection::Known { id, base } => reg
+            .get(id)
+            .map(|k| (k, base.and_then(|b| reg.get(b))))
+            .ok_or_else(Vec::new),
+        Detection::Unknown { supported } => Err(supported),
+    }
+}
+
 struct FirstStatement<'a> {
     start: usize,
     text: &'a str,
@@ -157,24 +184,13 @@ fn analyze_inner(body: &str, forced: Option<&dyn DiagramKind>) -> Analysis {
                 .find(char::is_whitespace)
                 .unwrap_or(first.text.len());
             let header_span = first.start..first.start + word_end;
+            let mut base: Option<&'static dyn DiagramKind> = None;
             let resolved: Result<&dyn DiagramKind, Vec<&'static str>> = match forced {
                 Some(k) => Ok(k),
-                None => {
-                    let mut detection = reg.detect(first.text, None);
-                    if let Detection::Known { id, .. } = &detection {
-                        if let Some(k) = reg.get(*id) {
-                            let eff = effective_config(&pre, k);
-                            detection = reg.detect(first.text, Some(eff.layout()));
-                        }
-                    }
-                    match detection {
-                        Detection::Known { id, .. } => match reg.get(id) {
-                            Some(k) => Ok(k),
-                            None => Err(Vec::new()),
-                        },
-                        Detection::Unknown { supported } => Err(supported),
-                    }
-                }
+                None => detect_kind(&pre, first.text).map(|(k, b)| {
+                    base = b;
+                    k
+                }),
             };
             match resolved {
                 Ok(k) => {
@@ -187,6 +203,7 @@ fn analyze_inner(body: &str, forced: Option<&dyn DiagramKind>) -> Analysis {
                         body_start: first.start,
                         preamble: &pre,
                         config: &eff,
+                        base,
                     };
                     match k.parse(&input) {
                         ParseOutcome::NotYetImplemented => {
@@ -305,6 +322,20 @@ mod tests {
     fn grid_layout_is_detected_from_config() {
         let a = analyze("---\nconfig:\n  layout: grid\n---\nflowchart TD\n  A --> B\n");
         assert_eq!(a.kind.map(|k| k.as_str()), Some("grid_layout"));
+    }
+
+    #[test]
+    fn grid_layout_detection_passes_the_base_kind_to_the_parser() {
+        let body = "---\nconfig:\n  layout: grid\n---\nflowchart TD\n  A --> B\n";
+        let pre = parse_preamble(body);
+        let (kind, base) = detect_kind(&pre, "flowchart TD").unwrap();
+        assert_eq!(kind.id().as_str(), "grid_layout");
+        assert_eq!(base.map(|b| b.id().as_str()), Some("flowchart"));
+        let plain = parse_preamble("flowchart TD\n");
+        let (kind, base) = detect_kind(&plain, "flowchart TD").unwrap();
+        assert_eq!(kind.id().as_str(), "flowchart");
+        assert!(base.is_none());
+        assert!(detect_kind(&plain, "nonsense").is_err());
     }
 
     #[test]

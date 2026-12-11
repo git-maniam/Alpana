@@ -54,6 +54,7 @@ pub fn parse(src: &str) -> Parsed {
         body_start: pre.body_start,
         preamble: &pre,
         config: &cfg,
+        base: None,
     };
     let ParseOutcome::Parsed(out) = super::parse(&input) else {
         panic!("not parsed")

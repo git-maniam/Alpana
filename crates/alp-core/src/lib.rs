@@ -9,6 +9,7 @@ mod doc;
 pub mod kind;
 pub mod layout;
 pub mod model;
+pub mod plan_check;
 pub mod schema;
 mod undo;
 

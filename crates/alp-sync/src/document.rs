@@ -629,7 +629,7 @@ impl DocumentEngine {
             SourceChange::Typing { burst } => Some((Origin::Typing, burst)),
             _ => None,
         };
-        self.commit_text(new_body, analysis, key, None, &*m, false)
+        self.commit_text(new_body, analysis, key, None, &*m, false, None)
     }
 
     fn open(
@@ -702,6 +702,21 @@ impl DocumentEngine {
         measurer: &dyn TextMeasurer,
         opts: ApplyOptions,
     ) -> Result<ChangeReport, EngineError> {
+        let key = opts.coalesce.map(|k| (Origin::Command, k));
+        self.apply_command_core(cmd, measurer, opts, key, None)
+    }
+
+    /// The body of [`DocumentEngine::apply_command_opts`]. `key` is the undo merge key.
+    /// `before_side` is the sidecar from before a geometry change made in the same step (a
+    /// placement command): the sidecar difference then lands in the same undo entry as the text.
+    fn apply_command_core(
+        &mut self,
+        cmd: ModelCommand,
+        measurer: &dyn TextMeasurer,
+        opts: ApplyOptions,
+        key: Option<EntryKey>,
+        before_side: Option<LayoutSidecar>,
+    ) -> Result<ChangeReport, EngineError> {
         if self.analysis.has_errors() {
             return Err(EngineError::ReadOnly);
         }
@@ -750,8 +765,15 @@ impl DocumentEngine {
             }
         };
 
-        let key = opts.coalesce.map(|k| (Origin::Command, k));
-        Ok(self.commit_text(new_body, analysis, key, opts.at, measurer, fell_back))
+        Ok(self.commit_text(
+            new_body,
+            analysis,
+            key,
+            opts.at,
+            measurer,
+            fell_back,
+            before_side,
+        ))
     }
 
     /// The preamble of the current text followed by the canonical body.
@@ -785,10 +807,12 @@ impl DocumentEngine {
         let new_body = apply_edits(&self.body, &edits).ok_or(EngineError::PreambleNotEditable)?;
         let analysis = self.resolver.analyze(&new_body);
         let m = self.measurer.clone();
-        Ok(self.commit_text(new_body, analysis, None, None, &*m, false))
+        Ok(self.commit_text(new_body, analysis, None, None, &*m, false, None))
     }
 
-    /// Set the text, reconcile, record the undo step.
+    /// Set the text, reconcile, record the undo step. `before_side` replaces the sidecar snapshot
+    /// the entry's sidecar delta is measured from.
+    #[allow(clippy::too_many_arguments)]
     fn commit_text(
         &mut self,
         new_body: String,
@@ -797,9 +821,10 @@ impl DocumentEngine {
         at: Option<Point>,
         measurer: &dyn TextMeasurer,
         fell_back: bool,
+        before_side: Option<LayoutSidecar>,
     ) -> ChangeReport {
         let before_body = std::mem::replace(&mut self.body, new_body);
-        let before_side = self.sidecar.clone();
+        let before_side = before_side.unwrap_or_else(|| self.sidecar.clone());
         let adopted = self.adopt(analysis, AdoptMode::Reconcile, at, measurer);
         let text = TextDelta::diff(&before_body, &self.body);
         let side = SidecarDelta::diff(&before_side, &self.sidecar);
@@ -876,6 +901,12 @@ impl DocumentEngine {
     /// Move or resize elements: the sidecar changes, the text does not. Edge routes are
     /// recomputed. Consecutive calls with the same `coalesce` key (one drag) are one undo step.
     /// Unknown ids and non-finite rectangles are ignored.
+    ///
+    /// A kind with a [`DiagramKind::placement_command`] (Grid Layout cells, Block columns, lane
+    /// order) also gets its model change applied, in the same undo step as the rectangles. For a
+    /// kind with [`DiagramKind::derived_geometry`] no rectangle is stored: the command (if any)
+    /// is applied and the diagram is laid out again, so the shapes snap back to the computed
+    /// geometry.
     pub fn apply_layout(
         &mut self,
         changes: Vec<(ElementId, Rect)>,
@@ -884,7 +915,12 @@ impl DocumentEngine {
         let Some(model) = self.model.clone() else {
             return ChangeReport::default();
         };
+        let kind = self.kind();
+        let m = self.measurer.clone();
+        let derived = kind.is_some_and(|k| k.derived_geometry());
+        let before_side = self.sidecar.clone();
         let mut delta = SidecarDelta::default();
+        let mut moved: Vec<(ElementId, Rect)> = Vec::new();
         for (id, rect) in changes {
             if ![rect.x0, rect.y0, rect.x1, rect.y1]
                 .iter()
@@ -896,6 +932,12 @@ impl DocumentEngine {
             let Some(&i) = self.index.get(&id) else {
                 continue;
             };
+            if derived {
+                if self.geometry.rects.get(&id) != Some(&rect) {
+                    moved.push((id, rect));
+                }
+                continue;
+            }
             let key = &self.elements[i].layout_key;
             let old = self.sidecar.positions.get(key).copied();
             if old == Some(rect) {
@@ -904,15 +946,44 @@ impl DocumentEngine {
             delta.positions.push((key.clone(), old, Some(rect)));
             self.sidecar.positions.insert(key.clone(), rect);
             self.geometry.rects.insert(id, rect);
+            moved.push((id, rect));
         }
-        if delta.is_empty() {
+        if moved.is_empty() {
             return ChangeReport::default();
         }
-        if let Some(kind) = self.kind() {
-            let m = self.measurer.clone();
+        let cmd = kind.and_then(|k| k.placement_command(&*model, &self.geometry, &moved, &*m));
+        if derived {
+            let key = coalesce.map(|c| (Origin::Layout, c));
+            if let Some(cmd) = cmd {
+                if let Ok(report) =
+                    self.apply_command_core(cmd, &*m, ApplyOptions::default(), key, None)
+                {
+                    return report;
+                }
+            }
+            // No command, or it was refused: the shapes snap back.
+            let old = self.geometry.clone();
+            self.resolve_geometry(&[], None, &*m);
+            return ChangeReport {
+                geometry_changed: old != self.geometry,
+                ..ChangeReport::default()
+            };
+        }
+        let key = coalesce.map(|c| (Origin::Layout, c));
+        if let Some(cmd) = cmd {
+            // Rectangles and model change are one undo entry; a refused command leaves the
+            // rectangles alone as a geometry-only step.
+            if let Ok(mut report) =
+                self.apply_command_core(cmd, &*m, ApplyOptions::default(), key, Some(before_side))
+            {
+                report.geometry_changed = true;
+                return report;
+            }
+        }
+        if let Some(kind) = kind {
             kind.reroute(&*model, &mut self.geometry, &*m);
         }
-        self.push_entry(None, delta, coalesce.map(|c| (Origin::Layout, c)), "");
+        self.push_entry(None, delta, key, "");
         self.revision += 1;
         ChangeReport {
             geometry_changed: true,
@@ -1202,6 +1273,24 @@ impl DocumentEngine {
             return;
         };
         let kind = self.kind();
+        if let Some(kind) = kind.filter(|k| k.derived_geometry()) {
+            // Everything is computed from the model; the sidecar plays no part.
+            let empty = Geometry::default();
+            let opts = LayoutOptions {
+                measurer,
+                node_spacing: self.settings.node_spacing,
+                rank_spacing: self.settings.rank_spacing,
+                fixed: &empty,
+                place: &[],
+            };
+            let mut geom = kind.auto_layout(&*model, &opts);
+            for r in geom.rects.values_mut() {
+                *r = sane(*r);
+            }
+            kind.reroute(&*model, &mut geom, measurer);
+            self.geometry = geom;
+            return;
+        }
         let mut geom = Geometry::default();
         let mut placeable = 0usize;
         let mut missing: Vec<ElementId> = Vec::new();

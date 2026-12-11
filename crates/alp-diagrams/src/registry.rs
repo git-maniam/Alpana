@@ -728,6 +728,7 @@ mod tests {
                 body_start: 0,
                 preamble: &pre,
                 config: &cfg,
+                base: None,
             };
             let _ = kind.parse(&input);
         }

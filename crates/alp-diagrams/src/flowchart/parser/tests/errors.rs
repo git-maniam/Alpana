@@ -138,6 +138,7 @@ fn input_over_10_mb_is_rejected() {
         body_start: pre.body_start,
         preamble: &pre,
         config: &cfg,
+        base: None,
     };
     let ParseOutcome::Parsed(out) = super::super::parse(&input) else {
         panic!()

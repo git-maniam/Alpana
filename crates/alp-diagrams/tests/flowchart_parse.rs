@@ -31,6 +31,7 @@ fn run(src: &str) -> ParseOutput {
         body_start: pre.body_start,
         preamble: &pre,
         config: &cfg,
+        base: None,
     };
     match kind().parse(&input) {
         ParseOutcome::Parsed(o) => o,

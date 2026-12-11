@@ -18,7 +18,7 @@ fn parse(src: &str) -> (Flowchart, Cst, usize) {
         ConfigSources { frontmatter: &empty, directives: &empty, site: &empty },
         &super::KIND.defaults(),
     );
-    let input = ParseInput { src, body_start: pre.body_start, preamble: &pre, config: &cfg };
+    let input = ParseInput { src, body_start: pre.body_start, preamble: &pre, config: &cfg, base: None };
     match parser::parse(&input) {
         ParseOutcome::Parsed(o) => {
             let errors = o.diagnostics.iter().filter(|d| d.severity == Severity::Error).count();

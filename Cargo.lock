@@ -184,6 +184,7 @@ dependencies = [
  "alp-io",
  "alp-mermaid-common",
  "alp-render",
+ "alp-testkit",
  "indexmap",
  "kurbo",
  "proptest",

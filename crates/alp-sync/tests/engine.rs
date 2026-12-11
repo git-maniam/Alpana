@@ -806,3 +806,91 @@ fn dragging_in_a_big_document_is_cheap() {
     eprintln!("apply_layout per frame: {per:?}");
     assert!(per.as_millis() < if cfg!(debug_assertions) { 100 } else { 8 });
 }
+
+// ---- placement commands and derived geometry ---------------------------------------------------
+
+fn engine_for(kind: &'static ToyKind, text: &str) -> DocumentEngine {
+    DocumentEngine::new(resolver_for(kind), text, EngineSettings::default())
+}
+
+#[test]
+fn placement_command_and_layout_change_are_one_undo_step() {
+    for coalesce in [None, Some(9)] {
+        let mut e = engine_for(&PLACE_TOY, HAND);
+        let a = node_id(&e, "a");
+        let start = rect_of(&e, "a");
+        let target = Rect::new(500.0, 400.0, 580.0, 440.0);
+        let rep = e.apply_layout(vec![(a, target)], coalesce);
+        assert!(rep.body_changed && rep.geometry_changed);
+        assert!(e.body().contains("\"Moved\""), "{}", e.body());
+        assert_eq!(rect_of(&e, "a"), target);
+        assert_eq!(e.sidecar().positions["a"], target);
+        e.undo().expect("one step");
+        assert_eq!(e.body(), HAND);
+        assert_eq!(rect_of(&e, "a"), start);
+        assert!(!e.can_undo(), "the move and the relabel were one step");
+        e.redo().expect("redo");
+        assert!(e.body().contains("\"Moved\""));
+        assert_eq!(rect_of(&e, "a"), target);
+    }
+}
+
+#[test]
+fn an_unchanged_rectangle_runs_no_placement_command() {
+    let mut e = engine_for(&PLACE_TOY, HAND);
+    let a = node_id(&e, "a");
+    let same = rect_of(&e, "a");
+    let rep = e.apply_layout(vec![(a, same)], None);
+    assert!(!rep.body_changed && !rep.geometry_changed);
+    assert_eq!(e.body(), HAND);
+    assert!(!e.can_undo());
+}
+
+#[test]
+fn kinds_without_a_placement_command_keep_geometry_only_moves() {
+    let mut e = engine(HAND);
+    let a = node_id(&e, "a");
+    let rep = e.apply_layout(vec![(a, Rect::new(5.0, 5.0, 85.0, 45.0))], None);
+    assert!(rep.geometry_changed && !rep.body_changed);
+    assert_eq!(e.body(), HAND);
+}
+
+#[test]
+fn derived_geometry_writes_no_sidecar_positions_and_snaps_back() {
+    let mut e = engine_for(&DERIVED_TOY, HAND);
+    assert!(e.sidecar().positions.is_empty());
+    assert_eq!(e.geometry().rects.len(), 3);
+    assert_eq!(e.save_text(), HAND);
+    let a = node_id(&e, "a");
+    let start = rect_of(&e, "a");
+    e.apply_layout(vec![(a, Rect::new(900.0, 900.0, 980.0, 940.0))], Some(1));
+    assert_eq!(rect_of(&e, "a"), start, "a drag snaps back");
+    assert!(e.sidecar().positions.is_empty());
+    assert!(!e.can_undo());
+    assert_eq!(e.save_text(), HAND, "nothing to save");
+    // A code edit lays everything out again and still writes no positions.
+    e.replace_source(
+        format!("{HAND}  node d \"Delta\"\n"),
+        SourceChange::Typing { burst: 1 },
+    );
+    assert_eq!(e.geometry().rects.len(), 4);
+    assert!(e.sidecar().positions.is_empty());
+    assert!(!e.save_text().contains("@alpana"));
+}
+
+#[test]
+fn derived_geometry_with_a_placement_command_applies_it_in_one_undo_step() {
+    let mut e = engine_for(&DERIVED_PLACE_TOY, HAND);
+    let a = node_id(&e, "a");
+    let start = rect_of(&e, "a");
+    let dragged = Rect::new(900.0, 900.0, 980.0, 940.0);
+    let rep = e.apply_layout(vec![(a, dragged)], None);
+    assert!(rep.body_changed);
+    assert!(e.body().contains("\"Moved\""));
+    assert!(e.sidecar().positions.is_empty());
+    assert_ne!(rect_of(&e, "a"), dragged);
+    e.undo().expect("one step");
+    assert_eq!(e.body(), HAND);
+    assert_eq!(rect_of(&e, "a"), start);
+    assert!(!e.can_undo());
+}
