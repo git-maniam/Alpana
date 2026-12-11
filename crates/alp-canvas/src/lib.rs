@@ -21,7 +21,7 @@ mod view;
 
 pub use demo_source::DemoSource;
 pub use measure::EguiMeasurer;
-pub use paint::{fit_camera, paint_scene, paint_scene_min_text, scene_extent};
+pub use paint::{fit_camera, paint_scene, paint_scene_min_text, render_scene_rgba, scene_extent};
 pub use source::{
     CanvasAction, CanvasElement, CanvasSource, EdgeEnd, ElementClass, PaletteDragPayload,
 };

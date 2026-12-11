@@ -273,7 +273,9 @@ fn smallest_text(prims: &[alp_render::Prim]) -> Option<f64> {
     prims
         .iter()
         .filter_map(|p| match p {
-            alp_render::Prim::Text { size, .. } => Some(*size),
+            alp_render::Prim::Text { size, .. } | alp_render::Prim::RotatedText { size, .. } => {
+                Some(*size)
+            }
             alp_render::Prim::Group { children, .. } => smallest_text(children),
             alp_render::Prim::Path { .. } => None,
         })

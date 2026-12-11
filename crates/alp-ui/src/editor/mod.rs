@@ -202,13 +202,43 @@ impl Editor {
         use alp_canvas::CanvasSource;
         let src = self.cache.source(&self.engine, &*self.measurer);
         let ids: Vec<ElementId> = src.elements().iter().map(|e| e.id).collect();
-        let bounds = src.bounds()?.inflate(16.0, 16.0);
+        let elem_bounds = src.bounds();
         let scene = src.scene(
             &ids,
             &std::collections::HashMap::new(),
             alp_render::Lod::Full,
         );
+        let scene_bounds = alp_canvas::scene_extent(&scene);
+        let bounds = match (elem_bounds, scene_bounds) {
+            (Some(a), Some(b)) => a.union(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => return None,
+        }
+        .inflate(16.0, 16.0);
         Some(alp_render::svg::to_svg(&scene, bounds))
+    }
+
+    /// Rasterizes the diagram as a 2× RGBA8 buffer on a white background for PNG export.
+    pub fn export_rgba(&mut self, ctx: &egui::Context, scale: f32) -> Option<(u32, u32, Vec<u8>)> {
+        use alp_canvas::CanvasSource;
+        let src = self.cache.source(&self.engine, &*self.measurer);
+        let ids: Vec<ElementId> = src.elements().iter().map(|e| e.id).collect();
+        let elem_bounds = src.bounds();
+        let scene = src.scene(
+            &ids,
+            &std::collections::HashMap::new(),
+            alp_render::Lod::Full,
+        );
+        let scene_bounds = alp_canvas::scene_extent(&scene);
+        let bounds = match (elem_bounds, scene_bounds) {
+            (Some(a), Some(b)) => a.union(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => return None,
+        }
+        .inflate(16.0, 16.0);
+        alp_canvas::render_scene_rgba(ctx, &scene, bounds, scale)
     }
 
     /// True while the code has errors (the canvas is read-only).

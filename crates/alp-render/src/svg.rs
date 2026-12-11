@@ -98,6 +98,31 @@ fn write_prim(p: &Prim, out: &mut String, clip_id: &mut u32) {
             }
             let _ = writeln!(out, ">{}</text>", esc(text));
         }
+        Prim::RotatedText {
+            center,
+            text,
+            size,
+            color,
+            bold,
+            angle,
+        } => {
+            let deg = angle.to_degrees();
+            let _ = write!(
+                out,
+                "<text x=\"{}\" y=\"{}\" font-size=\"{}\" text-anchor=\"middle\" dominant-baseline=\"central\" transform=\"rotate({} {} {})\"",
+                num(center.x),
+                num(center.y),
+                num(*size),
+                num(deg),
+                num(center.x),
+                num(center.y),
+            );
+            paint("fill", *color, out);
+            if *bold {
+                out.push_str(" font-weight=\"bold\"");
+            }
+            let _ = writeln!(out, ">{}</text>", esc(text));
+        }
         Prim::Group { clip, children } => {
             if let Some(r) = clip {
                 *clip_id += 1;

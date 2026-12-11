@@ -36,6 +36,14 @@ pub enum Prim {
         color: Color,
         bold: bool,
     },
+    RotatedText {
+        center: Point,
+        text: String,
+        size: f64,
+        color: Color,
+        bold: bool,
+        angle: f64,
+    },
     Group {
         clip: Option<Rect>,
         children: Vec<Prim>,

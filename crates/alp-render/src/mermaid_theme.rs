@@ -476,6 +476,29 @@ pub fn is_dark(c: Color) -> bool {
     0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2) < 0.5
 }
 
+/// Quadrant chart colours (Mermaid's `quadrant*` theme variables).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QuadrantColors {
+    /// Background fill of quadrants 1..4 (`quadrant1Fill`..`quadrant4Fill`).
+    pub fill: [Color; 4],
+    /// Label text of quadrants 1..4 (`quadrant1TextFill`..`quadrant4TextFill`).
+    pub text: [Color; 4],
+    /// Default data point circle fill (`quadrantPointFill`).
+    pub point_fill: Color,
+    /// Data point label text (`quadrantPointTextFill`).
+    pub point_text: Color,
+    /// X-axis label text (`quadrantXAxisTextFill`).
+    pub x_axis_text: Color,
+    /// Y-axis label text (`quadrantYAxisTextFill`).
+    pub y_axis_text: Color,
+    /// Internal crosshair border (`quadrantInternalBorderStrokeFill`).
+    pub internal_border: Color,
+    /// External plot border (`quadrantExternalBorderStrokeFill`).
+    pub external_border: Color,
+    /// Chart title (`quadrantTitleFill`).
+    pub title: Color,
+}
+
 /// The colours of one Mermaid theme.
 ///
 /// The first nine fields are what the Flowchart scene draws with. The others are Mermaid's
@@ -594,6 +617,8 @@ pub struct Theme {
     pub kanban: KanbanColors,
     /// Packet colours.
     pub packet: PacketColors,
+    /// Quadrant chart colours.
+    pub quadrant: QuadrantColors,
     /// Section colours (`cScale0`..`cScale11`) for Timeline, Kanban and Journey sections.
     pub c_scale: [Color; 12],
     /// Text on `c_scale` fills (`cScaleLabel0`..`cScaleLabel11`).
@@ -760,6 +785,17 @@ fn default_theme() -> Theme {
             rgb(0xffdcb9),
         ],
         border_color_array: None,
+        quadrant: QuadrantColors {
+            fill: [rgb(0xececff), rgb(0xf1f1ff), rgb(0xf6f6ff), rgb(0xfbfbfe)],
+            text: [rgb(0x131300); 4],
+            point_fill: rgb(0x131300),
+            point_text: rgb(0x131300),
+            x_axis_text: rgb(0x131300),
+            y_axis_text: rgb(0x131300),
+            internal_border: rgb(0xc7c7f1),
+            external_border: rgb(0xc7c7f1),
+            title: rgb(0x131300),
+        },
         node_fill: Color(0xec, 0xec, 0xff, 255),
         node_stroke: Color(0x93, 0x70, 0xdb, 255),
         text: Color(0x33, 0x33, 0x33, 255),
@@ -949,6 +985,17 @@ fn dark() -> Theme {
             rgb(0xfe9d63),
         ],
         border_color_array: None,
+        quadrant: QuadrantColors {
+            fill: [rgb(0x1f2020), rgb(0x242525), rgb(0x292a2a), rgb(0x2e2f2f)],
+            text: [rgb(0xe0dfdf); 4],
+            point_fill: rgb(0x81b1db),
+            point_text: rgb(0xe0dfdf),
+            x_axis_text: rgb(0xe0dfdf),
+            y_axis_text: rgb(0xe0dfdf),
+            internal_border: rgb(0x81b1db),
+            external_border: rgb(0x81b1db),
+            title: rgb(0xf9fffe),
+        },
         node_fill: Color(0x1f, 0x20, 0x20, 255),
         node_stroke: Color(0xcc, 0xcc, 0xcc, 255),
         text: Color(0xcc, 0xcc, 0xcc, 255),
@@ -1138,6 +1185,17 @@ fn forest() -> Theme {
             rgb(0x7084d9),
         ],
         border_color_array: None,
+        quadrant: QuadrantColors {
+            fill: [rgb(0xcde498), rgb(0xd2e99d), rgb(0xd7eea2), rgb(0xdcf3a7)],
+            text: [rgb(0x13540c); 4],
+            point_fill: rgb(0x13540c),
+            point_text: rgb(0x13540c),
+            x_axis_text: rgb(0x13540c),
+            y_axis_text: rgb(0x13540c),
+            internal_border: rgb(0xa6cf47),
+            external_border: rgb(0xa6cf47),
+            title: rgb(0x13540c),
+        },
         node_fill: Color(0xcd, 0xe4, 0x98, 255),
         node_stroke: Color(0x13, 0x54, 0x0c, 255),
         text: Color(0x33, 0x33, 0x33, 255),
@@ -1323,6 +1381,17 @@ fn neutral() -> Theme {
             rgb(0x888888),
         ],
         border_color_array: None,
+        quadrant: QuadrantColors {
+            fill: [rgb(0xeeeeee), rgb(0xf3f3f3), rgb(0xf8f8f8), rgb(0xfcfcfc)],
+            text: [rgb(0x333333); 4],
+            point_fill: rgb(0x333333),
+            point_text: rgb(0x333333),
+            x_axis_text: rgb(0x333333),
+            y_axis_text: rgb(0x333333),
+            internal_border: rgb(0xd4d4d4),
+            external_border: rgb(0xd4d4d4),
+            title: rgb(0x333333),
+        },
         node_fill: Color(0xee, 0xee, 0xee, 255),
         node_stroke: Color(0x66, 0x66, 0x66, 255),
         text: Color(0x33, 0x33, 0x33, 255),
@@ -1522,6 +1591,17 @@ fn redux_color() -> Theme {
             rgb(0xfb7185),
         ]),
         node_fill: Color(0xf4, 0xf3, 0xff, 255),
+        quadrant: QuadrantColors {
+            fill: [rgb(0xececfe), rgb(0xf1f1fe), rgb(0xf6f6fe), rgb(0xfafafe)],
+            text: [rgb(0x28253d); 4],
+            point_fill: rgb(0x28253d),
+            point_text: rgb(0x28253d),
+            x_axis_text: rgb(0x28253d),
+            y_axis_text: rgb(0x28253d),
+            internal_border: rgb(0xbdbccc),
+            external_border: rgb(0x28253d),
+            title: rgb(0x28253d),
+        },
         node_stroke: Color(0x7c, 0x6c, 0xd8, 255),
         text: Color(0x1f, 0x29, 0x37, 255),
         line: Color(0x4b, 0x55, 0x63, 255),

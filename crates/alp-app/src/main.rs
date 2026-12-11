@@ -310,18 +310,51 @@ impl App {
         }
     }
 
-    fn export_svg(&mut self) {
+    fn export_diagram(&mut self, ctx: &egui::Context) {
         self.flush_code();
-        let Some(svg) = self.editor.export_svg() else {
+        if self.editor.engine().elements().is_empty() {
             self.status = "Nothing to export".into();
             return;
-        };
-        if let Some(p) = rfd::FileDialog::new()
+        }
+        let Some(p) = rfd::FileDialog::new()
+            .add_filter("PNG", &["png"])
             .add_filter("SVG", &["svg"])
-            .set_file_name("diagram.svg")
+            .set_file_name("diagram.png")
             .save_file()
-        {
+        else {
+            return;
+        };
+        let is_svg = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+        if is_svg {
+            let Some(svg) = self.editor.export_svg() else {
+                self.status = "Nothing to export".into();
+                return;
+            };
             self.status = match std::fs::write(&p, svg) {
+                Ok(()) => format!("Exported {}", p.display()),
+                Err(e) => format!("Export failed: {e}"),
+            };
+        } else {
+            let Some((w, h, rgba)) = self.editor.export_rgba(ctx, 2.0) else {
+                self.status = "Nothing to export".into();
+                return;
+            };
+            let res = (|| -> Result<(), String> {
+                let file = std::fs::File::create(&p).map_err(|e| e.to_string())?;
+                let writer = std::io::BufWriter::new(file);
+                let mut encoder = png::Encoder::new(writer, w, h);
+                encoder.set_color(png::ColorType::Rgba);
+                encoder.set_depth(png::BitDepth::Eight);
+                let mut png_writer = encoder.write_header().map_err(|e| e.to_string())?;
+                png_writer
+                    .write_image_data(&rgba)
+                    .map_err(|e| e.to_string())?;
+                Ok(())
+            })();
+            self.status = match res {
                 Ok(()) => format!("Exported {}", p.display()),
                 Err(e) => format!("Export failed: {e}"),
             };
@@ -663,8 +696,16 @@ impl App {
             self.editor.show_palette = !self.editor.show_palette;
         }
         ui.add_space(GROUP_GAP - 2.0);
-        if icon_only_on(ui, band, ToolIcon::Export, "Export SVG\u{2026}", false).clicked() {
-            self.export_svg();
+        if icon_only_on(
+            ui,
+            band,
+            ToolIcon::Export,
+            "Export PNG / SVG\u{2026}",
+            false,
+        )
+        .clicked()
+        {
+            self.export_diagram(ui.ctx());
         }
         if icon_button_on(ui, band, ToolIcon::Arrange, "Auto-arrange", false).clicked() {
             self.flush_code();

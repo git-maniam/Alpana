@@ -123,6 +123,34 @@ pub fn paint_scene_min_text(
                 let r = Align2::CENTER_CENTER.anchor_size(pos, galley.size());
                 out.push(Shape::galley(r.min, galley, color(*c)));
             }
+            Prim::RotatedText {
+                center,
+                text,
+                size,
+                color: c,
+                angle,
+                ..
+            } => {
+                let px = (size * cam.zoom) as f32;
+                if px < min_text_px {
+                    continue;
+                }
+                let (x, y) = cam.world_to_screen(*center);
+                let c_pos = Pos2::new(origin.x + x, origin.y + y);
+                let font = crate::diagram_font(ctx, px.min(400.0));
+                let galley = ctx.fonts_mut(|f| f.layout_no_wrap(text.clone(), font, color(*c)));
+                let sz = galley.size();
+                let a = *angle as f32;
+                let (sin_a, cos_a) = a.sin_cos();
+                let hx = sz.x * 0.5;
+                let hy = sz.y * 0.5;
+                let rx = hx * cos_a - hy * sin_a;
+                let ry = hx * sin_a + hy * cos_a;
+                let pos = Pos2::new(c_pos.x - rx, c_pos.y - ry);
+                out.push(Shape::Text(
+                    egui::epaint::TextShape::new(pos, galley, color(*c)).with_angle(a),
+                ));
+            }
             Prim::Group { children, .. } => {
                 let inner = Scene {
                     prims: children.clone(),
@@ -148,6 +176,20 @@ pub fn scene_extent(scene: &Scene) -> Option<kurbo::Rect> {
                 } => {
                     let (w, h) = (text.chars().count() as f64 * size * 0.55, size * 1.2);
                     kurbo::Rect::from_center_size(*center, (w, h))
+                }
+                Prim::RotatedText {
+                    center,
+                    text,
+                    size,
+                    angle,
+                    ..
+                } => {
+                    let (w, h) = (text.chars().count() as f64 * size * 0.55, size * 1.2);
+                    if angle.abs() > 0.4 {
+                        kurbo::Rect::from_center_size(*center, (h, w))
+                    } else {
+                        kurbo::Rect::from_center_size(*center, (w, h))
+                    }
                 }
                 Prim::Group { children, .. } => {
                     walk(children, acc, depth + 1);
@@ -335,6 +377,127 @@ fn triangulate(pts: &[Pos2]) -> Option<Vec<u32>> {
     }
     out.extend(idx.iter().map(|&k| k as u32));
     Some(out)
+}
+
+/// Rasterizes `scene` within `bounds` at `scale` into a premultiplied RGBA8 buffer on a white
+/// background, returning `(width, height, rgba_bytes)`.
+pub fn render_scene_rgba(
+    ctx: &egui::Context,
+    scene: &Scene,
+    bounds: kurbo::Rect,
+    scale: f32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let w_pt = bounds.width().ceil().max(1.0) as f32;
+    let h_pt = bounds.height().ceil().max(1.0) as f32;
+    let scale = scale.clamp(0.5, 4.0);
+    let px_w = ((w_pt * scale).ceil() as u32).clamp(1, 8192);
+    let px_h = ((h_pt * scale).ceil() as u32).clamp(1, 8192);
+
+    let cam = Camera {
+        origin: bounds.origin(),
+        zoom: 1.0,
+    };
+    let mut shapes = Vec::new();
+    paint_scene_min_text(scene, &cam, Pos2::ZERO, ctx, 0.0, &mut shapes);
+
+    let clipped: Vec<egui::epaint::ClippedShape> = shapes
+        .into_iter()
+        .map(|shape| egui::epaint::ClippedShape {
+            clip_rect: egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(w_pt, h_pt)),
+            shape,
+            transform_after_tessellation: egui::emath::TSTransform::IDENTITY,
+        })
+        .collect();
+    let primitives = ctx.tessellate(clipped, scale);
+    let font_img = ctx.fonts(|f| f.image());
+    let fw = font_img.width();
+    let fh = font_img.height();
+
+    let mut buf = vec![255u8; (px_w as usize) * (px_h as usize) * 4];
+    for cp in primitives {
+        let egui::epaint::Primitive::Mesh(mesh) = cp.primitive else {
+            continue;
+        };
+        if mesh.texture_id != egui::TextureId::Managed(0) {
+            continue;
+        }
+        let clip_x0 = ((cp.clip_rect.min.x * scale).floor() as i32).clamp(0, px_w as i32);
+        let clip_y0 = ((cp.clip_rect.min.y * scale).floor() as i32).clamp(0, px_h as i32);
+        let clip_x1 = ((cp.clip_rect.max.x * scale).ceil() as i32).clamp(0, px_w as i32);
+        let clip_y1 = ((cp.clip_rect.max.y * scale).ceil() as i32).clamp(0, px_h as i32);
+
+        for &tri in mesh.indices.as_chunks::<3>().0 {
+            let v0 = mesh.vertices[tri[0] as usize];
+            let v1 = mesh.vertices[tri[1] as usize];
+            let v2 = mesh.vertices[tri[2] as usize];
+
+            let (x0, y0) = (v0.pos.x * scale, v0.pos.y * scale);
+            let (x1, y1) = (v1.pos.x * scale, v1.pos.y * scale);
+            let (x2, y2) = (v2.pos.x * scale, v2.pos.y * scale);
+
+            let area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+            if area.abs() < 1e-6 {
+                continue;
+            }
+            let inv_area = 1.0 / area;
+
+            let min_x = (x0.min(x1).min(x2).floor() as i32).max(clip_x0);
+            let min_y = (y0.min(y1).min(y2).floor() as i32).max(clip_y0);
+            let max_x = (x0.max(x1).max(x2).ceil() as i32).min(clip_x1 - 1);
+            let max_y = (y0.max(y1).max(y2).ceil() as i32).min(clip_y1 - 1);
+
+            for py in min_y..=max_y {
+                for px in min_x..=max_x {
+                    let sx = px as f32 + 0.5;
+                    let sy = py as f32 + 0.5;
+                    let w0 = ((x1 - sx) * (y2 - sy) - (x2 - sx) * (y1 - sy)) * inv_area;
+                    let w1 = ((x2 - sx) * (y0 - sy) - (x0 - sx) * (y2 - sy)) * inv_area;
+                    let w2 = 1.0 - w0 - w1;
+                    if w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4 {
+                        continue;
+                    }
+
+                    let u = (v0.uv.x * w0 + v1.uv.x * w1 + v2.uv.x * w2).clamp(0.0, 1.0);
+                    let v = (v0.uv.y * w0 + v1.uv.y * w1 + v2.uv.y * w2).clamp(0.0, 1.0);
+                    let tx = ((u * fw as f32) as usize).min(fw.saturating_sub(1));
+                    let ty = ((v * fh as f32) as usize).min(fh.saturating_sub(1));
+                    let tex = font_img.pixels()[ty * fw + tx];
+
+                    let r_v = v0.color.r() as f32 * w0
+                        + v1.color.r() as f32 * w1
+                        + v2.color.r() as f32 * w2;
+                    let g_v = v0.color.g() as f32 * w0
+                        + v1.color.g() as f32 * w1
+                        + v2.color.g() as f32 * w2;
+                    let b_v = v0.color.b() as f32 * w0
+                        + v1.color.b() as f32 * w1
+                        + v2.color.b() as f32 * w2;
+                    let a_v = v0.color.a() as f32 * w0
+                        + v1.color.a() as f32 * w1
+                        + v2.color.a() as f32 * w2;
+
+                    let sr = (r_v * (tex.r() as f32 / 255.0)).clamp(0.0, 255.0);
+                    let sg = (g_v * (tex.g() as f32 / 255.0)).clamp(0.0, 255.0);
+                    let sb = (b_v * (tex.b() as f32 / 255.0)).clamp(0.0, 255.0);
+                    let sa = ((a_v / 255.0) * (tex.a() as f32 / 255.0)).clamp(0.0, 1.0);
+                    if sa <= 0.0 {
+                        continue;
+                    }
+
+                    let idx = ((py as usize) * (px_w as usize) + (px as usize)) * 4;
+                    let inv_a = 1.0 - sa;
+                    buf[idx] = (sr + buf[idx] as f32 * inv_a).round().clamp(0.0, 255.0) as u8;
+                    buf[idx + 1] =
+                        (sg + buf[idx + 1] as f32 * inv_a).round().clamp(0.0, 255.0) as u8;
+                    buf[idx + 2] =
+                        (sb + buf[idx + 2] as f32 * inv_a).round().clamp(0.0, 255.0) as u8;
+                    buf[idx + 3] = 255;
+                }
+            }
+        }
+    }
+
+    Some((px_w, px_h, buf))
 }
 
 #[cfg(test)]
