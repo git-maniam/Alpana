@@ -41,7 +41,7 @@ fn build_release(target: &str, min: &str) -> Result<PathBuf, String> {
         .args(["build", "--release", "-p", "alp-app", "--target", target])
         .env("MACOSX_DEPLOYMENT_TARGET", min)
         .current_dir(root()))?;
-    Ok(root().join("target").join(target).join("release/alpana"))
+    Ok(root().join("target").join(target).join("release/Alpana"))
 }
 
 /// Minimum OS of a single-arch Mach-O: LC_BUILD_VERSION `minos` or LC_VERSION_MIN_MACOSX `version`.
@@ -88,7 +88,7 @@ fn universal() -> Result<PathBuf, String> {
     let x = build_release(X86, MIN_X86)?;
     let dir = root().join("target/universal");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let o = dir.join("alpana");
+    let o = dir.join("Alpana");
     run(Command::new("lipo")
         .args(["-create"])
         .arg(&a)
@@ -110,7 +110,7 @@ fn info_plist() -> String {
 <key>CFBundleName</key><string>Alpana</string>
 <key>CFBundleDisplayName</key><string>Alpana</string>
 <key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
-<key>CFBundleExecutable</key><string>alpana</string>
+<key>CFBundleExecutable</key><string>Alpana</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>{v}</string>
@@ -144,7 +144,7 @@ fn bundle() -> Result<PathBuf, String> {
     let res = app.join("Contents/Resources");
     std::fs::create_dir_all(&macos).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&res).map_err(|e| e.to_string())?;
-    std::fs::copy(&bin, macos.join("alpana")).map_err(|e| e.to_string())?;
+    std::fs::copy(&bin, macos.join("Alpana")).map_err(|e| e.to_string())?;
     std::fs::write(app.join("Contents/Info.plist"), info_plist()).map_err(|e| e.to_string())?;
     // Rounded-square icon on every macOS version (ADR-0006).
     let iconset = root().join("resources/brand/icon/AppIcon.iconset");
