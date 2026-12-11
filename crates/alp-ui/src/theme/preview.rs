@@ -2,13 +2,13 @@
 
 use alp_mermaid_common::highlight::TokenClass as T;
 use egui::{
-    pos2, text::LayoutJob, vec2, Align, Align2, Color32, FontId, Frame, Layout, Rect, RichText,
-    Sense, Stroke, StrokeKind, TextFormat, Ui,
+    pos2, text::LayoutJob, vec2, Align, Align2, Color32, FontId, Frame, Layout, Margin, Rect,
+    RichText, Sense, Stroke, StrokeKind, TextFormat, Ui,
 };
 
-use super::chrome::{bar_frame, empty_state, hairline, pill, section_header, segmented, vdivider};
-use super::{Appearance, Theme, CORNER_RADIUS, SMALL_SIZE};
-use crate::toolbar::{icon_button, icon_only, paint_icon, ToolIcon};
+use super::chrome::{bar_frame, bindu_tabs, empty_state, hairline, section_header, Surface};
+use super::{font, Appearance, Role, Theme, CORNER_RADIUS, SMALL_SIZE};
+use crate::toolbar::{icon_button_on, icon_only_on, icon_only_sized, paint_icon, ToolIcon};
 
 /// A Mermaid snippet pre-split into token classes, as the code editor would colour it.
 const SAMPLE: &[&[(&str, T)]] = &[
@@ -77,65 +77,68 @@ pub fn preview_with(ui: &mut Ui, theme: &Theme) {
         });
 }
 
+/// The threshold band (document name, tabs, tools, controls) with the framed controls below it
+/// on a stone strip, to judge the interaction states side by side.
 fn toolbar(ui: &mut Ui, theme: &Theme) {
-    bar_frame(theme)
+    let band = Surface::Band;
+    Frame::new()
+        .fill(theme.band())
         .corner_radius(CORNER_RADIUS)
+        .inner_margin(Margin::symmetric(12, 6))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("Untitled.mmd")
+                            .font(font(ui.ctx(), Role::Title))
+                            .color(theme.band_text()),
+                    )
+                    .selectable(false),
+                );
+                ui.add_space(24.0);
                 let id = ui.make_persistent_id("tab");
                 let mut tab: usize = ui.data(|d| d.get_temp(id)).unwrap_or(0);
-                let tabs = [
-                    (Some(ToolIcon::Canvas), "Canvas"),
-                    (Some(ToolIcon::Code), "Code"),
-                ];
-                if let Some(i) = segmented(ui, theme, "preview-tabs", &tabs, tab, false) {
+                let tabs = [(None, "Canvas"), (None, "Code")];
+                if let Some(i) = bindu_tabs(ui, theme, band, "preview-tabs", &tabs, tab, false) {
                     tab = i;
                 }
                 ui.data_mut(|d| d.insert_temp(id, tab));
-                vdivider(ui, theme, 20.0);
+                ui.add_space(20.0);
                 let tool_id = ui.make_persistent_id("tool");
                 let mut tool: usize = ui.data(|d| d.get_temp(tool_id)).unwrap_or(0);
                 let tools = [
                     (Some(ToolIcon::Select), "Select (V)"),
                     (Some(ToolIcon::Hand), "Hand (H)"),
                 ];
-                if let Some(i) = segmented(ui, theme, "preview-tools", &tools, tool, true) {
+                if let Some(i) = bindu_tabs(ui, theme, band, "preview-tools", &tools, tool, true) {
                     tool = i;
                 }
                 ui.data_mut(|d| d.insert_temp(tool_id, tool));
-                vdivider(ui, theme, 20.0);
-                icon_only(ui, ToolIcon::Fit, "Zoom to Fit", false);
-                icon_only(ui, ToolIcon::ActualSize, "Actual Size", false);
-                pill(
-                    ui,
-                    theme,
-                    "100%",
-                    theme.text_secondary(),
-                    theme.control_bg(),
-                );
-                vdivider(ui, theme, 20.0);
-                icon_button(ui, ToolIcon::Arrange, "Auto-arrange", false);
-                icon_only(ui, ToolIcon::Export, "Export SVG", false);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let appearance_id = ui.make_persistent_id("appearance");
-                    let mut pick: usize = ui.data(|d| d.get_temp(appearance_id)).unwrap_or(0);
-                    let items = [
-                        (Some(ToolIcon::Auto), "Auto"),
-                        (Some(ToolIcon::Sun), "Light"),
-                        (Some(ToolIcon::Moon), "Dark"),
-                    ];
-                    if let Some(i) = segmented(ui, theme, "preview-appearance", &items, pick, true)
-                    {
-                        pick = i;
-                    }
-                    ui.data_mut(|d| d.insert_temp(appearance_id, pick));
-                    vdivider(ui, theme, 20.0);
-                    icon_only(ui, ToolIcon::SidebarRight, "Inspector", true);
-                    icon_only(ui, ToolIcon::SidebarLeft, "Palette", true);
-                    icon_only(ui, ToolIcon::Minimap, "Minimap", false);
-                    icon_only(ui, ToolIcon::Grid, "Snap to grid", false);
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    icon_only_on(ui, band, ToolIcon::SidebarRight, "Inspector", true);
+                    icon_only_on(ui, band, ToolIcon::SidebarLeft, "Palette", true);
+                    ui.add_space(18.0);
+                    icon_only_on(ui, band, ToolIcon::Export, "Export SVG", false);
+                    icon_button_on(ui, band, ToolIcon::Arrange, "Auto-arrange", false);
+                    ui.add_space(18.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new("100%")
+                                .font(font(ui.ctx(), Role::Label))
+                                .color(theme.band_text_muted()),
+                        )
+                        .selectable(false),
+                    );
+                    icon_only_on(ui, band, ToolIcon::ActualSize, "Actual Size", false);
+                    icon_only_on(ui, band, ToolIcon::Fit, "Zoom to Fit", false);
                 });
             });
+        });
+    bar_frame(theme)
+        .corner_radius(CORNER_RADIUS)
+        .show(ui, |ui| {
             ui.horizontal(|ui| {
                 // Disabled and framed controls, to judge the interaction states side by side.
                 let _ = ui.button("Secondary");
@@ -146,6 +149,37 @@ fn toolbar(ui: &mut Ui, theme: &Theme) {
                 let _ = ui.add_enabled(false, egui::Button::new("Disabled"));
                 let mut text = String::from("Search");
                 ui.add(egui::TextEdit::singleline(&mut text).desired_width(90.0));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let hit = vec2(24.0, 20.0);
+                    icon_only_sized(
+                        ui,
+                        Surface::Panel,
+                        ToolIcon::Sun,
+                        "Appearance",
+                        false,
+                        hit,
+                        14.0,
+                    );
+                    icon_only_sized(
+                        ui,
+                        Surface::Panel,
+                        ToolIcon::Minimap,
+                        "Minimap",
+                        false,
+                        hit,
+                        14.0,
+                    );
+                    icon_only_sized(
+                        ui,
+                        Surface::Panel,
+                        ToolIcon::Grid,
+                        "Snap to grid",
+                        true,
+                        hit,
+                        14.0,
+                    );
+                });
             });
         });
 }
@@ -259,11 +293,19 @@ fn status_row(ui: &mut Ui, theme: &Theme) {
         .corner_radius(CORNER_RADIUS)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
                 ui.label(
-                    RichText::new("Flowchart \u{b7} TD \u{b7} 3 elements \u{b7} 100%")
+                    RichText::new("Flowchart")
                         .size(SMALL_SIZE)
-                        .color(theme.text_secondary()),
+                        .color(theme.text_primary()),
                 );
+                for fact in ["TD", "3 elements"] {
+                    ui.label(
+                        RichText::new(fact)
+                            .size(SMALL_SIZE)
+                            .color(theme.text_secondary()),
+                    );
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     // Right to left: the last chip added is leftmost.
                     chip(

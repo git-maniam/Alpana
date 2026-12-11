@@ -100,6 +100,113 @@ mod imp {
 }
 
 #[cfg(target_os = "macos")]
+mod appearance {
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2::{msg_send, sel};
+    use objc2_foundation::{NSPoint, NSRect};
+
+    /// NSWindowButton values for close, miniaturize and zoom.
+    const BUTTONS: [isize; 3] = [0, 1, 2];
+
+    /// True when System Settings > Accessibility > Display > Reduce motion is on.
+    pub fn reduce_motion_enabled() -> bool {
+        let Some(cls) = AnyClass::get(c"NSWorkspace") else {
+            return false;
+        };
+        // SAFETY: `sharedWorkspace` is a documented class method returning an NSWorkspace (or
+        // nil); `accessibilityDisplayShouldReduceMotion` (macOS 10.12+) is a BOOL getter, and we
+        // check `respondsToSelector:` first. Both run on the main thread.
+        unsafe {
+            let ws: *mut AnyObject = msg_send![cls, sharedWorkspace];
+            if ws.is_null() {
+                return false;
+            }
+            let ok: Bool =
+                msg_send![&*ws, respondsToSelector: sel!(accessibilityDisplayShouldReduceMotion)];
+            if !ok.as_bool() {
+                return false;
+            }
+            let on: Bool = msg_send![&*ws, accessibilityDisplayShouldReduceMotion];
+            on.as_bool()
+        }
+    }
+
+    /// Moves the traffic lights of the app window so their centre sits `band_h / 2` points below
+    /// the top edge, i.e. level with the middle of the threshold band. AppKit puts them for a
+    /// 28 pt title bar and resets them on resize, so the app calls this every frame; it only
+    /// writes when a button is off its target. Returns the largest correction applied, in points.
+    pub fn centre_traffic_lights(band_h: f64) -> f64 {
+        let Some(app_cls) = AnyClass::get(c"NSApplication") else {
+            return 0.0;
+        };
+        let winit_window = AnyClass::get(c"WinitWindow");
+        let mut moved = 0.0_f64;
+        // SAFETY: only documented AppKit/Foundation selectors are sent, each with the argument
+        // and return types AppKit declares (NSInteger for the button kind, NSRect/NSPoint by
+        // value). Every pointer is nil-checked before use and nothing is retained past the
+        // call. This runs on the main thread (inside eframe's update).
+        unsafe {
+            let app: *mut AnyObject = msg_send![app_cls, sharedApplication];
+            if app.is_null() {
+                return 0.0;
+            }
+            let windows: *mut AnyObject = msg_send![&*app, windows];
+            if windows.is_null() {
+                return 0.0;
+            }
+            let count: usize = msg_send![&*windows, count];
+            for i in 0..count {
+                let win: *mut AnyObject = msg_send![&*windows, objectAtIndex: i];
+                if win.is_null() {
+                    continue;
+                }
+                if let Some(cls) = winit_window {
+                    let is: Bool = msg_send![&*win, isKindOfClass: cls];
+                    if !is.as_bool() {
+                        continue;
+                    }
+                }
+                let content: *mut AnyObject = msg_send![&*win, contentView];
+                if content.is_null() {
+                    continue;
+                }
+                let content_frame: NSRect = msg_send![&*content, frame];
+                let target = content_frame.size.height - band_h / 2.0;
+                for kind in BUTTONS {
+                    let button: *mut AnyObject = msg_send![&*win, standardWindowButton: kind];
+                    if button.is_null() {
+                        continue;
+                    }
+                    let bounds: NSRect = msg_send![&*button, bounds];
+                    let in_window: NSRect = msg_send![&*button, convertRect: bounds, toView: std::ptr::null::<AnyObject>()];
+                    let centre = in_window.origin.y + in_window.size.height / 2.0;
+                    let delta = target - centre;
+                    if delta.abs() < 0.5 {
+                        continue;
+                    }
+                    let frame: NSRect = msg_send![&*button, frame];
+                    let origin = NSPoint::new(frame.origin.x, frame.origin.y + delta);
+                    let _: () = msg_send![&*button, setFrameOrigin: origin];
+                    moved = moved.max(delta.abs());
+                }
+            }
+        }
+        moved
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use appearance::{centre_traffic_lights, reduce_motion_enabled};
+#[cfg(not(target_os = "macos"))]
+pub fn reduce_motion_enabled() -> bool {
+    false
+}
+#[cfg(not(target_os = "macos"))]
+pub fn centre_traffic_lights(_band_h: f64) -> f64 {
+    0.0
+}
+
+#[cfg(target_os = "macos")]
 pub use imp::install_open_files_early;
 #[cfg(not(target_os = "macos"))]
 pub fn install_open_files_early() {}

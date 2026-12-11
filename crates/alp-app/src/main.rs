@@ -16,11 +16,10 @@ use alp_ui::editor::Editor;
 use alp_ui::gallery::{Gallery, GalleryEvent};
 use alp_ui::problems::{paint_severity_icon, ProblemAction, ProblemsPanel};
 use alp_ui::theme::chrome::{
-    bar_frame, floating_card, focus_ring, gutter_frame, hairline, pill, round_corner_mask,
-    section_header, segmented, vdivider,
+    band_frame, bindu_tabs, dock_frame, focus_ring, paint_band_edge, Surface, BAND_H,
 };
-use alp_ui::theme::{AppearancePreference, Theme, RADIUS_LG, S3, SMALL_SIZE};
-use alp_ui::toolbar::{icon_button, icon_only, paint_icon, ToolIcon};
+use alp_ui::theme::{font, AppearancePreference, Role, Theme, RADIUS_ROW, S4, S5, S6};
+use alp_ui::toolbar::{icon_button_on, icon_only_on, icon_only_sized, paint_icon, ToolIcon};
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use prefs::Prefs;
@@ -99,6 +98,8 @@ struct App {
     last_title: String,
     /// The New Diagram gallery, while it is open (it replaces the central area).
     gallery: Option<Gallery>,
+    /// When the Reduce Motion system setting was last read.
+    motion_polled: Option<Instant>,
 }
 
 fn accel(mods: Modifiers, code: Code) -> Option<Accelerator> {
@@ -356,12 +357,16 @@ impl App {
     }
 }
 
-/// Toolbar height including its margins: a slim 48 pt bar with 32 pt buttons.
-const TOOLBAR_H: f32 = 48.0;
-/// Status bar height including its margins.
-const STATUS_H: f32 = 28.0;
-/// Height of the vertical dividers in the toolbar.
-const DIVIDER_H: f32 = 16.0;
+/// Status bar height including its top separator.
+const STATUS_H: f32 = 24.0;
+/// Height of the validity chip in the status bar.
+const CHIP_H: f32 = 18.0;
+/// Space between the groups of the band and between the status bar's facts.
+const GROUP_GAP: f32 = 20.0;
+/// Width of the longest left margin the band keeps for the traffic lights.
+const BAND_LEFT: f32 = 78.0;
+/// Right margin of the band (see `band_frame`).
+const BAND_RIGHT: f32 = 12.0;
 
 /// The glyph in front of a status bar chip.
 #[derive(Clone, Copy)]
@@ -370,28 +375,23 @@ enum ChipGlyph {
     Severity(Severity),
 }
 
-/// A clickable status bar chip: glyph and SMALL text in `color`, hover wash, tooltip.
+/// A clickable status bar chip: 18 pt high and fully round, a glyph (`glyph_color` for the
+/// check) and `Label`-size text in `text_secondary`, a `control_hover` wash on hover.
 fn status_chip(
     ui: &mut egui::Ui,
     theme: &Theme,
     glyph: ChipGlyph,
     text: &str,
-    color: egui::Color32,
     tooltip: &str,
 ) -> egui::Response {
     const GLYPH: f32 = 12.0;
     const GAP: f32 = 4.0;
-    let galley = egui::WidgetText::from(egui::RichText::new(text).size(SMALL_SIZE).color(color))
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            egui::TextStyle::Small,
-        );
-    let size = egui::vec2(
-        S3 * 2.0 + GLYPH + GAP + galley.size().x,
-        STATUS_H - 2.0 * S3,
-    );
+    const PAD: f32 = 8.0;
+    let color = theme.text_secondary();
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font(ui.ctx(), Role::Label), color);
+    let size = egui::vec2(PAD * 2.0 + GLYPH + GAP + galley.size().x, CHIP_H);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let wash = if resp.is_pointer_button_down_on() {
@@ -409,17 +409,14 @@ fn status_chip(
             );
         }
         let g = egui::Rect::from_center_size(
-            egui::pos2(rect.left() + S3 + GLYPH / 2.0, rect.center().y),
+            egui::pos2(rect.left() + PAD + GLYPH / 2.0, rect.center().y),
             egui::vec2(GLYPH, GLYPH),
         );
         match glyph {
             ChipGlyph::Check => {
-                paint_icon(
-                    ui.painter(),
-                    ToolIcon::Check,
-                    g,
-                    egui::Stroke::new(1.5, color),
-                );
+                // The leaf colours the glyph only; success is just 4.3:1 on stone.
+                let stroke = egui::Stroke::new(1.5, theme.success());
+                paint_icon(ui.painter(), ToolIcon::Check, g, stroke);
             }
             ChipGlyph::Severity(s) => paint_severity_icon(ui.painter(), g, s, ui.visuals()),
         }
@@ -437,189 +434,285 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// One row of a menu: 24 pt high, `RADIUS_ROW` hover wash, a check column in front of the text.
+fn menu_item(ui: &mut egui::Ui, theme: &Theme, text: &str, checked: bool) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        font(ui.ctx(), Role::Body),
+        theme.text_primary(),
+    );
+    let w = (S4 + 14.0 + S4 + galley.size().x + S5).max(ui.available_width());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 24.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        if resp.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(RADIUS_ROW),
+                theme.control_hover(),
+            );
+        }
+        if checked {
+            let c = egui::Rect::from_center_size(
+                egui::pos2(rect.left() + S4 + 7.0, rect.center().y),
+                egui::vec2(12.0, 12.0),
+            );
+            let stroke = egui::Stroke::new(1.5, theme.text_primary());
+            paint_icon(ui.painter(), ToolIcon::Check, c, stroke);
+        }
+        let pos = egui::pos2(
+            rect.left() + S4 + 14.0 + S4,
+            rect.center().y - galley.size().y / 2.0,
+        );
+        ui.painter().galley(pos, galley, theme.text_primary());
+    }
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), checked, text)
+    });
+    resp
+}
+
 impl App {
-    /// The 44 pt toolbar: view and tool switches on the left, panel toggles and the appearance
-    /// control on the right.
-    fn toolbar(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+    /// File name shown in the band: the document's file name, or "Untitled.mmd".
+    fn document_name(&self) -> String {
+        self.file
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map_or("Untitled.mmd".into(), |n| n.to_string_lossy().into_owned())
+    }
+
+    /// The 40 pt threshold band that doubles as the title bar: document name, the Canvas and
+    /// Code tabs, and (Canvas tab) tool, zoom, arrange/export and panel controls. Dragging empty
+    /// band moves the window; double-clicking it maximizes.
+    fn band(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let ctx = ui.ctx().clone();
-        egui::Panel::top("toolbar")
-            .frame(bar_frame(theme))
+        let name = self.document_name();
+        let dirty = self.editor.dirty() || self.buffer != self.editor.source();
+        let out = egui::Panel::top("band")
+            .frame(band_frame(theme))
             .show_separator_line(false)
-            .exact_size(TOOLBAR_H)
+            .exact_size(BAND_H)
             .show(ui, |ui| {
+                let inner = ui.max_rect();
+                let full = egui::Rect::from_min_max(
+                    egui::pos2(inner.left() - BAND_LEFT, inner.top()),
+                    egui::pos2(inner.right() + BAND_RIGHT, inner.bottom()),
+                );
+                // Registered first, so every control added later sits above it.
+                let drag = ui.interact(
+                    full,
+                    ui.scope_id().with("drag"),
+                    egui::Sense::click_and_drag(),
+                );
+                if drag.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if drag.double_clicked() {
+                    let maximized = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                }
                 ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let before = self.tab;
-                    let tabs = [
-                        (Some(ToolIcon::Canvas), "Canvas"),
-                        (Some(ToolIcon::Code), "Code"),
-                    ];
-                    let selected = usize::from(self.tab == Tab::Code);
-                    match segmented(ui, theme, "tabs", &tabs, selected, false) {
-                        Some(0) => self.tab = Tab::Canvas,
-                        Some(_) => self.tab = Tab::Code,
-                        None => {}
-                    }
-                    if before == Tab::Code && self.tab == Tab::Canvas {
-                        self.flush_code();
-                    }
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    self.band_left(ui, theme, &name, dirty);
                     if self.tab == Tab::Canvas {
-                        self.canvas_tools(ui, theme);
+                        // The tools are centred in the window, but never closer than a group gap.
+                        let gap = (full.center().x - 30.0 - ui.cursor().left()).max(GROUP_GAP);
+                        ui.add_space(gap);
+                        self.band_tools(ui, theme);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        self.appearance_control(ui, theme, &ctx);
                         if self.tab == Tab::Canvas {
-                            vdivider(ui, theme, DIVIDER_H);
-                            self.panel_toggles(ui);
+                            self.band_right(ui, theme);
                         }
                     });
                 });
             });
+        paint_band_edge(
+            ui.painter(),
+            out.response.rect.translate(egui::vec2(0.0, -0.5)),
+            theme,
+        );
     }
 
-    /// Tool switch, zoom controls and arrange/export (Canvas tab only).
-    fn canvas_tools(&mut self, ui: &mut egui::Ui, theme: &Theme) {
-        vdivider(ui, theme, DIVIDER_H);
+    /// Document name, the edited dot and the Canvas / Code tabs.
+    fn band_left(&mut self, ui: &mut egui::Ui, theme: &Theme, name: &str, dirty: bool) {
+        let ctx = ui.ctx().clone();
+        ui.scope(|ui| {
+            ui.set_max_width(220.0);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(name)
+                        .font(font(&ctx, Role::Title))
+                        .color(theme.band_text()),
+                )
+                .truncate()
+                .selectable(false),
+            );
+        });
+        if dirty {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+            ui.painter()
+                .circle_filled(rect.center(), 3.0, theme.band_text_muted());
+            resp.on_hover_text("Edited");
+        }
+        ui.add_space(24.0);
+        let before = self.tab;
+        let tabs = [(None, "Canvas"), (None, "Code")];
+        let selected = usize::from(self.tab == Tab::Code);
+        match bindu_tabs(ui, theme, Surface::Band, "tabs", &tabs, selected, false) {
+            Some(0) => self.tab = Tab::Canvas,
+            Some(_) => self.tab = Tab::Code,
+            None => {}
+        }
+        if before == Tab::Code && self.tab == Tab::Canvas {
+            self.flush_code();
+        }
+    }
+
+    /// Select / Hand, as icon-only tabs (Canvas tab).
+    fn band_tools(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let tools = [
             (Some(ToolIcon::Select), "Select (V)"),
             (Some(ToolIcon::Hand), "Hand (H)"),
         ];
         let selected = usize::from(self.editor.view.tool == Tool::Hand);
-        match segmented(ui, theme, "tools", &tools, selected, true) {
+        match bindu_tabs(ui, theme, Surface::Band, "tools", &tools, selected, true) {
             Some(0) => self.editor.view.tool = Tool::Select,
             Some(_) => self.editor.view.tool = Tool::Hand,
             None => {}
         }
-        vdivider(ui, theme, DIVIDER_H);
-        if icon_only(ui, ToolIcon::Fit, "Zoom to Fit \u{21e7}\u{2318}1", false).clicked() {
-            self.editor.view.request_fit_all();
+    }
+
+    /// Zoom controls, arrange/export and the panel toggles. Added right to left, so the first
+    /// control added ends up rightmost.
+    fn band_right(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let ctx = ui.ctx().clone();
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let band = Surface::Band;
+        if icon_only_on(
+            ui,
+            band,
+            ToolIcon::SidebarRight,
+            "Inspector",
+            self.editor.show_inspector,
+        )
+        .clicked()
+        {
+            self.editor.show_inspector = !self.editor.show_inspector;
         }
-        if icon_only(ui, ToolIcon::ActualSize, "Actual Size (100%)", false).clicked() {
-            self.editor.view.request_zoom_100();
+        if icon_only_on(
+            ui,
+            band,
+            ToolIcon::SidebarLeft,
+            "Palette",
+            self.editor.show_palette,
+        )
+        .clicked()
+        {
+            self.editor.show_palette = !self.editor.show_palette;
         }
-        let zoom = format!("{:.0}%", self.editor.view.camera.zoom_percent());
-        pill(ui, theme, &zoom, theme.text_secondary(), theme.control_bg());
-        vdivider(ui, theme, DIVIDER_H);
-        if icon_button(ui, ToolIcon::Arrange, "Auto-arrange", false).clicked() {
+        ui.add_space(GROUP_GAP - 2.0);
+        if icon_only_on(ui, band, ToolIcon::Export, "Export SVG\u{2026}", false).clicked() {
+            self.export_svg();
+        }
+        if icon_button_on(ui, band, ToolIcon::Arrange, "Auto-arrange", false).clicked() {
             self.flush_code();
             self.editor.auto_arrange();
         }
-        if icon_only(ui, ToolIcon::Export, "Export SVG\u{2026}", false).clicked() {
-            self.export_svg();
+        ui.add_space(GROUP_GAP - 2.0);
+        let zoom = format!("{:.0}%", self.editor.view.camera.zoom_percent());
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(zoom)
+                    .font(font(&ctx, Role::Label))
+                    .color(theme.band_text_muted()),
+            )
+            .selectable(false),
+        );
+        if icon_only_on(ui, band, ToolIcon::ActualSize, "Actual Size (100%)", false).clicked() {
+            self.editor.view.request_zoom_100();
         }
-    }
-
-    /// Grid snap, minimap and side panel toggles. Added right to left, so the last one added
-    /// ends up leftmost.
-    fn panel_toggles(&mut self, ui: &mut egui::Ui) {
-        let e = &mut self.editor;
-        if icon_only(ui, ToolIcon::SidebarRight, "Inspector", e.show_inspector).clicked() {
-            e.show_inspector = !e.show_inspector;
-        }
-        if icon_only(ui, ToolIcon::SidebarLeft, "Palette", e.show_palette).clicked() {
-            e.show_palette = !e.show_palette;
-        }
-        if icon_only(ui, ToolIcon::Minimap, "Minimap", e.view.show_minimap).clicked() {
-            e.view.show_minimap = !e.view.show_minimap;
-        }
-        if icon_only(ui, ToolIcon::Grid, "Snap to grid", e.view.snap_grid).clicked() {
-            e.view.snap_grid = !e.view.snap_grid;
-        }
-    }
-
-    /// The Auto | Light | Dark switch; persists the choice.
-    fn appearance_control(&mut self, ui: &mut egui::Ui, theme: &Theme, ctx: &egui::Context) {
-        let items = [
-            (Some(ToolIcon::Auto), "Auto (match system)"),
-            (Some(ToolIcon::Sun), "Light"),
-            (Some(ToolIcon::Moon), "Dark"),
-        ];
-        let selected = AppearancePreference::ALL
-            .iter()
-            .position(|a| *a == self.appearance)
-            .unwrap_or(0);
-        if let Some(i) = segmented(ui, theme, "appearance", &items, selected, true) {
-            let choice = AppearancePreference::ALL[i];
-            if choice != self.appearance {
-                self.appearance = choice;
-                self.appearance.apply(ctx);
-                self.prefs.appearance = self.appearance.as_str().to_owned();
-                self.prefs.save();
-            }
+        if icon_only_on(
+            ui,
+            band,
+            ToolIcon::Fit,
+            "Zoom to Fit \u{21e7}\u{2318}1",
+            false,
+        )
+        .clicked()
+        {
+            self.editor.view.request_fit_all();
         }
     }
 }
 
 impl App {
-    /// "kind · direction · n elements · zoom %" in the facts line.
-    fn facts_line(&self) -> String {
+    /// A 11 pt status label that never takes part in text selection.
+    fn fact(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+        let font = font(ui.ctx(), Role::Label);
+        ui.add(
+            egui::Label::new(egui::RichText::new(text).font(font).color(color)).selectable(false),
+        );
+    }
+
+    /// The 24 pt status bar: diagram facts and status text on the left; validity chip and the
+    /// snap, minimap and appearance controls on the right.
+    fn status_bar(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let a = self.analysis();
-        let mut parts = vec![a.kind_name.unwrap_or("Unknown diagram type").to_owned()];
+        let (errors, warnings) = (a.errors(), a.warnings());
+        let kind = a.kind_name.unwrap_or("Unknown diagram type").to_owned();
         let direction = a
             .model
             .as_ref()
             .and_then(|m| m.diagram_property("direction"))
             .and_then(|v| v.as_str().map(str::to_owned));
-        parts.extend(direction);
-        parts.push(plural(
-            self.editor.engine().elements().len(),
-            "element",
-            "elements",
-        ));
-        if self.tab == Tab::Canvas {
-            parts.push(format!("{:.0}%", self.editor.view.camera.zoom_percent()));
-        }
-        parts.join(" \u{b7} ")
-    }
-
-    /// The 24 pt status bar: facts and status text on the left, validity chips on the right.
-    fn status_bar(&mut self, ui: &mut egui::Ui, theme: &Theme) {
-        let facts = self.facts_line();
-        let (errors, warnings) = (self.analysis().errors(), self.analysis().warnings());
+        let count = plural(self.editor.engine().elements().len(), "element", "elements");
         let error_text = self.editor.last_error.clone();
         let status = self.status.clone();
         let mut toggle = false;
+        let frame = egui::Frame::new()
+            .fill(theme.panel_bg())
+            .inner_margin(egui::Margin::symmetric(S5 as i8, 0));
         egui::Panel::bottom("status")
-            .frame(bar_frame(theme).inner_margin(egui::Margin::symmetric(16, 4)))
-            .show_separator_line(false)
+            .frame(frame)
+            .show_separator_line(true)
             .exact_size(STATUS_H)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.label(
-                        egui::RichText::new(facts)
-                            .size(SMALL_SIZE)
-                            .color(theme.text_secondary()),
-                    );
+                    ui.spacing_mut().item_spacing.x = S6;
+                    Self::fact(ui, &kind, theme.text_primary());
+                    if let Some(d) = &direction {
+                        Self::fact(ui, d, theme.text_secondary());
+                    }
+                    Self::fact(ui, &count, theme.text_secondary());
                     if let Some(e) = &error_text {
-                        ui.label(egui::RichText::new(e).size(SMALL_SIZE).color(theme.error()));
+                        Self::fact(ui, e, theme.error());
                     } else if !status.is_empty() {
-                        ui.label(
-                            egui::RichText::new(&status)
-                                .size(SMALL_SIZE)
-                                .color(theme.text_secondary()),
-                        );
+                        Self::fact(ui, &status, theme.text_secondary());
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        self.appearance_menu(ui, theme);
+                        if self.tab == Tab::Canvas {
+                            self.status_toggles(ui, theme);
+                        }
+                        ui.add_space(S5 - 2.0);
                         let tip = "Toggle Problems (\u{21e7}\u{2318}E)";
                         // Right to left: warnings first so errors end up on the left.
                         if errors == 0 && warnings == 0 {
-                            let c = theme.success();
-                            toggle |=
-                                status_chip(ui, theme, ChipGlyph::Check, "Valid Mermaid", c, tip)
-                                    .clicked();
+                            let chip =
+                                status_chip(ui, theme, ChipGlyph::Check, "Valid Mermaid", tip);
+                            toggle |= chip.clicked();
                         }
                         if warnings > 0 {
                             let text = plural(warnings, "warning", "warnings");
                             let glyph = ChipGlyph::Severity(Severity::Warning);
-                            toggle |=
-                                status_chip(ui, theme, glyph, &text, theme.warning_text(), tip)
-                                    .clicked();
+                            toggle |= status_chip(ui, theme, glyph, &text, tip).clicked();
                         }
                         if errors > 0 {
                             let text = plural(errors, "error", "errors");
                             let glyph = ChipGlyph::Severity(Severity::Error);
-                            toggle |=
-                                status_chip(ui, theme, glyph, &text, theme.error(), tip).clicked();
+                            toggle |= status_chip(ui, theme, glyph, &text, tip).clicked();
                         }
                     });
                 });
@@ -629,46 +722,132 @@ impl App {
         }
     }
 
-    /// The resizable Problems dock above the status bar.
+    /// A 24 x 20 status bar toggle: full strength when on, `text_secondary` at 60 % when off.
+    fn status_toggle(ui: &mut egui::Ui, icon: ToolIcon, tooltip: &str, on: bool) -> egui::Response {
+        ui.scope(|ui| {
+            if !on {
+                ui.set_opacity(0.6);
+            }
+            let hit = egui::vec2(24.0, 20.0);
+            icon_only_sized(ui, Surface::Panel, icon, tooltip, on, hit, 14.0)
+        })
+        .inner
+    }
+
+    /// Snap to grid and Minimap (Canvas tab). Right to left: Minimap ends up right of Snap.
+    fn status_toggles(&mut self, ui: &mut egui::Ui, _theme: &Theme) {
+        let view = &mut self.editor.view;
+        if Self::status_toggle(ui, ToolIcon::Minimap, "Minimap", view.show_minimap).clicked() {
+            view.show_minimap = !view.show_minimap;
+        }
+        if Self::status_toggle(ui, ToolIcon::Grid, "Snap to grid", view.snap_grid).clicked() {
+            view.snap_grid = !view.snap_grid;
+        }
+    }
+
+    /// The appearance button (current Auto, Sun or Moon glyph) and its menu; persists the choice.
+    fn appearance_menu(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let icon = match self.appearance {
+            AppearancePreference::System => ToolIcon::Auto,
+            AppearancePreference::Light => ToolIcon::Sun,
+            AppearancePreference::Dark => ToolIcon::Moon,
+        };
+        let hit = egui::vec2(24.0, 20.0);
+        let button = icon_only_sized(ui, Surface::Panel, icon, "Appearance", false, hit, 14.0);
+        let items = [
+            (AppearancePreference::System, "Auto (match system)"),
+            (AppearancePreference::Light, "Light"),
+            (AppearancePreference::Dark, "Dark"),
+        ];
+        let mut chosen = None;
+        egui::Popup::menu(&button)
+            .align(egui::RectAlign::TOP_END)
+            .align_alternatives(&[egui::RectAlign::BOTTOM_END])
+            .gap(4.0)
+            .show(|ui| {
+                ui.set_min_width(168.0);
+                for (pref, label) in items {
+                    if menu_item(ui, theme, label, pref == self.appearance).clicked() {
+                        chosen = Some(pref);
+                        ui.close();
+                    }
+                }
+            });
+        if let Some(choice) = chosen.filter(|c| *c != self.appearance) {
+            self.appearance = choice;
+            self.appearance.apply(ui.ctx());
+            self.prefs.appearance = self.appearance.as_str().to_owned();
+            self.prefs.save();
+        }
+    }
+}
+
+impl App {
+    /// The resizable Problems dock above the status bar: stone, flush, separator on top.
     fn problems_dock(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         // The callback captures this frame's theme, so the colour follows appearance changes.
         let t = *theme;
         self.problems = std::mem::take(&mut self.problems).ok_color(move || t.success());
         egui::Panel::bottom("problems")
-            .frame(gutter_frame())
-            .show_separator_line(false)
+            .frame(dock_frame(theme))
+            .show_separator_line(true)
             .resizable(true)
             .default_size(176.0)
             .show(ui, |ui| {
-                floating_card(ui, theme, |ui| {
-                    ui.horizontal(|ui| {
-                        section_header(ui, theme, "Problems", false);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if icon_only(ui, ToolIcon::Close, "Close Problems", false).clicked() {
-                                self.show_problems = false;
-                            }
-                        });
-                    });
-                    hairline(ui, theme);
-                    let action = self.problems.show(
-                        ui,
-                        &self.editor.engine().analysis().diagnostics,
-                        self.editor.source(),
-                    );
-                    match action {
-                        Some(ProblemAction::Goto(span)) => {
-                            self.tab = Tab::Code;
-                            self.code.set_cursor(span.start);
-                            self.code.scroll_to(span.start);
-                        }
-                        Some(ProblemAction::ApplyFix {
-                            diag_index,
-                            fix_index,
-                        }) => self.apply_fix(diag_index, fix_index),
-                        None => {}
+                let (action, close) = self.problems.show_with_header(
+                    ui,
+                    &self.editor.engine().analysis().diagnostics,
+                    self.editor.source(),
+                );
+                if close {
+                    self.show_problems = false;
+                }
+                match action {
+                    Some(ProblemAction::Goto(span)) => {
+                        self.tab = Tab::Code;
+                        self.code.set_cursor(span.start);
+                        self.code.scroll_to(span.start);
                     }
-                });
+                    Some(ProblemAction::ApplyFix {
+                        diag_index,
+                        fix_index,
+                    }) => self.apply_fix(diag_index, fix_index),
+                    None => {}
+                }
             });
+    }
+
+    /// The Code tab: the editor runs edge to edge under the band, on the editor background.
+    fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let ctx = ui.ctx().clone();
+        let (keywords, headers, comment) = lex_config(self.analysis());
+        let highlight = move |t: &str| -> Vec<HighlightSpan> {
+            highlight_all(
+                t,
+                &LexConfig {
+                    keywords: &keywords,
+                    header_keywords: &headers,
+                    line_comment: comment,
+                },
+            )
+        };
+        let color = |c: TokenClass| theme.syntax_color(c);
+        let tail = self.editor.engine().tail().to_owned();
+        let tail = (!tail.is_empty()).then_some(tail.as_str());
+        let diagnostics = self.editor.engine().analysis().diagnostics.clone();
+        let cx = CodeEditorCtx::new(&highlight, &color)
+            .diagnostics(&diagnostics)
+            .folded_tail(tail);
+        let out = self.code.show(ui, &mut self.buffer, &cx);
+        if out.changed {
+            let pasted = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+            self.pending = if pasted {
+                SourceChange::Paste
+            } else {
+                SourceChange::Typing { burst: self.burst }
+            };
+            self.debounce.on_edit(Instant::now(), pasted);
+        }
     }
 }
 
@@ -703,6 +882,15 @@ impl eframe::App for App {
             self.open_path(p);
         }
         self.drive_sync(ctx);
+        // Reduce Motion is a system setting that can change while the app runs: poll it once a
+        // second (it also covers the first frame).
+        if self
+            .motion_polled
+            .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(1))
+        {
+            alp_canvas::set_reduce_motion(macos::reduce_motion_enabled());
+            self.motion_polled = Some(Instant::now());
+        }
         let title = window_title(
             &self.file,
             self.editor.dirty() || self.buffer != self.editor.source(),
@@ -716,9 +904,15 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let theme = Theme::new(self.appearance.resolve(&ctx));
+        // AppKit puts the traffic lights for a 28 pt title bar; level them with the 40 pt band.
+        let moved = macos::centre_traffic_lights(f64::from(BAND_H));
+        if moved > 0.0 {
+            tracing::debug!(moved, "traffic lights moved to the band centre");
+        }
         if let Some(gallery) = self.gallery.as_mut() {
-            // The gallery owns the whole window: no toolbar, status bar or Problems dock.
+            // The gallery owns the whole window: no band of ours, status bar or Problems dock.
             let ev = egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
                 .show(ui, |ui| gallery.show(ui, &theme))
                 .inner;
             if let Some(ev) = ev {
@@ -727,19 +921,17 @@ impl eframe::App for App {
             return;
         }
 
-        self.toolbar(ui, &theme);
+        self.band(ui, &theme);
         self.status_bar(ui, &theme);
         if self.show_problems {
             self.problems_dock(ui, &theme);
         }
 
-        // The canvas paints its own background edge to edge; the code tab is a rounded card on the
-        // app background.
+        // The canvas paints its own background edge to edge; the code editor runs edge to edge on
+        // the editor background.
         let central = match self.tab {
             Tab::Canvas => egui::Frame::NONE,
-            Tab::Code => egui::Frame::new()
-                .fill(theme.panel_bg())
-                .inner_margin(egui::Margin::symmetric(12, 4)),
+            Tab::Code => egui::Frame::new().fill(theme.editor_bg()),
         };
         egui::CentralPanel::default()
             .frame(central)
@@ -752,42 +944,7 @@ impl eframe::App for App {
                         self.code.scroll_to(span.start);
                     }
                 }
-                Tab::Code => {
-                    let (keywords, headers, comment) = lex_config(self.analysis());
-                    let highlight = move |t: &str| -> Vec<HighlightSpan> {
-                        highlight_all(
-                            t,
-                            &LexConfig {
-                                keywords: &keywords,
-                                header_keywords: &headers,
-                                line_comment: comment,
-                            },
-                        )
-                    };
-                    let color = |c: TokenClass| theme.syntax_color(c);
-                    let tail = self.editor.engine().tail().to_owned();
-                    let tail = (!tail.is_empty()).then_some(tail.as_str());
-                    let diagnostics = self.editor.engine().analysis().diagnostics.clone();
-                    let cx = CodeEditorCtx::new(&highlight, &color)
-                        .diagnostics(&diagnostics)
-                        .folded_tail(tail);
-                    let card = ui.available_rect_before_wrap();
-                    let radius = f32::from(RADIUS_LG);
-                    let shadow = theme.shadow(2).as_shape(card, radius);
-                    ui.painter().add(shadow);
-                    let out = self.code.show(ui, &mut self.buffer, &cx);
-                    round_corner_mask(ui.painter(), card, radius, theme.panel_bg());
-                    if out.changed {
-                        let pasted = ctx
-                            .input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
-                        self.pending = if pasted {
-                            SourceChange::Paste
-                        } else {
-                            SourceChange::Typing { burst: self.burst }
-                        };
-                        self.debounce.on_edit(Instant::now(), pasted);
-                    }
-                }
+                Tab::Code => self.code_tab(ui, &theme),
             });
     }
 }
@@ -953,7 +1110,8 @@ fn main() -> eframe::Result<()> {
                 pending: SourceChange::Typing { burst: 0 },
                 burst: 0,
                 problems: ProblemsPanel::new(),
-                show_problems: false,
+                // Dev switch next to ALPANA_TAB: open the Problems dock (for screenshots).
+                show_problems: std::env::var_os("ALPANA_PROBLEMS").is_some(),
                 appearance,
                 prefs,
                 status: String::new(),
@@ -962,6 +1120,7 @@ fn main() -> eframe::Result<()> {
                 menu_rx,
                 last_title: String::new(),
                 gallery: None,
+                motion_polled: None,
             };
             if let Some(p) = initial {
                 app.open_path(p);
