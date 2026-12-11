@@ -1,0 +1,4 @@
+# Originals that mmdc 12.3.0 rejects (file<TAB>code). None: the ZenUML plug-in that mermaid-cli
+# registers writes syntax errors to the console and still draws an SVG, so mmdc exits 0 even for
+# `A.m( {`, an unclosed block or `}` with nothing open. The canonical-output self-check in
+# crates/alp-diagrams/src/zenuml/tests.rs stands in for the oracle.

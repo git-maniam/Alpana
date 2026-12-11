@@ -1,0 +1,9 @@
+zenuml
+    // a comment
+    @Actor Client
+    API
+    %% mermaid comment
+    Client->API.run(1) { // trailing
+        API->Client: done
+        return ok // trailing
+    }

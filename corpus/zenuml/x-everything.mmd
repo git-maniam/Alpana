@@ -1,0 +1,47 @@
+zenuml
+    title Every statement
+    @Actor Client
+    @Database DB
+    @Foo Custom
+    <<svc>> Service
+    Worker 120 as Job #ff0000
+    "My Svc" as Mine
+    Client->Service.start(1, "two (2)") {
+        a = Worker.compute(x)
+        Result r = DB.fetch(id);
+        new Helper(a, b)
+        h = new Other()
+        if(a > 1) {
+            Worker.step()
+        } else if(a > 0) {
+            "My Svc".other()
+        } else {
+            return
+        }
+        while(more) {
+            forEach(item) {
+                DB.save(item)
+            }
+        }
+        for(i) {
+            loop(n) {
+                opt {
+                    par {
+                        Worker->DB: a
+                        Worker->"My Svc": b
+                    }
+                }
+            }
+        }
+        critical {
+            "My Svc".lock()
+        }
+        try {
+            Worker.risky()
+        } catch(e) {
+            Service->Client: failed
+        } finally {
+            Service.cleanup()
+        }
+        return result
+    }

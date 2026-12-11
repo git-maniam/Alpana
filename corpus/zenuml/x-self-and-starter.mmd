@@ -1,0 +1,14 @@
+zenuml
+    title Self calls, strings and the implicit caller
+    A.m()
+    A.n(1) {
+        selfCall()
+        A.again()
+        return 1
+    }
+    A."two words"()
+    B: a message with no sender
+    @return
+    B: reply from no sender
+    Client->A.m(x);
+    Client->B.b;

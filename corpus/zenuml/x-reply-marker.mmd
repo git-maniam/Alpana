@@ -1,0 +1,13 @@
+zenuml
+    @Actor A
+    B
+    A->B.call() {
+        @return
+        B->A: first reply
+        // a comment before the next one
+        @reply
+        B->A: second reply
+        @return B->A: third reply
+    }
+    method()
+    other
