@@ -869,7 +869,7 @@ What Alpana does about it:
 ### 13.3 Tests
 
 - **Generator:** deterministic output. The code lists equal the Python prototype's. No duplicate codes. Every code matches the pattern. Every preset code exists. Sanitiser cases: a script, an external href, an `on*` attribute.
-- **Corpus:** `corpus/architecture/` (the official examples, already present) plus `corpus/enterprise-hld/{aws-three-tier,azure-web-app,gcp-data-platform}.mmd`, each with an `expected.json`.
+- **Corpus:** `corpus/architecture/` (the official examples, already present) plus the six §10 diagrams as hand-written `corpus/architecture/x-hld-{aws,azure,gcp}-{starter,…}.mmd` (corpus folders are per kind id, and `x-` files are never overwritten by `cargo xtask corpus`).
 - **Conformance:** `ALPANA_KIND=architecture cargo test -p alp-sync --test conformance` covers parse, byte-identical round trip and minimal edit for each command.
 - **Oracle:** every corpus file and every starter renders in `mmdc`, with the packs registered and no placeholder for a bundled code.
 - **Snapshot tests (`insta`):** the scene for each vendor example in light and dark, and the placeholder for an unknown icon.
@@ -918,18 +918,22 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 |---|---|
 | 1 Icon-pack generator | **Done** (`b27f602`, `65fcc95`; test-build fixes for other kinds in `58fdc7d`). `cargo xtask icon-packs [--check]` (`xtask/src/icon_packs.rs`, sanitiser `xtask/src/icon_packs/svg.rs`). It writes `resources/icon-packs/generated/*` and the appendices, and `cargo xtask ci` runs `--check` first. The 12 `shape:` SVGs are in `resources/icon-packs/shape/` and GCP inputs in `resources/icon-packs/vendor/gcp/`. Bundle 1.5 MB (§6.3). The AWS `_Light`/`_Dark` naming fix is in both the prototype and the generator (807 AWS codes; 49 old codes are aliases; short codes confirmed by the user, O12). `--review` builds the icon review page. The sanitiser fails on `#id` selectors in `<style>`. |
 | 2 `alp-icons` crate, `Prim::Icon`, ADR-0014 | **Done.** `crates/alp-icons` (registry, aliases, appearance rule, resvg rasteriser), `Prim::Icon` with SVG export (`<symbol>`/`<use>`), canvas textures + LRU + placeholder (`alp-canvas/src/icons.rs`), PNG-export compositing. All 3,356 light/dark renders pass; cold draw of 300 icons 33–56 ms (budget 150). Dark artwork ids now `<prefix>-dark-<code>-`. |
-| 3 Architecture parser, CST, model, serializer | **Next.** |
-| 4–10 | Not started. |
+| 3 Architecture parser, CST, model, serializer | **Done.** `crates/alp-diagrams/src/architecture/` (`syntax`, `parser`, `model`, `serialize`, `layout`, `scene`, `tests_parse`): the full 12.3 grammar with a lossless CST, Mermaid's database checks as errors, icon warnings, canonical serializer, a first layered layout (groups as clusters) with port-based routes, and a scene with real icons. Conformance green for all 12 corpus files, including the six `x-hld-*` vendor diagrams. |
+| 4 Edit planner | **Next.** |
+| 5–10 | Not started. |
 
-**Next actions (step 3):**
+**Next actions (step 4):**
 
-1. Read the current stub `crates/alp-diagrams/src/architecture.rs`, a finished FreeGraph kind for the pattern (e.g. `class.rs` or the `alp-graphlike` users), §4.1 grammar and §8.
-2. Parser + lossless CST for `architecture-beta` (12.3 grammar in §2.4: group, service with icon/iconText/title/`in`, junction, edges with ports `L|R|T|B`, `{group}` modifiers, `<`/`>` arrows, `-[label]-`, `align row|column`), model, canonical serializer.
-3. Validation codes (§4.2): unknown icon → warning via `alp_icons::registry().resolve`, alias → "Use preferred code".
-4. Corpus: `corpus/architecture/*` round-trips byte-identical; add `corpus/enterprise-hld/{aws-three-tier,azure-web-app,gcp-data-platform}.mmd` from §10. `ALPANA_KIND=architecture cargo test -p alp-sync --test conformance`.
-5. Update this bookmark, hand commit + push to Haiku.
+1. Read `requirement/plan.rs` and `requirement/edits.rs` for the pattern: `plan_edits(before, cst, cmd) -> Option<Vec<TextEdit>>` plus `apply` on the model (they are verified against each other by re-parsing).
+2. Commands: add/remove service, group, junction; set label/icon/parent; connect/reconnect (ports); edge label and arrows; ids via `syntax::is_valid_id` (generate fresh ones that avoid `RESERVED`).
+3. Each command rewrites only its statement's line (CST leaf nodes `nk::*` in `architecture/model.rs`); removal also removes edges and `align` mentions.
+4. Then the palette can get sections (conformance check 8, the one-line label edit, starts to apply).
+5. Oracle: confirm that `mmdc` accepts the canonical output (see gotchas).
 
 **Gotchas found so far:**
+- Text icons are `service x "λ"[T]` (a bare STRING in the 12.3 grammar), not `("λ")`.
+- Unverified lexer cases to settle with `mmdc`: ids starting with a capital L/R/T/B or a digit, and `title…` ids.
+- Built-in icons (`cloud`, `database`, `disk`, `internet`, `server`) show the `?` placeholder until bundled (step 5).
 - `cargo-deny` isn't installed locally (CI runs it).
 - Packs are gzip, not zstd.
 - Ids in bodies are renamed to `<prefix>-<code>-<n>`.

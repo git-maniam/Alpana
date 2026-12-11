@@ -1,0 +1,29 @@
+architecture-beta
+    service users(internet)[Users]
+    group gc(cloud)[Google Cloud]
+    service lb(gcp:cloud-load-balancing)[Cloud Load Balancing] in gc
+    service apigee(gcp:apigee-api-platform)[Apigee API Platform] in gc
+    group vpc(gcp:virtual-private-cloud)[VPC] in gc
+    group app[Application tier] in vpc
+    service run(gcp:cloud-run)[Cloud Run] in app
+    service gke(gcp:google-kubernetes-engine)[Google Kubernetes Engine] in app
+    group data[Data tier] in gc
+    service spanner(gcp:cloud-spanner)[Cloud Spanner] in data
+    service ps(gcp:pubsub)[Pub/Sub] in data
+    service gcs(gcp:cloud-storage)[Cloud Storage] in data
+    service bq(gcp:bigquery)[BigQuery] in data
+    service ds(gcp:data-studio)[Data Studio] in gc
+    service vertex(gcp:vertexai)[Vertex AI] in gc
+    junction j1 in data
+
+    users:R -[HTTPS]-> L:lb
+    lb:R --> L:apigee
+    apigee:R --> L:run
+    run:B --> T:gke
+    run:R -[reads/writes]-> L:spanner
+    gke:R -[events]-> L:ps
+    ps:R --> L:j1
+    j1:T --> B:gcs
+    j1:R --> L:bq
+    bq:R -[dashboards]-> L:ds
+    bq:B -[features]-> T:vertex

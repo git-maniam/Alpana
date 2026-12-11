@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+alp-icons = { version = "0.1.0", path = "../alp-icons", default-features = false }
 alp-core = { version = "0.1.0", path = "../alp-core" }
 alp-graphlike = { version = "0.1.0", path = "../alp-graphlike" }
 alp-layout ={ version = "0.1.0", path = "../alp-layout" }

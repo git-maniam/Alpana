@@ -2,16 +2,45 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/architecture.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Code lives in `architecture/`: `syntax` (token shapes of the Langium grammar), `parser` (lossless
+//! CST plus the model with every span, and the checks of Mermaid's database), `model`,
+//! `serialize`, `layout` and `scene`. The kind is a folder because it passed ADR-0007's
+//! 1,500-line mark. Spec: `docs/ENTERPRISE_HLD_SPEC.md` §4 and §8.
+//!
+//! Supported: (Mermaid 12.3 grammar) `group id(icon)[title] in parent`, `service id(icon)[title]
+//! in group` with a pack icon (`aws:arch-amazon-ec2`), a built-in icon (`cloud`) or a text icon
+//! (`service x "λ"`), `junction id in group`, edges `a{group}:R <-[label]-> L:b{group}` with every port,
+//! arrow and `{group}` combination, `align row|column a b …`, `title`, `accTitle`, `accDescr`
+//! (kept verbatim), `%%` comments, titles bare or quoted (`["a ] b"]`). Errors follow Mermaid's
+//! database checks (duplicate ids, unknown or later parents, edges to groups or undeclared ids,
+//! `{group}` inside one group, bad `align` members); an icon outside the bundled packs and the
+//! built-ins is a warning (Mermaid draws a placeholder).
+//! Canvas: layered placement with groups as clusters and edges routed from their ports (M-HLD
+//! step 3; step 5 seeds placement from ports and `align`). Editing commands arrive in step 4.
+//! Unsupported: a statement on the header line; `title` used as an id.
+//! Known gaps: Mermaid's built-in icons (`cloud`, `database`, `disk`, `internet`, `server`) draw
+//! the placeholder on the canvas until they are bundled (step 5).
+//! Limits: input of at most 10 MB, 4,096 bytes per id, icon or title.
 //!
 //! Gallery: hand-authored illustration
+use alp_core::kind::Template;
+use alp_core::model::DiagramModel;
 use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
+    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Geometry, LayoutOptions, ParseInput,
+    ParseOutcome, SceneContext, Since, SyntaxStatus, TextMeasurerRef,
 };
 use alp_mermaid_common::KindDefaults;
 use alp_render::{Color, Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, Ellipse, RoundedRect, Shape};
+
+mod layout;
+mod model;
+mod parser;
+mod scene;
+mod serialize;
+mod syntax;
+#[cfg(test)]
+mod tests_parse;
 
 /// The Architecture diagram type.
 struct Architecture;
@@ -57,6 +86,33 @@ impl DiagramKind for Architecture {
     }
     fn gallery_art(&self, dark: bool) -> Option<Scene> {
         Some(art(dark))
+    }
+    fn parse(&self, input: &ParseInput<'_>) -> ParseOutcome {
+        parser::parse(input)
+    }
+    /// The official example; the vendor starters arrive with the gallery presets (step 7).
+    fn templates(&self) -> &'static [Template] {
+        &[Template {
+            name: "Services in a group",
+            source: "architecture-beta\n    group api(cloud)[API]\n\n    service db(database)[Database] in api\n    service disk1(disk)[Storage] in api\n    service disk2(disk)[Storage] in api\n    service server(server)[Server] in api\n\n    db:L -- R:server\n    disk1:T -- B:server\n    disk2:T -- B:db\n",
+        }]
+    }
+    fn auto_layout(&self, model: &dyn DiagramModel, opts: &LayoutOptions<'_>) -> Geometry {
+        match model.as_any().downcast_ref::<model::Architecture>() {
+            Some(m) => layout::auto_layout(m, opts),
+            None => Geometry::default(),
+        }
+    }
+    fn reroute(&self, model: &dyn DiagramModel, geometry: &mut Geometry, measurer: TextMeasurerRef<'_>) {
+        if let Some(m) = model.as_any().downcast_ref::<model::Architecture>() {
+            layout::reroute(m, geometry, measurer);
+        }
+    }
+    fn build_scene(&self, model: &dyn DiagramModel, geometry: &Geometry, cx: &SceneContext<'_>) -> Scene {
+        match model.as_any().downcast_ref::<model::Architecture>() {
+            Some(m) => scene::build_scene(m, geometry, cx),
+            None => Scene::new(),
+        }
     }
 }
 

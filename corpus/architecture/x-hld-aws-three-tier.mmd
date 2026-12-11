@@ -1,0 +1,28 @@
+architecture-beta
+    service users(aws:res-users)[Users]
+    group cloud(aws:aws-cloud)[AWS Cloud]
+    service dns(aws:arch-amazon-route-53)[Amazon Route 53] in cloud
+    service cdn(aws:arch-amazon-cloudfront)[Amazon CloudFront] in cloud
+    service waf(aws:arch-aws-waf)[AWS WAF] in cloud
+    group region(aws:region)[us-east-1] in cloud
+    service s3(aws:arch-amazon-simple-storage-service)[Amazon S3] in region
+    group vpc(aws:virtual-private-cloud-vpc)[VPC] in region
+    group pub(aws:public-subnet)[Public subnet] in vpc
+    group priv(aws:private-subnet)[Private subnet] in vpc
+    service alb(aws:arch-elastic-load-balancing)[Application Load Balancer] in pub
+    service nat(aws:res-amazon-vpc-nat-gateway)[NAT gateway] in pub
+    service app(aws:arch-amazon-ec2)[Amazon EC2] in priv
+    service cache(aws:arch-amazon-elasticache)[Amazon ElastiCache] in priv
+    service db(aws:arch-amazon-aurora)[Amazon Aurora] in priv
+    service note1(shape:note)[Multi-AZ in production]
+
+    users:R -[HTTPS]-> L:dns
+    dns:R --> L:cdn
+    cdn:R --> L:waf
+    waf:B --> T:alb
+    alb:R --> L:app
+    app:R -[SQL]-> L:db
+    app:B -[session reads]-> T:cache
+    app:T -[egress]-> B:nat
+    cdn:B -[static assets]-> T:s3
+    db:B -- T:note1

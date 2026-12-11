@@ -1,0 +1,11 @@
+architecture-beta
+    service users(aws:res-users)[Users]
+    group cloud(aws:aws-cloud)[AWS Cloud]
+    group vpc(aws:virtual-private-cloud-vpc)[VPC] in cloud
+    service alb(aws:arch-elastic-load-balancing)[Application Load Balancer] in vpc
+    service app(aws:arch-amazon-ec2)[Amazon EC2] in vpc
+    service db(aws:arch-amazon-rds)[Amazon RDS] in vpc
+
+    users:R --> L:alb
+    alb:R --> L:app
+    app:R --> L:db

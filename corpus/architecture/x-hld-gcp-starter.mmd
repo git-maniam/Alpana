@@ -1,0 +1,10 @@
+architecture-beta
+    service users(internet)[Users]
+    group project(gcp:project)[Google Cloud project]
+    service run(gcp:cloud-run)[Cloud Run] in project
+    service sql(gcp:cloud-sql)[Cloud SQL] in project
+    service gcs(gcp:cloud-storage)[Cloud Storage] in project
+
+    users:R --> L:run
+    run:R --> L:sql
+    run:B --> T:gcs

@@ -1,0 +1,10 @@
+architecture-beta
+    service users(azure:10230-icon-service-users)[Users]
+    group rg(azure:10007-icon-service-resource-groups)[Resource group]
+    service web(azure:10035-icon-service-app-services)[App Service] in rg
+    service sql(azure:10130-icon-service-sql-database)[SQL Database] in rg
+    service kv(azure:10245-icon-service-key-vaults)[Key Vault] in rg
+
+    users:R --> L:web
+    web:R --> L:sql
+    web:B --> T:kv

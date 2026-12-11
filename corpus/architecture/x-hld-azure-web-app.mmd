@@ -1,0 +1,27 @@
+architecture-beta
+    service users(azure:10230-icon-service-users)[Users]
+    service fd(azure:10073-icon-service-front-door-and-cdn-profiles)[Front Door]
+    group sub(azure:10002-icon-service-subscriptions)[Production subscription]
+    group rg(azure:10007-icon-service-resource-groups)[rg-web-prod] in sub
+    group vnet(azure:10061-icon-service-virtual-networks)[VNet] in rg
+    group appsn(azure:02742-icon-service-subnet)[App subnet] in vnet
+    group datasn(azure:02742-icon-service-subnet)[Data subnet] in vnet
+    service agw(azure:10076-icon-service-application-gateways)[Application Gateway] in vnet
+    service app(azure:10035-icon-service-app-services)[App Service] in appsn
+    service func(azure:10029-icon-service-function-apps)[Function App] in appsn
+    service sql(azure:10130-icon-service-sql-database)[SQL Database] in datasn
+    service redis(azure:10137-icon-service-cache-redis)[Cache for Redis] in datasn
+    service sb(azure:10836-icon-service-azure-service-bus)[Service Bus] in rg
+    service kv(azure:10245-icon-service-key-vaults)[Key Vault] in rg
+    service ai(azure:00012-icon-service-application-insights)[Application Insights] in rg
+
+    users:R -[HTTPS]-> L:fd
+    fd:R --> L:agw
+    agw:R --> L:app
+    app:R --> L:sql
+    app:B --> T:redis
+    app:T -[orders]-> B:sb
+    sb:R --> L:func
+    func:B --> T:sql
+    app:L -[managed identity]- R:kv
+    app:T -[telemetry]- B:ai

@@ -122,6 +122,7 @@ version = "0.1.0"
 dependencies = [
  "alp-core",
  "alp-graphlike",
+ "alp-icons",
  "alp-layout",
  "alp-mermaid-common",
  "alp-render",
