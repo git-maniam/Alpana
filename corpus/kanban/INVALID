@@ -1,0 +1,10 @@
+# Files mmdc 12.3.0 rejects (file<TAB>code of the error our parser must report).
+# The three generated docs examples (001-003) all render; the x-invalid-* cases are hand-written.
+x-invalid-bad-meta-shape.mmd	bad-meta-shape
+x-invalid-duplicate-meta-key.mmd	duplicate-meta-key
+x-invalid-empty-title.mmd	empty-title
+x-invalid-items-without-section.mmd	items-without-section
+x-invalid-paren-in-plain-title.mmd	bad-node
+x-invalid-reserved-word.mmd	reserved-word
+x-invalid-space-before-meta.mmd	unexpected-text
+x-invalid-trailing-text.mmd	unexpected-text

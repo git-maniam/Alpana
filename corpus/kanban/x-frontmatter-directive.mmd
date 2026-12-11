@@ -1,0 +1,13 @@
+---
+title: Release board
+config:
+  kanban:
+    ticketBaseUrl: 'https://tracker.example.com/browse/#TICKET#'
+    sectionWidth: 240
+---
+%%{init: {'theme': 'forest'}}%%
+kanban
+  todo[Todo]
+    t1[One]@{ ticket: REL-1, assigned: ana, priority: 'Very High' }
+  done[Done]
+    t2[Two]@{ ticket: REL-2, priority: Low }
