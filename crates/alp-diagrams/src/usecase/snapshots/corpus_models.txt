@@ -1,0 +1,255 @@
+001-use-case-diagrams-12-0-0.mmd
+  actor Customer "Customer"
+  boundary Order_system "Order system"
+  usecase Checkout "Place order" in Order_system
+  relation - "" Customer -> Checkout
+002-with-the-defaults.mmd
+  actor Customer "Customer"
+  actor Support "Support"
+  boundary Storefront "Storefront"
+  usecase Browse "Browse catalogue" in Storefront
+  usecase Checkout "Checkout" in Storefront
+  boundary Fulfilment "Fulfilment"
+  usecase Track "Track delivery" in Fulfilment
+  relation - "" Customer -> Browse
+  relation - "" Customer -> Checkout
+  relation - "" Customer -> Track
+  relation - "" Support -> Track
+  relation - "" Checkout -> Browse kind=include
+003-the-previous-appearance.mmd
+  actor Customer "Customer"
+  actor Support "Support"
+  boundary Storefront "Storefront"
+  usecase Browse "Browse catalogue" in Storefront
+  usecase Checkout "Checkout" in Storefront
+  boundary Fulfilment "Fulfilment"
+  usecase Track "Track delivery" in Fulfilment
+  relation - "" Customer -> Browse
+  relation - "" Customer -> Checkout
+  relation - "" Customer -> Track
+  relation - "" Support -> Track
+  relation - "" Checkout -> Browse kind=include
+004-actors-and-use-cases.mmd
+  actor Customer "Customer"
+  actor Admin "Main administrator"
+  usecase Login "Sign in"
+  usecase Report "Generate report"
+  usecase Reset_password "Reset password"
+  relation - "" Customer -> Login
+  relation - "" Admin -> Report
+005-actor-variants.mmd
+  actor Normal "Normal actor"
+  actor Hollow "Hollow actor" variant=hollow
+  actor Awesome "Awesome actor" variant=awesome
+  actor Icon "Registered icon" variant=icon
+  actor Fallback "Missing icon fallback" variant=icon
+  usecase Manage "Manage"
+  relation - "" Normal -> Manage
+  relation - "" Hollow -> Manage
+  relation - "" Awesome -> Manage
+  relation - "" Icon -> Manage
+  relation - "" Fallback -> Manage
+006-business-elements-and-stereotypes.mmd
+  actor SalesAgent "Sales agent" business stereotype=Employee
+  actor Broker "Broker" variant=hollow business
+  usecase Quote "Prepare quote" business stereotype=Core
+  usecase Archive "Archive quote" stereotype=Record
+  relation - "" SalesAgent -> Quote
+  relation - "" Broker -> Quote
+  relation - "" Quote -> Archive
+007-labels.mmd
+  actor Analyst "*Analyst*"
+  usecase Literal "**Literal markers**"
+  usecase Priced "Costs 19.95 EUR — VAT included!"
+  relation - "files R&D report" Analyst -> Literal
+  relation - "" Analyst -> Priced
+008-labels.mmd
+  actor Reviewer "*Reviewer*"
+  usecase Literal "**Literal markers**"
+  usecase Formatted "**Formatted label**\\nwith a physical line break"
+  usecase Quoted "Show \"quoted\" text"
+  relation - "opens **form**" Reviewer -> Formatted
+  relation - "" Reviewer -> Literal
+  relation - "" Reviewer -> Quoted
+009-lines-and-comments.mmd
+  actor User "User"
+  usecase Login "Login"
+  usecase Dashboard "Dashboard"
+  relation - "" User -> Login
+  relation - "" Login -> Dashboard
+010-system-boundaries.mmd
+  boundary sb1 "Payment service" type=package classes=system
+  actor Clerk "Payment clerk" in sb1
+  usecase Authorize "Authorize payment" in sb1
+  usecase Receipt "Create receipt" in sb1
+  relation - "" Clerk -> Authorize
+  relation - "" Authorize -> Receipt
+011-system-boundaries.mmd
+  boundary Payment_service "Payment service" type=package
+  actor Clerk "Payment clerk" in Payment_service
+  usecase Authorize "Authorize payment" in Payment_service
+  relation - "" Clerk -> Authorize
+012-associations.mmd
+  actor User "User"
+  actor Support "Support"
+  usecase Start "Start"
+  usecase Finish "Finish"
+  relation - "" User -> Start
+  relation - "" Start -> Support arrow=back
+  relation - "" Start -> Finish arrow=line
+  relation - "" User -> Start arrow=circle
+  relation - "" Start -> Support arrow=circle_start
+  relation - "" User -> Finish arrow=cross
+  relation - "" Finish -> Support arrow=cross_start
+013-associations.mmd
+  actor User "User"
+  usecase Login "Login"
+  relation - "include account details" User -> Login
+014-include-extend-and-generalization.mmd
+  actor Admin "Admin"
+  actor Person "Person"
+  usecase Checkout "Checkout"
+  usecase Payment "Payment"
+  usecase ApplyCoupon "ApplyCoupon"
+  relation - "" Admin -> Person kind=generalization
+  relation - "" Checkout -> Payment kind=include
+  relation - "" ApplyCoupon -> Checkout kind=extend
+  relation - "" ApplyCoupon -> Checkout kind=generalization
+015-edge-ids-styles-animation-and-length.mmd
+  actor Customer "Customer"
+  usecase Checkout "Checkout"
+  usecase Payment "Payment"
+  relation opens "starts checkout" Customer -> Checkout animation=fast
+  relation payment "" Checkout -> Payment kind=include
+016-notes.mmd
+  actor User "User"
+  usecase Login "Sign in"
+  note - "Requires an **active session**"
+  note - "Starts the workflow"
+  relation - "" User -> Login
+017-json-tables.mmd
+  usecase Inspect "Inspect payload"
+  json Payload "Payload" classes=data
+  relation - "" Inspect -> Payload
+018-styling.mmd
+  actor Customer "Customer" classes=external
+  usecase Checkout "Checkout" classes=critical
+  boundary Account "Account"
+  usecase Profile "Edit profile" in Account
+  json Session "Session" classes=data
+  relation - "" Customer -> Checkout
+  relation - "" Checkout -> Profile
+  relation - "" Profile -> Session
+019-colors.mmd
+  actor Customer "Customer"
+  boundary Catalogue "Catalogue"
+  usecase Browse "Browse catalogue" in Catalogue
+  boundary Payment "Payment"
+  usecase Checkout "Checkout" in Payment
+  relation - "" Customer -> Browse
+  relation - "" Browse -> Checkout
+  relation - "" Checkout -> Browse kind=include
+020-per-element-colour-rotation.mmd
+  actor Customer "Customer"
+  actor Auditor "Auditor"
+  usecase Browse "Browse catalogue"
+  usecase Checkout "Checkout"
+  relation - "" Customer -> Browse
+  relation - "" Browse -> Checkout
+  relation - "" Auditor -> Checkout
+021-configuration.mmd
+  actor Customer "Customer"
+  usecase Browse "Browse catalog"
+  relation - "" Customer -> Browse
+022-accessibility.mmd
+  actor Customer "Customer"
+  usecase SignIn "Sign in"
+  usecase Reset "Reset password"
+  relation - "" Customer -> SignIn
+  relation - "" Customer -> Reset
+023-complete-example.mmd
+  actor Customer "Customer"
+  actor Staff "Order staff" variant=hollow business stereotype=Employee
+  boundary ordering "Ordering System" type=package classes=system
+  usecase Browse "Browse products" in ordering
+  usecase Checkout "Checkout" in ordering stereotype=Core classes=critical
+  usecase Payment "Process payment" in ordering
+  usecase Review "Review order" in ordering
+  note - "Validates the **cart** before payment"
+  json OrderData "OrderData" classes=data
+  relation starts "places order" Customer -> Checkout animation=fast
+  relation - "" Customer -> Browse
+  relation pays "" Checkout -> Payment kind=include
+  relation - "" Staff -> Review
+  relation - "" Review -> OrderData
+024-constructs-that-parse-but-mean-something-else.mmd
+  actor Customer "Customer"
+  usecase Reset "Reset\\npassword"
+  usecase Refund "Refund (partial)"
+  relation - "" Customer -> Reset
+  relation - "" Customer -> Refund
+x-comments-everywhere.mmd
+  actor Customer "Customer"
+  boundary Shop "Shop"
+  usecase Browse "Browse" in Shop
+  usecase Order "Order" in Shop
+  relation - "" Customer -> Browse
+  relation - "places" Customer -> Order
+x-crlf.mmd
+  actor Clerk "Clerk"
+  usecase Till "Open till"
+  note - "Morning shift"
+  relation - "" Clerk -> Till
+x-entity-codes.mmd
+  actor U "User #1"
+  usecase Say "Say \"hi\" (now)"
+  usecase Mixed "a;b<br/>c"
+  relation - "" U -> Say
+  relation - "x & y" U -> Mixed
+x-frontmatter-directive.mmd
+  actor Reader "Reader"
+  usecase Read "Read the page"
+  relation - "" Reader -> Read
+x-long-label.mmd
+  actor Operator "Operator"
+  usecase Long "Perform the entire end-of-month reconciliation of every open ledger, including the intercompany balances, the deferred revenue schedules, the accrued liabilities and the foreign currency revaluation, then publish the signed-off report to the finance team"
+  relation - "" Operator -> Long
+x-many-boundaries.mmd
+  actor Guest "Guest"
+  actor Host "Host"
+  boundary Booking "Booking"
+  usecase Search "Search stays" in Booking
+  usecase Reserve "Reserve" in Booking
+  boundary Hosting "Hosting" type=package
+  usecase List "List a home" in Hosting
+  usecase Calendar "Manage calendar" in Hosting
+  boundary Payments "Payments"
+  usecase Charge "Charge card" in Payments
+  usecase Payout "Pay out host" in Payments
+  note - "Needs a payment method"
+  json Policy "Policy"
+  relation - "" Guest -> Search
+  relation - "" Guest -> Reserve
+  relation - "" Host -> List
+  relation - "" Host -> Calendar
+  relation - "" Reserve -> Charge kind=include
+  relation - "" Payout -> Reserve kind=extend
+x-merged-declarations.mmd
+  actor A "A" variant=hollow
+  actor B "B"
+  actor C "C"
+  usecase D "D"
+  usecase Login "Log in" business
+  usecase Reset_password "Reset password"
+  relation - "" C -> D
+  relation - "" A -> Login
+  relation - "" B -> Login
+  relation - "uses" C -> Login
+  relation - "" A -> Reset_password
+x-unicode-labels.mmd
+  actor Anna "Zoë Müller"
+  usecase Pay "Zahlung – 5 €"
+  usecase Cafe "Café ☕"
+  note - "Ünïcödé note"
+  relation - "" Anna -> Pay
+  relation - "" Anna -> Cafe

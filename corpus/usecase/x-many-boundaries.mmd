@@ -1,0 +1,24 @@
+usecase-beta
+direction LR
+actor Guest
+actor Host
+systemBoundary Booking["Booking"]
+    Search("Search stays")
+    Reserve("Reserve")
+end
+systemBoundary Hosting["Hosting"]@{ type: package }
+    List("List a home")
+    Calendar("Manage calendar")
+end
+systemBoundary Payments
+    Charge("Charge card")
+    Payout("Pay out host")
+end
+Guest --> Search
+Guest --> Reserve
+Host --> List
+Host --> Calendar
+Reserve ..> : include Charge
+Payout ..> : extend Reserve
+note for Reserve "Needs a payment method"
+json Policy@{ "cancellation": "flexible", "fees": { "cleaning": 20 } }

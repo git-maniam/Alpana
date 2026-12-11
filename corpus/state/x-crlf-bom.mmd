@@ -1,0 +1,8 @@
+﻿stateDiagram-v2
+    [*] --> Idle
+    Idle --> Busy : go
+    note right of Busy
+        two
+        lines
+    end note
+    Busy --> [*]

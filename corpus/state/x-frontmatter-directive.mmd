@@ -1,0 +1,11 @@
+---
+title: Connection
+config:
+  theme: forest
+---
+%%{init: {"theme": "dark"}}%%
+stateDiagram-v2
+    direction LR
+    [*] --> Closed
+    Closed --> Open : connect
+    Open --> Closed : close

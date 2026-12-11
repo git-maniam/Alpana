@@ -1,0 +1,11 @@
+usecase-beta
+actor A, B
+actor C --> D
+Login("Log in")
+Login("Log in")@{ business: true }
+A --> Login
+B --> Login
+C -- "uses" --> Login
+"Reset password"
+A --> "Reset password"
+A@{ type: hollow }

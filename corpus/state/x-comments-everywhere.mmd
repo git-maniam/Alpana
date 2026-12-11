@@ -1,0 +1,14 @@
+%% leading comment
+stateDiagram-v2
+    %% before the first state
+    [*] --> Idle
+    # a hash comment
+    Idle --> Busy : start
+    %% between statements
+    state Busy {
+        %% inside a composite
+        [*] --> Working
+        Working --> [*] %% trailing
+    }
+    Busy --> [*] %% after a transition
+    %% last line

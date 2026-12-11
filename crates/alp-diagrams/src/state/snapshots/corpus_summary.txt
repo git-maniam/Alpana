@@ -1,0 +1,392 @@
+== 001-state-diagrams.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state Still "Still" in -
+  transition [*]start:root→Still#0 "" in - <[*]start:root> => Still
+  end [*]end:root "" in -
+  transition Still→[*]end:root#0 "" in - Still => <[*]end:root>
+  state Moving "Moving" in -
+  transition Still→Moving#0 "" in - Still => Moving
+  transition Moving→Still#0 "" in - Moving => Still
+  state Crash "Crash" in -
+  transition Moving→Crash#0 "" in - Moving => Crash
+  transition Crash→[*]end:root#0 "" in - Crash => <[*]end:root>
+== 002-state-diagrams.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state Still "Still" in -
+  transition [*]start:root→Still#0 "" in - <[*]start:root> => Still
+  end [*]end:root "" in -
+  transition Still→[*]end:root#0 "" in - Still => <[*]end:root>
+  state Moving "Moving" in -
+  transition Still→Moving#0 "" in - Still => Moving
+  transition Moving→Still#0 "" in - Moving => Still
+  state Crash "Crash" in -
+  transition Moving→Crash#0 "" in - Moving => Crash
+  transition Crash→[*]end:root#0 "" in - Crash => <[*]end:root>
+== 003-with-the-defaults.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state Draft "Draft" in -
+  transition [*]start:root→Draft#0 "" in - <[*]start:root> => Draft
+  state Submitted "Submitted" in -
+  transition Draft→Submitted#0 "submit" in - Draft => Submitted
+  composite Review "Review" in -
+  start [*]start:Review "" in Review
+  state Screening "Screening" in Review
+  transition [*]start:Review→Screening#0 "" in Review <[*]start:Review> => Screening
+  state Decision "Decision" in Review
+  transition Screening→Decision#0 "" in Review Screening => Decision
+  transition Submitted→Review#0 "" in - Submitted => Review
+  state Published "Published" in -
+  transition Review→Published#0 "approved" in - Review => Published
+  transition Review→Draft#0 "rejected" in - Review => Draft
+  end [*]end:root "" in -
+  transition Published→[*]end:root#0 "" in - Published => <[*]end:root>
+== 004-the-previous-appearance.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state Draft "Draft" in -
+  transition [*]start:root→Draft#0 "" in - <[*]start:root> => Draft
+  state Submitted "Submitted" in -
+  transition Draft→Submitted#0 "submit" in - Draft => Submitted
+  composite Review "Review" in -
+  start [*]start:Review "" in Review
+  state Screening "Screening" in Review
+  transition [*]start:Review→Screening#0 "" in Review <[*]start:Review> => Screening
+  state Decision "Decision" in Review
+  transition Screening→Decision#0 "" in Review Screening => Decision
+  transition Submitted→Review#0 "" in - Submitted => Review
+  state Published "Published" in -
+  transition Review→Published#0 "approved" in - Review => Published
+  transition Review→Draft#0 "rejected" in - Review => Draft
+  end [*]end:root "" in -
+  transition Published→[*]end:root#0 "" in - Published => <[*]end:root>
+== 005-states.mmd (0 errors, 0 warnings)
+  state stateId "stateId" in -
+== 006-states.mmd (0 errors, 0 warnings)
+  state s2 "This is a state description" in -
+== 007-states.mmd (0 errors, 0 warnings)
+  state s2 "This is a state description" in -
+== 008-transitions.mmd (0 errors, 0 warnings)
+  state s1 "s1" in -
+  state s2 "s2" in -
+  transition s1→s2#0 "" in - s1 => s2
+== 009-transitions.mmd (0 errors, 0 warnings)
+  state s1 "s1" in -
+  state s2 "s2" in -
+  transition s1→s2#0 "A transition" in - s1 => s2
+== 010-start-and-end.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state s1 "s1" in -
+  transition [*]start:root→s1#0 "" in - <[*]start:root> => s1
+  end [*]end:root "" in -
+  transition s1→[*]end:root#0 "" in - s1 => <[*]end:root>
+== 011-composite-states.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  composite First "First" in -
+  transition [*]start:root→First#0 "" in - <[*]start:root> => First
+  start [*]start:First "" in First
+  state second "second" in First
+  transition [*]start:First→second#0 "" in First <[*]start:First> => second
+  end [*]end:First "" in First
+  transition second→[*]end:First#0 "" in First second => <[*]end:First>
+  composite NamedComposite "Another Composite" in -
+  transition [*]start:root→NamedComposite#0 "" in - <[*]start:root> => NamedComposite
+  start [*]start:NamedComposite "" in NamedComposite
+  state namedSimple "Another simple" in NamedComposite
+  transition [*]start:NamedComposite→namedSimple#0 "" in NamedComposite <[*]start:NamedComposite> => namedSimple
+  end [*]end:NamedComposite "" in NamedComposite
+  transition namedSimple→[*]end:NamedComposite#0 "" in NamedComposite namedSimple => <[*]end:NamedComposite>
+== 012-composite-states.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  composite First "First" in -
+  transition [*]start:root→First#0 "" in - <[*]start:root> => First
+  start [*]start:First "" in First
+  composite Second "Second" in First
+  transition [*]start:First→Second#0 "" in First <[*]start:First> => Second
+  start [*]start:Second "" in Second
+  state second "second" in Second
+  transition [*]start:Second→second#0 "" in Second <[*]start:Second> => second
+  composite Third "Third" in Second
+  transition second→Third#0 "" in Second second => Third
+  start [*]start:Third "" in Third
+  state third "third" in Third
+  transition [*]start:Third→third#0 "" in Third <[*]start:Third> => third
+  end [*]end:Third "" in Third
+  transition third→[*]end:Third#0 "" in Third third => <[*]end:Third>
+== 013-composite-states.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  composite First "First" in -
+  transition [*]start:root→First#0 "" in - <[*]start:root> => First
+  composite Second "Second" in -
+  transition First→Second#0 "" in - First => Second
+  composite Third "Third" in -
+  transition First→Third#0 "" in - First => Third
+  start [*]start:First "" in First
+  state fir "fir" in First
+  transition [*]start:First→fir#0 "" in First <[*]start:First> => fir
+  end [*]end:First "" in First
+  transition fir→[*]end:First#0 "" in First fir => <[*]end:First>
+  start [*]start:Second "" in Second
+  state sec "sec" in Second
+  transition [*]start:Second→sec#0 "" in Second <[*]start:Second> => sec
+  end [*]end:Second "" in Second
+  transition sec→[*]end:Second#0 "" in Second sec => <[*]end:Second>
+  start [*]start:Third "" in Third
+  state thi "thi" in Third
+  transition [*]start:Third→thi#0 "" in Third <[*]start:Third> => thi
+  end [*]end:Third "" in Third
+  transition thi→[*]end:Third#0 "" in Third thi => <[*]end:Third>
+== 014-choice.mmd (0 errors, 0 warnings)
+  state if_state "if_state" in -
+  start [*]start:root "" in -
+  state IsPositive "IsPositive" in -
+  transition [*]start:root→IsPositive#0 "" in - <[*]start:root> => IsPositive
+  transition IsPositive→if_state#0 "" in - IsPositive => if_state
+  state False "False" in -
+  transition if_state→False#0 "if n < 0" in - if_state => False
+  state True "True" in -
+  transition if_state→True#0 "if n >= 0" in - if_state => True
+== 015-forks.mmd (0 errors, 0 warnings)
+  state fork_state "fork_state" in -
+  start [*]start:root "" in -
+  transition [*]start:root→fork_state#0 "" in - <[*]start:root> => fork_state
+  state State2 "State2" in -
+  transition fork_state→State2#0 "" in - fork_state => State2
+  state State3 "State3" in -
+  transition fork_state→State3#0 "" in - fork_state => State3
+  state join_state "join_state" in -
+  transition State2→join_state#0 "" in - State2 => join_state
+  transition State3→join_state#0 "" in - State3 => join_state
+  state State4 "State4" in -
+  transition join_state→State4#0 "" in - join_state => State4
+  end [*]end:root "" in -
+  transition State4→[*]end:root#0 "" in - State4 => <[*]end:root>
+== 016-notes.mmd (0 errors, 0 warnings)
+  state State1 "The state with a note" in -
+  note note:State1#0 "Important information! You can write\nnotes." in -
+  state State2 "State2" in -
+  transition State1→State2#0 "" in - State1 => State2
+  note note:State2#0 "This is the note to the left." in -
+== 017-concurrency.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  composite Active "Active" in -
+  transition [*]start:root→Active#0 "" in - <[*]start:root> => Active
+  region region:Active#0 "" in Active
+  region region:Active#1 "" in Active
+  region region:Active#2 "" in Active
+  start [*]start:Active#0 "" in <region:Active#0>
+  state NumLockOff "NumLockOff" in <region:Active#0>
+  transition [*]start:Active#0→NumLockOff#0 "" in <region:Active#0> <[*]start:Active#0> => NumLockOff
+  state NumLockOn "NumLockOn" in <region:Active#0>
+  transition NumLockOff→NumLockOn#0 "EvNumLockPressed" in <region:Active#0> NumLockOff => NumLockOn
+  transition NumLockOn→NumLockOff#0 "EvNumLockPressed" in <region:Active#0> NumLockOn => NumLockOff
+  start [*]start:Active#1 "" in <region:Active#1>
+  state CapsLockOff "CapsLockOff" in <region:Active#1>
+  transition [*]start:Active#1→CapsLockOff#0 "" in <region:Active#1> <[*]start:Active#1> => CapsLockOff
+  state CapsLockOn "CapsLockOn" in <region:Active#1>
+  transition CapsLockOff→CapsLockOn#0 "EvCapsLockPressed" in <region:Active#1> CapsLockOff => CapsLockOn
+  transition CapsLockOn→CapsLockOff#0 "EvCapsLockPressed" in <region:Active#1> CapsLockOn => CapsLockOff
+  start [*]start:Active#2 "" in <region:Active#2>
+  state ScrollLockOff "ScrollLockOff" in <region:Active#2>
+  transition [*]start:Active#2→ScrollLockOff#0 "" in <region:Active#2> <[*]start:Active#2> => ScrollLockOff
+  state ScrollLockOn "ScrollLockOn" in <region:Active#2>
+  transition ScrollLockOff→ScrollLockOn#0 "EvScrollLockPressed" in <region:Active#2> ScrollLockOff => ScrollLockOn
+  transition ScrollLockOn→ScrollLockOff#0 "EvScrollLockPressed" in <region:Active#2> ScrollLockOn => ScrollLockOff
+== 018-setting-the-direction-of-the-diagram.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state A "A" in -
+  transition [*]start:root→A#0 "" in - <[*]start:root> => A
+  composite B "B" in -
+  transition A→B#0 "" in - A => B
+  state C "C" in -
+  transition B→C#0 "" in - B => C
+  state a "a" in B
+  state b "b" in B
+  transition a→b#0 "" in B a => b
+  state D "D" in -
+  transition B→D#0 "" in - B => D
+== 019-comments.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state Still "Still" in -
+  transition [*]start:root→Still#0 "" in - <[*]start:root> => Still
+  end [*]end:root "" in -
+  transition Still→[*]end:root#0 "" in - Still => <[*]end:root>
+  state Moving "Moving" in -
+  transition Still→Moving#0 "" in - Still => Moving
+  transition Moving→Still#0 "" in - Moving => Still
+  state Crash "Crash" in -
+  transition Moving→Crash#0 "" in - Moving => Crash
+  transition Crash→[*]end:root#0 "" in - Crash => <[*]end:root>
+== 020-1-class-statement.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state Still "Still" in -
+  transition [*]start:root→Still#0 "" in - <[*]start:root> => Still
+  end [*]end:root "" in -
+  transition Still→[*]end:root#0 "" in - Still => <[*]end:root>
+  state Moving "Moving" in -
+  transition Still→Moving#0 "" in - Still => Moving
+  transition Moving→Still#0 "" in - Moving => Still
+  state Crash "Crash" in -
+  transition Moving→Crash#0 "" in - Moving => Crash
+  transition Crash→[*]end:root#0 "" in - Crash => <[*]end:root>
+== 021-2-operator-to-apply-a-style-to-a-state.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state Still "Still" in -
+  transition [*]start:root→Still#0 "" in - <[*]start:root> => Still
+  end [*]end:root "" in -
+  transition Still→[*]end:root#0 "" in - Still => <[*]end:root>
+  state Moving "Moving" in -
+  transition Still→Moving#0 "" in - Still => Moving
+  transition Moving→Still#0 "" in - Moving => Still
+  state Crash "Crash" in -
+  transition Moving→Crash#0 "" in - Moving => Crash
+  transition Crash→[*]end:root#0 "" in - Crash => <[*]end:root>
+== 022-spaces-in-state-names.mmd (0 errors, 0 warnings)
+  state yswsii "Your state with spaces in it" in -
+  start [*]start:root "" in -
+  transition [*]start:root→yswsii#0 "" in - <[*]start:root> => yswsii
+  state SomeOtherState "SomeOtherState" in -
+  transition [*]start:root→SomeOtherState#0 "" in - <[*]start:root> => SomeOtherState
+  state YetAnotherState "YetAnotherState" in -
+  transition SomeOtherState→YetAnotherState#0 "" in - SomeOtherState => YetAnotherState
+  transition yswsii→YetAnotherState#0 "" in - yswsii => YetAnotherState
+  end [*]end:root "" in -
+  transition YetAnotherState→[*]end:root#0 "" in - YetAnotherState => <[*]end:root>
+== x-adjacent-statements.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state a "a" in -
+  transition [*]start:root→a#0 "" in - <[*]start:root> => a
+  state b "b" in -
+  state c "c" in -
+  state d "d" in -
+  transition c→d#0 "" in - c => d
+  state e "e" in -
+  state f "f" in -
+  transition e→f#0 "" in - e => f
+  composite X "X" in -
+  state g "g" in X
+  state h "h" in X
+  transition g→h#0 "" in X g => h
+  transition X→a#0 "" in - X => a
+== x-comments-everywhere.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state Idle "Idle" in -
+  transition [*]start:root→Idle#0 "" in - <[*]start:root> => Idle
+  composite Busy "Busy" in -
+  transition Idle→Busy#0 "start" in - Idle => Busy
+  start [*]start:Busy "" in Busy
+  state Working "Working" in Busy
+  transition [*]start:Busy→Working#0 "" in Busy <[*]start:Busy> => Working
+  end [*]end:Busy "" in Busy
+  transition Working→[*]end:Busy#0 "" in Busy Working => <[*]end:Busy>
+  end [*]end:root "" in -
+  transition Busy→[*]end:root#0 "" in - Busy => <[*]end:root>
+== x-crlf-bom.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state Idle "Idle" in -
+  transition [*]start:root→Idle#0 "" in - <[*]start:root> => Idle
+  state Busy "Busy" in -
+  transition Idle→Busy#0 "go" in - Idle => Busy
+  note note:Busy#0 "two\nlines" in -
+  end [*]end:root "" in -
+  transition Busy→[*]end:root#0 "" in - Busy => <[*]end:root>
+== x-deep-nesting.mmd (0 errors, 0 warnings)
+  composite L0 "L0" in -
+  composite L1 "L1" in L0
+  composite L2 "L2" in L1
+  composite L3 "L3" in L2
+  composite L4 "L4" in L3
+  composite L5 "L5" in L4
+  composite L6 "L6" in L5
+  composite L7 "L7" in L6
+  composite L8 "L8" in L7
+  composite L9 "L9" in L8
+  composite L10 "L10" in L9
+  composite L11 "L11" in L10
+  composite L12 "L12" in L11
+  composite L13 "L13" in L12
+  composite L14 "L14" in L13
+  composite L15 "L15" in L14
+  composite L16 "L16" in L15
+  composite L17 "L17" in L16
+  composite L18 "L18" in L17
+  composite L19 "L19" in L18
+  composite L20 "L20" in L19
+  composite L21 "L21" in L20
+  composite L22 "L22" in L21
+  composite L23 "L23" in L22
+  composite L24 "L24" in L23
+  composite L25 "L25" in L24
+  composite L26 "L26" in L25
+  composite L27 "L27" in L26
+  composite L28 "L28" in L27
+  composite L29 "L29" in L28
+  composite L30 "L30" in L29
+  composite L31 "L31" in L30
+  composite L32 "L32" in L31
+  composite L33 "L33" in L32
+  composite L34 "L34" in L33
+  composite L35 "L35" in L34
+  composite L36 "L36" in L35
+  composite L37 "L37" in L36
+  composite L38 "L38" in L37
+  composite L39 "L39" in L38
+  composite L40 "L40" in L39
+  composite L41 "L41" in L40
+  composite L42 "L42" in L41
+  composite L43 "L43" in L42
+  composite L44 "L44" in L43
+  composite L45 "L45" in L44
+  composite L46 "L46" in L45
+  composite L47 "L47" in L46
+  composite L48 "L48" in L47
+  composite L49 "L49" in L48
+  start [*]start:L49 "" in L49
+  state core "core" in L49
+  transition [*]start:L49→core#0 "" in L49 <[*]start:L49> => core
+== x-frontmatter-directive.mmd (0 errors, 0 warnings)
+  start [*]start:root "" in -
+  state Closed "Closed" in -
+  transition [*]start:root→Closed#0 "" in - <[*]start:root> => Closed
+  state Open "Open" in -
+  transition Closed→Open#0 "connect" in - Closed => Open
+  transition Open→Closed#0 "close" in - Open => Closed
+== x-long-label.mmd (0 errors, 0 warnings)
+  state a "a" in -
+  state b "long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description long description" in -
+  transition a→b#0 "word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119" in - a => b
+== x-regions-notes-kinds.mmd (0 errors, 0 warnings)
+  composite Machine "Machine" in -
+  region region:Machine#0 "" in Machine
+  region region:Machine#1 "" in Machine
+  region region:Machine#2 "" in Machine
+  start [*]start:Machine#0 "" in <region:Machine#0>
+  state Idle "Idle" in <region:Machine#0>
+  transition [*]start:Machine#0→Idle#0 "" in <region:Machine#0> <[*]start:Machine#0> => Idle
+  state Run "Run" in <region:Machine#0>
+  transition Idle→Run#0 "go" in <region:Machine#0> Idle => Run
+  start [*]start:Machine#1 "" in <region:Machine#1>
+  state Cold "Cold" in <region:Machine#1>
+  transition [*]start:Machine#1→Cold#0 "" in <region:Machine#1> <[*]start:Machine#1> => Cold
+  state Hot "Hot" in <region:Machine#1>
+  transition Cold→Hot#0 "heat" in <region:Machine#1> Cold => Hot
+  state split "split" in <region:Machine#2>
+  state merge "merge" in <region:Machine#2>
+  state test "test" in <region:Machine#2>
+  state a "a" in <region:Machine#2>
+  transition split→a#0 "" in <region:Machine#2> split => a
+  state b "b" in <region:Machine#2>
+  transition split→b#0 "" in <region:Machine#2> split => b
+  transition a→merge#0 "" in <region:Machine#2> a => merge
+  transition b→merge#0 "" in <region:Machine#2> b => merge
+  transition merge→test#0 "" in <region:Machine#2> merge => test
+  end [*]end:Machine#2 "" in <region:Machine#2>
+  transition test→[*]end:Machine#2#0 "ok" in <region:Machine#2> test => <[*]end:Machine#2>
+  note note:Machine#0 "concurrent regions" in -
+  note note:Idle#0 "a multi-line\nnote block" in <region:Machine#0>
+== x-unicode-entities.mmd (0 errors, 0 warnings)
+  state état "L'état initial #35; avec entités #quot;ok#quot;" in -
+  start [*]start:root "" in -
+  transition [*]start:root→état#0 "" in - <[*]start:root> => état
+  state ñandú "ñandú" in -
+  transition état→ñandú#0 "日本語 #9731;" in - état => ñandú
+  state zu "Zustand mit Umlauten äöü" in -
+  transition ñandú→zu#0 "" in - ñandú => zu

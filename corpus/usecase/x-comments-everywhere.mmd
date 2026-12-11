@@ -1,0 +1,17 @@
+usecase-beta
+%% a comment right after the header
+direction TB
+    %% an indented comment
+actor Customer
+%% between statements
+
+systemBoundary Shop["Shop"]
+    %% inside a boundary
+    Browse("Browse")
+
+    Order("Order")
+end
+%% before the relationships
+Customer --> Browse
+Customer -- "places" --> Order
+%% a trailing comment line

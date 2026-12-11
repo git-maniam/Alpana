@@ -1,0 +1,23 @@
+stateDiagram-v2
+    state Machine {
+        [*] --> Idle
+        Idle --> Run : go
+        --
+        [*] --> Cold
+        Cold --> Hot : heat
+        --
+        state split <<fork>>
+        state merge <<join>>
+        state test <<choice>>
+        split --> a
+        split --> b
+        a --> merge
+        b --> merge
+        merge --> test
+        test --> [*] : ok
+    }
+    note left of Machine : concurrent regions
+    note right of Idle
+        a multi-line
+        note block
+    end note
