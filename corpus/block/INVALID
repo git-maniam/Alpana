@@ -1,0 +1,5 @@
+# Files mmdc 12.3 rejects: `file<TAB>code` of the error our parser must report.
+# All 30 generated files (NNN-*.mmd, from the official docs) and the hand-written x-*.mmd files
+# render in mmdc, so none is listed: even the three "incorrect" docs examples (028-030) are
+# accepted by Mermaid 12.3.0. Inputs mmdc rejects are covered by unit tests in
+# crates/alp-diagrams/src/block/tests.rs (`mermaid_quirks_are_followed`).

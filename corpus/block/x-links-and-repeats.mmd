@@ -1,0 +1,13 @@
+block
+    columns 3
+    a["First"] b c
+    a --> b --> c
+    a -- "one" --> c
+    c == "two" ==> b
+    b -. "three" .-> a
+    a <--> b
+    a --o c
+    c --x b
+    a["Renamed later"]
+    b(("Circle later"))
+    c --- c

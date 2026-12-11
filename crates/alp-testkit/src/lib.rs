@@ -46,7 +46,10 @@ pub fn render(source: &str) -> Result<(), String> {
 
 /// Render many sources with one browser. The result has one entry per source, in order.
 pub fn render_batch(sources: &[String]) -> Vec<Result<(), String>> {
-    let dir = std::env::temp_dir().join(format!("alp-oracle-batch-{}", std::process::id()));
+    // One directory per call: tests of one process run in parallel threads.
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("alp-oracle-batch-{}-{n}", std::process::id()));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         return sources.iter().map(|_| Err(e.to_string())).collect();
     }
