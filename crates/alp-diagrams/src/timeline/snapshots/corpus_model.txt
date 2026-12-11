@@ -1,0 +1,152 @@
+== 001-an-example-of-a-timeline.mmd dir=None title=Some("History of Social Media Platform") multicolor_off=false
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+  period "2005" ["YouTube"]
+  period "2006" ["Twitter"]
+== 002-syntax.mmd dir=None title=Some("History of Social Media Platform") multicolor_off=false
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+  period "2005" ["YouTube"]
+  period "2006" ["Twitter"]
+== 003-grouping-of-time-periods-in-sections-ages.mmd dir=None title=Some("Timeline of Industrial Revolution") multicolor_off=false
+  section "17th-20th century"
+    period "Industry 1.0" ["Machinery, Water power, Steam <br>power"]
+    period "Industry 2.0" ["Electricity, Internal combustion engine, Mass production"]
+    period "Industry 3.0" ["Electronics, Computers, Automation"]
+  section "21st century"
+    period "Industry 4.0" ["Internet, Robotics, Internet of Things"]
+    period "Industry 5.0" ["Artificial intelligence, Big data, 3D printing"]
+== 004-wrapping-of-text-for-long-time-periods-or-events.mmd dir=None title=Some("England's History Timeline") multicolor_off=false
+  section "Stone Age"
+    period "7600 BC" ["Britain's oldest known house was built in Orkney, Scotland"]
+    period "6000 BC" ["Sea levels rise and Britain becomes an island.<br> The people who live here are hunter-gatherers."]
+  section "Bronze Age"
+    period "2300 BC" ["People arrive from Europe and settle in Britain. <br>They bring farming and metalworking.", "New styles of pottery and ways of burying the dead appear."]
+    period "2200 BC" ["The last major building works are completed at Stonehenge.<br> People now bury their dead in stone circles.", "The first metal objects are made in Britain.Some other nice things happen. it is a good time to be alive."]
+== 005-wrapping-of-text-for-long-time-periods-or-events.mmd dir=None title=Some("MermaidChart 2023 Timeline") multicolor_off=false
+  section "2023 Q1 <br> Release Personal Tier"
+    period "Bullet 1" ["sub-point 1a", "sub-point 1b", "sub-point 1c"]
+    period "Bullet 2" ["sub-point 2a", "sub-point 2b"]
+  section "2023 Q2 <br> Release XYZ Tier"
+    period "Bullet 3" ["sub-point <br> 3a", "sub-point 3b", "sub-point 3c"]
+    period "Bullet 4" ["sub-point 4a", "sub-point 4b"]
+== 006-direction-v11-14-0.mmd dir=Some(Td) title=Some("MermaidChart 2023 Timeline") multicolor_off=false
+  section "2023 Q1 <br> Release Personal Tier"
+    period "Bullet 1" ["sub-point 1a", "sub-point 1b"]
+    period "Bullet 2" ["sub-point 2a", "sub-point 2b"]
+  section "2023 Q2 <br> Release XYZ Tier"
+    period "Bullet 3" ["sub-point <br> 3a", "sub-point 3b"]
+    period "Bullet 4" ["sub-point 4a", "sub-point 4b"]
+== 007-styling-of-time-periods-and-events.mmd dir=None title=Some("History of Social Media Platform") multicolor_off=false
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+  period "2005" ["YouTube"]
+  period "2006" ["Twitter"]
+== 008-styling-of-time-periods-and-events.mmd dir=None title=Some("History of Social Media Platform") multicolor_off=true
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+  period "2005" ["YouTube"]
+  period "2006" ["Twitter"]
+== 009-customizing-color-scheme.mmd dir=None title=Some("History of Social Media Platform") multicolor_off=false
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+  period "2005" ["YouTube"]
+  period "2006" ["Twitter"]
+  period "2007" ["Tumblr"]
+  period "2008" ["Instagram"]
+  period "2010" ["Pinterest"]
+== 010-base-theme.mmd dir=None title=Some("History of Social Media Platform") multicolor_off=false
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+  period "2005" ["YouTube"]
+  period "2006" ["Twitter"]
+  period "2007" ["Tumblr"]
+  period "2008" ["Instagram"]
+  period "2010" ["Pinterest"]
+== 011-forest-theme.mmd dir=None title=Some("History of Social Media Platform") multicolor_off=false
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+  period "2005" ["YouTube"]
+  period "2006" ["Twitter"]
+  period "2007" ["Tumblr"]
+  period "2008" ["Instagram"]
+  period "2010" ["Pinterest"]
+== 012-dark-theme.mmd dir=None title=Some("History of Social Media Platform") multicolor_off=false
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+  period "2005" ["YouTube"]
+  period "2006" ["Twitter"]
+  period "2007" ["Tumblr"]
+  period "2008" ["Instagram"]
+  period "2010" ["Pinterest"]
+== 013-the-default-theme.mmd dir=None title=Some("History of Social Media Platform") multicolor_off=false
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+  period "2005" ["YouTube"]
+  period "2006" ["Twitter"]
+  period "2007" ["Tumblr"]
+  period "2008" ["Instagram"]
+  period "2010" ["Pinterest"]
+== 014-neutral-theme.mmd dir=None title=Some("History of Social Media Platform") multicolor_off=false
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+  period "2005" ["YouTube"]
+  period "2006" ["Twitter"]
+  period "2007" ["Tumblr"]
+  period "2008" ["Instagram"]
+  period "2010" ["Pinterest"]
+== x-acc-block.mmd dir=None title=None multicolor_off=false
+  period "2002" ["x"]
+== x-acc.mmd dir=None title=Some("Accessible") multicolor_off=false
+  period "2002" ["x"]
+  period "2003" ["y"]
+== x-bom.mmd dir=None title=Some("With a byte order mark") multicolor_off=false
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook", "Google"]
+== x-comments-everywhere.mmd dir=None title=Some("Comments") multicolor_off=false
+  section "A"
+    period "2002" ["LinkedIn", "Orkut"]
+    period "2004" ["Facebook", "Google"]
+== x-continuations.mmd dir=None title=None multicolor_off=false
+  period "2002" ["a", "b", "c", "d"]
+  period "2003" ["url http://example.com/x", "second", "t:1"]
+  period "2004" ["only continuation events"]
+== x-crlf.mmd dir=None title=Some("CRLF line ends") multicolor_off=false
+  section "Early"
+    period "2002" ["LinkedIn"]
+    period "2004" ["Facebook", "Google", "Flickr"]
+  section "Later"
+    period "2010" ["Instagram"]
+== x-direction-lr.mmd dir=Some(Lr) title=None multicolor_off=false
+  section "A"
+    period "2002" ["x"]
+  section "B"
+    period "2003" ["y"]
+== x-frontmatter-directive.mmd dir=None title=Some("Frontmatter and a directive") multicolor_off=true
+  period "2002" ["LinkedIn"]
+  period "2004" ["Facebook"]
+  period "2005" ["YouTube"]
+== x-header-only.mmd dir=None title=None multicolor_off=false
+== x-long-text.mmd dir=None title=Some("A very long title that goes on and on to see how the title text is drawn above the whole diagram") multicolor_off=false
+  period "A really long time period name that has to wrap over many lines in its box" ["An equally long event with many many words so that the card grows tall and the next card is pushed down the page", "Short"]
+  period "Pneumonoultramicroscopicsilicovolcanoconiosis" ["Supercalifragilisticexpialidocious_and_more_and_more_and_more_and_more"]
+== x-loose-and-sections.mmd dir=None title=None multicolor_off=false
+  period "1999" ["before any section"]
+  section "Later"
+    period "2002" ["LinkedIn"]
+  section "Later"
+    period "2004" ["Facebook"]
+== x-tabs.mmd dir=None title=Some("Tabs") multicolor_off=false
+  section "A"
+    period "2002" ["x", "y", "z"]
+== x-td-sections.mmd dir=Some(Td) title=Some("Top to bottom") multicolor_off=false
+  section "Empty first"
+  section "Second"
+    period "one" ["a", "b"]
+    period "two" []
+  section "Third"
+    period "three" ["c"]
+== x-unicode-entities.mmd dir=None title=Some("Ünïcödé and entities") multicolor_off=false
+  section "日本 <br> Japan"
+    period "平成" ["元号", "a #35; b #amp; c"]
+    period "令和" ["新しい時代<br>始まる"]

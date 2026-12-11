@@ -1,0 +1,11 @@
+# Files mmdc 12.3.0 rejects (file<TAB>code of the error our parser must report).
+# The 14 generated docs examples (001-014) all render; the x-invalid-* files are hand-written.
+# Inputs mmdc accepts but Alpana reports (a bare `title`, `2002 :` with nothing after the colon,
+# `timeline TB`) are covered by unit tests in crates/alp-diagrams/src/timeline/tests.rs.
+x-invalid-double-colon.mmd	empty-event
+x-invalid-event-ends-with-colon.mmd	bad-event
+x-invalid-no-space-after-colon.mmd	bad-event
+x-invalid-orphan-event.mmd	orphan-event
+x-invalid-second-header.mmd	reserved-word
+x-invalid-section-bare.mmd	bad-section
+x-invalid-section-colon.mmd	bad-section
