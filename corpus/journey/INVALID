@@ -1,0 +1,11 @@
+# Files mmdc 12.3.0 rejects (file<TAB>code of the error our parser must report).
+# The docs example (001) renders; the x-invalid-* cases are hand-written.
+x-invalid-empty-section.mmd	empty-name
+x-invalid-empty-title.mmd	empty-title
+x-invalid-missing-colon.mmd	missing-colon
+x-invalid-missing-score.mmd	missing-score
+x-invalid-no-task-name.mmd	empty-name
+x-invalid-section-colon.mmd	bad-name
+x-invalid-semicolon.mmd	unexpected-text
+x-invalid-statement-after-semicolon.mmd	unexpected-text
+x-invalid-title-semicolon.mmd	unexpected-text
