@@ -171,6 +171,10 @@ pub enum EngineError {
     /// The frontmatter cannot be edited (unterminated or unsupported YAML).
     #[error("the frontmatter cannot be edited")]
     PreambleNotEditable,
+    /// The document cannot be changed to the requested diagram type (it has no parser, or the
+    /// converted text did not parse as that type).
+    #[error("the document cannot be changed to that diagram type")]
+    CannotConvert,
 }
 
 /// What to do when the text produced by a minimal-edit plan does not parse back to the expected
@@ -838,6 +842,27 @@ impl DocumentEngine {
         let analysis = self.resolver.analyze(&new_body);
         let m = self.measurer.clone();
         Ok(self.commit_text(new_body, analysis, None, None, &*m, false, None))
+    }
+
+    /// The type-switch command (ADR-0013): turn the document into a document of `target` with
+    /// [`crate::convert::convert_source`] (new header, preamble kept where `target` accepts it,
+    /// old body kept as `%%` comments). One undo step; commands applied next with the same
+    /// `coalesce` key (the shape that caused the switch) join it. Errors leave the document
+    /// unchanged.
+    pub fn change_kind(
+        &mut self,
+        target: &dyn DiagramKind,
+        coalesce: Option<u64>,
+    ) -> Result<ChangeReport, EngineError> {
+        let new_body =
+            crate::convert::convert_source(&self.body, target).ok_or(EngineError::CannotConvert)?;
+        let analysis = self.resolver.analyze(&new_body);
+        if analysis.kind != Some(target.id()) || analysis.model.is_none() || analysis.has_errors() {
+            return Err(EngineError::CannotConvert);
+        }
+        let key = coalesce.map(|k| (Origin::Command, k));
+        let m = self.measurer.clone();
+        Ok(self.commit_text(new_body, analysis, key, None, &*m, false, None))
     }
 
     /// Set the text, reconcile, record the undo step. `before_side` replaces the sidecar snapshot

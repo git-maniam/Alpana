@@ -75,6 +75,12 @@ enum Tab {
 struct App {
     shot: Option<shot::Shot>,
     tab: Tab,
+    /// The tab shown last frame, to spot a tab switch however it was triggered.
+    shown_tab: Tab,
+    /// Caret of the Code tab, `None` until it has been seen since the tab was entered.
+    caret: Option<usize>,
+    /// The user moved the caret since the tab was entered.
+    caret_moved: bool,
     editor: Editor,
     file: FileInfo,
     /// The text of the Code tab. It follows the document except while an edit is waiting for
@@ -818,6 +824,38 @@ impl App {
     }
 
     /// The Code tab: the editor runs edge to edge under the band, on the editor background.
+    /// Canvas -> Code puts the caret on the primary selected element's line (all its lines when
+    /// the statement spans several), unless a Problems click or "Reveal in Code" already placed
+    /// it. Code -> Canvas selects the element under a caret the user moved. Whatever opened the
+    /// tab (button, shortcut, menu) goes through here.
+    fn on_tab_switch(&mut self, ctx: &egui::Context) {
+        let from = std::mem::replace(&mut self.shown_tab, self.tab);
+        if from == self.tab {
+            return;
+        }
+        match self.tab {
+            Tab::Code => {
+                self.caret = None;
+                self.caret_moved = false;
+                if !self.code.has_pending_selection() && self.buffer == self.editor.source() {
+                    if let Some(r) = self.editor.code_focus() {
+                        self.code.set_selection(r);
+                    }
+                }
+                ctx.request_repaint();
+            }
+            Tab::Canvas => {
+                let moved = std::mem::take(&mut self.caret_moved);
+                if let (true, Some(caret)) = (moved, self.caret) {
+                    self.flush_code();
+                    if let Some(id) = self.editor.element_at_source(caret) {
+                        self.editor.select(vec![id]);
+                    }
+                }
+            }
+        }
+    }
+
     fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let ctx = ui.ctx().clone();
         let (keywords, headers, comment) = lex_config(self.analysis());
@@ -839,6 +877,8 @@ impl App {
             .diagnostics(&diagnostics)
             .folded_tail(tail);
         let out = self.code.show(ui, &mut self.buffer, &cx);
+        self.caret_moved |= self.caret.is_some_and(|c| c != out.cursor_byte);
+        self.caret = Some(out.cursor_byte);
         if out.changed {
             let pasted = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
             self.pending = if pasted {
@@ -946,6 +986,7 @@ impl eframe::App for App {
                 }
                 Tab::Code => self.code_tab(ui, &theme),
             });
+        self.on_tab_switch(&ctx);
     }
 }
 
@@ -1101,6 +1142,9 @@ fn main() -> eframe::Result<()> {
                 } else {
                     Tab::Canvas
                 },
+                shown_tab: Tab::Canvas,
+                caret: None,
+                caret_moved: false,
                 editor,
                 file: FileInfo::untitled(),
                 buffer,
@@ -1124,7 +1168,14 @@ fn main() -> eframe::Result<()> {
             };
             if let Some(p) = initial {
                 app.open_path(p);
-            } else if std::env::var_os("ALPANA_TAB").is_none() {
+            } else if std::env::var_os("ALPANA_TAB").is_some() {
+                // Dev switch for screenshots: `ALPANA_SELECT_FIRST` also applies to the default text.
+                if std::env::var_os("ALPANA_SELECT_FIRST").is_some() {
+                    if let Some(first) = app.editor.engine().elements().first().map(|e| e.id) {
+                        app.editor.select(vec![first]);
+                    }
+                }
+            } else {
                 // Launch window: the gallery. `ALPANA_TAB` is a dev switch that skips it.
                 app.open_gallery();
             }

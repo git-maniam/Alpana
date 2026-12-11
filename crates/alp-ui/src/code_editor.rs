@@ -880,6 +880,11 @@ impl CodeEditor {
         self.pending_selection = Some(range);
     }
 
+    /// A caret or selection request (`set_cursor`, `set_selection`) has not been applied yet.
+    pub fn has_pending_selection(&self) -> bool {
+        self.pending_selection.is_some()
+    }
+
     /// Scroll `byte` into view (centered) on the next frame without moving the caret.
     pub fn scroll_to(&mut self, byte: usize) {
         self.pending_scroll = Some(byte);

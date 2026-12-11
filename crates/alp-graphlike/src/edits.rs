@@ -214,7 +214,8 @@ pub(crate) fn meta_for(key: &str, v: &PropValue) -> Option<MetaValue> {
 }
 
 fn label_from(text: &str, markdown: bool) -> Label {
-    if markdown {
+    // An empty label is written `" "`, which reads back as plain text.
+    if markdown && !text.is_empty() {
         Label::markdown(text)
     } else {
         Label::plain(text)
@@ -526,12 +527,26 @@ fn str_of(v: &PropValue) -> Result<&str, ModelError> {
         .ok_or_else(|| ModelError::Invalid("expected text".into()))
 }
 
+/// Set a node label. Clearing it (empty text or `None`, which is what an emptied inspector field
+/// sends) gives an explicit empty label, never the id.
 fn set_label(slot: &mut Option<Label>, value: &PropValue) -> Result<(), ModelError> {
+    let text = match value {
+        PropValue::None => "",
+        v => str_of(v)?,
+    };
+    let markdown = slot.as_ref().is_some_and(|l| l.markdown);
+    *slot = Some(label_from(text, markdown));
+    Ok(())
+}
+
+/// Set an edge label. An edge without a label shows nothing, so clearing removes it.
+fn set_edge_label(slot: &mut Option<Label>, value: &PropValue) -> Result<(), ModelError> {
     match value {
         PropValue::None => *slot = None,
         v => {
+            let text = str_of(v)?;
             let markdown = slot.as_ref().is_some_and(|l| l.markdown);
-            *slot = Some(label_from(str_of(v)?, markdown));
+            *slot = (!text.is_empty()).then(|| label_from(text, markdown));
         }
     }
     Ok(())
@@ -652,7 +667,7 @@ fn set_edge_property(
     }
     let e = &mut f.edges[i];
     match key {
-        "label" => set_label(&mut e.label, value)?,
+        "label" => set_edge_label(&mut e.label, value)?,
         "markdown" => {
             if let (PropValue::Bool(b), Some(l)) = (value, e.label.as_mut()) {
                 set_markdown(l, *b);
@@ -701,8 +716,9 @@ fn set_subgraph_property(
         .ok_or(ModelError::UnknownElement)?;
     match key {
         "title" | "label" => {
+            // Clearing the title leaves it empty; it does not fall back to the id.
             let text = match value {
-                PropValue::None => s.name.clone(),
+                PropValue::None => String::new(),
                 v => str_of(v)?.to_string(),
             };
             s.title = label_from(&text, s.title.markdown);

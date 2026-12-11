@@ -53,6 +53,11 @@ impl Editor {
     }
 
     fn dispatch_inner(&mut self, action: CanvasAction) -> Result<ChangeReport, EditorError> {
+        // An item of another diagram type asks to change the type first (ADR-0013).
+        let action = match self.route_foreign(action) {
+            super::switch::Routed::Own(a) => a,
+            super::switch::Routed::Done(r) => return r,
+        };
         match action {
             CanvasAction::RevealInCode(id) => return self.reveal_in_code(id),
             CanvasAction::SetDefaultEdgeFromPalette(item) => return self.set_default_edge(&item),
@@ -171,7 +176,7 @@ impl Editor {
             .collect()
     }
 
-    fn palette_item(&self, id: &str) -> Result<PaletteItem, EditorError> {
+    pub(super) fn palette_item(&self, id: &str) -> Result<PaletteItem, EditorError> {
         self.engine
             .kind()
             .or_else(|| {
@@ -197,7 +202,7 @@ impl Editor {
     }
 
     /// Open the in-place label editor on the first new non-edge element of `report`.
-    fn open_label_editor(&mut self, report: &ChangeReport) {
+    pub(super) fn open_label_editor(&mut self, report: &ChangeReport) {
         let target = report
             .selection_hint
             .iter()
@@ -213,13 +218,13 @@ impl Editor {
 
     /// A coalescing key no inspector field uses, so that the steps of one gesture are one undo
     /// step while each step still gets its own minimal text edit.
-    fn next_group(&mut self) -> u64 {
+    pub(super) fn next_group(&mut self) -> u64 {
         self.group_seq += 1;
         (1 << 63) | self.group_seq
     }
 
     /// Undo everything done under the open group after a later step failed.
-    fn abandon(&mut self, e: EditorError) -> EditorError {
+    pub(super) fn abandon(&mut self, e: EditorError) -> EditorError {
         self.engine.undo();
         let engine = &self.engine;
         self.view.selection.retain(|i| engine.element(*i).is_some());
@@ -439,7 +444,7 @@ pub(crate) fn set_label(id: ElementId, text: String) -> ModelCommand {
 }
 
 /// The point halfway along a polyline, by length.
-fn route_midpoint(route: &[Point]) -> Option<Point> {
+pub(super) fn route_midpoint(route: &[Point]) -> Option<Point> {
     let total: f64 = route.windows(2).map(|w| w[0].distance(w[1])).sum();
     let mut left = total / 2.0;
     for w in route.windows(2) {

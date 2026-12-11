@@ -50,6 +50,17 @@ fn declines(src: &str, cmd: &ModelCommand) -> bool {
 }
 
 #[test]
+fn clearing_a_block_label_writes_a_blank_not_the_id() {
+    let b = parse(SRC).b;
+    let want = SRC.replace("\"Alpha\"", "\" \"");
+    assert_eq!(run(SRC, &set(eid(&b, "a"), "label", s(""))), want);
+    assert_eq!(run(SRC, &set(eid(&b, "a"), "label", PropValue::None)), want);
+    let mut cleared = b.clone();
+    cleared.apply(&set(eid(&b, "a"), "label", s(""))).unwrap();
+    assert_eq!(cleared.property(eid(&b, "a"), "label"), Some(s("")));
+}
+
+#[test]
 fn label_edits_touch_one_token() {
     let b = parse(SRC).b;
     assert_eq!(

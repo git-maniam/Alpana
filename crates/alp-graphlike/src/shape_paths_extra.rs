@@ -3,7 +3,7 @@
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use kurbo::{Affine, BezPath, Ellipse, ParamCurve, Rect, Shape};
+use kurbo::{Affine, Arc, BezPath, Ellipse, ParamCurve, Point, Rect, Shape, SvgArc, Vec2};
 
 use super::shape_paths::{
     arc, arc_path, bar_h, brace_w, cyl_ry, hcyl_rx, open, poly, rrect_path, stack_off, tab_h,
@@ -147,18 +147,7 @@ pub(super) fn outline_extra(geom: ShapeGeom, r: Rect) -> ShapeOutline {
             p.close_path();
             ShapeOutline::plain(p)
         }
-        G::Bang => {
-            let pts: Vec<(f64, f64)> = (0..16)
-                .map(|i| {
-                    let (a, k) = (
-                        -FRAC_PI_2 + TAU * f64::from(i) / 16.0,
-                        if i % 2 == 0 { 1.0 } else { 0.72 },
-                    );
-                    (cx + k * w / 2.0 * a.cos(), cy + k * h / 2.0 * a.sin())
-                })
-                .collect();
-            ShapeOutline::plain(poly(&pts))
-        }
+        G::Bang => ShapeOutline::plain(bang_path(r)),
         G::Cloud => ShapeOutline::plain(cloud_path(r)),
         G::Browser | G::Console => window(geom == G::Console, r),
         G::Folder => {
@@ -237,6 +226,66 @@ fn retrace(open_path: &BezPath) -> BezPath {
         p.extend(segs.iter().rev().map(|s| s.reverse().as_path_el()));
         p.close_path();
     }
+    p
+}
+
+/// Ratio of the bang's full extent to the core box Mermaid pads the label to.
+pub(super) const BANG_GROW: f64 = 1.25;
+
+/// Core box of the Mermaid 12.3 `bang` (`bang.ts`) inside the node rectangle `r`. The cusps
+/// stick out of it by 0.1 (left, top) and 0.15 (right, bottom) of its size.
+pub(super) fn bang_core(r: Rect) -> Rect {
+    let (w0, h0) = (r.width() / BANG_GROW, r.height() / BANG_GROW);
+    Rect::new(
+        r.x0 + 0.1 * w0,
+        r.y0 + 0.1 * h0,
+        r.x0 + 1.1 * w0,
+        r.y0 + 1.1 * h0,
+    )
+}
+
+/// Scalloped burst of circular arcs bulging inward, the path of Mermaid's `bang.ts`.
+fn bang_path(r: Rect) -> BezPath {
+    let core = bang_core(r);
+    let (w, h) = (core.width(), core.height());
+    let rad = 0.15 * w;
+    // (dx, dy, radius), walked clockwise from the core's top-left corner.
+    let steps: [(f64, f64, f64); 14] = [
+        (0.25 * w, -0.1 * h, rad),
+        (0.25 * w, 0.0, rad),
+        (0.25 * w, 0.0, rad),
+        (0.25 * w, 0.1 * h, rad),
+        (0.15 * w, 0.33 * h, rad),
+        (0.0, 0.34 * h, rad * 0.8),
+        (-0.15 * w, 0.33 * h, rad),
+        (-0.25 * w, 0.15 * h, rad),
+        (-0.25 * w, 0.0, rad),
+        (-0.25 * w, 0.0, rad),
+        (-0.25 * w, -0.15 * h, rad),
+        (-0.1 * w, -0.33 * h, rad),
+        (0.0, -0.34 * h, rad * 0.8),
+        (0.1 * w, -0.33 * h, rad),
+    ];
+    let mut p = BezPath::new();
+    let mut at = Point::new(core.x0, core.y0);
+    p.move_to(at);
+    for (dx, dy, rad) in steps {
+        let to = Point::new(at.x + dx, at.y + dy);
+        let svg = SvgArc {
+            from: at,
+            to,
+            radii: Vec2::new(rad, rad),
+            x_rotation: 0.0,
+            large_arc: false,
+            sweep: false,
+        };
+        match Arc::from_svg_arc(&svg) {
+            Some(a) => p.extend(a.append_iter(0.1)),
+            None => p.line_to(to),
+        }
+        at = to;
+    }
+    p.close_path();
     p
 }
 

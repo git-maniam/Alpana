@@ -204,6 +204,10 @@ impl Writer<'_> {
 
 // ---- formatting helpers (shared with the edit planner) ---------------------------------------
 
+/// How an empty label is written. Mermaid 12.3 rejects `""` (a parse error), and `" "` renders
+/// an empty label rather than the id; the parser reads blank quoted text back as empty.
+pub(super) const EMPTY_LABEL: &str = "\" \"";
+
 /// True when `text` cannot be written bare inside shape delimiters or pipes.
 pub(super) fn needs_quotes(text: &str) -> bool {
     text.is_empty()
@@ -231,6 +235,9 @@ pub(super) fn fmt_label(l: &Label, in_pipes: bool) -> String {
 
 /// Quote `text` when required (always for markdown).
 pub(super) fn quote_if_needed(text: &str, markdown: bool) -> String {
+    if text.is_empty() {
+        return EMPTY_LABEL.to_string();
+    }
     if markdown {
         return format!("\"`{}`\"", text.replace('"', "#quot;"));
     }
@@ -243,6 +250,9 @@ pub(super) fn quote_if_needed(text: &str, markdown: bool) -> String {
 
 /// `"text"` with embedded quotes encoded.
 pub(super) fn quote_always(text: &str) -> String {
+    if text.is_empty() {
+        return EMPTY_LABEL.to_string();
+    }
     format!("\"{}\"", text.replace('"', "#quot;"))
 }
 
@@ -306,6 +316,8 @@ pub(super) fn node_decl(n: &Node, style: &SerializeStyle, d: &Dialect) -> String
         if let Some(l) = &n.label {
             let text = if l.markdown {
                 format!("`{}`", l.text)
+            } else if l.text.is_empty() {
+                " ".to_string()
             } else {
                 l.text.clone()
             };
@@ -403,8 +415,8 @@ pub(super) fn subgraph_header(s: &Subgraph, d: &Dialect) -> String {
 }
 
 pub(super) fn quote_forced(l: &Label) -> String {
-    if l.markdown {
-        quote_if_needed(&l.text, true)
+    if l.markdown || l.text.is_empty() {
+        quote_if_needed(&l.text, l.markdown)
     } else {
         format!("\"{}\"", l.text.replace('"', "#quot;"))
     }

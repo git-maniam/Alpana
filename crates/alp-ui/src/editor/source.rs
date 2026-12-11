@@ -14,6 +14,8 @@ use alp_mermaid_common::preamble::parse_preamble;
 use alp_render::text::TextMeasurer;
 use alp_render::{Lod, Scene};
 use alp_sync::DocumentEngine;
+
+use crate::palette::OtherPalette;
 use kurbo::{Point, Rect};
 use std::collections::{HashMap, HashSet};
 
@@ -25,6 +27,7 @@ pub struct SourceCache {
     palette: Palette,
     schema: InspectorSchema,
     shapes: Vec<(String, String)>,
+    others: Vec<OtherPalette>,
     config: Option<EffectiveConfig>,
 }
 
@@ -44,6 +47,7 @@ impl SourceCache {
             palette: Palette::default(),
             schema: InspectorSchema::default(),
             shapes: Vec::new(),
+            others: Vec::new(),
             config: None,
         }
     }
@@ -51,6 +55,11 @@ impl SourceCache {
     /// The cached palette of the document's kind.
     pub fn palette(&self) -> &Palette {
         &self.palette
+    }
+
+    /// The palettes of every other diagram type, for "Other Shapes" (ADR-0013).
+    pub fn others(&self) -> &[OtherPalette] {
+        &self.others
     }
 
     /// The cached inspector schema of the document's kind.
@@ -88,6 +97,7 @@ impl SourceCache {
             self.palette = kind.map(|k| k.palette()).unwrap_or_default();
             self.schema = kind.map(|k| k.inspector_schema()).unwrap_or_default();
             self.shapes = kind.map(shape_catalogue).unwrap_or_default();
+            self.others = other_palettes(kind_id);
             self.kind_id = kind_id;
             self.revision = None;
         }
@@ -258,6 +268,30 @@ impl CanvasSource for EngineSource<'_> {
     fn drop_indicator(&self, moving: Option<ElementId>, at: Point) -> Option<(Point, Point)> {
         self.engine.slot_indicator(moving, at)
     }
+}
+
+/// The palettes of every kind that can be switched to except `current`, ordered by gallery
+/// category (registry order inside a category).
+fn other_palettes(current: Option<&str>) -> Vec<OtherPalette> {
+    let mut kinds: Vec<&'static dyn DiagramKind> = alp_sync::convert::switchable_kinds()
+        .iter()
+        .copied()
+        .filter(|k| Some(k.id().as_str()) != current)
+        .collect();
+    kinds.sort_by_key(|k| {
+        alp_core::GalleryCategory::ALL
+            .iter()
+            .position(|c| *c == k.category())
+    });
+    kinds
+        .into_iter()
+        .map(|k| OtherPalette {
+            key: k.id().as_str().to_owned(),
+            title: k.display_name().to_owned(),
+            group: k.category().label().to_owned(),
+            palette: k.palette(),
+        })
+        .collect()
 }
 
 /// The shapes of a kind as `(value, label)`: the palette items that create the kind of element

@@ -34,6 +34,12 @@ impl Editor {
             self.engine.set_measurer(self.measurer.clone());
             self.egui_measurer = true;
         }
+        // While the type-switch dialog is open nothing else edits the document; Esc cancels
+        // before the canvas can take it.
+        let modal_open = self.pending_switch.is_some();
+        if modal_open && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.cancel_type_switch();
+        }
         // Refresh the cached palette and schema before the panels read them.
         self.cache.refresh(&self.engine);
         self.palette_panel.set_armed(self.view.armed.clone());
@@ -56,7 +62,19 @@ impl Editor {
                     let icon = |item: &alp_core::PaletteItem| {
                         kind.and_then(|k| k.icon_scene(&item.icon_shape))
                     };
-                    events = self.palette_panel.show(ui, &palette, theme, &icon);
+                    // Items of other types are drawn by their own type's icon builder.
+                    let other_icon = |key: &str, item: &alp_core::PaletteItem| {
+                        alp_sync::convert::kind_named(key)
+                            .and_then(|k| k.icon_scene(&item.icon_shape))
+                    };
+                    events = self.palette_panel.show_with_others(
+                        ui,
+                        &palette,
+                        self.cache.others(),
+                        theme,
+                        &icon,
+                        &other_icon,
+                    );
                 });
         }
         let mut edits: Vec<InspectorEdit> = Vec::new();
@@ -98,6 +116,11 @@ impl Editor {
                 }
             });
 
+        if modal_open {
+            events.clear();
+            actions.clear();
+            edits.clear();
+        }
         for event in events {
             self.palette_event(event);
         }
@@ -108,6 +131,7 @@ impl Editor {
         for edit in edits {
             let _ = self.apply_inspector_edit(edit);
         }
+        self.type_switch_dialog(ui, theme);
     }
 
     fn inspector_ui(&mut self, ui: &mut egui::Ui, theme: &Theme) -> Vec<InspectorEdit> {

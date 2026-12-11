@@ -307,6 +307,12 @@ fn to_egui(p: Point, cam: &Camera, origin: Pos2) -> Pos2 {
 }
 
 impl CanvasView {
+    /// Forget the last placed palette item, so that a double-click on empty canvas falls back to
+    /// the palette's default item (the palette changed, for example with the diagram type).
+    pub fn forget_last_item(&mut self) {
+        self.last_item = None;
+    }
+
     /// Frame all content on the next paint (⇧⌘1).
     pub fn request_fit_all(&mut self) {
         self.pending_fit = Some(PendingFit::All);

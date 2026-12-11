@@ -96,7 +96,10 @@ impl DiagramModel for Block {
         if let Some(it) = self.items.get(&id) {
             return match (it.kind, key) {
                 (Kind::Node | Kind::Arrow | Kind::Composite, "id") => it.id.as_deref().map(s),
-                (Kind::Node, "label") => Some(s(it.display())),
+                (Kind::Node, "label") => {
+                    let shown = it.display();
+                    Some(s(if shown.trim().is_empty() { "" } else { shown }))
+                }
                 (Kind::Arrow, "label") => Some(s(it.label.as_deref().unwrap_or(""))),
                 (Kind::Node, "shape") => Some(s(&it.shape)),
                 (Kind::Arrow, "direction") => Some(s(&dirs_text(&it.dirs))),

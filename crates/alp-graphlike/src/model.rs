@@ -180,9 +180,15 @@ impl Label {
         } else {
             inner
         };
+        // Mermaid rejects `""`, so an empty label is written `" "`: blank text reads as empty.
+        let blank = !md && content.trim().is_empty();
         Label {
             raw: raw.to_string(),
-            text: alp_mermaid_common::entities::decode_entities(content),
+            text: if blank {
+                String::new()
+            } else {
+                alp_mermaid_common::entities::decode_entities(content)
+            },
             markdown: md,
             quoted: true,
         }
@@ -1384,6 +1390,16 @@ mod tests {
         let l = Label::from_source("say \"hi\" now");
         assert!(!l.quoted);
         assert_eq!(l.text, "say hi now");
+    }
+
+    #[test]
+    fn a_blank_quoted_label_reads_as_empty() {
+        let l = Label::from_source("\" \"");
+        assert_eq!(l.text, "");
+        assert!(l.quoted && !l.markdown);
+        assert_eq!(l.raw, "\" \"");
+        // Backtick text is markdown, not blank.
+        assert_eq!(Label::from_source("\"` `\"").text, " ");
     }
 
     #[test]

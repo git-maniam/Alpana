@@ -1,9 +1,13 @@
 //! The palette panel (spec §7.4): the items of the current diagram type in collapsible
 //! sections, with search, a "Recent" section, click-to-arm, double-click-to-place and drag.
+//! Below them, the collapsed "Other Shapes" section holds the items of every other diagram type,
+//! grouped by gallery category and type ([`OtherPalette`]); their events carry ids made by
+//! [`foreign_item_id`], and using one asks to change the diagram type (ADR-0013).
 //!
 //! The panel knows nothing about diagram types. Its content is an [`alp_core::schema::Palette`];
 //! item icons come from the caller as small [`alp_render::Scene`]s. Colours come from [`Theme`]
-//! accessors only.
+//! accessors only, in two places: [`PalettePanel::collapsing`] paints every section header and
+//! [`PalettePanel::paint_cell`] every item.
 
 use alp_core::schema::{Palette, PaletteAction, PaletteItem};
 use alp_render::{Prim, Scene};
@@ -14,7 +18,7 @@ use egui::{
 use kurbo::{PathEl, Shape as _};
 
 use crate::theme::chrome::{bindu, empty_state, focus_ring};
-use crate::theme::{font, Role, Theme, CORNER_RADIUS, S2};
+use crate::theme::{font, Role, Theme, CORNER_RADIUS, S2, S4, SMALL_SIZE};
 use crate::toolbar::{icon_only, paint_icon, ToolIcon, ICON_ONLY_SIZE};
 
 /// Number of items the "Recent" section remembers.
@@ -34,8 +38,62 @@ const SEARCH_H: f32 = 28.0;
 const SECTION_H: f32 = 28.0;
 /// Opacity of an item glyph at rest.
 const GLYPH_OPACITY: f32 = 0.85;
-/// Title of the synthesised "Recent" section.
-const RECENT_TITLE: &str = "Recent";
+/// Indent of the body of a nested section (a category or a diagram type under Other Shapes).
+const NESTED_INDENT: f32 = S4;
+/// Prefix of an item id from another diagram type: `@other/<key>/<item id>`.
+const FOREIGN_PREFIX: &str = "@other/";
+
+/// UI strings of the palette. Mermaid keywords and type names are never translated.
+pub mod strings {
+    /// Title of the synthesised section of recently used items.
+    pub const RECENT: &str = "Recent";
+    /// Title of the section with the shapes of every other diagram type.
+    pub const OTHER_SHAPES: &str = "Other Shapes";
+    /// Search field hint.
+    pub const SEARCH_HINT: &str = "Search shapes";
+    /// Tooltip of the button that clears the search.
+    pub const CLEAR_SEARCH: &str = "Clear search";
+    /// Empty search result.
+    pub const NO_MATCH: &str = "No matching items";
+}
+
+/// The palette of another diagram type, shown under "Other Shapes".
+#[derive(Debug, Clone)]
+pub struct OtherPalette {
+    /// Stable key of the type (its id); part of the ids made by [`foreign_item_id`].
+    pub key: String,
+    /// Section title: the type's display name.
+    pub title: String,
+    /// The group the type is listed under (its gallery category). Groups appear in the order of
+    /// their first type.
+    pub group: String,
+    /// The type's items.
+    pub palette: Palette,
+}
+
+/// The id a palette event, drag payload or armed tool carries for item `item` of the other
+/// diagram type `key`. Own items keep their plain id.
+#[must_use]
+pub fn foreign_item_id(key: &str, item: &str) -> String {
+    format!("{FOREIGN_PREFIX}{key}/{item}")
+}
+
+/// `(key, item id)` of an id made by [`foreign_item_id`]; `None` for an own item id.
+#[must_use]
+pub fn split_foreign_item_id(id: &str) -> Option<(&str, &str)> {
+    id.strip_prefix(FOREIGN_PREFIX)?.split_once('/')
+}
+
+/// How deep a collapsible section sits; decides its header style and body indent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    /// A section of the current type, "Recent" or "Other Shapes".
+    Top,
+    /// A gallery category under "Other Shapes".
+    Group,
+    /// A diagram type inside a category.
+    Kind,
+}
 
 /// The egui drag-and-drop payload of a palette drag, shared with the canvas so that it accepts
 /// the drop.
@@ -137,6 +195,21 @@ impl PalettePanel {
         theme: &Theme,
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
     ) -> Vec<PaletteEvent> {
+        self.show_with_others(ui, palette, &[], theme, icon, &|_, _| None)
+    }
+
+    /// [`PalettePanel::show`] followed by the "Other Shapes" section with `others` (collapsed by
+    /// default; a search opens every section with a match). `other_icon` gets the
+    /// [`OtherPalette::key`] and the item. Events of those items carry [`foreign_item_id`]s.
+    pub fn show_with_others(
+        &mut self,
+        ui: &mut Ui,
+        palette: &Palette,
+        others: &[OtherPalette],
+        theme: &Theme,
+        icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
+        other_icon: &dyn Fn(&str, &PaletteItem) -> Option<Scene>,
+    ) -> Vec<PaletteEvent> {
         let mut events = Vec::new();
 
         if self.armed.is_some() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
@@ -154,6 +227,7 @@ impl PalettePanel {
             .id_salt("alp_palette_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                let ev = &mut events;
                 if !searching {
                     let recent: Vec<&PaletteItem> = self
                         .recent
@@ -162,7 +236,19 @@ impl PalettePanel {
                         .collect();
                     if !recent.is_empty() {
                         shown_any = true;
-                        self.section(ui, RECENT_TITLE, &recent, false, theme, icon, &mut events);
+                        let title = strings::RECENT;
+                        self.collapsing(
+                            ui,
+                            theme,
+                            title,
+                            title,
+                            Level::Top,
+                            true,
+                            false,
+                            |p, ui| {
+                                p.items_grid(ui, title, &recent, None, theme, icon, ev);
+                            },
+                        );
                     }
                 }
                 for section in &palette.sections {
@@ -175,21 +261,140 @@ impl PalettePanel {
                         continue;
                     }
                     shown_any = true;
-                    self.section(
+                    let title = section.title.as_str();
+                    self.collapsing(
                         ui,
-                        &section.title,
-                        &items,
-                        searching,
                         theme,
-                        icon,
-                        &mut events,
+                        title,
+                        title,
+                        Level::Top,
+                        true,
+                        searching,
+                        |p, ui| {
+                            p.items_grid(ui, title, &items, None, theme, icon, ev);
+                        },
                     );
                 }
+                shown_any |= self.other_shapes(ui, others, &query, theme, other_icon, ev);
                 if !shown_any {
-                    empty_state(ui, theme, ToolIcon::Search, "No matching items", "");
+                    empty_state(ui, theme, ToolIcon::Search, strings::NO_MATCH, "");
                 }
             });
         events
+    }
+
+    /// The "Other Shapes" section: category, then diagram type, then the type's items. Returns
+    /// whether anything was shown (some item matches `query`).
+    fn other_shapes(
+        &mut self,
+        ui: &mut Ui,
+        others: &[OtherPalette],
+        query: &str,
+        theme: &Theme,
+        other_icon: &dyn Fn(&str, &PaletteItem) -> Option<Scene>,
+        events: &mut Vec<PaletteEvent>,
+    ) -> bool {
+        type Sections<'a> = Vec<(&'a str, Vec<&'a PaletteItem>)>;
+        let searching = !query.is_empty();
+        let matched: Vec<(&OtherPalette, Sections<'_>)> = others
+            .iter()
+            .filter_map(|o| {
+                // Typing a type's name lists all of its items.
+                let all = searching && text_matches(&o.title, query);
+                let sections: Sections<'_> = o
+                    .palette
+                    .sections
+                    .iter()
+                    .filter_map(|s| {
+                        let items: Vec<&PaletteItem> = s
+                            .items
+                            .iter()
+                            .filter(|it| all || item_matches(it, query))
+                            .collect();
+                        (!items.is_empty()).then_some((s.title.as_str(), items))
+                    })
+                    .collect();
+                (!sections.is_empty()).then_some((o, sections))
+            })
+            .collect();
+        if matched.is_empty() {
+            return false;
+        }
+        let mut groups: Vec<&str> = Vec::new();
+        for (o, _) in &matched {
+            if !groups.contains(&o.group.as_str()) {
+                groups.push(&o.group);
+            }
+        }
+        // Dev switch for screenshots (debug builds only): `ALPANA_PALETTE_EXPAND_OTHER=1` opens
+        // Other Shapes, its categories and the first diagram type; `=groups` only the first two.
+        let dev = cfg!(debug_assertions)
+            .then(|| std::env::var("ALPANA_PALETTE_EXPAND_OTHER").ok())
+            .flatten();
+        let expand = dev.is_some();
+        let first_key = matched
+            .first()
+            .map(|(o, _)| o.key.as_str())
+            .filter(|_| dev.as_deref() != Some("groups"));
+        let title = strings::OTHER_SHAPES;
+        self.collapsing(
+            ui,
+            theme,
+            title,
+            title,
+            Level::Top,
+            expand,
+            searching,
+            |p, ui| {
+                for group in groups {
+                    let salt = format!("{FOREIGN_PREFIX}{group}");
+                    p.collapsing(
+                        ui,
+                        theme,
+                        &salt,
+                        group,
+                        Level::Group,
+                        expand,
+                        searching,
+                        |p, ui| {
+                            for (o, sections) in matched.iter().filter(|(o, _)| o.group == group) {
+                                let open = expand && first_key == Some(o.key.as_str());
+                                let salt = format!("{FOREIGN_PREFIX}{}", o.key);
+                                let level = Level::Kind;
+                                p.collapsing(
+                                    ui,
+                                    theme,
+                                    &salt,
+                                    &o.title,
+                                    level,
+                                    open,
+                                    searching,
+                                    |p, ui| {
+                                        let icon = |it: &PaletteItem| other_icon(&o.key, it);
+                                        for (title, items) in sections {
+                                            if sections.len() > 1 {
+                                                sub_caption(ui, theme, title);
+                                            }
+                                            let key = format!("{}/{title}", o.key);
+                                            p.items_grid(
+                                                ui,
+                                                &key,
+                                                items,
+                                                Some(&o.key),
+                                                theme,
+                                                &icon,
+                                                events,
+                                            );
+                                        }
+                                    },
+                                );
+                            }
+                        },
+                    );
+                }
+            },
+        );
+        true
     }
 
     fn search_box(&mut self, ui: &mut Ui, theme: &Theme) {
@@ -216,7 +421,7 @@ impl PalettePanel {
                     }
                     TextEdit::singleline(&mut self.search)
                         .id(ui.scope_id().with("alp_palette_search"))
-                        .hint_text("Search shapes")
+                        .hint_text(strings::SEARCH_HINT)
                         .margin(Margin {
                             left: SEARCH_GLYPH_INSET as i8,
                             right: 6,
@@ -244,7 +449,7 @@ impl PalettePanel {
                 focus_ring(ui.painter(), r, theme);
             }
             if !self.search.is_empty()
-                && icon_only(ui, ToolIcon::Close, "Clear search", false).clicked()
+                && icon_only(ui, ToolIcon::Close, strings::CLEAR_SEARCH, false).clicked()
             {
                 self.search.clear();
             }
@@ -252,78 +457,113 @@ impl PalettePanel {
         ui.add_space(S2 * 2.0);
     }
 
+    /// A collapsible section: the one place that paints a section header (chevron and title,
+    /// styled by `level`). The open state lives in egui memory under `salt`. `force_open` (a
+    /// search) shows the body under a separate id, so the remembered state survives the search.
     #[allow(clippy::too_many_arguments)]
-    fn section(
+    fn collapsing(
         &mut self,
         ui: &mut Ui,
+        theme: &Theme,
+        salt: &str,
         title: &str,
-        items: &[&PaletteItem],
+        level: Level,
+        default_open: bool,
         force_open: bool,
+        body: impl FnOnce(&mut Self, &mut Ui),
+    ) {
+        let chevron_color = theme.text_secondary();
+        let (font_id, color) = match level {
+            Level::Top => (font(ui.ctx(), Role::Heading), theme.text_secondary()),
+            Level::Group => (font(ui.ctx(), Role::Label), theme.text_secondary()),
+            Level::Kind => (font(ui.ctx(), Role::Body), theme.text_primary()),
+        };
+        let mut header =
+            egui::CollapsingHeader::new(RichText::new(title).font(font_id).color(color))
+                .id_salt(("alp_palette_section", salt, force_open))
+                .default_open(default_open)
+                .icon(move |ui, openness, response| {
+                    let icon = if openness > 0.5 {
+                        ToolIcon::ChevronDown
+                    } else {
+                        ToolIcon::ChevronRight
+                    };
+                    let r = Rect::from_center_size(response.rect.center(), egui::vec2(10.0, 10.0));
+                    paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron_color));
+                });
+        if force_open {
+            header = header.open(Some(true));
+        }
+        let indent = if level == Level::Top {
+            0.0
+        } else {
+            NESTED_INDENT
+        };
+        ui.scope(|ui| {
+            ui.spacing_mut().interact_size.y = if level == Level::Top {
+                SECTION_H
+            } else {
+                SECTION_H - 4.0
+            };
+            ui.spacing_mut().indent = indent;
+            ui.spacing_mut().icon_spacing = 6.0;
+            header.show(ui, |ui| body(self, ui));
+        });
+    }
+
+    /// Item cells of one section, wrapped into rows. `foreign` is the [`OtherPalette::key`] of
+    /// an item of another diagram type.
+    #[allow(clippy::too_many_arguments)]
+    fn items_grid(
+        &mut self,
+        ui: &mut Ui,
+        section: &str,
+        items: &[&PaletteItem],
+        foreign: Option<&str>,
         theme: &Theme,
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
         events: &mut Vec<PaletteEvent>,
     ) {
-        let chevron_color = theme.text_secondary();
-        let mut header = egui::CollapsingHeader::new(
-            RichText::new(title)
-                .font(font(ui.ctx(), Role::Heading))
-                .color(theme.text_secondary()),
-        )
-        .id_salt(("alp_palette_section", title))
-        .default_open(true)
-        .icon(move |ui, openness, response| {
-            let icon = if openness > 0.5 {
-                ToolIcon::ChevronDown
-            } else {
-                ToolIcon::ChevronRight
-            };
-            let r = Rect::from_center_size(response.rect.center(), egui::vec2(10.0, 10.0));
-            paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron_color));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(S2, S2);
+            for item in items {
+                self.item_cell(ui, section, item, foreign, theme, icon, events);
+            }
         });
-        if force_open {
-            header = header.open(Some(true));
-        }
-        ui.scope(|ui| {
-            ui.spacing_mut().interact_size.y = SECTION_H;
-            ui.spacing_mut().indent = 0.0;
-            ui.spacing_mut().icon_spacing = 6.0;
-            header.show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(S2, S2);
-                    for item in items {
-                        self.item_cell(ui, title, item, theme, icon, events);
-                    }
-                });
-                ui.add_space(S2);
-            });
-        });
+        ui.add_space(S2);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn item_cell(
         &mut self,
         ui: &mut Ui,
         section: &str,
         item: &PaletteItem,
+        foreign: Option<&str>,
         theme: &Theme,
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
         events: &mut Vec<PaletteEvent>,
     ) {
+        let id = match foreign {
+            Some(key) => foreign_item_id(key, &item.id),
+            None => item.id.clone(),
+        };
         let is_edge = matches!(item.action, PaletteAction::EdgeStyle { .. });
         let selected = if is_edge {
-            self.edge_style.as_deref() == Some(item.id.as_str())
+            self.edge_style.as_deref() == Some(id.as_str())
         } else {
-            self.armed.as_deref() == Some(item.id.as_str())
+            self.armed.as_deref() == Some(id.as_str())
         };
 
         // No child ui here: the cells must take part in the parent's line wrapping.
         let (_, rect) = ui.allocate_space(egui::vec2(CELL_W, CELL_H));
         let resp = ui.interact(
             rect,
-            ui.scope_id().with(("alp_palette_item", section, &item.id)),
+            ui.scope_id().with(("alp_palette_item", section, &id)),
             Sense::click_and_drag(),
         );
         resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, selected, &item.name));
-        resp.dnd_set_drag_payload(PaletteDragPayload(item.id.clone()));
+        resp.dnd_set_drag_payload(PaletteDragPayload(id.clone()));
 
         if ui.is_rect_visible(rect) {
             self.paint_cell(ui, rect, item, &resp, selected, theme, icon);
@@ -344,31 +584,45 @@ impl PalettePanel {
             }
         });
 
+        // Items of another type are not remembered as recent (the Recent section shows the
+        // current type's items), and an edge style of another type is not marked as the current
+        // one: using either asks to change the diagram type first.
+        let own = foreign.is_none();
         if resp.drag_started() {
-            self.touch_recent(&item.id);
+            if own {
+                self.touch_recent(&id);
+            }
         } else if resp.double_clicked() {
-            self.touch_recent(&item.id);
+            if own {
+                self.touch_recent(&id);
+            }
             if is_edge {
-                self.edge_style = Some(item.id.clone());
-                events.push(PaletteEvent::EdgeStyle(item.id.clone()));
+                if own {
+                    self.edge_style = Some(id.clone());
+                }
+                events.push(PaletteEvent::EdgeStyle(id));
             } else {
-                events.push(PaletteEvent::PlaceAtCentre(item.id.clone()));
+                events.push(PaletteEvent::PlaceAtCentre(id));
                 if self.armed.take().is_some() {
                     events.push(PaletteEvent::Disarm);
                 }
             }
         } else if resp.clicked() {
             if is_edge {
-                self.touch_recent(&item.id);
-                self.edge_style = Some(item.id.clone());
-                events.push(PaletteEvent::EdgeStyle(item.id.clone()));
+                if own {
+                    self.touch_recent(&id);
+                    self.edge_style = Some(id.clone());
+                }
+                events.push(PaletteEvent::EdgeStyle(id));
             } else if selected {
                 self.armed = None;
                 events.push(PaletteEvent::Disarm);
             } else {
-                self.touch_recent(&item.id);
-                self.armed = Some(item.id.clone());
-                events.push(PaletteEvent::Arm(item.id.clone()));
+                if own {
+                    self.touch_recent(&id);
+                }
+                self.armed = Some(id.clone());
+                events.push(PaletteEvent::Arm(id));
             }
         }
     }
@@ -430,6 +684,22 @@ fn find_item<'a>(palette: &'a Palette, id: &str) -> Option<&'a PaletteItem> {
         .iter()
         .flat_map(|s| s.items.iter())
         .find(|it| it.id == id)
+}
+
+/// True if every whitespace-separated term of `query` occurs in `text` (case-insensitive).
+fn text_matches(text: &str, query: &str) -> bool {
+    let text = text.to_lowercase();
+    let query = query.trim().to_lowercase();
+    !query.is_empty() && query.split_whitespace().all(|t| text.contains(t))
+}
+
+/// A small caption above the items of one section of another diagram type.
+fn sub_caption(ui: &mut Ui, theme: &Theme, title: &str) {
+    ui.label(
+        RichText::new(title)
+            .font(FontId::proportional(SMALL_SIZE))
+            .color(theme.text_secondary()),
+    );
 }
 
 /// True if `item` matches the search `query` (case-insensitive). Every whitespace-separated

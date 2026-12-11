@@ -8,6 +8,7 @@
 mod actions;
 mod inspect;
 pub mod source;
+pub mod switch;
 mod ui;
 
 use alp_canvas::CanvasView;
@@ -22,6 +23,7 @@ use std::sync::Arc;
 use crate::inspector::InspectorPanel;
 use crate::palette::PalettePanel;
 pub use source::{EngineSource, SourceCache};
+pub use switch::PendingTypeSwitch;
 
 /// Why [`Editor::dispatch`] did nothing.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +70,8 @@ pub struct Editor {
     pub(crate) store_layout: bool,
     pub(crate) view_size: (f32, f32),
     pub(crate) reveal: Option<(ElementId, Range<usize>)>,
+    /// A type switch waiting for the user's answer (ADR-0013).
+    pub(crate) pending_switch: Option<PendingTypeSwitch>,
     /// The message of the last refused action, shown in the status bar. Cleared by the next
     /// action that succeeds.
     pub last_error: Option<String>,
@@ -117,6 +121,7 @@ impl Editor {
             store_layout: true,
             view_size: (800.0, 600.0),
             reveal: None,
+            pending_switch: None,
             last_error: None,
             show_palette: true,
             show_inspector: true,
@@ -143,6 +148,7 @@ impl Editor {
         self.view.editing_label = None;
         self.view.armed = None;
         self.reveal = None;
+        self.pending_switch = None;
         self.last_error = None;
         self.view.request_fit_all();
     }
@@ -266,6 +272,37 @@ impl Editor {
     /// its byte range in [`Editor::source`]. Returns it once.
     pub fn take_reveal(&mut self) -> Option<(ElementId, Range<usize>)> {
         self.reveal.take()
+    }
+
+    /// The Code tab selection for the primary selected element, as bytes of [`Editor::source`]:
+    /// an empty range at the start of its statement when it sits on one line, else the range
+    /// covering all its lines. `None` without a selection, a span map or while the code has errors.
+    pub fn code_focus(&self) -> Option<Range<usize>> {
+        if self.engine.has_errors() {
+            return None;
+        }
+        let id = *self.view.selection.first()?;
+        let span = self.engine.model()?.source_spans().spans.get(&id)?.clone();
+        let text = self.engine.body();
+        let start = span.start.min(text.len());
+        let end = span.end.clamp(start, text.len());
+        let last = start + text.get(start..end)?.trim_end().len();
+        let multi = text[start..last].contains('\n');
+        Some(if multi { start..last } else { start..start })
+    }
+
+    /// The innermost element whose statement contains `byte` of [`Editor::source`]. `None` while
+    /// the code has errors or the kind has no span map.
+    pub fn element_at_source(&self, byte: usize) -> Option<ElementId> {
+        if self.engine.has_errors() {
+            return None;
+        }
+        let spans = &self.engine.model()?.source_spans().spans;
+        spans
+            .iter()
+            .filter(|(_, s)| s.start <= byte && byte <= s.end)
+            .min_by_key(|(id, s)| (s.end - s.start, id.0))
+            .map(|(id, _)| *id)
     }
 
     /// Undo and redo availability, for menu items.

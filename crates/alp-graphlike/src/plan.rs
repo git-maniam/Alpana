@@ -448,11 +448,12 @@ impl Cx<'_> {
         match key {
             "id" => self.rename(&n.name, value.as_str()?),
             "label" => {
-                let text = value.as_str()?;
+                // `None` is an emptied field: an explicit empty label, not the id.
+                let text = label_text(value)?;
                 let label = Label {
                     raw: String::new(),
                     text: text.to_string(),
-                    markdown: n.label.as_ref().is_some_and(|l| l.markdown),
+                    markdown: !text.is_empty() && n.label.as_ref().is_some_and(|l| l.markdown),
                     quoted: false,
                 };
                 match &n.spans.label {
@@ -517,6 +518,18 @@ impl Cx<'_> {
         let sp: &EdgeSpans = &e.spans;
         match key {
             "label" => match (&sp.label_form, value) {
+                // Clearing removes the label (an edge without one shows nothing).
+                (LabelForm::Pipe, PropValue::Str(t)) if t.is_empty() => {
+                    Some(vec![replace(sp.label_with_pipes.as_ref()?, "")])
+                }
+                (LabelForm::Inline, PropValue::Str(t)) if t.is_empty() => Some(vec![replace(
+                    &sp.op,
+                    edge_op(e.line, e.start, e.end, e.min_len),
+                )]),
+                (LabelForm::Inline, PropValue::None) => Some(vec![replace(
+                    &sp.op,
+                    edge_op(e.line, e.start, e.end, e.min_len),
+                )]),
                 (LabelForm::Pipe, PropValue::Str(t)) => {
                     let l = Label::plain(t.clone());
                     Some(vec![replace(sp.label.as_ref()?, fmt_label(&l, true))])
@@ -578,11 +591,11 @@ impl Cx<'_> {
                 self.rename(&s.name, value.as_str()?)
             }
             "title" | "label" => {
-                let t = value.as_str()?;
+                let t = label_text(value)?;
                 let l = label_plain(&Label {
                     raw: String::new(),
                     text: t.to_string(),
-                    markdown: s.title.markdown,
+                    markdown: !t.is_empty() && s.title.markdown,
                     quoted: false,
                 });
                 match (&s.spans.title, &s.spans.id, s.explicit_id) {
@@ -701,6 +714,14 @@ impl Cx<'_> {
             }
         }
         Some(out)
+    }
+}
+
+/// The text of a label value; `None` (an emptied field) is the empty text.
+fn label_text(v: &PropValue) -> Option<&str> {
+    match v {
+        PropValue::None => Some(""),
+        v => v.as_str(),
     }
 }
 

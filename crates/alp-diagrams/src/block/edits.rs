@@ -294,9 +294,10 @@ fn set_item_prop(b: &mut Block, id: ElementId, key: &str, v: &PropValue) -> Res<
             };
             let it = b.items.get_mut(&id).ok_or(ModelError::UnknownElement)?;
             it.label = match kind {
-                Kind::Arrow if text.trim().is_empty() => Some(" ".to_owned()),
-                Kind::Arrow => Some(text),
-                _ => (!text.is_empty()).then_some(text),
+                // mmdc rejects `""`, so a blank label is a single space. A block with no label
+                // at all shows its id, so clearing must keep an explicit blank one.
+                _ if text.trim().is_empty() => Some(" ".to_owned()),
+                _ => Some(text),
             };
             Ok(())
         }

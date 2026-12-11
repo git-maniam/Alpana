@@ -419,6 +419,7 @@ Structured kinds compute every position from the model (`derived_geometry()`), s
 - `CanvasAction::Connect { from, to, at }` carries the release point `at` in world coordinates, so a Structured kind can read the row or time from it. `Reorder { id, before }` also accepts a `before` that names a sibling of the same kind in another container (a Kanban card to another column, a Timeline period to another section); `Reparent` moves to the end of the container.
 - Drag operations coalesce into one undo step (mouse-down to mouse-up).
 - Undo history is per document, capped at 500 steps (configurable).
+- **Type switch** (ADR-0013): using a shape of another type from "Other Shapes" (§7.4) asks "Change diagram type?" (Cancel is the default; Esc cancels and nothing changes; a blank or header-only document switches without asking). On confirmation `DocumentEngine::change_kind` writes the target's header, keeps the preamble when the target still parses with it, and keeps every line of the old body as a `%% ` comment below the header; the shape is then added through the target's own insertion path. Switch and shape are one undo step, and undo restores the text byte for byte.
 - Model changes are one serde `ModelCommand` enum shared by all types, with generic property keys taken from each type's inspector schema; moves and resizes are a separate `LayoutCommand` that only touches the sidecar. Because code is the source of truth, an undo entry stores the **inverse text edits plus the inverse sidecar change** rather than an inverse model command (ADR-0004).
 
 ## 5.6 Collaboration readiness
@@ -565,6 +566,8 @@ The Diagram inspector has an **Accessibility** section with these two fields for
 
 The **label editor** on the canvas (§8.8) MUST choose the right quoting automatically: plain text where the syntax allows it, `"…"` when the text has reserved characters, and entity codes for characters that cannot appear even inside quotes.
 
+**Clearing a label.** A node or subgraph with no label shows its id, so an emptied label field (or in-place editor) MUST write an explicit empty label, never remove the label. Mermaid 12.3 rejects `""` (parse error) and accepts `" "`, which renders no text, so the serializer and edit planner write `A[" "]` (also `subgraph S [" "]`, `label: " "` in `@{ }`), and the parser reads a blank quoted label back as empty text (the written form is kept, so an unchanged file re-saves byte-identical). Edges differ: an edge without a label shows nothing, so clearing removes the `|text|` or `-- text -->` part (`A --> B`); it never leaves `||`. Block uses the same single-space form for blocks and arrows.
+
 ## 6.9 Styling statements (graph-like diagrams)
 
 ```
@@ -696,6 +699,7 @@ Regions:
 - **Edges section** (FreeGraph types): choosing an edge style sets the default style for new connections; dragging an edge item onto the canvas creates a dangling connector that must be attached at both ends (dangling edges are not valid Mermaid and are highlighted red until attached; on save they are dropped with a warning).
 - A **Recent** section shows the last 6 items used in this diagram type.
 - Search filters across all sections, by name, alias and Mermaid short name (typing `cyl` finds Database).
+- **Other Shapes**: below the type's own sections, a collapsed section lists the shapes of every other type that has a palette, grouped by gallery category (§7.2) and then by type; every level starts collapsed and remembers its state. Search covers it too (a match opens its sections for the search only; typing a type's name lists all its shapes). Using one of these shapes changes the diagram type after a confirmation (§5.5, ADR-0013); afterwards the new type's shapes are on top and the old type moves into Other Shapes.
 
 ## 7.5 Inspector
 
@@ -978,6 +982,8 @@ When new code parses successfully:
 3. New elements get positions from **incremental auto-layout**: placed near their connected neighbours, in the diagram's direction, avoiding overlaps.
 4. Removed elements disappear (with a 120 ms fade).
 5. If more than 50 % of elements are new (for example a large paste), run a full auto-layout instead.
+
+**Selection follows the tab.** Switching from Canvas to Code (button, shortcut or menu) moves the caret to the primary selected element's statement, scrolls it into view and shows it as the current line; a statement that spans several lines is selected whole. It happens once per switch, so it never fights the caret afterwards, and nothing is moved when nothing is selected, the code has errors, or the kind has no span map. Switching back selects the element whose statement (innermost first) contains the caret, but only if the caret was moved in the Code tab.
 
 ## 10.5 Auto-layout
 
@@ -3064,6 +3070,7 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 | GitGraph connectors | A `connector` property (`merge` or `cherry-pick`) set from the palette connectors replaces the ⌥-drag cherry-pick | §12.14 |
 | UI direction | "Threshold and floor": 40 pt earth band merged with the title bar, bindu, pulli floor, stone docks, type roles. Supersedes `docs/UI_OVERHAUL.md` §F | docs/UI_DIRECTION.md (§7.3, §7.9) |
 | Deferred, M5 kinds | Sequence: box membership by drag, a box inside a fragment, palette items for `autonumber`, `title`, `link` and `create`/`destroy`, "Surround with" (⌥⌘L), moving a branch on its own, moving the message after a `create`/`destroy`, math and markdown in text, `mirrorActors`/`wrap`/other layout keys. ZenUML: re-nesting by drag into a call without a block, assignment-type editing, markdown in comments, comment elements, `group`/`ref`/dividers, stereotype and width fields, several statements on a line, `{` on the next line, activation bars for calls without a block, moving head participants by drag. GitGraph: drag-to-empty creates a branch, lane reorder by drag, rotated labels, per-branch theme variables. Gantt: date picker, live today line, `click` through the canvas, ids outside `[\w-]`. Timeline: styling and `Connect`. Journey: editing `accTitle`/`accDescr` and styling through the canvas. Kanban: `:::class`, `::icon(…)`, the `)`, `))`, `-)` and `(-` openers, markdown strings, multi-line titles, nested block metadata. Event Modeling: a code editor for data blocks, dragging a frame to another lane, editing `entity`, `note` and `gwt` on the canvas. Packet: none beyond the hit-target gap below | each kind's `//!` header |
+| Other Shapes, type switch | The palette offers every other type's shapes; using one switches the type as one undo step, keeping the old body as `%%` comments (not translated into the new type). Deferred: Recent does not remember shapes of other types; no "convert elements" mapping between types | ADR-0013 (§5.5, §7.4) |
 | Known canvas gaps, M5 | Only the last row segment of a wrapped Packet field is hit-testable (`Geometry::rects` holds one rectangle per element). `Geometry` bounds exclude Event Modeling lane headers, so fit and export cut them off. The `alp-render::lifeline` helpers lack activation-aware message endpoints and a header for a created participant. Kanban's "+ Add task" slot is drawn only; a task is added from the palette. | §12.4, §12.22, §12.23, §12.26 |
 
 ## G.2 Status against the milestone table (§17)

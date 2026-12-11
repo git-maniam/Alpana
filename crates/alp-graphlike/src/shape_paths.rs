@@ -197,9 +197,10 @@ pub fn node_size(geom: ShapeGeom, text: Size) -> Size {
         G::Flag => (bw, th + 36.0),
         G::BowRect => (bw + 20.0, bh),
         G::TaggedRect => (bw, bh),
+        // Mermaid: core box (tw + 10 * pad/2) x (th + 8 * pad/2); the cusps add 25 %.
         G::Bang => (
-            ((tw + 10.0) / 0.52).max(60.0),
-            ((th + 10.0) / 0.52).max(50.0),
+            (tw + 75.0) * extra::BANG_GROW,
+            (th + 60.0) * extra::BANG_GROW,
         ),
         G::Cloud => (((tw + 20.0) / 0.6).max(60.0), ((th + 16.0) / 0.6).max(45.0)),
         G::Browser | G::Console => (bw, bh + 20.0),
@@ -392,7 +393,15 @@ pub fn label_rect(geom: ShapeGeom, rect: Rect) -> Rect {
         G::Triangle => Rect::new(l + w * 0.25, t + h * 0.45, rt - w * 0.25, b),
         G::FlippedTriangle => Rect::new(l + w * 0.25, t, rt - w * 0.25, t + h * 0.55),
         G::Bolt => frac(0.6, 0.4),
-        G::Bang => frac(0.52, 0.52),
+        G::Bang => {
+            // The label is centred in the core box, with Mermaid's padding (37.5 x 30) around it.
+            let core = extra::bang_core(r);
+            let (dx, dy) = (
+                (core.width() * 0.3).min(37.5),
+                (core.height() * 0.3).min(30.0),
+            );
+            Rect::new(core.x0 + dx, core.y0 + dy, core.x1 - dx, core.y1 - dy)
+        }
         G::Cloud => frac(0.6, 0.6),
         G::BraceLeft => Rect::new(l + brace_w(r), t, rt, b),
         G::BraceRight => Rect::new(l, t, rt - brace_w(r), b),
@@ -489,7 +498,7 @@ mod tests {
                     matches!(o.outline.elements().last(), Some(PathEl::ClosePath)),
                     "{g:?} not closed"
                 );
-                let slack = if matches!(g, ShapeGeom::Bang | ShapeGeom::Cloud) {
+                let slack = if matches!(g, ShapeGeom::Cloud) {
                     6.0
                 } else {
                     1.0
@@ -601,6 +610,59 @@ mod tests {
                 Point::new(0.0, 30.0)
             ]
         );
+    }
+
+    #[test]
+    fn bang_fits_for_all_text_sizes() {
+        for tw in (0..400).step_by(3) {
+            for th in (0..120).step_by(3) {
+                let s = node_size(ShapeGeom::Bang, Size::new(f64::from(tw), f64::from(th)));
+                let r = Rect::new(10.0, 20.0, 10.0 + s.width, 20.0 + s.height);
+                let bb = outline(ShapeGeom::Bang, r).outline.bounding_box();
+                assert!(
+                    r.inflate(0.5, 0.5).contains_rect(bb),
+                    "tw {tw} th {th}: {bb:?} escapes {r:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bang_matches_mermaid_geometry() {
+        // Mermaid 12.3 for a 120 x 21 label: core 195 x 81, cusps out to 243.75 x 101.25.
+        let s = node_size(ShapeGeom::Bang, Size::new(120.0, 21.0));
+        assert!((s.width - 243.75).abs() < 1e-9 && (s.height - 101.25).abs() < 1e-9);
+        let r = Rect::new(0.0, 0.0, s.width, s.height);
+        let o = outline(ShapeGeom::Bang, r).outline;
+        let bb = o.bounding_box();
+        // Cusps touch the node rectangle on all four sides.
+        assert!(
+            (bb.x0 - r.x0).abs() < 0.5 && (bb.x1 - r.x1).abs() < 0.5,
+            "{bb:?}"
+        );
+        assert!(
+            (bb.y0 - r.y0).abs() < 0.5 && (bb.y1 - r.y1).abs() < 0.5,
+            "{bb:?}"
+        );
+        assert!(matches!(o.elements().last(), Some(PathEl::ClosePath)));
+        assert!(finite(&o));
+        // The label fits inside the outline's core.
+        let lr = label_rect(ShapeGeom::Bang, r);
+        assert!(
+            lr.width() >= 120.0 - 1e-6 && lr.height() >= 21.0 - 1e-6,
+            "{lr:?}"
+        );
+        assert!(r.contains_rect(lr));
+        assert!((lr.center().x - r.x0 - 0.1 * 195.0 - 97.5).abs() < 1e-6);
+        // Every corner of the label rectangle lies inside the filled outline.
+        for p in [
+            Point::new(lr.x0, lr.y0),
+            Point::new(lr.x1, lr.y0),
+            Point::new(lr.x0, lr.y1),
+            Point::new(lr.x1, lr.y1),
+        ] {
+            assert!(o.contains(p), "label corner {p:?} outside bang");
+        }
     }
 
     #[test]
