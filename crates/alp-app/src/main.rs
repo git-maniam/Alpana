@@ -16,7 +16,7 @@ use alp_ui::editor::Editor;
 use alp_ui::gallery::{Gallery, GalleryEvent};
 use alp_ui::problems::{paint_severity_icon, ProblemAction, ProblemsPanel};
 use alp_ui::theme::chrome::{
-    band_frame, bindu_tabs_hued, dock_frame, focus_ring, paint_band_edge, pulli_line, Surface,
+    band_frame, bindu_tabs_hued, dock_frame, focus_ring, paint_band_edge, primary_button, Surface,
     BAND_H,
 };
 use alp_ui::theme::{font, AppearancePreference, Hue, Role, Theme, RADIUS_ROW, S4, S5, S6};
@@ -566,18 +566,36 @@ impl App {
                 }
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    self.band_left(ui, theme, &name, dirty);
+                    let max_title_w = (full.width() * 0.17).clamp(90.0, 220.0);
+                    self.band_left(ui, theme, &name, dirty, max_title_w);
+                    let left_end = ui.cursor().left();
+
+                    let layout_id = ui.scope_id().with("band_layout_widths");
+                    let (prev_tools_w, prev_right_w): (f32, f32) =
+                        ctx.data(|d| d.get_temp(layout_id)).unwrap_or((68.0, 380.0));
+
                     if self.tab == Tab::Canvas {
-                        // The tools are centred in the window, but never closer than a group gap.
-                        let gap = (full.center().x - 30.0 - ui.cursor().left()).max(GROUP_GAP);
+                        let right_start =
+                            (inner.right() - prev_right_w).max(left_end + prev_tools_w + 16.0);
+                        let ideal_left = full.center().x - prev_tools_w / 2.0;
+                        let min_left = left_end + 12.0;
+                        let max_left = (right_start - prev_tools_w - 12.0).max(min_left);
+                        let tools_left = ideal_left.clamp(min_left, max_left);
+                        let gap = (tools_left - left_end).max(8.0);
                         ui.add_space(gap);
+                        let tools_start = ui.cursor().left();
                         self.band_tools(ui, theme);
+                        let tools_w = (ui.cursor().left() - tools_start).max(1.0);
+
+                        let avail_for_right = (inner.right() - ui.cursor().left()).max(0.0);
+                        let compact_gap = ((avail_for_right - 310.0) / 3.0).clamp(8.0, GROUP_GAP);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let r_start = ui.cursor().right();
+                            self.band_right(ui, theme, compact_gap);
+                            let right_w = (r_start - ui.cursor().right()).max(1.0);
+                            ctx.data_mut(|d| d.insert_temp(layout_id, (tools_w, right_w)));
+                        });
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.tab == Tab::Canvas {
-                            self.band_right(ui, theme);
-                        }
-                    });
                 });
             });
         paint_band_edge(
@@ -585,18 +603,20 @@ impl App {
             out.response.rect.translate(egui::vec2(0.0, -0.5)),
             theme,
         );
-        // The threshold border: a line of pulli dots in the eight pigments along the band's foot.
-        let r = out.response.rect;
-        pulli_line(ui.painter(), r.left(), r.right(), r.bottom() - 2.5, |i| {
-            theme.band_hue(i).gamma_multiply(0.85)
-        });
     }
 
     /// Document name, the edited dot and the Canvas / Code tabs.
-    fn band_left(&mut self, ui: &mut egui::Ui, theme: &Theme, name: &str, dirty: bool) {
+    fn band_left(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        name: &str,
+        dirty: bool,
+        max_title_w: f32,
+    ) {
         let ctx = ui.ctx().clone();
         ui.scope(|ui| {
-            ui.set_max_width(220.0);
+            ui.set_max_width(max_title_w);
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(name)
@@ -613,14 +633,11 @@ impl App {
                 .circle_filled(rect.center(), 3.0, theme.band_text_muted());
             resp.on_hover_text("Edited");
         }
-        ui.add_space(24.0);
+        ui.add_space(16.0);
         let before = self.tab;
         let tabs = [(None, "Canvas"), (None, "Code")];
         let selected = usize::from(self.tab == Tab::Code);
-        let hues = [
-            theme.band_hue(Hue::Turmeric.index()),
-            theme.band_hue(Hue::Indigo.index()),
-        ];
+        let hues = [theme.accent(), theme.accent()];
         match bindu_tabs_hued(
             ui,
             theme,
@@ -669,9 +686,9 @@ impl App {
 
     /// Zoom controls, arrange/export and the panel toggles. Added right to left, so the first
     /// control added ends up rightmost.
-    fn band_right(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+    fn band_right(&mut self, ui: &mut egui::Ui, theme: &Theme, group_gap: f32) {
         let ctx = ui.ctx().clone();
-        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.spacing_mut().item_spacing.x = 4.0;
         let band = Surface::Band;
         if icon_only_on(
             ui,
@@ -695,15 +712,10 @@ impl App {
         {
             self.editor.show_palette = !self.editor.show_palette;
         }
-        ui.add_space(GROUP_GAP - 2.0);
-        if icon_only_on(
-            ui,
-            band,
-            ToolIcon::Export,
-            "Export PNG / SVG\u{2026}",
-            false,
-        )
-        .clicked()
+        ui.add_space((group_gap - 4.0).max(4.0));
+        if primary_button(ui, theme, "Export")
+            .on_hover_text("Export PNG / SVG\u{2026}")
+            .clicked()
         {
             self.export_diagram(ui.ctx());
         }
@@ -711,7 +723,7 @@ impl App {
             self.flush_code();
             self.editor.auto_arrange();
         }
-        ui.add_space(GROUP_GAP - 2.0);
+        ui.add_space((group_gap - 4.0).max(4.0));
         let zoom = format!("{:.0}%", self.editor.view.camera.zoom_percent());
         ui.add(
             egui::Label::new(

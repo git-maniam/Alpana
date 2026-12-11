@@ -127,12 +127,12 @@ fn spec_palette_values_are_unchanged() {
     assert_eq!(hex(VERMILION_DARK), "#E0574C");
     assert_eq!(hex(LEAF_DARK), "#6FAE7F");
     assert_eq!(hex(INDIGO_DARK), "#8C98E8");
-    // Colour system v2 warms the light floor and its pulli dots by a step; dark is unchanged.
-    assert_eq!(hex(LIGHT.canvas_bg), "#FCF6EA");
-    assert_eq!(DARK.canvas_bg, EARTH);
-    assert_eq!(hex(LIGHT.grid_dot), "#E5D5BA");
-    assert_eq!(DARK.grid_dot, EARTH2);
-    assert_eq!(LIGHT.motif_stroke.a, 15); // 6 %
+    // Crisp Studio light & dark surfaces.
+    assert_eq!(hex(LIGHT.canvas_bg), "#FFFFFF");
+    assert_eq!(hex(DARK.canvas_bg), "#14161A");
+    assert_eq!(hex(LIGHT.grid_dot), "#D8DCE3");
+    assert_eq!(hex(DARK.grid_dot), "#282C34");
+    assert_eq!(LIGHT.motif_stroke.a, 20); // 8 %
     assert_eq!(DARK.motif_stroke.a, 20); // 8 %
 }
 
@@ -238,20 +238,20 @@ fn only_floating_things_have_a_shadow_and_it_is_the_popup_shadow() {
 #[test]
 fn band_tokens_match_the_design() {
     let hex = |c: Rgba| format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b);
-    assert_eq!(hex(LIGHT.band), "#2B2420");
-    assert_eq!(hex(DARK.band), "#1F1916");
-    assert_eq!(LIGHT.band_edge, brand::EARTH);
-    assert_eq!(hex(DARK.band_edge), "#120E0C");
-    for p in [&LIGHT, &DARK] {
-        assert_eq!(p.band_text, brand::RICE);
-        assert_eq!(p.band_accent, brand::VERMILION_DARK);
-    }
-    assert_eq!(LIGHT.band_text_muted.a, 158); // 62 %
-    assert_eq!(DARK.band_text_muted.a, 148); // 58 %
-    assert_eq!(hex(LIGHT.panel_bg), "#EEEBE5");
-    assert_eq!(hex(DARK.panel_bg), "#362D27");
-    assert_eq!(LIGHT.gutter_bg, LIGHT.editor_bg);
-    assert_eq!(DARK.gutter_bg, DARK.editor_bg);
+    assert_eq!(hex(LIGHT.band), "#1E222A");
+    assert_eq!(hex(DARK.band), "#111317");
+    assert_eq!(hex(LIGHT.band_edge), "#14171D");
+    assert_eq!(hex(DARK.band_edge), "#0B0C0F");
+    assert_eq!(hex(LIGHT.band_text), "#FFFFFF");
+    assert_eq!(hex(DARK.band_text), "#F8FAFC");
+    assert_eq!(hex(LIGHT.band_accent), "#818CF8");
+    assert_eq!(hex(DARK.band_accent), "#818CF8");
+    assert_eq!(LIGHT.band_text_muted.a, 173); // 68 %
+    assert_eq!(DARK.band_text_muted.a, 163); // 64 %
+    assert_eq!(hex(LIGHT.panel_bg), "#F7F8FA");
+    assert_eq!(hex(DARK.panel_bg), "#1E2127");
+    assert_eq!(LIGHT.gutter_bg, LIGHT.panel_bg);
+    assert_eq!(DARK.gutter_bg, Color32::from_rgb(0x1A, 0x1D, 0x22));
     assert_eq!(hex(LIGHT.error), "#D70015");
 }
 

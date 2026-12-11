@@ -295,13 +295,7 @@ impl CanvasView {
                     .world_to_screen(Point::new(ix as f64 * step, iy as f64 * step));
                 let p = Pos2::new(rect.min.x + sx, rect.min.y + sy);
                 if majors && ix % 5 == 0 && iy % 5 == 0 {
-                    let k = (ix / 5 + 3 * (iy / 5)).rem_euclid(8) as usize;
-                    add_dot(
-                        &mut mesh,
-                        p,
-                        2.0,
-                        col.hues[k].gamma_multiply(MAJOR_DOT_ALPHA),
-                    );
+                    add_dot(&mut mesh, p, 1.5, c);
                 } else {
                     add_dot(&mut mesh, p, 1.0, c);
                 }
@@ -381,8 +375,6 @@ const EMPTY_HINT: [(&str, f32); 2] = [
     ),
     ("\u{2318}2 shows the Mermaid code.", 11.0),
 ];
-/// Strength of the coloured major pulli dots.
-const MAJOR_DOT_ALPHA: f32 = 0.7;
 /// Hue indices of the canvas colour palette ([`CanvasColors::hues`], in the app theme's order).
 const HUE_VERMILION: usize = 0;
 const HUE_TURMERIC: usize = 1;

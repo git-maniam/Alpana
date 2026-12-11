@@ -17,8 +17,8 @@ use egui::{
 };
 use kurbo::{PathEl, Shape as _};
 
-use crate::theme::chrome::{bindu, empty_state, focus_ring};
-use crate::theme::{font, Role, Theme, CORNER_RADIUS, S2, S4, SMALL_SIZE};
+use crate::theme::chrome::{empty_state, focus_ring};
+use crate::theme::{font, Role, Theme, CORNER_RADIUS, RADIUS_POPUP, S2, S4, SMALL_SIZE};
 use crate::toolbar::{icon_only, paint_icon, ToolIcon, ICON_ONLY_SIZE};
 
 /// Number of items the "Recent" section remembers.
@@ -26,8 +26,6 @@ pub const RECENT_MAX: usize = 6;
 
 /// Width of an item cell in points.
 const CELL_W: f32 = 40.0;
-/// Height of an item cell in points.
-const CELL_H: f32 = 36.0;
 /// Height of the icon area inside a cell.
 const ICON_H: f32 = 22.0;
 /// Left margin of the search field: the 10 pt glyph inset, the 12 pt magnifier and an 8 pt gap.
@@ -473,10 +471,11 @@ impl PalettePanel {
         body: impl FnOnce(&mut Self, &mut Ui),
     ) {
         let hue = section_hue(salt);
-        let chevron_color = theme.hue(hue);
+        let dot_color = theme.hue(hue);
+        let chevron_color = theme.text_secondary();
         let (font_id, color) = match level {
-            Level::Top => (font(ui.ctx(), Role::Heading), theme.hue_ink(hue)),
-            Level::Group => (font(ui.ctx(), Role::Label), theme.hue_ink(hue)),
+            Level::Top => (font(ui.ctx(), Role::Heading), theme.text_primary()),
+            Level::Group => (font(ui.ctx(), Role::Label), theme.text_secondary()),
             Level::Kind => (font(ui.ctx(), Role::Body), theme.text_primary()),
         };
         let mut header =
@@ -489,8 +488,22 @@ impl PalettePanel {
                     } else {
                         ToolIcon::ChevronRight
                     };
-                    let r = Rect::from_center_size(response.rect.center(), egui::vec2(10.0, 10.0));
-                    paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron_color));
+                    let center = response.rect.center();
+                    if level == Level::Top {
+                        ui.painter().circle_filled(
+                            Pos2::new(center.x - 4.0, center.y),
+                            3.0,
+                            dot_color,
+                        );
+                        let r = Rect::from_center_size(
+                            Pos2::new(center.x + 5.0, center.y),
+                            egui::vec2(9.0, 9.0),
+                        );
+                        paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron_color));
+                    } else {
+                        let r = Rect::from_center_size(center, egui::vec2(10.0, 10.0));
+                        paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron_color));
+                    }
                 });
         if force_open {
             header = header.open(Some(true));
@@ -507,7 +520,7 @@ impl PalettePanel {
                 SECTION_H - 4.0
             };
             ui.spacing_mut().indent = indent;
-            ui.spacing_mut().icon_spacing = 6.0;
+            ui.spacing_mut().icon_spacing = 10.0;
             header.show(ui, |ui| body(self, ui));
         });
     }
@@ -525,13 +538,25 @@ impl PalettePanel {
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
         events: &mut Vec<PaletteEvent>,
     ) {
+        let gap = 6.0;
+        let tile_w = ((ui.available_width() - gap) / 2.0).clamp(72.0, 136.0);
+        let tile_h = 60.0;
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(S2, S2);
+            ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
             for item in items {
-                self.item_cell(ui, section, item, foreign, theme, icon, events);
+                self.item_cell(
+                    ui,
+                    section,
+                    item,
+                    foreign,
+                    (tile_w, tile_h),
+                    theme,
+                    icon,
+                    events,
+                );
             }
         });
-        ui.add_space(S2);
+        ui.add_space(S4);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -541,6 +566,7 @@ impl PalettePanel {
         section: &str,
         item: &PaletteItem,
         foreign: Option<&str>,
+        size: (f32, f32),
         theme: &Theme,
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
         events: &mut Vec<PaletteEvent>,
@@ -557,7 +583,7 @@ impl PalettePanel {
         };
 
         // No child ui here: the cells must take part in the parent's line wrapping.
-        let (_, rect) = ui.allocate_space(egui::vec2(CELL_W, CELL_H));
+        let (_, rect) = ui.allocate_space(egui::vec2(size.0, size.1));
         let resp = ui.interact(
             rect,
             ui.scope_id().with(("alp_palette_item", section, &id)),
@@ -648,25 +674,41 @@ impl PalettePanel {
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
     ) {
         let painter = ui.painter();
-        let radius = egui::CornerRadius::same(CORNER_RADIUS);
+        let radius = egui::CornerRadius::same(RADIUS_POPUP);
         let pressed = resp.is_pointer_button_down_on();
+        let hue_color = theme.hue(hue);
         if selected {
             painter.rect_filled(rect, radius, theme.hue_soft(hue));
             painter.rect_stroke(
                 rect,
                 radius,
-                Stroke::new(1.0, theme.hue(hue)),
+                Stroke::new(1.5, hue_color),
                 egui::StrokeKind::Inside,
-            );
-            bindu(
-                painter,
-                Pos2::new(rect.right() - 5.0, rect.top() + 5.0),
-                theme.hue(hue),
             );
         } else if pressed {
             painter.rect_filled(rect, radius, theme.control_fill());
+            painter.rect_stroke(
+                rect,
+                radius,
+                Stroke::new(1.0, theme.border_strong()),
+                egui::StrokeKind::Inside,
+            );
         } else if resp.hovered() {
-            painter.rect_filled(rect, radius, theme.control_bg());
+            painter.rect_filled(
+                rect,
+                radius,
+                theme
+                    .card_bg()
+                    .blend(theme.hue_soft(hue).gamma_multiply(0.45)),
+            );
+            painter.rect_stroke(
+                rect,
+                radius,
+                Stroke::new(1.0, hue_color),
+                egui::StrokeKind::Inside,
+            );
+        } else {
+            painter.rect_filled(rect, radius, theme.card_bg());
             painter.rect_stroke(
                 rect,
                 radius,
@@ -679,18 +721,34 @@ impl PalettePanel {
         }
 
         let icon_rect = Rect::from_min_size(
-            rect.min + egui::vec2(6.0, 7.0),
-            egui::vec2(CELL_W - 12.0, ICON_H),
+            Pos2::new(rect.left() + 10.0, rect.top() + 8.0),
+            egui::vec2(rect.width() - 20.0, ICON_H + 4.0),
         );
-        let lit = selected || resp.hovered();
         paint_item_icon(
             painter,
             icon_rect,
             item,
             icon(item).as_ref(),
             theme,
-            lit.then(|| theme.hue(hue)),
+            Some(hue_color),
         );
+
+        let label_font = font(ui.ctx(), Role::Label);
+        let galley = painter.layout(
+            item.name.clone(),
+            label_font,
+            if selected {
+                theme.hue_ink(hue)
+            } else {
+                theme.text_primary()
+            },
+            rect.width() - 10.0,
+        );
+        let label_pos = Pos2::new(
+            (rect.center().x - galley.size().x / 2.0).max(rect.left() + 4.0),
+            rect.bottom() - galley.size().y - 6.0,
+        );
+        painter.galley(label_pos, galley, theme.text_primary());
     }
 }
 

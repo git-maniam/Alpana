@@ -42,15 +42,12 @@ pub fn band_frame(theme: &Theme) -> Frame {
     })
 }
 
-/// Draws the 1 px `band_edge` line along the bottom of the band `rect`, in the dark appearance
-/// only (in light the edge is the band colour itself).
+/// Draws the 1 px `band_edge` line along the bottom of the band `rect`.
 pub fn paint_band_edge(painter: &Painter, rect: Rect, theme: &Theme) {
-    if theme.appearance.is_dark() {
-        painter.line_segment(
-            [rect.left_bottom(), rect.right_bottom()],
-            Stroke::new(1.0, theme.band_edge()),
-        );
-    }
+    painter.line_segment(
+        [rect.left_bottom(), rect.right_bottom()],
+        Stroke::new(1.0, theme.band_edge()),
+    );
 }
 
 /// Frame of the flush docks (palette, inspector, problems): `panel_bg`, 12 x 10 pt margin, no
@@ -161,15 +158,13 @@ impl Surface {
 /// Diameter of the bindu, the vermilion dot that marks "this is where you are".
 pub const BINDU_SIZE: f32 = 4.0;
 /// Height of the threshold band.
-pub const BAND_H: f32 = 40.0;
+pub const BAND_H: f32 = 44.0;
 /// Height of a tab.
 pub const TAB_H: f32 = 28.0;
 /// Horizontal padding of a text tab.
-const TAB_PAD: f32 = 10.0;
+const TAB_PAD: f32 = 12.0;
 /// Width of an icon-only tab.
 const TAB_ICON_W: f32 = 30.0;
-/// Gap between the bindu and the bottom of its tab.
-const BINDU_LIFT: f32 = 3.0;
 /// Strength of the hue wash behind a selected hued tab.
 pub const HUE_WASH: f32 = 0.18;
 
@@ -246,110 +241,117 @@ pub fn bindu_tabs_hued(
                 })
             })
             .collect();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let mut sel_rect = None;
-            for (i, ((icon, label), galley)) in items.iter().zip(galleys).enumerate() {
-                let text_w = galley.as_ref().map_or(0.0, |g| g.size().x);
-                let icon_w = if icon.is_some() { ICON_PX } else { 0.0 };
-                let gap = if icon.is_some() && galley.is_some() {
-                    ICON_GAP
-                } else {
-                    0.0
-                };
-                let w = if galley.is_none() {
-                    TAB_ICON_W
-                } else {
-                    TAB_PAD * 2.0 + icon_w + gap + text_w
-                };
-                let (rect, resp) = ui.allocate_exact_size(vec2(w, TAB_H), Sense::click());
-                let is_sel = i == selected;
-                if is_sel {
-                    sel_rect = Some(rect);
-                }
-                if ui.is_rect_visible(rect) {
-                    let hover = ui.ctx().animate_bool_with_time(
-                        resp.id.with("hover"),
-                        resp.hovered() && enabled && !is_sel,
-                        ANIM_TIME,
-                    );
-                    let radius = CornerRadius::same(CORNER_RADIUS);
-                    let hue = hues.get(i).copied().filter(|_| is_sel && enabled);
-                    // On the band a selected hued tab is a solid pill of its pigment with earth
-                    // text; on a panel it is a light wash of it.
-                    let solid = surface == Surface::Band && hue.is_some();
-                    if let Some(h) = hue {
-                        let fill = if solid { h } else { h.gamma_multiply(HUE_WASH) };
-                        ui.painter().rect_filled(rect, radius, fill);
-                    }
-                    if resp.is_pointer_button_down_on() && enabled {
-                        ui.painter()
-                            .rect_filled(rect, radius, surface.pressed_fill(theme));
-                    } else if hover > 0.0 {
-                        ui.painter().rect_filled(
-                            rect,
-                            radius,
-                            surface.hover_fill(theme).gamma_multiply(hover),
-                        );
-                    }
-                    let mut color = tab_color(theme, surface, is_sel, enabled, resp.hovered());
-                    let mut glyph = color;
-                    match hue {
-                        Some(_) if solid => {
-                            color = theme.band();
-                            glyph = color;
+        let track_fill = match surface {
+            Surface::Band => theme.band_field(),
+            Surface::Panel => theme.control_fill(),
+        };
+        Frame::new()
+            .fill(track_fill)
+            .corner_radius(CornerRadius::same(7))
+            .inner_margin(Margin::same(2))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for (i, ((icon, label), galley)) in items.iter().zip(galleys).enumerate() {
+                        let text_w = galley.as_ref().map_or(0.0, |g| g.size().x);
+                        let icon_w = if icon.is_some() { ICON_PX } else { 0.0 };
+                        let gap = if icon.is_some() && galley.is_some() {
+                            ICON_GAP
+                        } else {
+                            0.0
+                        };
+                        let w = if galley.is_none() {
+                            TAB_ICON_W
+                        } else {
+                            TAB_PAD * 2.0 + icon_w + gap + text_w
+                        };
+                        let (rect, resp) =
+                            ui.allocate_exact_size(vec2(w, TAB_H - 4.0), Sense::click());
+                        let is_sel = i == selected;
+                        if ui.is_rect_visible(rect) {
+                            let hover = ui.ctx().animate_bool_with_time(
+                                resp.id.with("hover"),
+                                resp.hovered() && enabled && !is_sel,
+                                ANIM_TIME,
+                            );
+                            let radius = CornerRadius::same(CORNER_RADIUS);
+                            let hue = hues.get(i).copied().filter(|_| is_sel && enabled);
+                            let solid = surface == Surface::Band && hue.is_some();
+                            if is_sel && enabled {
+                                match surface {
+                                    Surface::Band => {
+                                        let fill = hue.unwrap_or_else(|| theme.band_accent());
+                                        ui.painter().rect_filled(rect, radius, fill);
+                                    }
+                                    Surface::Panel => {
+                                        ui.painter().rect_filled(rect, radius, theme.card_bg());
+                                        ui.painter().rect_stroke(
+                                            rect,
+                                            radius,
+                                            Stroke::new(1.0, theme.border()),
+                                            StrokeKind::Inside,
+                                        );
+                                    }
+                                }
+                            } else if let Some(h) = hue {
+                                let fill = if solid { h } else { h.gamma_multiply(HUE_WASH) };
+                                ui.painter().rect_filled(rect, radius, fill);
+                            }
+                            if resp.is_pointer_button_down_on() && enabled && !is_sel {
+                                ui.painter()
+                                    .rect_filled(rect, radius, surface.pressed_fill(theme));
+                            } else if hover > 0.0 {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    radius,
+                                    surface.hover_fill(theme).gamma_multiply(hover),
+                                );
+                            }
+                            let mut color =
+                                tab_color(theme, surface, is_sel, enabled, resp.hovered());
+                            let mut glyph = color;
+                            match hue {
+                                Some(_) if solid => {
+                                    color = theme.band_text();
+                                    glyph = color;
+                                }
+                                Some(h) if surface == Surface::Panel => {
+                                    color = theme.text_primary();
+                                    glyph = h;
+                                }
+                                _ => {}
+                            }
+                            let mut x = rect.center().x - (icon_w + gap + text_w) / 2.0;
+                            if let Some(icon) = icon {
+                                let ir = Rect::from_min_size(
+                                    egui::pos2(x, rect.center().y - ICON_PX / 2.0),
+                                    vec2(ICON_PX, ICON_PX),
+                                );
+                                paint_icon(ui.painter(), *icon, ir, Stroke::new(1.5, glyph));
+                                x += ICON_PX + gap;
+                            }
+                            if let Some(g) = galley {
+                                let pos = egui::pos2(x, rect.center().y - g.size().y / 2.0);
+                                ui.painter().galley(pos, g, color);
+                            }
+                            if resp.has_focus() {
+                                focus_ring(ui.painter(), rect, theme);
+                            }
                         }
-                        Some(h) => glyph = h,
-                        None => {}
+                        resp.widget_info(|| {
+                            WidgetInfo::selected(egui::Role::Button, enabled, is_sel, *label)
+                        });
+                        let resp = if icon_only {
+                            resp.on_hover_text(*label)
+                        } else {
+                            resp
+                        };
+                        if resp.clicked() {
+                            clicked = Some(i);
+                        }
                     }
-                    let mut x = rect.center().x - (icon_w + gap + text_w) / 2.0;
-                    if let Some(icon) = icon {
-                        let ir = Rect::from_min_size(
-                            egui::pos2(x, rect.center().y - ICON_PX / 2.0),
-                            vec2(ICON_PX, ICON_PX),
-                        );
-                        paint_icon(ui.painter(), *icon, ir, Stroke::new(1.5, glyph));
-                        x += ICON_PX + gap;
-                    }
-                    if let Some(g) = galley {
-                        let pos = egui::pos2(x, rect.center().y - g.size().y / 2.0);
-                        ui.painter().galley(pos, g, color);
-                    }
-                    if resp.has_focus() {
-                        focus_ring(ui.painter(), rect, theme);
-                    }
-                }
-                resp.widget_info(|| {
-                    WidgetInfo::selected(egui::Role::Button, enabled, is_sel, *label)
                 });
-                let resp = if icon_only {
-                    resp.on_hover_text(*label)
-                } else {
-                    resp
-                };
-                if resp.clicked() {
-                    clicked = Some(i);
-                }
-            }
-            if let Some(r) = sel_rect {
-                let x = ui.ctx().animate_value_with_time(
-                    ui.make_persistent_id("bindu"),
-                    r.center().x,
-                    ANIM_TIME,
-                );
-                let mut colour = match hues.get(selected) {
-                    // A dark bindu on the solid pill, like the icon's dot on a coloured petal.
-                    Some(_) if surface == Surface::Band && enabled => theme.band(),
-                    Some(h) => *h,
-                    None => surface.bindu(theme),
-                };
-                if !enabled {
-                    colour = colour.gamma_multiply(0.5);
-                }
-                let y = r.bottom() - BINDU_LIFT - BINDU_SIZE / 2.0;
-                bindu(ui.painter(), egui::pos2(x, y), colour);
-            }
-        });
+            });
     });
     clicked
 }
@@ -387,14 +389,14 @@ pub fn primary_button(ui: &mut Ui, theme: &Theme, text: &str) -> Response {
         font,
         PRIMARY_MIN_W,
         |enabled, hover, down| {
-            let base = if enabled {
-                theme.accent()
-            } else {
-                theme.accent().gamma_multiply(0.4)
-            };
-            let fill = if !enabled {
-                base
-            } else if down {
+            if !enabled {
+                return (
+                    theme.control_fill(),
+                    theme.text_secondary().gamma_multiply(0.75),
+                );
+            }
+            let base = theme.accent();
+            let fill = if down {
                 base.blend(Color32::from_black_alpha(41))
             } else if hover {
                 base.blend(Color32::from_black_alpha(20))

@@ -91,10 +91,6 @@ const SIDEBAR_W: f32 = 184.0;
 const ROW_H: f32 = 28.0;
 /// Height of the footer.
 const FOOTER_H: f32 = 52.0;
-/// Height of the creeper band under the threshold band.
-const CREEPER_H: f32 = 8.0;
-/// Width of one leaf-and-curl unit of the creeper band.
-const UNIT_W: f32 = 24.0;
 /// Size of the lotus mark in the band.
 const LOTUS_SIZE: f32 = 22.0;
 /// Size of the search field in the band.
@@ -379,12 +375,6 @@ impl Gallery {
             .show_separator_line(false)
             .show(ui, |ui| self.header(ui, theme));
 
-        egui::Panel::top("alp_gallery_creeper")
-            .frame(egui::Frame::NONE.fill(theme.panel_bg()))
-            .exact_size(CREEPER_H)
-            .show_separator_line(false)
-            .show(ui, |ui| paint_creeper_band(ui, theme));
-
         egui::Panel::bottom("alp_gallery_footer")
             .frame(
                 egui::Frame::new()
@@ -477,8 +467,11 @@ impl Gallery {
             v.weak_text_color = Some(theme.band_text_muted());
             v.extreme_bg_color = theme.band_field();
             v.text_edit_bg_color = Some(theme.band_field());
-            v.widgets.inactive.bg_stroke = Stroke::NONE;
-            v.widgets.hovered.bg_stroke = Stroke::NONE;
+            v.widgets.inactive.bg_stroke =
+                Stroke::new(1.0, theme.band_text_muted().gamma_multiply(0.28));
+            v.widgets.hovered.bg_stroke =
+                Stroke::new(1.0, theme.band_text_muted().gamma_multiply(0.5));
+            v.widgets.active.bg_stroke = Stroke::new(1.0, theme.band_accent());
             v.selection.stroke = Stroke::new(1.5, theme.band_accent());
             v.text_cursor.stroke = Stroke::new(2.0, theme.band_accent());
             let out = TextEdit::singleline(&mut self.query)
@@ -513,7 +506,7 @@ impl Gallery {
     fn sidebar(&mut self, ui: &mut Ui, theme: &Theme) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let all = matches!(self.filter, Filter::All);
-        if sidebar_row(ui, theme, strings::ALL, all, Hue::Vermilion.index()) {
+        if sidebar_row(ui, theme, strings::ALL, all, Hue::Indigo.index()) {
             self.filter = Filter::All;
         }
         for c in GalleryCategory::ALL {
@@ -894,47 +887,6 @@ fn paint_lotus_mark(painter: &egui::Painter, centre: Pos2, size: f32, theme: &Th
         painter.add(Shape::closed_line(outline, stroke));
     }
     painter.circle_filled(centre, 1.5, theme.band_accent());
-}
-
-/// Points of `f(t)` for `t` in 0..=1 sampled at `steps + 1` positions.
-fn sample(steps: usize, f: impl Fn(f32) -> Pos2) -> Vec<Pos2> {
-    (0..=steps).map(|i| f(i as f32 / steps as f32)).collect()
-}
-
-/// Paints the creeper band across the available width: a stem with a curl and a leaf, repeated
-/// every [`UNIT_W`] points, in `brand_band`. Decoration only; never exported.
-fn paint_creeper_band(ui: &mut Ui, theme: &Theme) {
-    let rect = ui.max_rect();
-    let painter = ui.painter_at(rect);
-    let stroke = Stroke::new(1.0, theme.brand_band());
-    let curl_stroke = Stroke::new(1.2, theme.hue(Hue::Marigold.index()).gamma_multiply(0.8));
-    let leaf_stroke = Stroke::new(1.2, theme.hue(Hue::Leaf.index()).gamma_multiply(0.85));
-    let mid = rect.center().y;
-    let tau = std::f32::consts::TAU;
-    let mut x = rect.left();
-    while x < rect.right() {
-        // Stem with a gentle wave.
-        let stem = sample(12, |t| pos2(x + t * UNIT_W, mid + (t * tau).sin() * 0.8));
-        painter.add(Shape::line(stem, stroke));
-        // Curl: a small spiral at the start of the unit.
-        let curl = sample(16, |t| {
-            let (a, r) = (-0.4 + t * 4.4, 2.8 - t * 1.5);
-            pos2(x + 4.0 + r * a.cos(), mid - 1.4 + r * a.sin())
-        });
-        painter.add(Shape::line(curl, curl_stroke));
-        // Leaf: two arcs meeting in points, rising to the right.
-        let (lx, ly) = (x + 12.0, mid);
-        for bulge in [-2.4, 1.8] {
-            let arc = sample(8, |t| {
-                pos2(
-                    lx + 8.0 * t,
-                    ly - 2.2 * t + (t * std::f32::consts::PI).sin() * bulge,
-                )
-            });
-            painter.add(Shape::line(arc, leaf_stroke));
-        }
-        x += UNIT_W;
-    }
 }
 
 enum CardClick {

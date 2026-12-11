@@ -24,15 +24,13 @@ use alp_mermaid_common::config::{
 };
 use alp_render::Scene;
 use egui::{
-    Color32, CornerRadius, DragValue, Id, Key, Pos2, Rect, RichText, ScrollArea, Sense, Stroke,
-    TextEdit, Ui, WidgetInfo,
+    Color32, CornerRadius, DragValue, Frame, Id, Key, Margin, Pos2, Rect, RichText, ScrollArea,
+    Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo,
 };
 use serde_json::Value;
 
-use crate::theme::chrome::{
-    bindu, empty_state, focus_ring, hairline, Surface, ANIM_TIME, BINDU_SIZE, TAB_H,
-};
-use crate::theme::{font, Hue, Role, Theme, BODY_SIZE, CORNER_RADIUS, S1, S2, S3};
+use crate::theme::chrome::{empty_state, focus_ring, hairline, Surface, ANIM_TIME, TAB_H};
+use crate::theme::{font, Hue, Role, Theme, BODY_SIZE, CORNER_RADIUS, RADIUS_POPUP, S1, S2};
 
 /// Colours of consecutive inspector sections (colour system v2): each section's chevron and
 /// heading take the next pigment, so the panel reads as a sequence of coloured bands.
@@ -748,7 +746,7 @@ fn diagram_fields(
 // Property fields
 
 /// Width of the label column of a [`field_row`].
-const LABEL_COL_W: f32 = 84.0;
+const LABEL_COL_W: f32 = 96.0;
 /// Height of a single-line control.
 const CONTROL_H: f32 = 24.0;
 /// Height of the header of a section.
@@ -873,41 +871,47 @@ fn section(
         *c - 1
     });
     let hue = SECTION_HUES[n % SECTION_HUES.len()].index();
-    let chevron = theme.hue(hue);
-    ui.add_space(S3);
-    ui.scope(|ui| {
-        ui.spacing_mut().indent = 0.0;
-        ui.spacing_mut().icon_spacing = 6.0;
-        ui.spacing_mut().interact_size.y = SECTION_H;
-        egui::CollapsingHeader::new(
-            RichText::new(title)
-                .font(font(ui.ctx(), Role::Heading))
-                .color(theme.hue_ink(hue)),
-        )
-        .id_salt(id_salt)
-        .default_open(default_open)
-        .icon(move |ui, openness, response| {
-            let icon = if openness > 0.5 {
-                ToolIcon::ChevronDown
-            } else {
-                ToolIcon::ChevronRight
-            };
-            let r = Rect::from_center_size(response.rect.center(), egui::vec2(10.0, 10.0));
-            paint_icon(ui.painter(), icon, r, Stroke::new(1.6, chevron));
-        })
+    let dot_color = theme.hue(hue);
+    let chevron = theme.text_secondary();
+    ui.add_space(S2);
+    Frame::new()
+        .fill(theme.card_bg())
+        .stroke(Stroke::new(1.0, theme.border()))
+        .corner_radius(CornerRadius::same(RADIUS_POPUP))
+        .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.add_space(S1);
-            body(ui);
-            ui.add_space(S2);
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().indent = 0.0;
+            ui.spacing_mut().icon_spacing = 10.0;
+            ui.spacing_mut().interact_size.y = SECTION_H;
+            egui::CollapsingHeader::new(
+                RichText::new(title)
+                    .font(font(ui.ctx(), Role::Heading))
+                    .color(theme.text_primary()),
+            )
+            .id_salt(id_salt)
+            .default_open(default_open)
+            .icon(move |ui, openness, response| {
+                let icon = if openness > 0.5 {
+                    ToolIcon::ChevronDown
+                } else {
+                    ToolIcon::ChevronRight
+                };
+                let c = response.rect.center();
+                ui.painter()
+                    .circle_filled(Pos2::new(c.x - 4.0, c.y), 3.0, dot_color);
+                let r = Rect::from_center_size(Pos2::new(c.x + 5.0, c.y), egui::vec2(9.0, 9.0));
+                paint_icon(ui.painter(), icon, r, Stroke::new(1.4, chevron));
+            })
+            .show(ui, |ui| {
+                ui.add_space(S1);
+                body(ui);
+                ui.add_space(S1);
+            });
         });
-    });
-    hairline(ui, theme);
 }
 
-/// Horizontal padding of an inspector tab.
-const TAB_PAD: f32 = 10.0;
-
-/// Element | Diagram tabs, left-aligned, with a bindu under the current one and a hairline
+/// Element | Diagram tabs, full-width segmented pill.
 /// across the panel. One button per tab labelled with its text; Element is disabled when
 /// nothing is selected (the shared `bindu_tabs` has no per-tab enabled state, so the panel
 /// draws its own with the same metrics). Returns the clicked tab.
@@ -927,77 +931,79 @@ fn tab_switch(
     let font = font(ui.ctx(), Role::HeadingLarge);
     let radius = CornerRadius::same(CORNER_RADIUS);
     let mut clicked = None;
-    let mut sel_rect = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (k, (tab, label, enabled)) in tabs.into_iter().enumerate() {
-            let hue = TAB_HUES[k].index();
-            let galley =
-                ui.painter()
-                    .layout_no_wrap(label.to_owned(), font.clone(), Color32::PLACEHOLDER);
-            let size = egui::vec2(TAB_PAD * 2.0 + galley.size().x, TAB_H);
-            let sense = if enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            };
-            let (rect, resp) = ui.allocate_exact_size(size, sense);
-            let selected = current == tab;
-            if selected {
-                sel_rect = Some(rect);
-            }
-            resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, selected, label));
-            let hover = ui.ctx().animate_bool_with_time(
-                resp.id.with("hover"),
-                resp.hovered() && enabled && !selected,
-                ANIM_TIME,
-            );
-            if selected && enabled {
-                ui.painter().rect_filled(rect, radius, theme.hue_soft(hue));
-            } else if resp.is_pointer_button_down_on() && enabled {
-                ui.painter()
-                    .rect_filled(rect, radius, surface.pressed_fill(theme));
-            } else if hover > 0.0 {
-                ui.painter().rect_filled(
-                    rect,
-                    radius,
-                    surface.hover_fill(theme).gamma_multiply(hover),
-                );
-            }
-            let color = if !enabled {
-                surface.muted(theme).gamma_multiply(0.5)
-            } else if selected {
-                theme.hue_ink(hue)
-            } else if resp.hovered() {
-                surface.text(theme)
-            } else {
-                surface.muted(theme)
-            };
-            let pos = egui::pos2(
-                rect.left() + TAB_PAD,
-                rect.center().y - galley.size().y / 2.0,
-            );
-            ui.painter().galley(pos, galley, color);
-            if resp.has_focus() {
-                focus_ring(ui.painter(), rect, theme);
-            }
-            if resp.clicked() {
-                clicked = Some(tab);
-            }
-        }
-        if let Some(r) = sel_rect {
-            // The tab follows the selection on its own, so the bindu snaps instead of sliding.
-            let y = r.bottom() - 3.0 - BINDU_SIZE / 2.0;
-            let k = usize::from(current == InspectorTab::Diagram);
-            bindu(
-                ui.painter(),
-                egui::pos2(r.center().x, y),
-                theme.hue(TAB_HUES[k].index()),
-            );
-        }
-    });
-    ui.add_space(S1);
-    hairline(ui, theme);
+    Frame::new()
+        .fill(theme.control_fill())
+        .corner_radius(CornerRadius::same(7))
+        .inner_margin(Margin::same(2))
+        .show(ui, |ui| {
+            let tab_w = ((ui.available_width() - 2.0) / 2.0).max(56.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (k, (tab, label, enabled)) in tabs.into_iter().enumerate() {
+                    let hue = TAB_HUES[k].index();
+                    let galley = ui.painter().layout_no_wrap(
+                        label.to_owned(),
+                        font.clone(),
+                        Color32::PLACEHOLDER,
+                    );
+                    let size = egui::vec2(tab_w, TAB_H - 2.0);
+                    let sense = if enabled {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    };
+                    let (rect, resp) = ui.allocate_exact_size(size, sense);
+                    let selected = current == tab;
+                    resp.widget_info(|| {
+                        WidgetInfo::selected(egui::Role::Button, enabled, selected, label)
+                    });
+                    let hover = ui.ctx().animate_bool_with_time(
+                        resp.id.with("hover"),
+                        resp.hovered() && enabled && !selected,
+                        ANIM_TIME,
+                    );
+                    if selected && enabled {
+                        ui.painter().rect_filled(rect, radius, theme.card_bg());
+                        ui.painter().rect_stroke(
+                            rect,
+                            radius,
+                            Stroke::new(1.0, theme.border()),
+                            StrokeKind::Inside,
+                        );
+                    } else if resp.is_pointer_button_down_on() && enabled {
+                        ui.painter()
+                            .rect_filled(rect, radius, surface.pressed_fill(theme));
+                    } else if hover > 0.0 {
+                        ui.painter().rect_filled(
+                            rect,
+                            radius,
+                            surface.hover_fill(theme).gamma_multiply(hover),
+                        );
+                    }
+                    let color = if !enabled {
+                        surface.muted(theme).gamma_multiply(0.55)
+                    } else if selected {
+                        theme.hue_ink(hue)
+                    } else if resp.hovered() {
+                        surface.text(theme)
+                    } else {
+                        surface.muted(theme)
+                    };
+                    let pos = egui::pos2(
+                        rect.center().x - galley.size().x / 2.0,
+                        rect.center().y - galley.size().y / 2.0,
+                    );
+                    ui.painter().galley(pos, galley, color);
+                    if resp.has_focus() {
+                        focus_ring(ui.painter(), rect, theme);
+                    }
+                    if resp.clicked() {
+                        clicked = Some(tab);
+                    }
+                }
+            });
+        });
+    ui.add_space(S2);
     clicked
 }
 
