@@ -916,7 +916,7 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 
 | Step | Status |
 |---|---|
-| 1 Icon-pack generator | **Done** (`b27f602` plus the follow-up commit). `cargo xtask icon-packs [--check]` (`xtask/src/icon_packs.rs`, sanitiser `xtask/src/icon_packs/svg.rs`). It writes `resources/icon-packs/generated/*` and the appendices, and `cargo xtask ci` runs `--check` first. The 12 `shape:` SVGs are in `resources/icon-packs/shape/` and GCP inputs in `resources/icon-packs/vendor/gcp/`. Bundle 1.5 MB (§6.3). The AWS `_Light`/`_Dark` naming fix is in both the prototype and the generator (807 AWS codes; 49 old codes are aliases, O12). The sanitiser fails on `#id` selectors in `<style>`. |
+| 1 Icon-pack generator | **Done** (`b27f602`, `65fcc95`; test-build fixes for other kinds in `58fdc7d`). `cargo xtask icon-packs [--check]` (`xtask/src/icon_packs.rs`, sanitiser `xtask/src/icon_packs/svg.rs`). It writes `resources/icon-packs/generated/*` and the appendices, and `cargo xtask ci` runs `--check` first. The 12 `shape:` SVGs are in `resources/icon-packs/shape/` and GCP inputs in `resources/icon-packs/vendor/gcp/`. Bundle 1.5 MB (§6.3). The AWS `_Light`/`_Dark` naming fix is in both the prototype and the generator (807 AWS codes; 49 old codes are aliases, O12). The sanitiser fails on `#id` selectors in `<style>`. |
 | 2 `alp-icons` crate, `Prim::Icon`, ADR-0014 | **Next.** |
 | 3–10 | Not started. |
 
@@ -932,6 +932,7 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 - Packs are gzip, not zstd.
 - Ids in bodies are renamed to `<prefix>-<code>-<n>`.
 - The `aws-dark` pack must never be registered with Mermaid.
+- **CI is red for a reason outside M-HLD:** `alp-ui` `theme::tests::contrast_meets_wcag_aa_except_documented_pairs` fails. Since the theme overhaul (`9de602b`), light-mode `success` is 3.30:1 on `canvasBg` and `editorBg` (AA needs 4.5:1). It needs a brand-token decision from the user; don't add an exception silently. Workspace clippy and every other test pass locally.
 
 ## Sources
 
