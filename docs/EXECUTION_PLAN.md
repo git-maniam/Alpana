@@ -144,7 +144,7 @@ Done; see Appendix G.2 of the spec and ADR-0008. Added beyond the plan: the bran
   - layout property tests pass: no overlaps, edges flow downstream, clusters contain their members, output is deterministic, 500 nodes in under 500 ms.
 
 ## Roadmap: M4 to M9 (each detailed at the start of its milestone)
-- **M4:** Brandes–Köpf and orthogonal routing; then Grid Layout, Swimlanes and Agentflow on a shared `graphlike` grammar module; then Class, State, ER, Requirement, Use Case and Block.
+- **M4 (done, see docs/M4_PLAN.md):** Brandes–Köpf and orthogonal routing; then Grid Layout, Swimlanes and Agentflow on a shared `graphlike` grammar module; then Class, State, ER, Requirement, Use Case and Block.
 - **M5:** the Structured types on slot-based canvas tools.
 - **M6:** Hierarchy types (tree and radial layouts) and DataChart types (inspector data grids).
 - **M7:** Architecture (ports, align) and C4 (statement-order sync).

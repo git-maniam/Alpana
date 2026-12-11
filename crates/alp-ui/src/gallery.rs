@@ -82,9 +82,17 @@ impl Entry {
     #[must_use]
     pub fn new(kind: &'static dyn DiagramKind) -> Self {
         let blank = starter_text(kind, 0);
-        let code_only = alp_sync::pipeline::analyze_with(&blank, kind)
+        // Forcing the kind covers every ordinary type. Wrapper kinds (Grid Layout) need the base
+        // kind that detection passes to their parser, so also accept a document that detection
+        // assigns to this very kind.
+        let forced = alp_sync::pipeline::analyze_with(&blank, kind)
             .model
-            .is_none();
+            .is_some();
+        let detected = {
+            let a = alp_sync::pipeline::analyze(&blank);
+            a.model.is_some() && a.kind == Some(kind.id())
+        };
+        let code_only = !(forced || detected);
         Self { kind, code_only }
     }
 
