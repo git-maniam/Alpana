@@ -1,0 +1,63 @@
+== x-agentflow-base.mmd []
+  ask cell=(1, 1) rect=(0, 0, 160, 41)
+  plan cell=(1, 2) rect=(249, 0, 314, 41)
+  search cell=(2, 2) rect=(210, 91, 353, 132)
+  reply cell=(2, 3) rect=(403, 91, 497, 132)
+== x-array-placements.mmd []
+  service cell=(1, 1) rect=(0, 0, 92, 41)
+  store cell=(2, 1) rect=(9, 71, 83, 112)
+  cache cell=(1, 2) rect=(142, 0, 216, 41)
+  queue cell=(2, 2) rect=(142, 71, 216, 112)
+  worker cell=(3, 1) rect=(4, 142, 87, 182)
+== x-bad-coordinate.mmd ["GRID_INVALID_COORDINATE", "GRID_INVALID_COORDINATE"]
+  A cell=(1, 1) rect=(0, 0, 40, 41)
+  B cell=(1, 2) rect=(90, 0, 130, 41)
+== x-columns-auto.mmd []
+  N1 cell=(1, 1) rect=(0, 0, 56, 41)
+  N2 cell=(1, 2) rect=(95, 0, 240, 41)
+  N3 cell=(1, 3) rect=(270, 0, 310, 41)
+  N4 cell=(2, 1) rect=(0, 71, 65, 112)
+  N5 cell=(2, 2) rect=(95, 71, 160, 112)
+== x-map-and-inline.mmd []
+  A cell=(1, 1) rect=(0, 0, 40, 41)
+  B cell=(1, 2) rect=(90, 0, 130, 41)
+  C cell=(2, 3) rect=(180, 91, 220, 132)
+== x-nested-subgraph.mmd []
+  group cell=(1, 3) rect=(274, 0, 600, 198)
+  in1 cell=(1, 1) rect=(294, 46, 404, 87)
+  in2 cell=(2, 1) rect=(294, 137, 404, 178)
+  in3 cell=(2, 2) rect=(454, 137, 580, 178)
+  out1 cell=(1, 1) rect=(0, 78, 92, 119)
+  out2 cell=(1, 2) rect=(142, 78, 224, 119)
+== x-row-only-column-only.mmd []
+  A cell=(1, 1) rect=(0, 0, 40, 41)
+  B cell=(1, 2) rect=(90, 0, 130, 41)
+  C cell=(1, 3) rect=(180, 0, 220, 41)
+  D cell=(2, 1) rect=(0, 91, 40, 132)
+  E cell=(3, 1) rect=(0, 182, 40, 222)
+  F cell=(2, 2) rect=(90, 91, 130, 132)
+  G cell=(2, 3) rect=(180, 91, 220, 132)
+== x-sparse-collapse.mmd []
+  Top cell=(1, 1) rect=(0, 0, 56, 41)
+  Far cell=(100, 1) rect=(0, 91, 56, 132)
+  Side cell=(1, 50) rect=(106, 0, 172, 41)
+== x-spec-example.mmd []
+  A cell=(1, 1) rect=(0, 0, 74, 41)
+  B cell=(1, 2) rect=(118, 0, 184, 41)
+  C cell=(2, 2) rect=(114, 91, 188, 132)
+== x-stacking.mmd []
+  A cell=(1, 1) rect=(4, 0, 78, 41)
+  B cell=(1, 1) rect=(0, 53, 83, 94)
+  C cell=(1, 1) rect=(4, 106, 78, 146)
+  D cell=(1, 2) rect=(133, 53, 242, 94)
+== x-state-base-map.mmd ["GRID_PLACEMENT_READ_ONLY"]
+  [*]start:root cell=(1, 3) rect=(261, 13, 275, 27)
+  Idle cell=(1, 1) rect=(0, 0, 67, 41)
+  Running cell=(1, 2) rect=(117, 0, 211, 41)
+  Done cell=(2, 2) rect=(130, 91, 198, 132)
+  [*]end:root cell=(2, 1) rect=(27, 104, 41, 118)
+== x-zero-negative.mmd []
+  A cell=(0, 0) rect=(90, 91, 173, 132)
+  B cell=(0, 1) rect=(223, 91, 263, 132)
+  C cell=(-1, -2) rect=(0, 0, 40, 41)
+  D cell=(1, 0) rect=(111, 182, 151, 222)

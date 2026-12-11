@@ -1,0 +1,5 @@
+# Files mmdc 12.3.0 rejects: `file<TAB>code` of the error our parser must report.
+# mmdc 12.3.0 lays `layout: grid` out with dagre and ignores the coordinates, so it also accepts a
+# non-integer `row`/`column`. Alpana reports that case as the warning GRID_INVALID_COORDINATE
+# (x-bad-coordinate.mmd), which keeps the file out of this list.
+x-invalid-unterminated-subgraph.mmd	unterminated-subgraph

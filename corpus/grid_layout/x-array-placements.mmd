@@ -1,0 +1,17 @@
+---
+config:
+  layout: grid
+  grid:
+    columns: 2
+    rowGap: 30
+    placements:
+      service:
+        - { row: 1, column: 1 }
+        - { row: 1, column: 2 }
+      store: { row: 2, column: 1 }
+---
+flowchart TD
+    service --> store
+    store --> cache
+    cache --> queue
+    queue --> worker

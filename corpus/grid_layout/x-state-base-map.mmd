@@ -1,0 +1,14 @@
+---
+config:
+  layout: grid
+  grid:
+    placements:
+      Idle: { row: 1, column: 1 }
+      Running: { row: 1, column: 2 }
+      Done: { row: 2, column: 2 }
+---
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Running
+    Running --> Done
+    Done --> [*]

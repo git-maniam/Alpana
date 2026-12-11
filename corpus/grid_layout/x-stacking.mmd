@@ -1,0 +1,13 @@
+---
+config:
+  layout: grid
+  grid:
+    cellGap: 12
+---
+flowchart LR
+    A["First"]@{ row: 1, column: 1 }
+    B["Second"]@{ row: 1, column: 1 }
+    C["Third"]@{ row: 1, column: 1 }
+    D["Next door"]@{ row: 1, column: 2 }
+    A --> D
+    C --> D
