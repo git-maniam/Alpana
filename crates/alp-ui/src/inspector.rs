@@ -24,12 +24,14 @@ use alp_mermaid_common::config::{
 };
 use alp_render::Scene;
 use egui::{
-    Color32, DragValue, Id, Key, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
-    WidgetInfo,
+    Color32, CornerRadius, DragValue, Id, Key, Pos2, Rect, RichText, ScrollArea, Sense, Stroke,
+    TextEdit, Ui, WidgetInfo,
 };
 use serde_json::Value;
 
-use crate::theme::Theme;
+use crate::theme::chrome::{empty_state, focus_ring, hairline};
+use crate::theme::{Theme, BODY_SIZE, CORNER_RADIUS, RADIUS_SM, S1, S2, SMALL_SIZE, TITLE_SIZE};
+use crate::toolbar::{paint_icon, ToolIcon};
 
 /// What a field with several different values shows.
 pub const MIXED: &str = "—";
@@ -343,23 +345,11 @@ impl InspectorPanel {
             prev_resolved: false,
         };
 
-        ui.horizontal(|ui| {
-            ui.add_enabled_ui(has_sel, |ui| {
-                if ui
-                    .selectable_label(tab == InspectorTab::Element, "Element")
-                    .clicked()
-                {
-                    self.tab = InspectorTab::Element;
-                }
-            });
-            if ui
-                .selectable_label(tab == InspectorTab::Diagram, "Diagram")
-                .clicked()
-            {
-                self.tab = InspectorTab::Diagram;
-            }
-        });
-        ui.separator();
+        if let Some(clicked) = tab_switch(ui, theme, tab, has_sel) {
+            self.tab = clicked;
+        }
+        ui.add_space(S2);
+        hairline(ui, theme);
 
         ScrollArea::vertical()
             .id_salt("alp_inspector_scroll")
@@ -405,7 +395,15 @@ fn element_tab(
         (n, [k]) => format!("{n} × {}", k.0),
         (n, ks) => format!("{n} elements ({} kinds)", ks.len()),
     };
-    ui.label(RichText::new(title).strong());
+    ui.add_space(S2);
+    ui.label(
+        RichText::new(title)
+            .size(TITLE_SIZE)
+            .strong()
+            .color(theme.text_primary()),
+    );
+    ui.add_space(S2);
+    hairline(ui, &theme);
 
     let sections: Vec<&InspectorSection> = schema
         .sections
@@ -413,15 +411,24 @@ fn element_tab(
         .filter(|s| !s.applies_to.is_empty() && kinds.iter().all(|k| s.applies_to.contains(k)))
         .collect();
     if sections.is_empty() {
-        ui.label(RichText::new("No properties for this selection").color(theme.text_secondary()));
+        empty_state(
+            ui,
+            &theme,
+            ToolIcon::Select,
+            "No properties for this selection",
+            "",
+        );
         return;
     }
-    for section in sections {
-        egui::CollapsingHeader::new(RichText::new(&section.title).strong())
-            .id_salt(("alp_insp_el_section", &section.title))
-            .default_open(true)
-            .show(ui, |ui| {
-                for field in &section.fields {
+    for section_def in sections {
+        section(
+            ui,
+            &theme,
+            ("alp_insp_el_section", &section_def.title),
+            &section_def.title,
+            true,
+            |ui| {
+                for field in &section_def.fields {
                     let mut vals = sel
                         .ids
                         .iter()
@@ -433,13 +440,17 @@ fn element_tab(
                         key: field.key.clone(),
                         current: first,
                         mixed,
-                        scope: env
-                            .base
-                            .with(("alp_insp_el", &sel.ids, &section.title, &field.key)),
+                        scope: env.base.with((
+                            "alp_insp_el",
+                            &sel.ids,
+                            &section_def.title,
+                            &field.key,
+                        )),
                     };
                     prop_field(ui, env, field, pc);
                 }
-            });
+            },
+        );
     }
 }
 
@@ -471,48 +482,48 @@ fn diagram_tab(
         .collect();
 
     // General: the title, then the schema's own diagram fields.
-    egui::CollapsingHeader::new(RichText::new("General").strong())
-        .id_salt("alp_insp_dg_general")
-        .default_open(true)
-        .show(ui, |ui| {
-            let title = config
-                .frontmatter
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let cur = title.clone();
-            let finish: Finish = Arc::new(move |buf| {
-                let t = buf.trim();
-                Ok((t != cur).then(|| InspectorEdit::Title((!t.is_empty()).then(|| t.to_owned()))))
-            });
-            labelled_text(
-                ui,
-                env,
-                env.base.with("alp_insp_dg_title"),
-                "Title",
-                None,
-                TextCore {
-                    display: title,
-                    hint: "Untitled".into(),
-                    multiline: false,
-                    mixed: false,
-                    finish,
-                },
-            );
-            for s in diagram_sections
-                .iter()
-                .filter(|s| s.title.eq_ignore_ascii_case("General"))
-            {
-                diagram_fields(ui, env, s, diagram);
-            }
+    section(ui, &theme, "alp_insp_dg_general", "General", true, |ui| {
+        let title = config
+            .frontmatter
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let cur = title.clone();
+        let finish: Finish = Arc::new(move |buf| {
+            let t = buf.trim();
+            Ok((t != cur).then(|| InspectorEdit::Title((!t.is_empty()).then(|| t.to_owned()))))
         });
+        labelled_text(
+            ui,
+            env,
+            env.base.with("alp_insp_dg_title"),
+            "Title",
+            None,
+            TextCore {
+                display: title,
+                hint: "Untitled".into(),
+                multiline: false,
+                mixed: false,
+                finish,
+            },
+        );
+        for s in diagram_sections
+            .iter()
+            .filter(|s| s.title.eq_ignore_ascii_case("General"))
+        {
+            diagram_fields(ui, env, s, diagram);
+        }
+    });
 
     // Appearance.
-    egui::CollapsingHeader::new(RichText::new("Appearance").strong())
-        .id_salt("alp_insp_dg_appearance")
-        .default_open(true)
-        .show(ui, |ui| {
+    section(
+        ui,
+        &theme,
+        "alp_insp_dg_appearance",
+        "Appearance",
+        true,
+        |ui| {
             let defaults = v12_defaults(config.kind_config_key);
             let enum_opts = |list: &[&str]| -> Vec<(String, String)> {
                 list.iter()
@@ -568,14 +579,18 @@ fn diagram_tab(
                     vec!["layout".into()],
                 );
             }
-        });
+        },
+    );
 
     // The type's own config block.
     if !config.kind_keys.is_empty() {
-        egui::CollapsingHeader::new(RichText::new("Diagram config").strong())
-            .id_salt("alp_insp_dg_config")
-            .default_open(true)
-            .show(ui, |ui| {
+        section(
+            ui,
+            &theme,
+            "alp_insp_dg_config",
+            "Diagram config",
+            true,
+            |ui| {
                 for k in &config.kind_keys {
                     let path = vec![config.kind_config_key.to_owned(), k.key.clone()];
                     let p: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -598,7 +613,8 @@ fn diagram_tab(
                         ty => config_text(ui, env, &k.key, ty, cur, k.default.clone(), path),
                     }
                 }
-            });
+            },
+        );
     }
 
     // Other schema sections about the diagram (not General, not accessibility).
@@ -606,17 +622,24 @@ fn diagram_tab(
         .iter()
         .filter(|s| !s.title.eq_ignore_ascii_case("General"))
     {
-        egui::CollapsingHeader::new(RichText::new(&s.title).strong())
-            .id_salt(("alp_insp_dg_section", &s.title))
-            .default_open(true)
-            .show(ui, |ui| diagram_fields(ui, env, s, diagram));
+        section(
+            ui,
+            &theme,
+            ("alp_insp_dg_section", &s.title),
+            &s.title,
+            true,
+            |ui| diagram_fields(ui, env, s, diagram),
+        );
     }
 
     // Accessibility.
-    egui::CollapsingHeader::new(RichText::new("Accessibility").strong())
-        .id_salt("alp_insp_dg_acc")
-        .default_open(false)
-        .show(ui, |ui| {
+    section(
+        ui,
+        &theme,
+        "alp_insp_dg_acc",
+        "Accessibility",
+        false,
+        |ui| {
             for (key, label, multiline) in [
                 ("accTitle", "Accessible title", false),
                 ("accDescr", "Accessible description", true),
@@ -641,7 +664,8 @@ fn diagram_tab(
                 };
                 prop_field(ui, env, &field, pc);
             }
-        });
+        },
+    );
 }
 
 /// Fields of a schema section that is about the diagram. The title is built in; a schema
@@ -666,6 +690,183 @@ fn diagram_fields(
 
 // ---------------------------------------------------------------------------------------------
 // Property fields
+
+/// Width of the label column of a [`field_row`].
+const LABEL_COL_W: f32 = 84.0;
+/// Height of a single-line control.
+const CONTROL_H: f32 = 24.0;
+
+/// A labelled control. Side by side (84 pt label column, 24 pt row) unless `stacked`, which puts
+/// the label above the control. `add` receives the label's id for `labelled_by`.
+fn field_row<R>(
+    ui: &mut Ui,
+    theme: &Theme,
+    label: &str,
+    help: Option<&str>,
+    stacked: bool,
+    add: impl FnOnce(&mut Ui, Id) -> R,
+) -> R {
+    let make_label = |ui: &mut Ui| {
+        let l = ui.add(
+            egui::Label::new(
+                RichText::new(label)
+                    .size(SMALL_SIZE)
+                    .color(theme.text_secondary()),
+            )
+            .truncate(),
+        );
+        match help {
+            Some(h) => l.on_hover_text(h),
+            None => l,
+        }
+    };
+    if stacked {
+        let l = make_label(ui);
+        return add(ui, l.id);
+    }
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), CONTROL_H),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            let l = ui
+                .allocate_ui_with_layout(
+                    egui::vec2(LABEL_COL_W, CONTROL_H),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    make_label,
+                )
+                .inner;
+            ui.spacing_mut().interact_size.y = CONTROL_H;
+            add(ui, l.id)
+        },
+    )
+    .inner
+}
+
+/// Text field look inside the current scope: `control_bg` fill, `border` outline, radius 4. The
+/// focus indicator is drawn by [`focus_ring`], not by egui.
+fn style_text_field(ui: &mut Ui, theme: &Theme) {
+    let radius = CornerRadius::same(RADIUS_SM);
+    let v = ui.visuals_mut();
+    v.extreme_bg_color = theme.control_bg();
+    v.selection.stroke = Stroke::NONE;
+    for (w, stroke) in [
+        (&mut v.widgets.inactive, theme.border()),
+        (&mut v.widgets.hovered, theme.border_strong()),
+        (&mut v.widgets.active, theme.border_strong()),
+    ] {
+        w.corner_radius = radius;
+        w.bg_stroke = Stroke::new(1.0, stroke);
+    }
+}
+
+/// A collapsible section: bold title, a chevron, no indent, a hairline above the next section.
+fn section(
+    ui: &mut Ui,
+    theme: &Theme,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    title: &str,
+    default_open: bool,
+    body: impl FnOnce(&mut Ui),
+) {
+    let chevron = theme.text_secondary();
+    ui.scope(|ui| {
+        ui.spacing_mut().indent = 0.0;
+        egui::CollapsingHeader::new(
+            RichText::new(title)
+                .size(BODY_SIZE)
+                .strong()
+                .color(theme.text_primary()),
+        )
+        .id_salt(id_salt)
+        .default_open(default_open)
+        .icon(move |ui, openness, response| {
+            let icon = if openness > 0.5 {
+                ToolIcon::ChevronDown
+            } else {
+                ToolIcon::ChevronRight
+            };
+            let r = Rect::from_center_size(response.rect.center(), egui::vec2(10.0, 10.0));
+            paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron));
+        })
+        .show(ui, |ui| {
+            ui.add_space(S1);
+            body(ui);
+            ui.add_space(S2);
+        });
+    });
+    hairline(ui, theme);
+}
+
+/// Element | Diagram switch spanning the panel width. One button per tab; Element is disabled
+/// when nothing is selected. Returns the clicked tab.
+fn tab_switch(
+    ui: &mut Ui,
+    theme: &Theme,
+    current: InspectorTab,
+    element_enabled: bool,
+) -> Option<InspectorTab> {
+    let tabs = [
+        (InspectorTab::Element, "Element", element_enabled),
+        (InspectorTab::Diagram, "Diagram", true),
+    ];
+    let size = egui::vec2(ui.available_width(), CONTROL_H + 4.0);
+    let (track, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect(
+        track,
+        CornerRadius::same(CORNER_RADIUS),
+        theme.control_bg(),
+        Stroke::new(1.0, theme.border()),
+        egui::StrokeKind::Inside,
+    );
+    let inner = track.shrink(2.0);
+    let w = inner.width() / 2.0;
+    let mut clicked = None;
+    for (i, (tab, label, enabled)) in tabs.into_iter().enumerate() {
+        let rect = Rect::from_min_size(
+            inner.min + egui::vec2(w * i as f32, 0.0),
+            egui::vec2(w, inner.height()),
+        );
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let resp = ui.interact(rect, ui.scope_id().with(("alp_insp_tab", label)), sense);
+        let selected = current == tab;
+        resp.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, selected, label));
+        let radius = CornerRadius::same(RADIUS_SM);
+        if resp.is_pointer_button_down_on() {
+            ui.painter()
+                .rect_filled(rect, radius, theme.control_active());
+        } else if resp.hovered() && enabled {
+            ui.painter()
+                .rect_filled(rect, radius, theme.control_hover());
+        } else if selected {
+            ui.painter().rect_filled(rect, radius, theme.accent_soft());
+        }
+        let color = if !enabled {
+            theme.text_secondary().gamma_multiply(0.5)
+        } else if selected {
+            theme.accent()
+        } else {
+            theme.text_primary()
+        };
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(BODY_SIZE),
+            color,
+        );
+        if resp.has_focus() {
+            focus_ring(ui.painter(), rect, theme);
+        }
+        if resp.clicked() {
+            clicked = Some(tab);
+        }
+    }
+    clicked
+}
 
 fn field_label(ui: &mut Ui, env: &Env<'_>, field: &Field) -> egui::Response {
     let r = ui.label(
@@ -721,7 +922,6 @@ fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
         FieldType::Int { min, max } => int_field(ui, env, field, &pc, *min, *max),
         FieldType::Bool => bool_field(ui, env, field, &pc),
         FieldType::Enum(options) => {
-            let l = field_label(ui, env, field);
             let cur = pc.current.as_str().map(str::to_owned);
             let shown = if pc.mixed {
                 MIXED.to_owned()
@@ -736,15 +936,26 @@ fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
                     })
                     .unwrap_or_default()
             };
-            if let Some(chosen) = combo(
+            let theme = *env.theme;
+            let picked = field_row(
                 ui,
-                pc.scope.with("enum"),
+                &theme,
                 &field.label,
-                l.id,
-                &shown,
-                options,
-                if pc.mixed { None } else { cur.as_deref() },
-            ) {
+                field.help.as_deref(),
+                false,
+                |ui, label_id| {
+                    combo(
+                        ui,
+                        pc.scope.with("enum"),
+                        &field.label,
+                        label_id,
+                        &shown,
+                        options,
+                        if pc.mixed { None } else { cur.as_deref() },
+                    )
+                },
+            );
+            if let Some(chosen) = picked {
                 env.edits
                     .push(pc.target.edit(&pc.key, PropValue::Str(chosen)));
             }
@@ -809,7 +1020,18 @@ fn bool_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
 }
 
 fn int_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx, min: i64, max: i64) {
-    let l = field_label(ui, env, field);
+    let theme = *env.theme;
+    field_row(
+        ui,
+        &theme,
+        &field.label,
+        field.help.as_deref(),
+        false,
+        |ui, label_id| int_control(ui, env, pc, min, max, label_id),
+    );
+}
+
+fn int_control(ui: &mut Ui, env: &mut Env<'_>, pc: &PropCtx, min: i64, max: i64, label_id: Id) {
     let current = match &pc.current {
         PropValue::Int(i) => *i,
         PropValue::Num(n) => *n as i64,
@@ -836,7 +1058,7 @@ fn int_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx, min: i
             )
         })
         .inner
-        .labelled_by(l.id);
+        .labelled_by(label_id);
     let touched = if r.changed() { Some(v) } else { pending };
     if r.dragged() || r.has_focus() || r.changed() {
         if let Some(t) = touched {
@@ -909,38 +1131,45 @@ fn color_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
         })
     };
 
-    let label_resp = field_label(ui, env, field);
     let picker_id = pc.scope.with("picker");
     let mut swatch_resp = None;
-    ui.horizontal(|ui| {
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), Sense::click());
-        resp.widget_info(|| {
-            WidgetInfo::labeled(egui::Role::Button, true, format!("{} swatch", field.label))
-        });
-        paint_swatch(
-            ui,
-            rect,
-            if pc.mixed {
-                None
-            } else {
-                hex_to_color(&current)
-            },
-            &theme,
-        );
-        swatch_resp = Some(resp);
-        let w = ui.available_width();
-        ui.scope(|ui| {
-            ui.set_max_width(w);
-            let core = TextCore {
-                display: current.clone(),
-                hint: "#rrggbb".into(),
-                multiline: false,
-                mixed: pc.mixed,
-                finish: finish.clone(),
-            };
-            text_core(ui, env, pc.scope.with("hex"), &core).labelled_by(label_resp.id);
-        });
-    });
+    field_row(
+        ui,
+        &theme,
+        &field.label,
+        field.help.as_deref(),
+        false,
+        |ui, label_id| {
+            let (rect, resp) =
+                ui.allocate_exact_size(egui::vec2(CONTROL_H, CONTROL_H), Sense::click());
+            resp.widget_info(|| {
+                WidgetInfo::labeled(egui::Role::Button, true, format!("{} swatch", field.label))
+            });
+            paint_swatch(
+                ui,
+                rect,
+                if pc.mixed {
+                    None
+                } else {
+                    hex_to_color(&current)
+                },
+                &theme,
+            );
+            swatch_resp = Some(resp);
+            let w = ui.available_width();
+            ui.scope(|ui| {
+                ui.set_max_width(w);
+                let core = TextCore {
+                    display: current.clone(),
+                    hint: "#rrggbb".into(),
+                    multiline: false,
+                    mixed: pc.mixed,
+                    finish: finish.clone(),
+                };
+                text_core(ui, env, pc.scope.with("hex"), &core).labelled_by(label_id);
+            });
+        },
+    );
 
     // The picker popup commits when it closes.
     if let Some(swatch) = swatch_resp {
@@ -1151,7 +1380,7 @@ struct TextCore {
     finish: Finish,
 }
 
-/// Label above a text field, then the field.
+/// A label and a text field: side by side for one line, stacked for multiline text.
 fn labelled_text(
     ui: &mut Ui,
     env: &mut Env<'_>,
@@ -1160,16 +1389,11 @@ fn labelled_text(
     help: Option<&str>,
     core: TextCore,
 ) {
-    let l = ui.label(
-        RichText::new(label)
-            .small()
-            .color(env.theme.text_secondary()),
-    );
-    if let Some(h) = help {
-        l.clone().on_hover_text(h);
-    }
-    let r = text_core(ui, env, id, &core);
-    r.labelled_by(l.id);
+    let theme = *env.theme;
+    field_row(ui, &theme, label, help, core.multiline, |ui, label_id| {
+        let r = text_core(ui, env, id, &core);
+        r.labelled_by(label_id);
+    });
 }
 
 /// A text edit that commits once: on Return (single line) or focus loss, never on Esc. While
@@ -1185,13 +1409,18 @@ fn text_core(ui: &mut Ui, env: &mut Env<'_>, id: Id, core: &TextCore) -> egui::R
     let edit = if core.multiline {
         TextEdit::multiline(&mut buf).desired_rows(3)
     } else {
-        TextEdit::singleline(&mut buf)
+        TextEdit::singleline(&mut buf).min_size(egui::vec2(0.0, CONTROL_H))
     };
-    let r = ui.add(
-        edit.id(id)
-            .desired_width(f32::INFINITY)
-            .hint_text(core.hint.as_str()),
-    );
+    let r = ui
+        .scope(|ui| {
+            style_text_field(ui, &theme);
+            ui.add(
+                edit.id(id)
+                    .desired_width(f32::INFINITY)
+                    .hint_text(core.hint.as_str()),
+            )
+        })
+        .inner;
     if r.gained_focus() && core.mixed {
         buf.clear();
     }
@@ -1203,13 +1432,16 @@ fn text_core(ui: &mut Ui, env: &mut Env<'_>, id: Id, core: &TextCore) -> egui::R
             finish: core.finish.clone(),
         });
         if let Err(msg) = &verdict {
+            // The error outline wins over the focus ring.
             ui.painter().rect_stroke(
                 r.rect,
-                f32::from(crate::theme::CORNER_RADIUS),
+                CornerRadius::same(RADIUS_SM),
                 Stroke::new(1.5, theme.error()),
                 egui::StrokeKind::Outside,
             );
             ui.label(RichText::new(msg).small().color(theme.error()));
+        } else {
+            focus_ring(ui.painter(), r.rect, &theme);
         }
     }
     if r.lost_focus() {
@@ -1286,11 +1518,6 @@ fn config_enum(
     default: Option<Value>,
     path: Vec<String>,
 ) {
-    let l = ui.label(
-        RichText::new(label)
-            .small()
-            .color(env.theme.text_secondary()),
-    );
     let eff = explicit
         .as_ref()
         .or(default.as_ref())
@@ -1298,7 +1525,11 @@ fn config_enum(
         .map(str::to_owned);
     let shown = eff.clone().unwrap_or_default();
     let id = env.base.with(("alp_insp_cfg_enum", &path));
-    if let Some(chosen) = combo(ui, id, label, l.id, &shown, options, eff.as_deref()) {
+    let theme = *env.theme;
+    let picked = field_row(ui, &theme, label, None, false, |ui, label_id| {
+        combo(ui, id, label, label_id, &shown, options, eff.as_deref())
+    });
+    if let Some(chosen) = picked {
         if let Some(e) = config_edit(
             &path,
             Some(Value::String(chosen)),

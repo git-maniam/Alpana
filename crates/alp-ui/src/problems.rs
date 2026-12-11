@@ -5,13 +5,20 @@
 //! state. It never decides what a click does: [`ProblemsPanel::show`] returns a
 //! [`ProblemAction`] and the host moves the caret or applies the fix.
 //!
-//! Colours come from `ui.visuals()` (error, warning, hyperlink for info) plus an optional
-//! callback for the "all good" colour, so no hex value lives here.
+//! Severity colours come from `ui.visuals()`; everything else from the [`Theme`], plus an
+//! optional callback for the "all good" colour, so no hex value lives here.
 
 use std::ops::Range;
 
 use alp_mermaid_common::{Diagnostic, Severity};
-use egui::{Align, Color32, Layout, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
+use egui::{Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
+
+use crate::theme::chrome::{hairline, pill};
+use crate::theme::{Appearance, Theme, BODY_SIZE, MONO_SIZE, RADIUS_SM, S1, S2, S4, S5};
+use crate::toolbar::{paint_icon, ToolIcon};
+
+/// Height of one problem row.
+const ROW_H: f32 = 24.0;
 
 /// What the user asked for in the Problems panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,63 +195,140 @@ impl ProblemsPanel {
         diagnostics: &[Diagnostic],
         source: &str,
     ) -> Option<ProblemAction> {
-        let mut action = None;
+        let theme = Theme::new(Appearance::from_egui(ui.ctx().theme()));
         if diagnostics.is_empty() {
             let color = self
                 .ok_color
                 .as_ref()
-                .map_or_else(|| ui.visuals().text_color(), |f| f());
-            ui.label(RichText::new("No problems").strong().color(color));
+                .map_or_else(|| theme.success(), |f| f());
+            empty_ok(ui, color);
             return None;
         }
-        ui.label(RichText::new(counts_summary(diagnostics)).strong());
-        ui.separator();
+        summary_header(ui, &theme, diagnostics);
+        hairline(ui, &theme);
 
         let mut order: Vec<usize> = (0..diagnostics.len()).collect();
         order.sort_by_key(|&i| (diagnostics[i].severity, diagnostics[i].span.start, i));
 
-        let weak = ui.visuals().weak_text_color();
+        let mut action = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
                 for &i in &order {
                     let d = &diagnostics[i];
                     let (line, col) = line_col(source, d.span.start);
                     ui.push_id(("problem", i), |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            let (rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-                            paint_severity_icon(ui.painter(), rect, d.severity, ui.visuals());
-                            let pos = ui.add(
-                                egui::Label::new(
-                                    RichText::new(format!("{line}:{col}"))
-                                        .monospace()
-                                        .color(weak),
-                                )
-                                .sense(Sense::click()),
-                            );
-                            let msg =
-                                ui.add(egui::Label::new(d.message.as_str()).sense(Sense::click()));
-                            ui.label(RichText::new(d.code).small().color(weak));
-                            if pos.clicked() || msg.clicked() {
-                                action = Some(ProblemAction::Goto(d.span.clone()));
-                            }
-                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                for (fi, fix) in d.fixes.iter().enumerate() {
-                                    if ui.small_button(fix.title.as_str()).clicked() {
-                                        action = Some(ProblemAction::ApplyFix {
-                                            diag_index: i,
-                                            fix_index: fi,
-                                        });
-                                    }
-                                }
-                            });
-                        });
+                        if let Some(a) = problem_row(ui, &theme, i, d, line, col) {
+                            action = Some(a);
+                        }
                     });
                 }
             });
         action
     }
+}
+
+/// "No problems" empty state: a check glyph and the title, both in `color`.
+fn empty_ok(ui: &mut Ui, color: Color32) {
+    ui.with_layout(Layout::top_down(Align::Center), |ui| {
+        ui.add_space(S5);
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::empty());
+        paint_icon(
+            ui.painter(),
+            ToolIcon::Check,
+            rect.shrink(S1),
+            Stroke::new(1.8, color),
+        );
+        ui.add_space(S2);
+        ui.label(
+            RichText::new("No problems")
+                .size(BODY_SIZE)
+                .strong()
+                .color(color),
+        );
+    });
+}
+
+/// Counts label (exact text from [`counts_summary`]) preceded by one icon per severity present.
+fn summary_header(ui: &mut Ui, theme: &Theme, diagnostics: &[Diagnostic]) {
+    ui.horizontal(|ui| {
+        for severity in [Severity::Error, Severity::Warning, Severity::Info] {
+            if diagnostics.iter().any(|d| d.severity == severity) {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                paint_severity_icon(ui.painter(), rect, severity, ui.visuals());
+            }
+        }
+        ui.label(
+            RichText::new(counts_summary(diagnostics))
+                .strong()
+                .color(theme.text_primary()),
+        );
+    });
+}
+
+/// One 24 pt row: icon, `line:col`, message, code pill, fix links.
+fn problem_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    index: usize,
+    d: &Diagnostic,
+    line: usize,
+    col: usize,
+) -> Option<ProblemAction> {
+    let mut action = None;
+    let bg = ui.painter().add(Shape::Noop);
+    let inner = ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), ROW_H),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = S4;
+            ui.add_space(S2);
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+            paint_severity_icon(ui.painter(), rect, d.severity, ui.visuals());
+            let pos = ui.add(
+                egui::Label::new(
+                    RichText::new(format!("{line}:{col}"))
+                        .monospace()
+                        .size(MONO_SIZE)
+                        .color(theme.text_secondary()),
+                )
+                .sense(Sense::click()),
+            );
+            let msg = ui.add(
+                egui::Label::new(RichText::new(d.message.as_str()).color(theme.text_primary()))
+                    .sense(Sense::click()),
+            );
+            pill(
+                ui,
+                theme,
+                d.code,
+                theme.text_secondary(),
+                theme.control_fill(),
+            );
+            if pos.clicked() || msg.clicked() {
+                action = Some(ProblemAction::Goto(d.span.clone()));
+            }
+            for (fi, fix) in d.fixes.iter().enumerate() {
+                let link = egui::Button::new(RichText::new(fix.title.as_str()).color(theme.link()))
+                    .frame(false);
+                if ui.add(link).clicked() {
+                    action = Some(ProblemAction::ApplyFix {
+                        diag_index: index,
+                        fix_index: fi,
+                    });
+                }
+            }
+        },
+    );
+    let rect = inner.response.rect;
+    if ui.rect_contains_pointer(rect) {
+        ui.painter().set(
+            bg,
+            Shape::rect_filled(rect, CornerRadius::same(RADIUS_SM), theme.control_hover()),
+        );
+    }
+    action
 }
 
 #[cfg(test)]

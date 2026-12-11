@@ -10,9 +10,16 @@
 //! from [`Theme`] accessors only.
 
 use alp_core::{DiagramKind, DiagramTypeId, GalleryCategory, SyntaxStatus, Template};
-use egui::{Align2, FontId, Key, Modifiers, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui};
+use egui::{
+    pos2, vec2, Align2, CornerRadius, FontId, Key, Margin, Modifiers, Pos2, Rect, RichText,
+    ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, UiBuilder,
+};
 
-use crate::theme::Theme;
+use crate::theme::chrome::{
+    bar_frame, card_frame, empty_state, focus_ring, hairline, panel_frame, pill, section_header,
+};
+use crate::theme::{Theme, BODY_SIZE, CORNER_RADIUS, RADIUS_SM, S1, S2, S3, S4, S5};
+use crate::toolbar::{paint_icon, ToolIcon};
 
 /// UI strings of the gallery. Mermaid keywords and type names are never translated.
 pub mod strings {
@@ -40,8 +47,19 @@ pub mod strings {
     pub const CREATE: &str = "Create";
 }
 
-const CARD_W: f32 = 150.0;
-const CARD_H: f32 = 112.0;
+const CARD_W: f32 = 168.0;
+const CARD_H: f32 = 128.0;
+/// Height of the thumbnail well at the top of a card.
+const WELL_H: f32 = 80.0;
+const SIDEBAR_W: f32 = 168.0;
+const ROW_H: f32 = 28.0;
+/// Height of the creeper band under the header.
+const BAND_H: f32 = 6.0;
+/// Width of one leaf-and-curl unit of the creeper band.
+const UNIT_W: f32 = 24.0;
+/// Left margin of the search field, leaving room for the magnifier glyph.
+const SEARCH_INSET: f32 = 22.0;
+const CREATE_MIN_W: f32 = 88.0;
 const PREVIEW_LINES: usize = 4;
 const PREVIEW_COLS: usize = 24;
 
@@ -280,57 +298,88 @@ impl Gallery {
             event = Some(GalleryEvent::Cancel);
         }
 
-        egui::Panel::top("alp_gallery_header").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading(strings::TITLE);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let resp = ui.add(
-                        TextEdit::singleline(&mut self.query)
-                            .id(ui.scope_id().with("alp_gallery_search"))
-                            .hint_text(strings::SEARCH_HINT)
-                            .desired_width(240.0),
-                    );
-                    if std::mem::take(&mut self.focus_search) {
-                        resp.request_focus();
-                    }
-                });
-            });
-        });
+        egui::Panel::top("alp_gallery_header")
+            .frame(panel_frame(theme))
+            .show(ui, |ui| self.header(ui, theme));
 
-        egui::Panel::bottom("alp_gallery_footer").show(ui, |ui| {
-            if let Some(e) = self.footer(ui, theme) {
-                event = Some(e);
-            }
-        });
+        egui::Panel::top("alp_gallery_band")
+            .frame(egui::Frame::NONE.fill(theme.panel_bg()))
+            .exact_size(BAND_H)
+            .show(ui, |ui| paint_creeper_band(ui, theme));
+
+        egui::Panel::bottom("alp_gallery_footer")
+            .frame(bar_frame(theme))
+            .show(ui, |ui| {
+                hairline(ui, theme);
+                ui.add_space(S3);
+                if let Some(e) = self.footer(ui, theme) {
+                    event = Some(e);
+                }
+            });
 
         egui::Panel::left("alp_gallery_sidebar")
             .resizable(false)
-            .exact_size(150.0)
+            .exact_size(SIDEBAR_W)
+            .frame(panel_frame(theme).fill(theme.panel_bg_alt()))
+            .show(ui, |ui| self.sidebar(ui, theme));
+
+        egui::CentralPanel::default()
+            .frame(panel_frame(theme))
             .show(ui, |ui| {
-                ui.add_space(6.0);
-                let all = matches!(self.filter, Filter::All);
-                if ui.selectable_label(all, strings::ALL).clicked() {
-                    self.filter = Filter::All;
-                }
-                for c in GalleryCategory::ALL {
-                    let on = self.filter == Filter::Category(c);
-                    if ui.selectable_label(on, c.label()).clicked() {
-                        self.filter = Filter::Category(c);
-                    }
+                if let Some(e) = self.cards(ui, theme) {
+                    event = Some(e);
                 }
             });
-
-        egui::CentralPanel::default().show(ui, |ui| {
-            if let Some(e) = self.cards(ui, theme) {
-                event = Some(e);
-            }
-        });
         event
+    }
+
+    fn header(&mut self, ui: &mut Ui, theme: &Theme) {
+        ui.horizontal(|ui| {
+            ui.heading(RichText::new(strings::TITLE).color(theme.text_primary()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let out = TextEdit::singleline(&mut self.query)
+                    .id(ui.scope_id().with("alp_gallery_search"))
+                    .hint_text(strings::SEARCH_HINT)
+                    .margin(Margin {
+                        left: SEARCH_INSET as i8,
+                        right: 6,
+                        top: 4,
+                        bottom: 4,
+                    })
+                    .desired_width(260.0)
+                    .show(ui);
+                let r = out.response.rect;
+                let glyph =
+                    Rect::from_center_size(pos2(r.left() + 12.0, r.center().y), vec2(12.0, 12.0));
+                paint_icon(
+                    ui.painter(),
+                    ToolIcon::Search,
+                    glyph,
+                    Stroke::new(1.3, theme.text_secondary()),
+                );
+                if std::mem::take(&mut self.focus_search) {
+                    out.response.request_focus();
+                }
+            });
+        });
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui, theme: &Theme) {
+        ui.add_space(S2);
+        let all = matches!(self.filter, Filter::All);
+        if sidebar_row(ui, theme, strings::ALL, all) {
+            self.filter = Filter::All;
+        }
+        for c in GalleryCategory::ALL {
+            let on = self.filter == Filter::Category(c);
+            if sidebar_row(ui, theme, c.label(), on) {
+                self.filter = Filter::Category(c);
+            }
+        }
     }
 
     fn footer(&mut self, ui: &mut Ui, theme: &Theme) -> Option<GalleryEvent> {
         let mut event = None;
-        ui.add_space(4.0);
         if let Some(entry) = self.selected.and_then(|i| self.entries.get(i)).copied() {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(strings::TEMPLATE).color(theme.text_secondary()));
@@ -342,6 +391,7 @@ impl Gallery {
                     ui.radio_value(&mut self.template, i, t.name);
                 }
             });
+            ui.add_space(S2);
         }
         ui.horizontal(|ui| {
             if ui.button(strings::OPEN_FILE).clicked() {
@@ -350,7 +400,8 @@ impl Gallery {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let create =
                     egui::Button::new(RichText::new(strings::CREATE).color(theme.on_accent()))
-                        .fill(theme.accent());
+                        .fill(theme.accent())
+                        .min_size(vec2(CREATE_MIN_W, 0.0));
                 let can_create = self.selected.is_some();
                 if ui.add_enabled(can_create, create).clicked() {
                     event = self.create_event();
@@ -360,7 +411,6 @@ impl Gallery {
                 }
             });
         });
-        ui.add_space(4.0);
         event
     }
 
@@ -368,8 +418,7 @@ impl Gallery {
         let groups = self.groups();
         let mut event = None;
         if groups.is_empty() {
-            ui.add_space(8.0);
-            ui.label(RichText::new(strings::NO_MATCH).color(theme.text_secondary()));
+            empty_state(ui, theme, ToolIcon::Search, strings::NO_MATCH, "");
             return None;
         }
         ScrollArea::vertical()
@@ -377,10 +426,11 @@ impl Gallery {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (category, ids) in groups {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(category.label()).strong());
+                    ui.add_space(S4);
+                    section_header(ui, theme, category.label(), false);
+                    ui.add_space(S2);
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                        ui.spacing_mut().item_spacing = vec2(S5, S5);
                         for i in ids {
                             match self.card(ui, i, theme) {
                                 CardClick::None => {}
@@ -400,7 +450,62 @@ impl Gallery {
     fn card(&self, ui: &mut Ui, index: usize, theme: &Theme) -> CardClick {
         let entry = self.entries[index];
         let selected = self.selected == Some(index);
-        let (_, rect) = ui.allocate_space(egui::vec2(CARD_W, CARD_H));
+        let (_, rect) = ui.allocate_space(vec2(CARD_W, CARD_H));
+        let hovered = ui.rect_contains_pointer(rect);
+        let frame = card_frame(theme, selected, hovered);
+        let content = rect - frame.total_margin();
+        ui.painter().add(frame.paint(content));
+
+        // Thumbnail well: the starter source on the canvas colour.
+        let well = Rect::from_min_size(content.min, vec2(content.width(), WELL_H));
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(well, CornerRadius::same(RADIUS_SM), theme.canvas_bg());
+        let text = starter_text(entry.kind, 0);
+        for (row, line) in text.lines().take(PREVIEW_LINES).enumerate() {
+            let shown: String = line.chars().take(PREVIEW_COLS).collect();
+            painter.text(
+                well.min + vec2(S3, S3 + row as f32 * 13.0),
+                Align2::LEFT_TOP,
+                shown,
+                FontId::monospace(10.0),
+                theme.text_secondary(),
+            );
+        }
+        painter.text(
+            pos2(content.left() + S1, content.bottom() - S1),
+            Align2::LEFT_BOTTOM,
+            entry.name(),
+            FontId::proportional(BODY_SIZE),
+            theme.text_primary(),
+        );
+        // Badges sit in the well's bottom-right corner, clear of the preview lines.
+        let mut badges = ui.new_child(
+            UiBuilder::new()
+                .max_rect(well.shrink(S2))
+                .layout(egui::Layout::right_to_left(egui::Align::Max)),
+        );
+        badges.set_clip_rect(well);
+        badges.spacing_mut().item_spacing.x = S2;
+        if entry.is_code_only() {
+            pill(
+                &mut badges,
+                theme,
+                strings::CODE_ONLY_BADGE,
+                theme.link(),
+                theme.control_fill(),
+            );
+        }
+        if entry.is_beta() {
+            pill(
+                &mut badges,
+                theme,
+                strings::BETA_BADGE,
+                theme.warning_text(),
+                theme.control_fill(),
+            );
+        }
+
+        // Created last so it is on top of the badges and takes the clicks.
         let resp = ui.interact(
             rect,
             ui.scope_id().with(("alp_gallery_card", index)),
@@ -409,58 +514,8 @@ impl Gallery {
         resp.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::Button, true, selected, entry.name())
         });
-        let fill = if selected || resp.hovered() {
-            theme.selection_fill()
-        } else {
-            theme.panel_bg()
-        };
-        let stroke = if selected {
-            Stroke::new(2.0, theme.accent())
-        } else {
-            Stroke::new(1.0, theme.grid_dot())
-        };
-        let painter = ui.painter_at(rect);
-        painter.rect(rect, 6.0, fill, stroke, egui::StrokeKind::Inside);
-        let text = starter_text(entry.kind, 0);
-        for (row, line) in text.lines().take(PREVIEW_LINES).enumerate() {
-            let shown: String = line.chars().take(PREVIEW_COLS).collect();
-            painter.text(
-                rect.min + egui::vec2(8.0, 8.0 + row as f32 * 13.0),
-                Align2::LEFT_TOP,
-                shown,
-                FontId::monospace(10.0),
-                theme.text_secondary(),
-            );
-        }
-        let name_pos = rect.left_bottom() + egui::vec2(8.0, -8.0);
-        let name = painter.text(
-            name_pos,
-            Align2::LEFT_BOTTOM,
-            entry.name(),
-            FontId::proportional(13.0),
-            ui.visuals().strong_text_color(),
-        );
-        let mut x = name.right() + 6.0;
-        for (badge, color) in [
-            (
-                entry.is_beta().then_some(strings::BETA_BADGE),
-                theme.warning_text(),
-            ),
-            (
-                entry.is_code_only().then_some(strings::CODE_ONLY_BADGE),
-                theme.link(),
-            ),
-        ] {
-            if let Some(b) = badge {
-                let r = painter.text(
-                    egui::pos2(x, name_pos.y),
-                    Align2::LEFT_BOTTOM,
-                    b,
-                    FontId::proportional(10.0),
-                    color,
-                );
-                x = r.right() + 4.0;
-            }
+        if resp.has_focus() {
+            focus_ring(ui.painter(), rect, theme);
         }
         if resp.double_clicked() {
             CardClick::Create
@@ -469,6 +524,90 @@ impl Gallery {
         } else {
             CardClick::None
         }
+    }
+}
+
+/// One 28 pt sidebar row. Selected rows get an `accent_soft` fill and a 3 pt accent bar.
+fn sidebar_row(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
+    if ui.is_rect_visible(rect) {
+        let radius = CornerRadius::same(CORNER_RADIUS);
+        if selected {
+            ui.painter().rect_filled(rect, radius, theme.accent_soft());
+            let bar = Rect::from_min_size(
+                rect.min + vec2(0.0, S2),
+                vec2(3.0, rect.height() - 2.0 * S2),
+            );
+            ui.painter()
+                .rect_filled(bar, CornerRadius::same(1), theme.accent());
+        } else if resp.hovered() {
+            ui.painter()
+                .rect_filled(rect, radius, theme.control_hover());
+        }
+        let color = if selected {
+            theme.text_primary()
+        } else {
+            theme.text_secondary()
+        };
+        let mut text = RichText::new(label).size(BODY_SIZE).color(color);
+        if selected {
+            text = text.strong();
+        }
+        let galley = egui::WidgetText::from(text).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            rect.width() - S5 - S4,
+            egui::TextStyle::Body,
+        );
+        ui.painter().galley(
+            pos2(rect.left() + S5, rect.center().y - galley.size().y / 2.0),
+            galley,
+            color,
+        );
+        if resp.has_focus() {
+            focus_ring(ui.painter(), rect, theme);
+        }
+    }
+    resp.clicked()
+}
+
+/// Points of `f(t)` for `t` in 0..=1 sampled at `steps + 1` positions.
+fn sample(steps: usize, f: impl Fn(f32) -> Pos2) -> Vec<Pos2> {
+    (0..=steps).map(|i| f(i as f32 / steps as f32)).collect()
+}
+
+/// Paints the creeper band across the available width: a stem with a curl and a leaf, repeated
+/// every [`UNIT_W`] points, in `brand_band`. Decoration only; never exported.
+fn paint_creeper_band(ui: &mut Ui, theme: &Theme) {
+    let rect = ui.max_rect();
+    let painter = ui.painter_at(rect);
+    let stroke = Stroke::new(1.0, theme.brand_band());
+    let mid = rect.center().y;
+    let tau = std::f32::consts::TAU;
+    let mut x = rect.left();
+    while x < rect.right() {
+        // Stem with a gentle wave.
+        let stem = sample(12, |t| pos2(x + t * UNIT_W, mid + (t * tau).sin() * 0.8));
+        painter.add(Shape::line(stem, stroke));
+        // Curl: a small spiral at the start of the unit.
+        let curl = sample(16, |t| {
+            let (a, r) = (-0.4 + t * 4.4, 2.4 - t * 1.3);
+            pos2(x + 4.0 + r * a.cos(), mid - 1.2 + r * a.sin())
+        });
+        painter.add(Shape::line(curl, stroke));
+        // Leaf: two arcs meeting in points, rising to the right.
+        let (lx, ly) = (x + 12.0, mid);
+        for bulge in [-2.0, 1.6] {
+            let arc = sample(8, |t| {
+                pos2(
+                    lx + 8.0 * t,
+                    ly - 2.2 * t + (t * std::f32::consts::PI).sin() * bulge,
+                )
+            });
+            painter.add(Shape::line(arc, stroke));
+        }
+        x += UNIT_W;
     }
 }
 

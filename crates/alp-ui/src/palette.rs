@@ -8,12 +8,14 @@
 use alp_core::schema::{Palette, PaletteAction, PaletteItem};
 use alp_render::{Prim, Scene};
 use egui::{
-    Align2, Color32, CursorIcon, FontId, Id, Key, LayerId, Modifiers, Order, Painter, Pos2, Rect,
-    RichText, ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, WidgetInfo,
+    Align2, Color32, CursorIcon, FontId, Id, Key, LayerId, Margin, Modifiers, Order, Painter, Pos2,
+    Rect, RichText, ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, WidgetInfo,
 };
 use kurbo::{PathEl, Shape as _};
 
-use crate::theme::Theme;
+use crate::theme::chrome::empty_state;
+use crate::theme::{Theme, CORNER_RADIUS, S1, S2, SMALL_SIZE};
+use crate::toolbar::{icon_only, paint_icon, ToolIcon, ICON_ONLY_SIZE};
 
 /// Number of items the "Recent" section remembers.
 pub const RECENT_MAX: usize = 6;
@@ -24,6 +26,8 @@ const CELL_W: f32 = 40.0;
 const CELL_H: f32 = 36.0;
 /// Height of the icon area inside a cell.
 const ICON_H: f32 = 22.0;
+/// Left margin of the search field, leaving room for the magnifier glyph.
+const SEARCH_GLYPH_INSET: f32 = 22.0;
 /// Title of the synthesised "Recent" section.
 const RECENT_TITLE: &str = "Recent";
 
@@ -176,8 +180,7 @@ impl PalettePanel {
                     );
                 }
                 if !shown_any {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new("No matching items").color(theme.text_secondary()));
+                    empty_state(ui, theme, ToolIcon::Search, "No matching items", "");
                 }
             });
         events
@@ -185,26 +188,42 @@ impl PalettePanel {
 
     fn search_box(&mut self, ui: &mut Ui, theme: &Theme) {
         ui.horizontal(|ui| {
-            let clear_w = if self.search.is_empty() { 0.0 } else { 22.0 };
-            let w = (ui.available_width() - clear_w - ui.spacing().item_spacing.x).max(40.0);
-            ui.add(
-                TextEdit::singleline(&mut self.search)
-                    .id(ui.scope_id().with("alp_palette_search"))
-                    .hint_text("Search shapes")
-                    .desired_width(w),
+            let clear_w = if self.search.is_empty() {
+                0.0
+            } else {
+                ICON_ONLY_SIZE.x + ui.spacing().item_spacing.x
+            };
+            let w = (ui.available_width() - clear_w).max(40.0);
+            let out = TextEdit::singleline(&mut self.search)
+                .id(ui.scope_id().with("alp_palette_search"))
+                .hint_text("Search shapes")
+                .margin(Margin {
+                    left: SEARCH_GLYPH_INSET as i8,
+                    right: 4,
+                    top: 2,
+                    bottom: 2,
+                })
+                .desired_width(w)
+                .show(ui);
+            // The glyph is painted over the field's left margin; it adds no widget.
+            let r = out.response.rect;
+            let glyph = Rect::from_center_size(
+                Pos2::new(r.left() + 12.0, r.center().y),
+                egui::vec2(12.0, 12.0),
+            );
+            paint_icon(
+                ui.painter(),
+                ToolIcon::Search,
+                glyph,
+                Stroke::new(1.3, theme.text_secondary()),
             );
             if !self.search.is_empty()
-                && ui
-                    .add(
-                        egui::Button::new(RichText::new("×").color(theme.text_secondary())).small(),
-                    )
-                    .on_hover_text("Clear search")
-                    .clicked()
+                && icon_only(ui, ToolIcon::Close, "Clear search", false).clicked()
             {
                 self.search.clear();
             }
         });
-        ui.add_space(2.0);
+        ui.add_space(S1);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -218,20 +237,31 @@ impl PalettePanel {
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
         events: &mut Vec<PaletteEvent>,
     ) {
+        let chevron_color = theme.text_secondary();
         let mut header = egui::CollapsingHeader::new(
             RichText::new(title.to_uppercase())
-                .small()
+                .size(SMALL_SIZE)
                 .strong()
+                .extra_letter_spacing(0.6)
                 .color(theme.text_secondary()),
         )
         .id_salt(("alp_palette_section", title))
-        .default_open(true);
+        .default_open(true)
+        .icon(move |ui, openness, response| {
+            let icon = if openness > 0.5 {
+                ToolIcon::ChevronDown
+            } else {
+                ToolIcon::ChevronRight
+            };
+            let r = Rect::from_center_size(response.rect.center(), egui::vec2(10.0, 10.0));
+            paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron_color));
+        });
         if force_open {
             header = header.open(Some(true));
         }
         header.show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
+                ui.spacing_mut().item_spacing = egui::vec2(S2, S2);
                 for item in items {
                     self.item_cell(ui, title, item, theme, icon, events);
                 }
@@ -325,9 +355,9 @@ impl PalettePanel {
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
     ) {
         let painter = ui.painter();
-        let radius = f32::from(crate::theme::CORNER_RADIUS);
+        let radius = egui::CornerRadius::same(CORNER_RADIUS);
         if selected {
-            painter.rect_filled(rect, radius, theme.selection_fill());
+            painter.rect_filled(rect, radius, theme.accent_soft());
             painter.rect_stroke(
                 rect,
                 radius,
@@ -335,11 +365,11 @@ impl PalettePanel {
                 egui::StrokeKind::Inside,
             );
         } else if resp.hovered() {
-            painter.rect_filled(rect, radius, theme.control_hover());
+            painter.rect_filled(rect, radius, theme.card_bg());
             painter.rect_stroke(
                 rect,
                 radius,
-                Stroke::new(1.0, theme.accent().gamma_multiply(0.35)),
+                Stroke::new(1.0, theme.border_strong()),
                 egui::StrokeKind::Inside,
             );
         }
