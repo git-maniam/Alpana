@@ -259,7 +259,8 @@ fn create_button_needs_a_selection_and_uses_the_chosen_template() {
     h.get_by_label("Flowchart").click();
     h.run();
     h.get_by_label("Phases").click();
-    h.run();
+    // The bindu slides to the new tab over 0.12 s, longer than `run` allows.
+    h.run_steps(10);
     assert_eq!(h.state().gallery.template(), 1);
     h.get_by_label("Create").click();
     h.run();

@@ -13,12 +13,16 @@ use std::ops::Range;
 use alp_mermaid_common::{Diagnostic, Severity};
 use egui::{Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
 
-use crate::theme::chrome::{hairline, pill};
-use crate::theme::{Appearance, Theme, BODY_SIZE, MONO_SIZE, RADIUS_SM, S1, S2, S4, S5};
-use crate::toolbar::{paint_icon, ToolIcon};
+use crate::theme::chrome::pill;
+use crate::theme::{font, Appearance, Role, Theme, RADIUS_ROW, S1, S2, S4, S5};
+use crate::toolbar::{icon_only, paint_icon, ToolIcon};
 
 /// Height of one problem row.
-const ROW_H: f32 = 28.0;
+const ROW_H: f32 = 26.0;
+/// Height of the header line (heading, summary, close button).
+const HEADER_H: f32 = 28.0;
+/// Width of the `line:col` column.
+const POS_W: f32 = 44.0;
 
 /// What the user asked for in the Problems panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,12 +205,65 @@ impl ProblemsPanel {
                 .ok_color
                 .as_ref()
                 .map_or_else(|| theme.success(), |f| f());
-            empty_ok(ui, color);
+            empty_ok(ui, color, &theme);
             return None;
         }
-        summary_header(ui, &theme, diagnostics);
-        hairline(ui, &theme);
+        ui.allocate_ui_with_layout(
+            Vec2::new(ui.available_width(), HEADER_H),
+            Layout::left_to_right(Align::Center),
+            |ui| summary_header(ui, &theme, diagnostics),
+        );
+        self.rows(ui, &theme, diagnostics, source)
+    }
 
+    /// Like [`Self::show`] with the dock header of docs/UI_DIRECTION.md on one 28 pt line: the
+    /// "Problems" heading, the summary and a "Close Problems" button at the right. Returns the
+    /// action and whether the close button was clicked. With no diagnostics the summary is left
+    /// out (the empty state says "No problems" itself).
+    pub fn show_with_header(
+        &mut self,
+        ui: &mut Ui,
+        diagnostics: &[Diagnostic],
+        source: &str,
+    ) -> (Option<ProblemAction>, bool) {
+        let theme = Theme::new(Appearance::from_egui(ui.ctx().theme()));
+        let mut close = false;
+        ui.allocate_ui_with_layout(
+            Vec2::new(ui.available_width(), HEADER_H),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.label(
+                    RichText::new("Problems")
+                        .font(font(ui.ctx(), Role::Heading))
+                        .color(theme.text_primary()),
+                );
+                ui.add_space(S4);
+                if !diagnostics.is_empty() {
+                    summary_header(ui, &theme, diagnostics);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    close = icon_only(ui, ToolIcon::Close, "Close Problems", false).clicked();
+                });
+            },
+        );
+        if diagnostics.is_empty() {
+            let color = self
+                .ok_color
+                .as_ref()
+                .map_or_else(|| theme.success(), |f| f());
+            empty_ok(ui, color, &theme);
+            return (None, close);
+        }
+        (self.rows(ui, &theme, diagnostics, source), close)
+    }
+
+    fn rows(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        diagnostics: &[Diagnostic],
+        source: &str,
+    ) -> Option<ProblemAction> {
         let mut order: Vec<usize> = (0..diagnostics.len()).collect();
         order.sort_by_key(|&i| (diagnostics[i].severity, diagnostics[i].span.start, i));
 
@@ -219,7 +276,7 @@ impl ProblemsPanel {
                     let d = &diagnostics[i];
                     let (line, col) = line_col(source, d.span.start);
                     ui.push_id(("problem", i), |ui| {
-                        if let Some(a) = problem_row(ui, &theme, i, d, line, col) {
+                        if let Some(a) = problem_row(ui, theme, i, d, line, col) {
                             action = Some(a);
                         }
                     });
@@ -229,8 +286,8 @@ impl ProblemsPanel {
     }
 }
 
-/// "No problems" empty state: a check glyph and the title, both in `color`.
-fn empty_ok(ui: &mut Ui, color: Color32) {
+/// "No problems" empty state: a check glyph in `color` (the leaf) and the title in body text.
+fn empty_ok(ui: &mut Ui, color: Color32, theme: &Theme) {
     ui.with_layout(Layout::top_down(Align::Center), |ui| {
         ui.add_space(S5);
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::empty());
@@ -243,31 +300,29 @@ fn empty_ok(ui: &mut Ui, color: Color32) {
         ui.add_space(S2);
         ui.label(
             RichText::new("No problems")
-                .size(BODY_SIZE)
-                .strong()
-                .color(color),
-        );
-    });
-}
-
-/// Counts label (exact text from [`counts_summary`]) preceded by one icon per severity present.
-fn summary_header(ui: &mut Ui, theme: &Theme, diagnostics: &[Diagnostic]) {
-    ui.horizontal(|ui| {
-        for severity in [Severity::Error, Severity::Warning, Severity::Info] {
-            if diagnostics.iter().any(|d| d.severity == severity) {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
-                paint_severity_icon(ui.painter(), rect, severity, ui.visuals());
-            }
-        }
-        ui.label(
-            RichText::new(counts_summary(diagnostics))
-                .strong()
+                .font(font(ui.ctx(), Role::Body))
                 .color(theme.text_primary()),
         );
     });
 }
 
-/// One 24 pt row: icon, `line:col`, message, code pill, fix links.
+/// One glyph per severity present, then the counts label (exact text from [`counts_summary`]) in
+/// label size and `text_secondary`. Lays out left to right in the current line.
+fn summary_header(ui: &mut Ui, theme: &Theme, diagnostics: &[Diagnostic]) {
+    for severity in [Severity::Error, Severity::Warning, Severity::Info] {
+        if diagnostics.iter().any(|d| d.severity == severity) {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+            paint_severity_icon(ui.painter(), rect, severity, ui.visuals());
+        }
+    }
+    ui.label(
+        RichText::new(counts_summary(diagnostics))
+            .font(font(ui.ctx(), Role::Label))
+            .color(theme.text_secondary()),
+    );
+}
+
+/// One 26 pt row: icon, `line:col`, message, code pill, fix links.
 fn problem_row(
     ui: &mut Ui,
     theme: &Theme,
@@ -286,32 +341,48 @@ fn problem_row(
             ui.add_space(S2);
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
             paint_severity_icon(ui.painter(), rect, d.severity, ui.visuals());
-            let pos = ui.add(
+            // A fixed 44 pt column, so the messages line up.
+            let pos = ui
+                .allocate_ui_with_layout(
+                    Vec2::new(POS_W, ROW_H),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("{line}:{col}"))
+                                    .font(font(ui.ctx(), Role::Label))
+                                    .color(theme.text_secondary()),
+                            )
+                            .sense(Sense::click()),
+                        )
+                    },
+                )
+                .inner;
+            let msg = ui.add(
                 egui::Label::new(
-                    RichText::new(format!("{line}:{col}"))
-                        .monospace()
-                        .size(MONO_SIZE)
-                        .color(theme.text_secondary()),
+                    RichText::new(d.message.as_str())
+                        .font(font(ui.ctx(), Role::Body))
+                        .color(theme.text_primary()),
                 )
                 .sense(Sense::click()),
-            );
-            let msg = ui.add(
-                egui::Label::new(RichText::new(d.message.as_str()).color(theme.text_primary()))
-                    .sense(Sense::click()),
             );
             pill(
                 ui,
                 theme,
                 d.code,
-                theme.text_secondary(),
+                theme.text_primary(),
                 theme.control_fill(),
             );
             if pos.clicked() || msg.clicked() {
                 action = Some(ProblemAction::Goto(d.span.clone()));
             }
             for (fi, fix) in d.fixes.iter().enumerate() {
-                let link = egui::Button::new(RichText::new(fix.title.as_str()).color(theme.link()))
-                    .frame(false);
+                let link = egui::Button::new(
+                    RichText::new(fix.title.as_str())
+                        .font(font(ui.ctx(), Role::Label))
+                        .color(theme.link()),
+                )
+                .frame(false);
                 if ui.add(link).clicked() {
                     action = Some(ProblemAction::ApplyFix {
                         diag_index: index,
@@ -325,7 +396,7 @@ fn problem_row(
     if ui.rect_contains_pointer(rect) {
         ui.painter().set(
             bg,
-            Shape::rect_filled(rect, CornerRadius::same(RADIUS_SM), theme.control_hover()),
+            Shape::rect_filled(rect, CornerRadius::same(RADIUS_ROW), theme.control_hover()),
         );
     }
     action
@@ -488,6 +559,41 @@ mod tests {
                 fix_index: 0
             })
         );
+    }
+
+    #[test]
+    fn dock_header_has_heading_summary_and_close() {
+        use egui_kittest::kittest::Queryable;
+        let mut harness = egui_kittest::Harness::new_ui_state(
+            |ui, state: &mut (Option<ProblemAction>, bool)| {
+                let mut panel = ProblemsPanel::new();
+                let (a, close) = panel.show_with_header(ui, &sample(), "abc\ndef");
+                state.0 = state.0.take().or(a);
+                state.1 |= close;
+            },
+            (None, false),
+        );
+        harness.run();
+        harness.get_by_label("Problems");
+        harness.get_by_label("1 error, 1 warning");
+        harness.get_by_label("Unused classDef 'x'").click();
+        harness.run();
+        assert_eq!(harness.state().0, Some(ProblemAction::Goto(0..3)));
+        harness.get_by_label("Close Problems").click();
+        harness.run();
+        assert!(harness.state().1);
+    }
+
+    #[test]
+    fn dock_header_without_problems_shows_one_empty_state() {
+        use egui_kittest::kittest::Queryable;
+        let mut harness = egui_kittest::Harness::new_ui(|ui| {
+            let mut p = ProblemsPanel::new();
+            assert!(p.show_with_header(ui, &[], "").0.is_none());
+        });
+        harness.run();
+        assert_eq!(harness.query_all_by_label("No problems").count(), 1);
+        harness.get_by_label("Close Problems");
     }
 
     #[test]

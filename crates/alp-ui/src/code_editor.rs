@@ -384,6 +384,8 @@ pub fn outdent_lines(text: &str, sel: Range<usize>, width: usize) -> (String, Ra
 // Brackets and diagnostics lookup
 // ---------------------------------------------------------------------------------------------
 
+/// Space between the gutter and the first column of text, in points.
+const TEXT_INSET: f32 = 12.0;
 /// Only look this far for a matching bracket, to keep a frame cheap on huge documents.
 const BRACKET_SCAN_LIMIT: usize = 200_000;
 
@@ -990,7 +992,7 @@ impl CodeEditor {
         let icon_w = 16.0;
         let gutter_w = icon_w + digits as f32 * cw + 14.0;
         let avail = ui.available_size();
-        let wrap_width = (avail.x - gutter_w - 12.0).max(40.0);
+        let wrap_width = (avail.x - gutter_w - TEXT_INSET - 6.0).max(40.0);
         let longest = text
             .split('\n')
             .map(|l| l.chars().count())
@@ -1041,7 +1043,7 @@ impl CodeEditor {
                             TextEdit::multiline(buf)
                                 .id(id)
                                 .font(font_id.clone())
-                                .frame(Frame::NONE.inner_margin(Margin::symmetric(6, 2)))
+                                .frame(Frame::NONE.inner_margin(Margin { left: TEXT_INSET as i8, right: 6, top: 2, bottom: 2 }))
                                 .desired_width(edit_width)
                                 .desired_rows(rows)
                                 .lock_focus(true)
@@ -1439,7 +1441,7 @@ fn show_folded_tail(
     let n = tail.lines().count();
     let row = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        ui.add_space(gutter_w + 6.0);
+        ui.add_space(gutter_w + TEXT_INSET);
         let (arrow, arrow_resp) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::click());
         let c = arrow.center();
         let pts = if open {
@@ -1478,7 +1480,7 @@ fn show_folded_tail(
     ui.data_mut(|d| d.insert_temp(key, open));
     if open {
         ui.horizontal(|ui| {
-            ui.add_space(gutter_w + 6.0);
+            ui.add_space(gutter_w + TEXT_INSET);
             let mut ro: &str = tail;
             ui.add(
                 TextEdit::multiline(&mut ro)
