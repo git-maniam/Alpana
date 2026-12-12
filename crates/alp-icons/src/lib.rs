@@ -239,6 +239,38 @@ impl Registry {
         v
     }
 
+    /// An Iconify JSON pack named `prefix` that holds only the icons of `codes` that belong to
+    /// it, under the names they are written with (an old alias keeps its old name, so the
+    /// document still renders). Light artwork only: the dark packs are never exported. `None` when
+    /// none of `codes` resolves in `prefix`.
+    pub fn export_pack(&self, prefix: &str, codes: &[&str]) -> Option<String> {
+        let mut icons = serde_json::Map::new();
+        for code in codes {
+            let Some((p, name)) = code.split_once(':') else {
+                continue;
+            };
+            if p != prefix {
+                continue;
+            }
+            let Some(r) = self.resolve(code) else {
+                continue;
+            };
+            icons.insert(
+                name.to_owned(),
+                serde_json::json!({
+                    "body": &*r.light.body,
+                    "width": r.light.width,
+                    "height": r.light.height,
+                }),
+            );
+        }
+        if icons.is_empty() {
+            return None;
+        }
+        let pack = serde_json::json!({ "prefix": prefix, "icons": icons });
+        serde_json::to_string_pretty(&pack).ok()
+    }
+
     /// Display name and category of `code` (`None` for codes the manifest does not list, such as
     /// the built-in icons).
     pub fn meta(&self, code: &str) -> Option<&'static IconMeta> {
@@ -436,6 +468,33 @@ mod meta_tests {
                 assert!(c.starts_with(&format!("{}:", p.prefix)));
             }
         }
+    }
+
+    #[test]
+    fn exported_pack_holds_only_the_used_icons() {
+        let json = registry()
+            .export_pack(
+                "aws",
+                &[
+                    "aws:arch-amazon-ec2",
+                    "aws:res-users-48-light",
+                    "gcp:cloud-run",
+                    "aws:nope",
+                ],
+            )
+            .expect("pack");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["prefix"], "aws");
+        let icons = v["icons"].as_object().unwrap();
+        // The old alias is exported under the name the document uses.
+        let mut names: Vec<&str> = icons.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["arch-amazon-ec2", "res-users-48-light"]);
+        assert!(icons["arch-amazon-ec2"]["body"]
+            .as_str()
+            .unwrap()
+            .contains('<'));
+        assert!(registry().export_pack("aws", &["gcp:cloud-run"]).is_none());
     }
 
     #[test]

@@ -66,6 +66,7 @@ dependencies = [
  "alp-canvas",
  "alp-core",
  "alp-diagrams",
+ "alp-export",
  "alp-icons",
  "alp-io",
  "alp-mermaid-common",
@@ -137,6 +138,10 @@ dependencies = [
 [[package]]
 name = "alp-export"
 version = "0.1.0"
+dependencies = [
+ "alp-icons",
+ "serde_json",
+]
 
 [[package]]
 name = "alp-graphlike"

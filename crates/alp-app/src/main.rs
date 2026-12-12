@@ -113,11 +113,42 @@ fn accel(mods: Modifiers, code: Code) -> Option<Accelerator> {
     Some(Accelerator::new(mods, code))
 }
 
+/// The About panel: the version and the Acknowledgements for the bundled icon packs (spec
+/// `docs/ENTERPRISE_HLD_SPEC.md` §12.2). The text never appears in diagrams or exports.
+fn about_metadata() -> muda::AboutMetadata {
+    muda::AboutMetadata {
+        name: Some("Alpana".to_owned()),
+        version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+        credits: Some(acknowledgements()),
+        ..Default::default()
+    }
+}
+
+/// Acknowledgements of the bundled third-party artwork.
+fn acknowledgements() -> String {
+    let mut t = String::from("Acknowledgements\n\nIcon packs bundled for architecture diagrams:\n");
+    for p in alp_icons::presets() {
+        let owner = match p.id.as_str() {
+            "aws" => "Amazon Web Services, Inc. (AWS Architecture Icons)",
+            "azure" => "Microsoft Corporation (Azure icons)",
+            "gcp" => {
+                "Google LLC (Google Cloud icons, Apache License 2.0, via the Iconify `gcp` set)"
+            }
+            _ => "their owners",
+        };
+        t.push_str(&format!("\n\u{2022} {}: {owner}", p.name));
+    }
+    t.push_str(
+        "\n\u{2022} Built-in icons: Mermaid (MIT License)\n\nThe vendor names and icons are trademarks of their owners and are used only to depict their products. Alpana is not affiliated with or endorsed by them.",
+    );
+    t
+}
+
 fn build_menu() -> (Menu, Ids) {
     let menu = Menu::new();
     let app = Submenu::new("Alpana", true);
     let _ = app.append_items(&[
-        &PredefinedMenuItem::about(Some("About Alpana"), None),
+        &PredefinedMenuItem::about(Some("About Alpana"), Some(about_metadata())),
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::services(None),
         &PredefinedMenuItem::separator(),
@@ -319,11 +350,20 @@ impl App {
         let Some(p) = rfd::FileDialog::new()
             .add_filter("PNG", &["png"])
             .add_filter("SVG", &["svg"])
+            .add_filter("Mermaid + icon packs", &["mmd"])
             .set_file_name("diagram.png")
             .save_file()
         else {
             return;
         };
+        let is_mmd = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("mmd"));
+        if is_mmd {
+            self.export_mermaid_with_packs(&p);
+            return;
+        }
         let is_svg = p
             .extension()
             .and_then(|e| e.to_str())
@@ -359,6 +399,58 @@ impl App {
                 Err(e) => format!("Export failed: {e}"),
             };
         }
+    }
+
+    /// File ▸ Export ▸ Mermaid + icon packs: the Mermaid text, the icon packs it uses and a
+    /// README next to it (spec `docs/ENTERPRISE_HLD_SPEC.md` §11.2). Canvas-only styles are not
+    /// Mermaid, so they are dropped after a confirmation (§5.3).
+    fn export_mermaid_with_packs(&mut self, path: &std::path::Path) {
+        if !self.editor.engine().styles().is_empty() {
+            let go = rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Warning)
+                .set_title("Export Mermaid")
+                .set_description(
+                    "Dotted lines, colours and other canvas-only styles are not part of Mermaid. \
+                     They stay in your Alpana file but are left out of this export.",
+                )
+                .set_buttons(rfd::MessageButtons::OkCancel)
+                .show();
+            if go != rfd::MessageDialogResult::Ok {
+                return;
+            }
+        }
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("diagram")
+            .to_owned();
+        let engine = self.editor.engine();
+        let codes: Vec<String> = engine
+            .model()
+            .map(|m| {
+                engine
+                    .elements()
+                    .iter()
+                    .filter_map(|e| m.property(e.id, "icon")?.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let files = alp_export::mermaid_with_icon_packs(&name, self.editor.source(), &codes);
+        let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let res = (|| -> std::io::Result<()> {
+            for f in &files {
+                let target = dir.join(&f.path);
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(target, &f.text)?;
+            }
+            Ok(())
+        })();
+        self.status = match res {
+            Ok(()) => format!("Exported {} ({} files)", path.display(), files.len()),
+            Err(e) => format!("Export failed: {e}"),
+        };
     }
 
     /// Debounce Code tab edits (150 ms, spec §9.5) and pick up changes made on the canvas.
@@ -714,7 +806,7 @@ impl App {
         }
         ui.add_space((group_gap - 4.0).max(4.0));
         if primary_button(ui, theme, "Export")
-            .on_hover_text("Export PNG / SVG\u{2026}")
+            .on_hover_text("Export PNG / SVG / Mermaid + icon packs\u{2026}")
             .clicked()
         {
             self.export_diagram(ui.ctx());
@@ -1360,6 +1452,20 @@ mod tests {
             preset_name(ed.engine()).as_deref(),
             Some("Amazon Web Services")
         );
+    }
+
+    #[test]
+    fn acknowledgements_name_every_bundled_pack_owner() {
+        let t = acknowledgements();
+        for owner in [
+            "Amazon Web Services",
+            "Microsoft",
+            "Google",
+            "Apache",
+            "Mermaid",
+        ] {
+            assert!(t.contains(owner), "{owner}");
+        }
     }
 
     fn gallery() -> Gallery {
