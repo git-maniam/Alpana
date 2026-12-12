@@ -13,6 +13,7 @@ mod parse;
 mod plan;
 #[cfg(test)]
 pub mod testing;
+pub mod tree;
 pub mod ui;
 
 pub use model::{Entry, LineModel};
@@ -97,6 +98,10 @@ pub trait Grammar: Sized + 'static {
     }
     /// Configuration defaults.
     fn defaults() -> KindDefaults;
+    /// Whether `layout: grid` turns a document of this kind into a Grid Layout document.
+    fn grid_capable() -> bool {
+        false
+    }
     /// Mermaid release that introduced the syntax.
     fn since() -> Since {
         Since::UNSPECIFIED
@@ -127,6 +132,20 @@ pub trait Grammar: Sized + 'static {
     /// Parses one trimmed statement. `depth` is its indentation level; `prev` holds the
     /// statements before it (header first).
     fn parse_line(line: &str, depth: usize, prev: &[Entry<Self::Item>]) -> LineParse<Self::Item>;
+    /// Splits the indentation prefix off a source line: `(bytes, width)`. Default: leading
+    /// blanks, a tab counting as 4. A kind with drawn guides (`├── `) overrides it.
+    fn prefix(line: &str) -> (usize, usize) {
+        let bytes = line
+            .bytes()
+            .take_while(|b| *b == b' ' || *b == b'\t')
+            .count();
+        let width = line
+            .bytes()
+            .take(bytes)
+            .map(|b| if b == b'\t' { 4 } else { 1 })
+            .sum();
+        (bytes, width)
+    }
     /// True while `text` (a statement so far) is unfinished and continues on the next line.
     fn needs_more(_text: &str) -> bool {
         false
@@ -233,6 +252,9 @@ impl<G: Grammar> DiagramKind for LineKind<G> {
     }
     fn gallery_art(&self, dark: bool) -> Option<Scene> {
         G::gallery_art(dark)
+    }
+    fn grid_capable(&self) -> bool {
+        G::grid_capable()
     }
     fn since(&self) -> Since {
         G::since()

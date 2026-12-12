@@ -73,12 +73,9 @@ fn line_full_end(src: &str, text_end: usize) -> usize {
     }
 }
 
-fn indent_text(src: &str, e: &Entry<impl LineItem>) -> String {
+fn indent_text<G: Grammar>(src: &str, e: &Entry<G::Item>) -> String {
     let (s, t) = line_text_range(e);
-    src[s..t]
-        .chars()
-        .take_while(|c| *c == ' ' || *c == '\t')
-        .collect()
+    src[s..s + G::prefix(&src[s..t]).0].to_owned()
 }
 
 fn diff<G: Grammar>(b: &LineModel<G>, a: &LineModel<G>, src: &str) -> Option<Vec<TextEdit>> {
@@ -94,7 +91,7 @@ fn diff<G: Grammar>(b: &LineModel<G>, a: &LineModel<G>, src: &str) -> Option<Vec
         .iter()
         .skip(1)
         .find(|e| e.depth == 0 && !e.span.is_empty())
-        .map(|e| indent_text(src, e).len())
+        .map(|e| indent_text::<G>(src, e).len())
         .filter(|n| *n > 0)
         .unwrap_or(4);
     let base: String = b
@@ -102,7 +99,7 @@ fn diff<G: Grammar>(b: &LineModel<G>, a: &LineModel<G>, src: &str) -> Option<Vec
         .iter()
         .skip(1)
         .find(|e| e.depth == 0 && !e.span.is_empty())
-        .map(|e| indent_text(src, e))
+        .map(|e| indent_text::<G>(src, e))
         .unwrap_or_else(|| " ".repeat(step));
     let indent_for = |depth: usize| -> String {
         let mut s = base.clone();
@@ -145,10 +142,10 @@ fn diff<G: Grammar>(b: &LineModel<G>, a: &LineModel<G>, src: &str) -> Option<Vec
         }
         let (s, t) = line_text_range(old);
         let text = if e.item.is_header() {
-            let ind: String = indent_text(src, old);
+            let ind: String = indent_text::<G>(src, old);
             format!("{ind}{}", e.item.format())
         } else if old.depth == e.depth {
-            format!("{}{}", indent_text(src, old), e.item.format())
+            format!("{}{}", indent_text::<G>(src, old), e.item.format())
         } else {
             format!("{}{}", indent_for(e.depth), e.item.format())
         };

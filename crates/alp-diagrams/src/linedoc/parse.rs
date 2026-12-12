@@ -47,18 +47,6 @@ fn emit_to(b: &mut CstBuilder, src: &str, to: usize) {
     }
 }
 
-fn leading_ws(s: &str) -> usize {
-    s.bytes().take_while(|b| *b == b' ' || *b == b'\t').count()
-}
-
-/// Width of the indentation, a tab counting as 4.
-fn indent_width(s: &str) -> usize {
-    s.bytes()
-        .take_while(|b| *b == b' ' || *b == b'\t')
-        .map(|b| if b == b'\t' { 4 } else { 1 })
-        .sum()
-}
-
 pub(super) fn parse<G: Grammar>(input: &ParseInput<'_>) -> ParseOutcome {
     let src = input.src;
     if src.len() > MAX_INPUT {
@@ -111,7 +99,12 @@ pub(super) fn parse<G: Grammar>(input: &ParseInput<'_>) -> ParseOutcome {
             emit_to(&mut b, src, line_end);
             continue;
         }
-        let lead = leading_ws(text_end);
+        let lead = G::prefix(text_end).0.min(text_end.len());
+        if text_end[lead..].trim().is_empty() {
+            // Only guides, no statement.
+            emit_to(&mut b, src, line_end);
+            continue;
+        }
         let stmt_start = line_start + lead;
         let stmt_end = line_start + text_end.trim_end().len();
         if header_seen && (trimmed.starts_with("accTitle") || trimmed.starts_with("accDescr")) {
@@ -163,7 +156,7 @@ pub(super) fn parse<G: Grammar>(input: &ParseInput<'_>) -> ParseOutcome {
         let trimmed = src[stmt_start..stmt_end].trim();
 
         // Indentation level from a stack of widths.
-        let w = indent_width(text_end);
+        let w = G::prefix(text_end).1;
         while indents.last().is_some_and(|&t| t > w) {
             indents.pop();
         }

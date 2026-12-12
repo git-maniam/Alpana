@@ -279,6 +279,12 @@ impl Grammar for Mindmap {
         Some(super::illustration(dark))
     }
 
+    fn synonyms() -> &'static [&'static str] {
+        &["mind map", "brainstorm", "outline"]
+    }
+    fn grid_capable() -> bool {
+        true
+    }
     fn templates() -> &'static [alp_core::kind::Template] {
         &[
             alp_core::kind::Template {

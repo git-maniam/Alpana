@@ -2,59 +2,27 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/treeView.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the `treeView-beta` header; rows by indentation or box-drawing guides (`├──`, `└──`,
+//! `│`), quoted or bare names, trailing `/` folders, `:::highlight`, `icon(pack:name)` and
+//! `## description` annotations (kept as written); `%%` comments.
+//! Canvas (Hierarchy, derived geometry): drop a File or Folder (onto a folder to nest it), rename
+//! and annotate in the Inspector, drag a row onto a folder to move it in, or onto a row to put it
+//! before that row.
+//! Unsupported: icon drawing; config keys (`showIcons`, `rowIndent`…) are read by the renderer.
 //!
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
+#[allow(unused_imports)]
 use alp_render::Scene;
 
-/// The TreeView diagram type.
-struct Treeview;
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
-impl DiagramKind for Treeview {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("treeview")
-    }
-    fn display_name(&self) -> &'static str {
-        "TreeView"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::ThinkingAndStrategy
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Beta
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::Hierarchy
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["treeView-beta"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["folder tree", "file tree", "directory"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "treeView",
-            theme: "default",
-            look: "classic",
-            layout: "dagre",
-        }
-    }
-    fn since(&self) -> Since {
-        Since::new(11, 14, 0)
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/treeView.html"
-    }
-    fn gallery_art(&self, dark: bool) -> Option<Scene> {
-        Some(illustration(dark))
-    }
-}
+/// Registry entry for this type (see `register_kinds!` in `registry.rs`).
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Treeview>::NEW;
 
 /// A file-explorer style tree: panel, striped rows, folder and file glyphs, elbow connectors.
 fn illustration(dark: bool) -> Scene {
@@ -110,9 +78,6 @@ fn illustration(dark: bool) -> Scene {
     }
     s
 }
-
-/// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Treeview;
 
 /// Small drawing helpers for the gallery illustration (kept private to this kind).
 #[allow(dead_code)]
