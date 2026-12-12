@@ -33,6 +33,10 @@ This is a living test backlog, not a claim that proposed tests or feature APIs e
 - `crates/alp-sync/tests/dac_mermaid_compatibility.rs`: two tests cover untouched architecture corpus serialization and source/sidecar/dirty state across undo/redo. `cargo test -p alp-sync --test dac_mermaid_compatibility --offline`: 2 passed.
 - These guard existing behavior; they do not implement or verify the managed engine or establish security isolation.
 
+## Uncompiled future contract drafts
+
+The 48 draft Rust tests in [`tdd/dac_contracts/`](tdd/dac_contracts/README.md) cover managed documents (15), conversion (15), generation and pure preview handling (12), and editor behavior (6). They reference hypothetical APIs, have not been compiled or run, and do not count as passing coverage. Reconcile the independently sketched APIs with the approved design and move individual tests into the workspace when their real interfaces are ready. Live platform and release requirements remain outside unit-test coverage.
+
 ## Blockers and next test-writing slice
 
 1. Maintain the Mermaid file I/O and sync compatibility regressions above; log any failure as a defect, not a test to weaken.
