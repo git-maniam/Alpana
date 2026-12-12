@@ -118,6 +118,8 @@ pub struct IconMeta {
     pub set: String,
     /// Vendor category (`"Compute"`); empty when the vendor has none.
     pub category: String,
+    /// How sure the generator is of the name and category (`"high"`, `"medium"`, `"low"`).
+    pub confidence: String,
 }
 
 /// A vendor preset: the display name and the common services of one cloud.
@@ -152,6 +154,7 @@ fn manifest() -> &'static HashMap<String, IconMeta> {
                             name: text(m, "name"),
                             set: text(m, "set"),
                             category: text(m, "category"),
+                            confidence: text(m, "confidence"),
                         };
                         (code.clone(), meta)
                     })

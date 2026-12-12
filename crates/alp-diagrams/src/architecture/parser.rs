@@ -16,7 +16,7 @@ use super::syntax::{
 };
 use alp_core::{ElementId, ParseInput, ParseOutcome, ParseOutput};
 use alp_mermaid_common::cst::{CstBuilder, NodeKind, TokKind};
-use alp_mermaid_common::diag::Span;
+use alp_mermaid_common::diag::{QuickFix, Span, TextEdit};
 use alp_mermaid_common::scan::MAX_INPUT;
 use alp_mermaid_common::{Diagnostic, Severity};
 use std::collections::{HashMap, HashSet};
@@ -525,18 +525,47 @@ impl<'a> P<'a> {
             }
         }
         // Icons: an unknown code is drawn as Mermaid's "?" placeholder (a warning, not an error).
+        // An icon from a pack Alpana does not bundle is only information. Fixes rewrite the code
+        // to the preferred one or the closest known one.
         let reg_icons = alp_icons::registry();
+        let src = self.src;
         let icon = |code: &str, span: &Span, d: &mut Vec<Diagnostic>| {
+            let at = icon_span(src, span, code);
+            let with_fix = |mut diag: Diagnostic, title: String, new: &str| {
+                if let Some(range) = at.clone() {
+                    diag.fixes.push(QuickFix { title, edits: vec![TextEdit { range, new_text: new.to_owned() }] });
+                }
+                diag
+            };
             if !code.contains(':') {
                 if !BUILTIN_ICONS.contains(&code) {
-                    d.push(Diagnostic::new(Severity::Warning, span.clone(), "unknown-icon", format!("`{code}` is not a built-in icon; Mermaid draws a placeholder.")));
+                    let diag = Diagnostic::new(Severity::Warning, span.clone(), "unknown-icon", format!("`{code}` is not a built-in icon; Mermaid draws a placeholder."));
+                    let near = closest(code, BUILTIN_ICONS.iter().map(|s| (*s).to_owned()));
+                    d.push(match near {
+                        Some(n) => with_fix(diag, format!("Replace with `{n}`"), &n),
+                        None => diag,
+                    });
                 }
                 return;
             }
             match reg_icons.resolve(code) {
-                Some(r) if r.aliased => d.push(Diagnostic::new(Severity::Info, span.clone(), "icon-alias", format!("`{code}` is an older code for `{}`.", r.code))),
+                Some(r) if r.aliased => {
+                    let diag = Diagnostic::new(Severity::Info, span.clone(), "icon-alias", format!("`{code}` is an older code for `{}`.", r.code));
+                    d.push(with_fix(diag, format!("Use the preferred code `{}`", r.code), &r.code));
+                }
                 Some(_) => {}
-                None => d.push(Diagnostic::new(Severity::Warning, span.clone(), "unknown-icon", format!("`{code}` is not in a bundled icon pack; other renderers need that pack registered."))),
+                None => {
+                    let (prefix, name) = code.split_once(':').unwrap_or((code, ""));
+                    if reg_icons.prefixes().contains(&prefix) {
+                        let diag = Diagnostic::new(Severity::Warning, span.clone(), "unknown-icon", format!("`{code}` is not in the bundled `{prefix}` pack; Mermaid draws a placeholder."));
+                        d.push(match closest(name, reg_icons.names(prefix)) {
+                            Some(n) => with_fix(diag, format!("Replace with `{prefix}:{n}`"), &format!("{prefix}:{n}")),
+                            None => diag,
+                        });
+                    } else {
+                        d.push(Diagnostic::new(Severity::Info, span.clone(), "unregistered-pack", format!("`{code}` uses icon pack \"{prefix}\", which Alpana does not bundle; the canvas shows a placeholder and other renderers need the pack registered.")));
+                    }
+                }
             }
         };
         for g in &m.groups {
@@ -577,4 +606,37 @@ fn meta_end(src: &str, start: usize, le: usize) -> Option<usize> {
         }
         _ => None,
     }
+}
+
+/// Where the icon code `code` is written inside the statement `span` (after `(`).
+fn icon_span(src: &str, span: &Span, code: &str) -> Option<Span> {
+    let stmt = src.get(span.clone())?;
+    let i = stmt.find(&format!("({code}"))? + 1;
+    Some(span.start + i..span.start + i + code.len())
+}
+
+/// The candidate closest to `name` by edit distance, when it is close enough to be a typo.
+fn closest(name: &str, candidates: impl IntoIterator<Item = String>) -> Option<String> {
+    let limit = (name.chars().count() / 3).max(2);
+    candidates
+        .into_iter()
+        .map(|c| (edit_distance(name, &c), c))
+        .filter(|(dist, _)| *dist <= limit)
+        .min_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, c)| c)
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != *cb)).min(row[j] + 1).min(cur + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
 }

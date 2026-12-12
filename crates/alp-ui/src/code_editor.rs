@@ -25,6 +25,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
 
+use alp_core::{Completion, HoverInfo};
 use alp_mermaid_common::{Diagnostic, HighlightSpan, TokenClass};
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui::{
@@ -58,7 +59,16 @@ pub struct CodeEditorCtx<'a> {
     pub folded_tail: Option<&'a str>,
     /// Block all edits (selection and copy still work).
     pub read_only: bool,
+    /// Completions at a caret position (the diagram type's `complete`). `None`: no popup.
+    pub complete: Option<&'a CompleteFn<'a>>,
+    /// What the pointer rests on (the diagram type's `hover`).
+    pub hover: Option<&'a HoverFn<'a>>,
 }
+
+/// Host callback: completions at a byte offset of the buffer.
+pub type CompleteFn<'a> = dyn Fn(&str, usize) -> Option<Completion> + 'a;
+/// Host callback: hover content at a byte offset of the buffer.
+pub type HoverFn<'a> = dyn Fn(&str, usize) -> Option<HoverInfo> + 'a;
 
 impl<'a> CodeEditorCtx<'a> {
     /// A context with no diagnostics, no folded tail, editable.
@@ -72,7 +82,21 @@ impl<'a> CodeEditorCtx<'a> {
             diagnostics: &[],
             folded_tail: None,
             read_only: false,
+            complete: None,
+            hover: None,
         }
+    }
+
+    /// Set the completion and hover providers.
+    #[must_use]
+    pub fn assist(
+        mut self,
+        complete: Option<&'a CompleteFn<'a>>,
+        hover: Option<&'a HoverFn<'a>>,
+    ) -> Self {
+        self.complete = complete;
+        self.hover = hover;
+        self
     }
 
     /// Set the diagnostics.
@@ -733,6 +757,56 @@ pub struct CodeEditor {
     pending_selection: Option<Range<usize>>,
     pending_scroll: Option<usize>,
     last_len: usize,
+    /// The completion popup shown in the last frame.
+    popup: Option<Popup>,
+    /// The caret position (hash of text and caret) where Esc or an accepted entry closed the popup.
+    dismissed: Option<u64>,
+    /// The last completion query and its answer, so an idle frame asks nothing.
+    last_query: Option<(u64, Option<Completion>)>,
+}
+
+/// An open completion popup.
+struct Popup {
+    completion: Completion,
+    sel: usize,
+}
+
+fn query_key(text: &str, cursor: usize) -> u64 {
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    cursor.hash(&mut h);
+    h.finish()
+}
+
+/// Keys the open completion popup takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PopupKey {
+    Up,
+    Down,
+    Close,
+    Accept,
+}
+
+fn popup_key(ev: &Event) -> Option<PopupKey> {
+    let Event::Key {
+        key,
+        pressed: true,
+        modifiers: m,
+        ..
+    } = ev
+    else {
+        return None;
+    };
+    if m.command || m.alt || m.ctrl || m.shift {
+        return None;
+    }
+    match key {
+        Key::ArrowUp => Some(PopupKey::Up),
+        Key::ArrowDown => Some(PopupKey::Down),
+        Key::Escape => Some(PopupKey::Close),
+        Key::Enter | Key::Tab => Some(PopupKey::Accept),
+        _ => None,
+    }
 }
 
 /// What the scroll-area closure hands back to the rest of `show`.
@@ -815,6 +889,9 @@ impl CodeEditor {
             pending_selection: None,
             pending_scroll: None,
             last_len: 0,
+            popup: None,
+            dismissed: None,
+            last_query: None,
         }
     }
 
@@ -914,6 +991,42 @@ impl CodeEditor {
         let pending_key = id.with("deferred_events");
         // Events held back from the previous frame are replayed only if we still have focus.
         let deferred = ctx.data_mut(|d| d.remove_temp::<Vec<Event>>(pending_key));
+        // The completion popup takes Up, Down, Esc, Enter and Tab while it is open.
+        while self.popup.is_some() && !cx.read_only {
+            let Some(pos) = ctx.input(|i| i.events.iter().position(|e| popup_key(e).is_some()))
+            else {
+                break;
+            };
+            let ev = ctx.input_mut(|i| i.events.remove(pos));
+            let n = self.popup.as_ref().map_or(0, |p| p.completion.items.len());
+            match popup_key(&ev) {
+                Some(PopupKey::Up) => {
+                    if let Some(p) = self.popup.as_mut() {
+                        p.sel = (p.sel + n.max(1) - 1) % n.max(1);
+                    }
+                }
+                Some(PopupKey::Down) => {
+                    if let Some(p) = self.popup.as_mut() {
+                        p.sel = (p.sel + 1) % n.max(1);
+                    }
+                }
+                Some(PopupKey::Close) => {
+                    let st = TextEdit::load_state(&ctx, id).unwrap_or_default();
+                    let (_, cur) = state_selection(text, &st);
+                    self.dismissed = Some(query_key(text, cur));
+                    self.popup = None;
+                    // egui drops focus on Esc; the editor keeps it.
+                    ctx.memory_mut(|m| m.request_focus(id));
+                }
+                Some(PopupKey::Accept) => {
+                    if let Some(p) = self.popup.take() {
+                        changed |= self.accept_completion(&ctx, text, &p.completion, p.sel);
+                    }
+                }
+                None => {}
+            }
+            ctx.request_repaint();
+        }
         if focused {
             if let Some(mut deferred) = deferred {
                 ctx.input_mut(|i| {
@@ -1300,7 +1413,37 @@ impl CodeEditor {
                 if local.x <= row.pos.x + row.size.x + cw {
                     let b = index
                         .byte_of_char(text_now, galley.cursor_from_pos(local.to_vec2()).index.0);
-                    if let Some(i) = diagnostic_at(cx.diagnostics, b, false, false) {
+                    let diag = diagnostic_at(cx.diagnostics, b, false, false);
+                    if let (None, Some(info)) = (diag, cx.hover.and_then(|f| f(text_now, b))) {
+                        let dark = theme.appearance.is_dark();
+                        te.response.response.clone().on_hover_ui_at_pointer(|ui| {
+                            ui.set_max_width(420.0);
+                            ui.horizontal(|ui| {
+                                if let Some(code) = &info.icon {
+                                    let (r, _) =
+                                        ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                                    let mut shapes = Vec::new();
+                                    alp_canvas::paint_icon_rect(
+                                        ui.ctx(),
+                                        r,
+                                        code,
+                                        dark,
+                                        alp_render::Color(128, 128, 128, 255),
+                                        alp_render::Color(255, 255, 255, 255),
+                                        &mut shapes,
+                                    );
+                                    ui.painter().extend(shapes);
+                                }
+                                ui.vertical(|ui| {
+                                    ui.strong(info.title.as_str());
+                                    for l in &info.lines {
+                                        ui.weak(l.as_str());
+                                    }
+                                });
+                            });
+                        });
+                    }
+                    if let Some(i) = diag {
                         let d = &cx.diagnostics[i];
                         let color = severity_color(&visuals, d.severity);
                         te.response.response.clone().on_hover_ui_at_pointer(|ui| {
@@ -1387,7 +1530,150 @@ impl CodeEditor {
             ui.scroll_to_rect(r.expand2(Vec2::new(40.0, row_h * 2.0)), Some(Align::Center));
         }
 
+        // Completion popup: asked for when the caret rests without a selection, drawn under the
+        // token being completed. Keys are handled at the top of the next frame.
+        let focused_now = ctx.memory(|m| m.has_focus(id));
+        let want = focused_now && !cx.read_only && out.selection.is_none();
+        let found = match cx.complete {
+            Some(f) if want => {
+                let key = query_key(text_now, primary_b);
+                if self.dismissed == Some(key) {
+                    None
+                } else {
+                    let cached = self.last_query.as_ref().filter(|(k, _)| *k == key);
+                    match cached {
+                        Some((_, c)) => c.clone(),
+                        None => {
+                            let c = f(text_now, primary_b).filter(|c| !c.items.is_empty());
+                            self.last_query = Some((key, c.clone()));
+                            c
+                        }
+                    }
+                }
+            }
+            _ => None,
+        };
+        let anchor_now = found.as_ref().map(|c| {
+            let ch = index.char_of(text_now, c.replace.start.min(text_now.len()));
+            galley.pos_from_cursor(CCursor::new(ch)).translate(origin)
+        });
+        self.popup = found.map(|completion| {
+            let sel = match &self.popup {
+                Some(p) if p.completion.items == completion.items => p.sel,
+                _ => 0,
+            };
+            Popup { completion, sel }
+        });
+        let dark = theme.appearance.is_dark();
+        if let (Some(p), Some(at)) = (&self.popup, anchor_now) {
+            let mut clicked = None;
+            let items = &p.completion.items;
+            let (win, row) = (8usize, row_h + 6.0);
+            let first = if p.sel >= win { p.sel + 1 - win } else { 0 };
+            egui::Area::new(id.with("completion"))
+                .order(egui::Order::Tooltip)
+                .fixed_pos(at.left_bottom() + Vec2::new(0.0, 2.0))
+                .show(&ctx, |ui| {
+                    Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.set_width(440.0);
+                        for (i, it) in items.iter().enumerate().skip(first).take(win) {
+                            let (rect, resp) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), row),
+                                Sense::click(),
+                            );
+                            if i == p.sel {
+                                ui.painter()
+                                    .rect_filled(rect, 3.0, ui.visuals().selection.bg_fill);
+                            } else if resp.hovered() {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    3.0,
+                                    ui.visuals().widgets.hovered.bg_fill,
+                                );
+                            }
+                            let mut x = rect.left() + 4.0;
+                            if let Some(code) = &it.icon {
+                                let r = Rect::from_min_size(
+                                    Pos2::new(x, rect.top() + 3.0),
+                                    Vec2::splat(row_h),
+                                );
+                                let mut shapes = Vec::new();
+                                alp_canvas::paint_icon_rect(
+                                    ui.ctx(),
+                                    r,
+                                    code,
+                                    dark,
+                                    alp_render::Color(128, 128, 128, 255),
+                                    alp_render::Color(255, 255, 255, 255),
+                                    &mut shapes,
+                                );
+                                ui.painter().extend(shapes);
+                            }
+                            x += row_h + 6.0;
+                            let label = ui.painter().text(
+                                Pos2::new(x, rect.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                &it.label,
+                                FontId::monospace(font_size.min(14.0)),
+                                ui.visuals().text_color(),
+                            );
+                            ui.painter().text(
+                                Pos2::new(
+                                    (label.right() + 12.0).min(rect.right() - 4.0),
+                                    rect.center().y,
+                                ),
+                                egui::Align2::LEFT_CENTER,
+                                &it.detail,
+                                FontId::proportional(font_size.min(13.0)),
+                                ui.visuals().weak_text_color(),
+                            );
+                            if resp.clicked() {
+                                clicked = Some(i);
+                            }
+                        }
+                        if items.len() > win {
+                            ui.weak(format!("{} of {}", p.sel + 1, items.len()));
+                        }
+                    });
+                });
+            if let Some(i) = clicked {
+                if let Some(p) = self.popup.take() {
+                    if self.accept_completion(&ctx, text, &p.completion, i) {
+                        out.changed = true;
+                    }
+                    ctx.request_repaint();
+                }
+            }
+        }
+
         out
+    }
+
+    /// Replace the completed token with entry `i` and put the caret after it. Closes the popup
+    /// until the text changes, unless the entry is a prefix (`aws:`) that leads on to codes.
+    fn accept_completion(
+        &mut self,
+        ctx: &egui::Context,
+        text: &mut String,
+        completion: &Completion,
+        i: usize,
+    ) -> bool {
+        let Some(item) = completion.items.get(i) else {
+            return false;
+        };
+        let (start, end) = (
+            floor_boundary(text, completion.replace.start),
+            floor_boundary(text, completion.replace.end),
+        );
+        text.replace_range(start..end.max(start), &item.insert);
+        let caret = start + item.insert.len();
+        let mut st = TextEdit::load_state(ctx, self.id).unwrap_or_default();
+        set_state_selection(text, &mut st, caret, caret);
+        TextEdit::store_state(ctx, self.id, st);
+        self.dismissed = (!item.insert.ends_with(':')).then(|| query_key(text, caret));
+        self.last_query = None;
+        true
     }
 
     fn selection_bytes(

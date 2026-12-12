@@ -18,6 +18,7 @@ struct App {
     quickfix: Option<usize>,
     ever_changed: bool,
     font: Option<f32>,
+    assist: bool,
 }
 
 impl App {
@@ -33,8 +34,25 @@ impl App {
             quickfix: None,
             ever_changed: false,
             font: None,
+            assist: false,
         }
     }
+}
+
+/// A stub provider: after `ab` it offers `abc` and `abd`.
+fn stub_complete(t: &str, at: usize) -> Option<alp_core::Completion> {
+    t[..at].ends_with("ab").then(|| alp_core::Completion {
+        replace: at - 2..at,
+        items: ["abc", "abd"]
+            .iter()
+            .map(|l| alp_core::CompletionItem {
+                label: (*l).to_owned(),
+                detail: String::new(),
+                insert: (*l).to_owned(),
+                icon: None,
+            })
+            .collect(),
+    })
 }
 
 fn lex(src: &str) -> Vec<HighlightSpan> {
@@ -79,6 +97,11 @@ fn harness(app: App) -> Harness<'static, App> {
                     .diagnostics(&app.diags)
                     .folded_tail(tail.as_deref())
                     .read_only(app.read_only);
+                let cx = if app.assist {
+                    cx.assist(Some(&stub_complete), None)
+                } else {
+                    cx
+                };
                 let out = app.editor.show(ui, &mut app.text, &cx);
                 app.ever_changed |= out.changed;
                 if out.clicked_diagnostic.is_some() {
@@ -401,4 +424,52 @@ fn long_lines_scroll_sideways_unless_soft_wrap_is_on() {
     let mut h = harness(app);
     h.run();
     assert!(width_of(&h) < 640.0, "wrapped editor must fit the viewport");
+}
+
+fn assist_app() -> App {
+    let mut a = App::new("");
+    a.assist = true;
+    a
+}
+
+#[test]
+fn completion_popup_takes_enter_and_replaces_the_token() {
+    let mut h = harness(assist_app());
+    focus(&mut h);
+    type_text(&mut h, "x ab");
+    h.run();
+    // Down picks the second entry, Enter accepts it instead of inserting a newline.
+    press(&mut h, Key::ArrowDown);
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().text, "x abd");
+    assert_eq!(h.state().out.cursor_byte, 5);
+    // The popup closed: Enter now is an ordinary newline.
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().text, "x abd\n");
+}
+
+#[test]
+fn escape_closes_the_popup_and_tab_accepts() {
+    let mut h = harness(assist_app());
+    focus(&mut h);
+    type_text(&mut h, "ab");
+    h.run();
+    press(&mut h, Key::Escape);
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().text, "ab\n", "Enter after Esc is a newline");
+    let mut h = harness(assist_app());
+    focus(&mut h);
+    type_text(&mut h, "ab");
+    h.run();
+    press(&mut h, Key::Tab);
+    assert_eq!(h.state().text, "abc");
+}
+
+#[test]
+fn no_provider_no_popup() {
+    let mut h = harness(App::new(""));
+    focus(&mut h);
+    type_text(&mut h, "ab");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().text, "ab\n");
 }

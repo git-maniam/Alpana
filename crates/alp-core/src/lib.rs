@@ -16,8 +16,9 @@ mod undo;
 pub use command::{CmdError, Command};
 pub use doc::{Doc, ElementId, Shape, ShapeKind};
 pub use kind::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, GalleryVariant, MermaidVersion,
-    ParseInput, ParseOutcome, ParseOutput, Since, SyntaxStatus, Template,
+    Completion, CompletionItem, DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory,
+    GalleryVariant, HoverInfo, MermaidVersion, ParseInput, ParseOutcome, ParseOutput, Since,
+    SyntaxStatus, Template,
 };
 pub use layout::{
     no_styles, Geometry, LayoutOptions, LayoutSidecar, SceneContext, StyleMap, TextMeasurerRef,

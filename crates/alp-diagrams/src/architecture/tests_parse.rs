@@ -150,9 +150,25 @@ fn icon_diagnostics_are_not_errors() {
             ("unknown-icon", Severity::Warning),
             ("icon-alias", Severity::Info),
             ("unknown-icon", Severity::Warning),
-            ("unknown-icon", Severity::Warning),
+            ("unregistered-pack", Severity::Info),
         ]
     );
+}
+
+#[test]
+fn icon_diagnostics_carry_quick_fixes() {
+    use alp_mermaid_common::diag::apply_edits;
+    let src = "architecture-beta\n    service b(aws:arch-amazon-ec3)[B]\n    service c(aws:res-users-48-light)\n    service d(clud)\n    service e(logos:aws-s3)\n";
+    let (_, _, d) = parse_all(src);
+    let fixed = |i: usize| {
+        let fix = d[i].fixes.first().unwrap_or_else(|| panic!("fix for {}", d[i].message));
+        apply_edits(src, &fix.edits).expect("applies")
+    };
+    assert!(fixed(0).contains("service b(aws:arch-amazon-ec2)[B]"), "typo -> closest");
+    assert!(fixed(1).contains("service c(aws:res-users)"), "alias -> preferred");
+    assert!(fixed(2).contains("service d(cloud)"), "builtin typo");
+    assert!(d[3].fixes.is_empty(), "an unbundled pack has no fix");
+    assert_eq!(d[3].code, "unregistered-pack");
 }
 
 #[test]

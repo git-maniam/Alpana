@@ -236,6 +236,19 @@ pub trait DiagramKind: Send + Sync + 'static {
         ParseOutcome::NotYetImplemented
     }
 
+    /// Completions at byte `cursor` of `text` (the whole buffer, layout block excluded). Default:
+    /// none.
+    fn complete(&self, text: &str, cursor: usize) -> Option<Completion> {
+        let _ = (text, cursor);
+        None
+    }
+
+    /// What to show when the pointer rests on byte `at` of `text`. Default: nothing.
+    fn hover(&self, text: &str, at: usize) -> Option<HoverInfo> {
+        let _ = (text, at);
+        None
+    }
+
     /// Extra gallery cards for this type (ADR-0016). Default: none.
     fn gallery_variants(&self) -> &'static [GalleryVariant] {
         &[]
@@ -402,6 +415,39 @@ pub struct GalleryVariant {
     pub synonyms: &'static [&'static str],
     /// Starter diagrams of the card.
     pub templates: &'static [Template],
+}
+
+/// One entry of a code-completion popup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionItem {
+    /// Text shown in the list (`aws:arch-amazon-ec2`).
+    pub label: String,
+    /// Secondary text (`Amazon EC2 · Compute`).
+    pub detail: String,
+    /// Text that replaces the range when the entry is chosen.
+    pub insert: String,
+    /// An icon code to draw beside the entry, for diagram types with icons.
+    pub icon: Option<String>,
+}
+
+/// Completions offered at a caret position (spec `docs/ENTERPRISE_HLD_SPEC.md` §11.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Completion {
+    /// Byte range of the source that choosing an entry replaces.
+    pub replace: std::ops::Range<usize>,
+    /// Entries, best first.
+    pub items: Vec<CompletionItem>,
+}
+
+/// What a hover over a piece of source shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HoverInfo {
+    /// First line, in bold.
+    pub title: String,
+    /// More lines.
+    pub lines: Vec<String>,
+    /// An icon code to draw, for diagram types with icons.
+    pub icon: Option<String>,
 }
 
 /// A starter diagram.

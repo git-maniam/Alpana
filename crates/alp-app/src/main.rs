@@ -976,9 +976,14 @@ impl App {
         let tail = self.editor.engine().tail().to_owned();
         let tail = (!tail.is_empty()).then_some(tail.as_str());
         let diagnostics = self.editor.engine().analysis().diagnostics.clone();
+        // The diagram type answers completion and hover (icon codes for Architecture).
+        let kind = self.editor.engine().kind();
+        let complete = |t: &str, at: usize| kind.and_then(|k| k.complete(t, at));
+        let hover = |t: &str, at: usize| kind.and_then(|k| k.hover(t, at));
         let cx = CodeEditorCtx::new(&highlight, &color)
             .diagnostics(&diagnostics)
-            .folded_tail(tail);
+            .folded_tail(tail)
+            .assist(Some(&complete), Some(&hover));
         let out = self.code.show(ui, &mut self.buffer, &cx);
         self.caret_moved |= self.caret.is_some_and(|c| c != out.cursor_byte);
         self.caret = Some(out.cursor_byte);

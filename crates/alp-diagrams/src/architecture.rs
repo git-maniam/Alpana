@@ -41,6 +41,7 @@ use alp_mermaid_common::KindDefaults;
 use alp_render::{Color, Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, Ellipse, RoundedRect, Shape};
 
+mod assist;
 mod edits;
 mod layout;
 mod model;
@@ -112,6 +113,12 @@ impl DiagramKind for Architecture {
     }
     fn inspector_schema(&self) -> alp_core::schema::InspectorSchema {
         palette::inspector_schema()
+    }
+    fn complete(&self, text: &str, cursor: usize) -> Option<alp_core::Completion> {
+        assist::complete(text, cursor)
+    }
+    fn hover(&self, text: &str, at: usize) -> Option<alp_core::HoverInfo> {
+        assist::hover(text, at)
     }
     fn parse(&self, input: &ParseInput<'_>) -> ParseOutcome {
         parser::parse(input)
