@@ -54,36 +54,36 @@ impl Editor {
                 .default_size(232.0)
                 .size_range(180.0..=380.0)
                 .show(ui, |ui| {
-                    // The Make in India mark, small, under the palette.
-                    egui::Panel::bottom("alp_palette_footer")
-                        .frame(egui::Frame::NONE)
-                        .show_separator_line(false)
-                        .exact_size(crate::badge::STRIP_H)
-                        .show(ui, |ui| {
-                            crate::badge::make_in_india(ui, theme.appearance.is_dark());
+                    let avail = ui.available_size();
+                    let top_h = (avail.y - crate::badge::STRIP_H - 4.0).max(80.0);
+                    ui.allocate_ui(egui::vec2(avail.x, top_h), |ui| {
+                        let palette = self.cache.palette().clone();
+                        let kind = self.engine.kind().or_else(|| {
+                            super::source::is_blank(&self.engine)
+                                .then(super::source::starter_kind)
+                                .flatten()
                         });
-                    let palette = self.cache.palette().clone();
-                    let kind = self.engine.kind().or_else(|| {
-                        super::source::is_blank(&self.engine)
-                            .then(super::source::starter_kind)
-                            .flatten()
+                        let icon = |item: &alp_core::PaletteItem| {
+                            kind.and_then(|k| k.icon_scene(&item.icon_shape))
+                        };
+                        // Items of other types are drawn by their own type's icon builder.
+                        let other_icon = |key: &str, item: &alp_core::PaletteItem| {
+                            alp_sync::convert::kind_named(key)
+                                .and_then(|k| k.icon_scene(&item.icon_shape))
+                        };
+                        events = self.palette_panel.show_with_others(
+                            ui,
+                            &palette,
+                            self.cache.others(),
+                            theme,
+                            &icon,
+                            &other_icon,
+                        );
                     });
-                    let icon = |item: &alp_core::PaletteItem| {
-                        kind.and_then(|k| k.icon_scene(&item.icon_shape))
-                    };
-                    // Items of other types are drawn by their own type's icon builder.
-                    let other_icon = |key: &str, item: &alp_core::PaletteItem| {
-                        alp_sync::convert::kind_named(key)
-                            .and_then(|k| k.icon_scene(&item.icon_shape))
-                    };
-                    events = self.palette_panel.show_with_others(
-                        ui,
-                        &palette,
-                        self.cache.others(),
-                        theme,
-                        &icon,
-                        &other_icon,
-                    );
+                    ui.add_space(4.0);
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                        crate::badge::make_in_india(ui, theme.appearance.is_dark());
+                    });
                 });
         }
         let mut edits: Vec<InspectorEdit> = Vec::new();

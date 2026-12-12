@@ -20,10 +20,10 @@ use egui::{
 
 use crate::gallery_preview::{PreviewCache, PreviewKey, PreviewState};
 use crate::theme::chrome::{
-    band_frame, bindu, bindu_tabs_hued, empty_state, focus_ring, paint_band_edge, pill,
-    primary_button, secondary_button, Surface, BAND_H,
+    band_frame, bindu, bindu_tabs_hued, empty_state, focus_ring, paint_band_edge, paint_band_glass,
+    paint_glass_highlight, pill, primary_button, secondary_button, Surface, BAND_H,
 };
-use crate::theme::{font, Hue, Role, Theme, RADIUS_POPUP, S2, S3, S4, S5, S6, S7};
+use crate::theme::{font, Hue, Role, Theme, S2, S3, S4, S5, S6, S7};
 
 /// The pigment of each gallery category (colour system v2), in [`GalleryCategory::ALL`] order.
 /// "All" uses vermilion, the bindu's colour.
@@ -447,7 +447,12 @@ impl Gallery {
                     .inner_margin(Margin::symmetric(S4 as i8, S5 as i8)),
             )
             .show_separator_line(true)
-            .show(ui, |ui| self.sidebar(ui, theme));
+            .show(ui, |ui| {
+                self.sidebar(ui, theme);
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    crate::badge::make_in_india(ui, theme.appearance.is_dark());
+                });
+            });
 
         egui::CentralPanel::default()
             .frame(
@@ -485,6 +490,7 @@ impl Gallery {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
         }
+        paint_band_glass(ui.painter(), band_full, theme);
         paint_band_edge(ui.painter(), band_full, theme);
 
         ui.allocate_ui_with_layout(
@@ -681,31 +687,34 @@ impl Gallery {
         let hovered = ui.rect_contains_pointer(slot);
         let well = Rect::from_min_size(slot.min, vec2(TILE_W, WELL_H));
         let caption = Rect::from_min_max(pos2(slot.left(), well.bottom() + CAPTION_GAP), slot.max);
-        let radius = CornerRadius::same(RADIUS_POPUP);
-        let painter = ui.painter_at(slot.expand(8.0));
+        let radius_u8 = 11u8;
+        let radius = CornerRadius::same(radius_u8);
+        let dark = theme.appearance.is_dark();
+        let painter = ui.painter_at(slot.expand(12.0));
 
         if selected {
             painter.rect_stroke(
                 slot.expand(3.0),
-                CornerRadius::same(11),
+                CornerRadius::same(14),
                 Stroke::new(2.0, theme.hue(hue)),
                 StrokeKind::Outside,
             );
         }
-        // The well: card fill with a header strip in the category's tint, where the diagram's
-        // first line (its type keyword) sits in the category's ink.
+        // Frosted Glass well: subtle ambient shadow, card fill, tinted top glass header, specular rim.
+        painter.add(theme.popup_shadow().as_shape(well, radius));
         painter.rect_filled(well, radius, theme.card_bg());
         let header = Rect::from_min_size(well.min, vec2(TILE_W, WELL_HEADER_H));
         painter.rect_filled(
             header,
             CornerRadius {
-                nw: RADIUS_POPUP,
-                ne: RADIUS_POPUP,
+                nw: radius_u8,
+                ne: radius_u8,
                 sw: 0,
                 se: 0,
             },
             theme.hue_soft(hue),
         );
+        paint_glass_highlight(&painter, well, radius_u8, dark);
         let border = if hovered {
             theme.hue(hue)
         } else {
@@ -864,11 +873,10 @@ fn sidebar_row(ui: &mut Ui, theme: &Theme, label: &str, selected: bool, hue: usi
         // full bindu.
         let dot = pos2(rect.left() + 10.0, rect.center().y);
         if selected {
-            ui.painter().rect_filled(
-                rect.shrink2(vec2(0.0, 2.0)),
-                CornerRadius::same(crate::theme::RADIUS_ROW),
-                theme.hue_soft(hue),
-            );
+            let pill_r = rect.shrink2(vec2(0.0, 2.0));
+            ui.painter()
+                .rect_filled(pill_r, CornerRadius::same(10), theme.hue_soft(hue));
+            paint_glass_highlight(ui.painter(), pill_r, 10, theme.appearance.is_dark());
             bindu(ui.painter(), dot, theme.hue(hue));
             ui.painter()
                 .circle_stroke(dot, 4.5, Stroke::new(1.0, theme.hue(hue)));

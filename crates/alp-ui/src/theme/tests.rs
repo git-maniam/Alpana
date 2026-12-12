@@ -127,13 +127,13 @@ fn spec_palette_values_are_unchanged() {
     assert_eq!(hex(VERMILION_DARK), "#E0574C");
     assert_eq!(hex(LEAF_DARK), "#88C698");
     assert_eq!(hex(INDIGO_DARK), "#A6AFF0");
-    // Crisp Studio light & dark surfaces.
-    assert_eq!(hex(LIGHT.canvas_bg), "#FFFFFF");
-    assert_eq!(hex(DARK.canvas_bg), "#393D45");
-    assert_eq!(hex(LIGHT.grid_dot), "#D8DCE3");
-    assert_eq!(hex(DARK.grid_dot), "#4A4F59");
-    assert_eq!(LIGHT.motif_stroke.a, 20); // 8 %
-    assert_eq!(DARK.motif_stroke.a, 20); // 8 %
+    // Golden Gate Glass light & dark surfaces.
+    assert_eq!(hex(LIGHT.canvas_bg), "#FCFDFE");
+    assert_eq!(hex(DARK.canvas_bg), "#2B303A");
+    assert_eq!(hex(LIGHT.grid_dot), "#CBD5E1");
+    assert_eq!(hex(DARK.grid_dot), "#434B5B");
+    assert_eq!(LIGHT.motif_stroke.a, 26); // 10 %
+    assert_eq!(DARK.motif_stroke.a, 26); // 10 %
 }
 
 #[test]
@@ -238,20 +238,20 @@ fn only_floating_things_have_a_shadow_and_it_is_the_popup_shadow() {
 #[test]
 fn band_tokens_match_the_design() {
     let hex = |c: Rgba| format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b);
-    assert_eq!(hex(LIGHT.band), "#1E222A");
-    assert_eq!(hex(DARK.band), "#2C3037");
-    assert_eq!(hex(LIGHT.band_edge), "#14171D");
-    assert_eq!(hex(DARK.band_edge), "#22252A");
-    assert_eq!(hex(LIGHT.band_text), "#FFFFFF");
+    assert_eq!(hex(LIGHT.band), "#EBF0F7");
+    assert_eq!(hex(DARK.band), "#242933");
+    assert_eq!(hex(LIGHT.band_edge), "#CBD5E1");
+    assert_eq!(hex(DARK.band_edge), "#3A4252");
+    assert_eq!(hex(LIGHT.band_text), "#0F172A");
     assert_eq!(hex(DARK.band_text), "#F8FAFC");
-    assert_eq!(hex(LIGHT.band_accent), "#818CF8");
-    assert_eq!(hex(DARK.band_accent), "#818CF8");
-    assert_eq!(LIGHT.band_text_muted.a, 173); // 68 %
-    assert_eq!(DARK.band_text_muted.a, 163); // 64 %
-    assert_eq!(hex(LIGHT.panel_bg), "#F7F8FA");
-    assert_eq!(hex(DARK.panel_bg), "#4B515B");
-    assert_eq!(LIGHT.gutter_bg, LIGHT.panel_bg);
-    assert_eq!(hex(DARK.gutter_bg), "#434851");
+    assert_eq!(hex(LIGHT.band_accent), "#0066FF");
+    assert_eq!(hex(DARK.band_accent), "#7DD3FC");
+    assert_eq!(LIGHT.band_text_muted.a, 255);
+    assert_eq!(DARK.band_text_muted.a, 255);
+    assert_eq!(hex(LIGHT.panel_bg), "#F1F5FA");
+    assert_eq!(hex(DARK.panel_bg), "#373E4B");
+    assert_eq!(hex(LIGHT.gutter_bg), "#F5F8FC");
+    assert_eq!(hex(DARK.gutter_bg), "#313743");
     assert_eq!(hex(LIGHT.error), "#D70015");
 }
 
@@ -414,8 +414,8 @@ fn hues_meet_glyph_and_text_contrast_in_both_appearances() {
             check("ink on soft", ink.contrast(soft), TEXT);
             check("vivid on soft", vivid.contrast(soft), GLYPH);
             check("textPrimary on soft", p.text_primary.contrast(soft), TEXT);
-            // The band always uses the dark set; it is earth in both appearances.
-            let band_vivid = hue.rgba(&DARK_HUES).0;
+            // The band matches the appearance's frosted glass set.
+            let band_vivid = hue.rgba(if dark { &DARK_HUES } else { &LIGHT_HUES }).0;
             check("band hue on band", band_vivid.contrast(p.band), GLYPH);
             // A tint has to read as a tint, not as the surface itself.
             if soft == p.panel_bg || soft == p.canvas_bg {
@@ -444,7 +444,7 @@ fn hue_accessors_wrap_and_match_the_tokens() {
             t.hue_ink(Hue::Jamun.index()),
             t.hue_palette().jamun_ink.color32()
         );
-        assert_eq!(t.band_hue(1), DARK_HUES.turmeric.color32());
+        assert_eq!(t.band_hue(1), t.hue_palette().turmeric.color32());
         let distinct: std::collections::HashSet<_> = (0..Hue::COUNT).map(|i| t.hue(i)).collect();
         assert_eq!(distinct.len(), Hue::COUNT, "eight distinct hues");
     }
@@ -473,28 +473,15 @@ struct KnownException {
     why: &'static str,
 }
 
-const KNOWN_EXCEPTIONS: &[KnownException] = &[
-    KnownException {
-        dark: true,
-        fg: "error",
-        bg: "panelBg",
-        min: TEXT,
-        floor: 3.9,
-        why: "F.3 mandates the standard macOS system red for errors; on the dark stone panel \
-              (#362D27) it is 3.95:1 as body text. Errors are always paired with an icon and a \
-              message in primary text, never colour alone.",
-    },
-    KnownException {
-        dark: false,
-        fg: "warning",
-        bg: "panelBg",
-        min: GLYPH,
-        floor: 1.8,
-        why:
-            "F.3 turmeric #E3A21A is 1.9:1 on light panels. Use it only as a fill with a text-safe \
+const KNOWN_EXCEPTIONS: &[KnownException] = &[KnownException {
+    dark: false,
+    fg: "warning",
+    bg: "panelBg",
+    min: GLYPH,
+    floor: 1.8,
+    why: "F.3 turmeric #E3A21A is 1.9:1 on light panels. Use it only as a fill with a text-safe \
               label (warningText), never as a lone glyph.",
-    },
-];
+}];
 
 fn pal(dark: bool) -> &'static Palette {
     if dark {

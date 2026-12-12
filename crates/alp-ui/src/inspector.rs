@@ -29,8 +29,10 @@ use egui::{
 };
 use serde_json::Value;
 
-use crate::theme::chrome::{empty_state, focus_ring, hairline, Surface, ANIM_TIME, TAB_H};
-use crate::theme::{font, Hue, Role, Theme, BODY_SIZE, CORNER_RADIUS, RADIUS_POPUP, S1, S2};
+use crate::theme::chrome::{
+    empty_state, focus_ring, hairline, paint_glass_highlight, Surface, ANIM_TIME, TAB_H,
+};
+use crate::theme::{font, Hue, Role, Theme, BODY_SIZE, CORNER_RADIUS, S1, S2};
 
 /// Colours of consecutive inspector sections (colour system v2): each section's chevron and
 /// heading take the next pigment, so the panel reads as a sequence of coloured bands.
@@ -873,11 +875,12 @@ fn section(
     let hue = SECTION_HUES[n % SECTION_HUES.len()].index();
     let dot_color = theme.hue(hue);
     let chevron = theme.text_secondary();
+    let dark = theme.appearance.is_dark();
     ui.add_space(S2);
-    Frame::new()
+    let card_resp = Frame::new()
         .fill(theme.card_bg())
         .stroke(Stroke::new(1.0, theme.border()))
-        .corner_radius(CornerRadius::same(RADIUS_POPUP))
+        .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -908,7 +911,20 @@ fn section(
                 body(ui);
                 ui.add_space(S1);
             });
-        });
+        })
+        .response;
+    let rim = if dark {
+        Color32::from_white_alpha(28)
+    } else {
+        Color32::from_white_alpha(180)
+    };
+    ui.painter().line_segment(
+        [
+            Pos2::new(card_resp.rect.left() + 8.0, card_resp.rect.top() + 0.5),
+            Pos2::new(card_resp.rect.right() - 8.0, card_resp.rect.top() + 0.5),
+        ],
+        Stroke::new(1.0, rim),
+    );
 }
 
 /// Element | Diagram tabs, full-width segmented pill.
@@ -929,11 +945,14 @@ fn tab_switch(
         .data_mut(|d| d.insert_temp(section_counter_id(), 0usize));
     let surface = Surface::Panel;
     let font = font(ui.ctx(), Role::HeadingLarge);
-    let radius = CornerRadius::same(CORNER_RADIUS);
+    let pill_radius_u8 = 11u8;
+    let radius = CornerRadius::same(pill_radius_u8);
+    let dark = theme.appearance.is_dark();
     let mut clicked = None;
     Frame::new()
         .fill(theme.control_fill())
-        .corner_radius(CornerRadius::same(7))
+        .stroke(Stroke::new(1.0, theme.border()))
+        .corner_radius(CornerRadius::same(14))
         .inner_margin(Margin::same(2))
         .show(ui, |ui| {
             let tab_w = ((ui.available_width() - 2.0) / 2.0).max(56.0);
@@ -964,6 +983,7 @@ fn tab_switch(
                     );
                     if selected && enabled {
                         ui.painter().rect_filled(rect, radius, theme.card_bg());
+                        paint_glass_highlight(ui.painter(), rect, pill_radius_u8, dark);
                         ui.painter().rect_stroke(
                             rect,
                             radius,

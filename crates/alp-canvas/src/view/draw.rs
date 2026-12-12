@@ -311,11 +311,32 @@ impl CanvasView {
         mm: egui::Rect,
         col: &CanvasColors,
     ) {
-        // Flush on the floor: fill, 1 px border, 8 pt radius, no shadow.
-        painter.rect_filled(mm, 8.0, col.minimap_bg);
+        // Frosted Glass Minimap: translucent fill, specular top rim, 12 pt radius, subtle shadow.
+        let r = 12.0;
+        let is_dark = col.minimap_bg.r() < 128;
+        let shadow = egui::Shadow {
+            offset: [0, 4],
+            blur: 16,
+            spread: 0,
+            color: egui::Color32::from_black_alpha(if is_dark { 75 } else { 22 }),
+        };
+        painter.add(shadow.as_shape(mm, egui::CornerRadius::same(12)));
+        painter.rect_filled(mm, r, col.minimap_bg);
+        let rim = if is_dark {
+            egui::Color32::from_white_alpha(38)
+        } else {
+            egui::Color32::from_white_alpha(190)
+        };
+        painter.line_segment(
+            [
+                Pos2::new(mm.left() + 8.0, mm.top() + 0.5),
+                Pos2::new(mm.right() - 8.0, mm.top() + 0.5),
+            ],
+            Stroke::new(1.0, rim),
+        );
         painter.rect_stroke(
             mm,
-            8.0,
+            r,
             Stroke::new(1.0, col.minimap_border),
             egui::StrokeKind::Inside,
         );

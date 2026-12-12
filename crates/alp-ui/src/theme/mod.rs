@@ -423,10 +423,9 @@ impl Theme {
         Hue::of(i).rgba(self.hue_palette()).2.color32()
     }
 
-    /// Hue `i` for the threshold band. The band is dark earth in both appearances, so this is
-    /// always the dark (luminous) set.
+    /// Hue `i` for the threshold band, adapting to light or dark frosted glass.
     pub fn band_hue(&self, i: usize) -> Color32 {
-        Hue::of(i).rgba(&brand::DARK_HUES).0.color32()
+        Hue::of(i).rgba(self.hue_palette()).0.color32()
     }
 
     /// Shadow of everything that floats (menus, popups, tooltips, the canvas notice): `[0, 4]`,

@@ -17,8 +17,8 @@ use egui::{
 };
 use kurbo::{PathEl, Shape as _};
 
-use crate::theme::chrome::{empty_state, focus_ring};
-use crate::theme::{font, Role, Theme, CORNER_RADIUS, RADIUS_POPUP, S2, S4, SMALL_SIZE};
+use crate::theme::chrome::{empty_state, focus_ring, paint_glass_highlight};
+use crate::theme::{font, Role, Theme, CORNER_RADIUS, S2, S4, SMALL_SIZE};
 use crate::toolbar::{icon_only, paint_icon, ToolIcon, ICON_ONLY_SIZE};
 
 /// Number of items the "Recent" section remembers.
@@ -738,11 +738,14 @@ impl PalettePanel {
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
     ) {
         let painter = ui.painter();
-        let radius = egui::CornerRadius::same(RADIUS_POPUP);
+        let radius_u8 = 10u8;
+        let radius = egui::CornerRadius::same(radius_u8);
+        let dark = theme.appearance.is_dark();
         let pressed = resp.is_pointer_button_down_on();
         let hue_color = theme.hue(hue);
         if selected {
             painter.rect_filled(rect, radius, theme.hue_soft(hue));
+            paint_glass_highlight(painter, rect, radius_u8, dark);
             painter.rect_stroke(
                 rect,
                 radius,
@@ -765,6 +768,7 @@ impl PalettePanel {
                     .card_bg()
                     .blend(theme.hue_soft(hue).gamma_multiply(0.45)),
             );
+            paint_glass_highlight(painter, rect, radius_u8, dark);
             painter.rect_stroke(
                 rect,
                 radius,
@@ -773,6 +777,7 @@ impl PalettePanel {
             );
         } else {
             painter.rect_filled(rect, radius, theme.card_bg());
+            paint_glass_highlight(painter, rect, radius_u8, dark);
             painter.rect_stroke(
                 rect,
                 radius,

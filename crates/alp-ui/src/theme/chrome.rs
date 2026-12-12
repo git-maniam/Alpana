@@ -50,6 +50,76 @@ pub fn paint_band_edge(painter: &Painter, rect: Rect, theme: &Theme) {
     );
 }
 
+/// Paints a macOS Liquid Glass specular sheen on `rect`: soft top luminescence + crisp 1 px top rim.
+pub fn paint_glass_highlight(painter: &Painter, rect: Rect, radius: u8, dark: bool) {
+    let top_h = (rect.height() * 0.48).clamp(4.0, 22.0);
+    let top_rect = Rect::from_min_size(rect.min, vec2(rect.width(), top_h));
+    let sheen = if dark {
+        Color32::from_white_alpha(16)
+    } else {
+        Color32::from_white_alpha(115)
+    };
+    painter.rect_filled(
+        top_rect,
+        CornerRadius {
+            nw: radius,
+            ne: radius,
+            sw: 0,
+            se: 0,
+        },
+        sheen,
+    );
+    let inset = (f32::from(radius) * 0.45).clamp(2.0, rect.width() * 0.25);
+    let rim = if dark {
+        Color32::from_white_alpha(38)
+    } else {
+        Color32::from_white_alpha(190)
+    };
+    painter.line_segment(
+        [
+            egui::pos2(rect.left() + inset, rect.top() + 0.5),
+            egui::pos2(rect.right() - inset, rect.top() + 0.5),
+        ],
+        Stroke::new(1.0, rim),
+    );
+}
+
+/// Paints a translucent frosted glass sheen across the unified macOS header band.
+pub fn paint_band_glass(painter: &Painter, rect: Rect, theme: &Theme) {
+    let dark = theme.appearance.is_dark();
+    let top_glow = if dark {
+        Color32::from_white_alpha(14)
+    } else {
+        Color32::from_white_alpha(120)
+    };
+    let top_rect = Rect::from_min_size(rect.min, vec2(rect.width(), rect.height() * 0.5));
+    painter.rect_filled(top_rect, 0.0, top_glow);
+    let rim = if dark {
+        Color32::from_white_alpha(30)
+    } else {
+        Color32::from_white_alpha(180)
+    };
+    painter.line_segment(
+        [
+            egui::pos2(rect.left(), rect.top() + 0.5),
+            egui::pos2(rect.right(), rect.top() + 0.5),
+        ],
+        Stroke::new(1.0, rim),
+    );
+}
+
+fn contrast_fg(fill: Color32) -> Color32 {
+    let lum = (0.2126 * f32::from(fill.r())
+        + 0.7152 * f32::from(fill.g())
+        + 0.0722 * f32::from(fill.b()))
+        / 255.0;
+    if lum > 0.42 {
+        Color32::from_rgb(15, 23, 42)
+    } else {
+        Color32::WHITE
+    }
+}
+
 /// Frame of the flush docks (palette, inspector, problems): `panel_bg`, 12 x 10 pt margin, no
 /// stroke and no shadow. Show the panel with `show_separator_line(true)` for its edge line.
 pub fn dock_frame(theme: &Theme) -> Frame {
@@ -245,9 +315,16 @@ pub fn bindu_tabs_hued(
             Surface::Band => theme.band_field(),
             Surface::Panel => theme.control_fill(),
         };
+        let dark = theme.appearance.is_dark();
+        let track_stroke = if dark {
+            Stroke::new(1.0, Color32::from_white_alpha(28))
+        } else {
+            Stroke::new(1.0, theme.border())
+        };
         Frame::new()
             .fill(track_fill)
-            .corner_radius(CornerRadius::same(7))
+            .stroke(track_stroke)
+            .corner_radius(CornerRadius::same(14))
             .inner_margin(Margin::same(2))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -274,17 +351,33 @@ pub fn bindu_tabs_hued(
                                 resp.hovered() && enabled && !is_sel,
                                 ANIM_TIME,
                             );
-                            let radius = CornerRadius::same(CORNER_RADIUS);
+                            let radius_u8 = 11u8;
+                            let radius = CornerRadius::same(radius_u8);
                             let hue = hues.get(i).copied().filter(|_| is_sel && enabled);
                             let solid = surface == Surface::Band && hue.is_some();
+                            let mut solid_fill = None;
                             if is_sel && enabled {
                                 match surface {
                                     Surface::Band => {
                                         let fill = hue.unwrap_or_else(|| theme.band_accent());
+                                        solid_fill = Some(fill);
                                         ui.painter().rect_filled(rect, radius, fill);
+                                        paint_glass_highlight(ui.painter(), rect, radius_u8, dark);
+                                        let rim = if dark {
+                                            Color32::from_white_alpha(55)
+                                        } else {
+                                            Color32::from_black_alpha(20)
+                                        };
+                                        ui.painter().rect_stroke(
+                                            rect,
+                                            radius,
+                                            Stroke::new(1.0, rim),
+                                            StrokeKind::Inside,
+                                        );
                                     }
                                     Surface::Panel => {
                                         ui.painter().rect_filled(rect, radius, theme.card_bg());
+                                        paint_glass_highlight(ui.painter(), rect, radius_u8, dark);
                                         ui.painter().rect_stroke(
                                             rect,
                                             radius,
@@ -312,8 +405,9 @@ pub fn bindu_tabs_hued(
                             let mut glyph = color;
                             match hue {
                                 Some(_) if solid => {
-                                    color = theme.band_text();
-                                    glyph = color;
+                                    let fg = solid_fill.map_or(theme.band_text(), contrast_fg);
+                                    color = fg;
+                                    glyph = fg;
                                 }
                                 Some(h) if surface == Surface::Panel => {
                                     color = theme.text_primary();
@@ -447,8 +541,19 @@ fn action_button(
     let (rect, resp) = ui.allocate_exact_size(vec2(w, BUTTON_H), Sense::click());
     if ui.is_rect_visible(rect) {
         let (fill, fg) = colours(enabled, resp.hovered(), resp.is_pointer_button_down_on());
+        let radius_u8 = 14u8;
+        let radius = CornerRadius::same(radius_u8);
+        ui.painter().rect_filled(rect, radius, fill);
+        if enabled {
+            paint_glass_highlight(ui.painter(), rect, radius_u8, theme.appearance.is_dark());
+        }
+        let rim = if theme.appearance.is_dark() {
+            Color32::from_white_alpha(38)
+        } else {
+            Color32::from_black_alpha(18)
+        };
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(CORNER_RADIUS), fill);
+            .rect_stroke(rect, radius, Stroke::new(1.0, rim), StrokeKind::Inside);
         let pos = rect.center() - galley.size() / 2.0;
         ui.painter().galley(pos, galley, fg);
         if resp.has_focus() {

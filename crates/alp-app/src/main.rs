@@ -17,8 +17,8 @@ use alp_ui::editor::Editor;
 use alp_ui::gallery::{Gallery, GalleryEvent};
 use alp_ui::problems::{paint_severity_icon, ProblemAction, ProblemsPanel};
 use alp_ui::theme::chrome::{
-    band_frame, bindu_tabs_hued, dock_frame, focus_ring, paint_band_edge, primary_button, Surface,
-    BAND_H,
+    band_frame, bindu_tabs_hued, dock_frame, focus_ring, paint_band_edge, paint_band_glass,
+    paint_glass_highlight, primary_button, Surface, BAND_H,
 };
 use alp_ui::theme::{font, AppearancePreference, Hue, Role, Theme, RADIUS_ROW, S4, S5, S6};
 use alp_ui::toolbar::{icon_button_on, icon_only_on, icon_only_sized, paint_icon, ToolIcon};
@@ -845,6 +845,7 @@ impl App {
                     }
                 });
             });
+        paint_band_glass(ui.painter(), out.response.rect, theme);
         paint_band_edge(
             ui.painter(),
             out.response.rect.translate(egui::vec2(0.0, -0.5)),
@@ -972,43 +973,66 @@ impl App {
         }
         ui.add_space((group_gap - 4.0).max(4.0));
         let zoom = format!("{:.0}%", self.doc.editor.view.camera.zoom_percent());
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(zoom)
-                    .font(font(&ctx, Role::Label))
-                    .color(theme.band_text_muted()),
-            )
-            .selectable(false),
-        );
-        if icon_only_on(ui, band, ToolIcon::ActualSize, "Actual Size (100%)", false).clicked() {
-            self.doc.editor.view.request_zoom_100();
-        }
-        if icon_only_on(
-            ui,
-            band,
-            ToolIcon::Fit,
-            "Zoom to Fit \u{21e7}\u{2318}1",
-            false,
-        )
-        .clicked()
-        {
-            self.doc.editor.view.request_fit_all();
-        }
+        let dark = theme.appearance.is_dark();
+        let pill_stroke = if dark {
+            egui::Stroke::new(1.0, egui::Color32::from_white_alpha(28))
+        } else {
+            egui::Stroke::new(1.0, theme.border())
+        };
+        egui::Frame::new()
+            .fill(theme.band_field())
+            .stroke(pill_stroke)
+            .corner_radius(egui::CornerRadius::same(14))
+            .inner_margin(egui::Margin::symmetric(6, 1))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    if icon_only_on(
+                        ui,
+                        band,
+                        ToolIcon::Fit,
+                        "Zoom to Fit \u{21e7}\u{2318}1",
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.doc.editor.view.request_fit_all();
+                    }
+                    if icon_only_on(ui, band, ToolIcon::ActualSize, "Actual Size (100%)", false)
+                        .clicked()
+                    {
+                        self.doc.editor.view.request_zoom_100();
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(zoom)
+                                .font(font(&ctx, Role::Label))
+                                .color(theme.band_text_muted()),
+                        )
+                        .selectable(false),
+                    );
+                    ui.add_space(4.0);
+                });
+            });
     }
 }
 
 impl App {
-    /// A 11 pt status label that never takes part in text selection.
+    /// A 11 pt status label that never takes part in text selection and truncates if cramped.
     fn fact(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
         let font = font(ui.ctx(), Role::Label);
         ui.add(
-            egui::Label::new(egui::RichText::new(text).font(font).color(color)).selectable(false),
+            egui::Label::new(egui::RichText::new(text).font(font).color(color))
+                .truncate()
+                .selectable(false),
         );
     }
 
     /// The 24 pt status bar: diagram facts and status text on the left; validity chip and the
-    /// snap, minimap and appearance controls on the right.
+    /// snap, minimap and appearance controls on the right. Always rendered (including on Gallery)
+    /// and never lets long left-side status strings push right-side controls off-screen.
     fn status_bar(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let in_gallery = self.gallery.is_some();
         let a = self.analysis();
         let (errors, warnings) = (a.errors(), a.warnings());
         let kind = a.kind_name.unwrap_or("Unknown diagram type").to_owned();
@@ -1035,45 +1059,64 @@ impl App {
             .exact_size(STATUS_H)
             .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = S6;
-                    Self::fact(ui, &kind, theme.text_primary());
-                    if let Some(d) = &direction {
-                        Self::fact(ui, d, theme.text_secondary());
-                    }
-                    Self::fact(ui, &count, theme.text_secondary());
-                    if let Some(name) = &preset {
-                        Self::fact(ui, name, theme.text_secondary());
-                    }
-                    if let Some(e) = &error_text {
-                        Self::fact(ui, e, theme.error());
-                    } else if !status.is_empty() {
-                        Self::fact(ui, &status, theme.text_secondary());
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        self.appearance_menu(ui, theme);
-                        if self.doc.tab == Tab::Canvas {
-                            self.status_toggles(ui, theme);
-                        }
-                        ui.add_space(S5 - 2.0);
-                        let tip = "Toggle Problems (\u{21e7}\u{2318}E)";
-                        // Right to left: warnings first so errors end up on the left.
-                        if errors == 0 && warnings == 0 {
-                            let chip =
-                                status_chip(ui, theme, ChipGlyph::Check, "Valid Mermaid", tip);
-                            toggle |= chip.clicked();
-                        }
-                        if warnings > 0 {
-                            let text = plural(warnings, "warning", "warnings");
-                            let glyph = ChipGlyph::Severity(Severity::Warning);
-                            toggle |= status_chip(ui, theme, glyph, &text, tip).clicked();
-                        }
-                        if errors > 0 {
-                            let text = plural(errors, "error", "errors");
-                            let glyph = ChipGlyph::Severity(Severity::Error);
-                            toggle |= status_chip(ui, theme, glyph, &text, tip).clicked();
-                        }
-                    });
+                    egui::Sides::new().show(
+                        ui,
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = S6;
+                            if in_gallery {
+                                Self::fact(ui, "New Diagram", theme.text_primary());
+                                if !status.is_empty() {
+                                    Self::fact(ui, &status, theme.text_secondary());
+                                }
+                            } else {
+                                Self::fact(ui, &kind, theme.text_primary());
+                                if let Some(d) = &direction {
+                                    Self::fact(ui, d, theme.text_secondary());
+                                }
+                                Self::fact(ui, &count, theme.text_secondary());
+                                if let Some(name) = &preset {
+                                    Self::fact(ui, name, theme.text_secondary());
+                                }
+                                if let Some(e) = &error_text {
+                                    Self::fact(ui, e, theme.error());
+                                } else if !status.is_empty() {
+                                    Self::fact(ui, &status, theme.text_secondary());
+                                }
+                            }
+                        },
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            self.appearance_menu(ui, theme);
+                            if !in_gallery && self.doc.tab == Tab::Canvas {
+                                self.status_toggles(ui, theme);
+                            }
+                            if !in_gallery {
+                                ui.add_space(S5 - 2.0);
+                                let tip = "Toggle Problems (\u{21e7}\u{2318}E)";
+                                // Right to left: Sides::show right closure runs right-to-left.
+                                if errors == 0 && warnings == 0 {
+                                    let chip = status_chip(
+                                        ui,
+                                        theme,
+                                        ChipGlyph::Check,
+                                        "Valid Mermaid",
+                                        tip,
+                                    );
+                                    toggle |= chip.clicked();
+                                }
+                                if warnings > 0 {
+                                    let text = plural(warnings, "warning", "warnings");
+                                    let glyph = ChipGlyph::Severity(Severity::Warning);
+                                    toggle |= status_chip(ui, theme, glyph, &text, tip).clicked();
+                                }
+                                if errors > 0 {
+                                    let text = plural(errors, "error", "errors");
+                                    let glyph = ChipGlyph::Severity(Severity::Error);
+                                    toggle |= status_chip(ui, theme, glyph, &text, tip).clicked();
+                                }
+                            }
+                        },
+                    );
                 });
             });
         if toggle {
@@ -1269,99 +1312,126 @@ impl App {
         let mut new = false;
         let ctx = ui.ctx().clone();
         egui::Panel::top("doc_tabs")
-            .frame(egui::Frame::new().fill(theme.panel_bg()))
+            .frame(
+                egui::Frame::new()
+                    .fill(theme.panel_bg())
+                    .inner_margin(egui::Margin::symmetric(8, 2)),
+            )
             .show_separator_line(true)
-            .exact_size(TAB_STRIP_H)
+            .exact_size(TAB_STRIP_H + 2.0)
             .show(ui, |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    let room = ui.available_width() - TAB_STRIP_H;
-                    let w = (room / labels.len() as f32).clamp(96.0, 190.0);
-                    for (i, (name, edited)) in labels.iter().enumerate() {
-                        let (rect, resp) = ui.allocate_exact_size(
-                            egui::vec2(w, TAB_STRIP_H - 1.0),
-                            egui::Sense::click(),
-                        );
-                        let on = i == active;
-                        let p = ui.painter();
-                        if on {
-                            p.rect_filled(rect, 0.0, theme.canvas_bg());
-                            p.line_segment(
-                                [rect.left_top(), rect.right_top()],
-                                egui::Stroke::new(2.0, theme.accent()),
-                            );
-                        } else if resp.hovered() {
-                            p.rect_filled(rect, 0.0, theme.control_hover());
-                        }
-                        let close_r = egui::Rect::from_center_size(
-                            egui::pos2(rect.right() - 14.0, rect.center().y),
-                            egui::vec2(16.0, 16.0),
-                        );
-                        let close_resp = ui.interact(
-                            close_r,
-                            ui.scope_id().with(("doc_tab_close", i)),
-                            egui::Sense::click(),
-                        );
-                        let color = if on {
-                            theme.text_primary()
-                        } else {
-                            theme.text_secondary()
-                        };
-                        let room = (rect.width() - 44.0).max(20.0);
-                        let mut job = egui::text::LayoutJob::simple(
-                            name.clone(),
-                            font(&ctx, Role::Body),
-                            color,
-                            room,
-                        );
-                        job.wrap.max_rows = 1;
-                        let galley = ui.painter().layout_job(job);
-                        let text_pos =
-                            egui::pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0);
-                        ui.painter().galley(text_pos, galley, color);
-                        if resp.hovered() || on {
-                            let hot = close_resp.hovered();
-                            if hot {
-                                ui.painter().rect_filled(close_r, 4.0, theme.control_fill());
+                egui::ScrollArea::horizontal()
+                    .id_salt("doc_tabs_scroll")
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, |ui| {
+                        ui.horizontal_centered(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            let room = (ui.available_width() - TAB_STRIP_H).max(96.0);
+                            let w = (room / labels.len() as f32).clamp(112.0, 190.0);
+                            let dark = theme.appearance.is_dark();
+                            for (i, (name, edited)) in labels.iter().enumerate() {
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    egui::vec2(w, TAB_STRIP_H - 4.0),
+                                    egui::Sense::click(),
+                                );
+                                let on = i == active;
+                                let p = ui.painter();
+                                let tab_r = egui::CornerRadius::same(8);
+                                if on {
+                                    p.rect_filled(rect, tab_r, theme.card_bg());
+                                    paint_glass_highlight(p, rect, 8, dark);
+                                    p.rect_stroke(
+                                        rect,
+                                        tab_r,
+                                        egui::Stroke::new(1.0, theme.border()),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    p.line_segment(
+                                        [
+                                            egui::pos2(rect.left() + 10.0, rect.bottom() - 1.5),
+                                            egui::pos2(rect.right() - 10.0, rect.bottom() - 1.5),
+                                        ],
+                                        egui::Stroke::new(2.0, theme.accent()),
+                                    );
+                                } else if resp.hovered() {
+                                    p.rect_filled(rect, tab_r, theme.control_hover());
+                                }
+                                let close_r = egui::Rect::from_center_size(
+                                    egui::pos2(rect.right() - 14.0, rect.center().y),
+                                    egui::vec2(16.0, 16.0),
+                                );
+                                let close_resp = ui.interact(
+                                    close_r,
+                                    ui.scope_id().with(("doc_tab_close", i)),
+                                    egui::Sense::click(),
+                                );
+                                let color = if on {
+                                    theme.text_primary()
+                                } else {
+                                    theme.text_secondary()
+                                };
+                                let room = (rect.width() - 44.0).max(20.0);
+                                let mut job = egui::text::LayoutJob::simple(
+                                    name.clone(),
+                                    font(&ctx, Role::Body),
+                                    color,
+                                    room,
+                                );
+                                job.wrap.max_rows = 1;
+                                let galley = ui.painter().layout_job(job);
+                                let text_pos = egui::pos2(
+                                    rect.left() + 12.0,
+                                    rect.center().y - galley.size().y / 2.0,
+                                );
+                                ui.painter().galley(text_pos, galley, color);
+                                if resp.hovered() || on {
+                                    let hot = close_resp.hovered();
+                                    if hot {
+                                        ui.painter().rect_filled(
+                                            close_r,
+                                            4.0,
+                                            theme.control_fill(),
+                                        );
+                                    }
+                                    paint_icon(
+                                        ui.painter(),
+                                        ToolIcon::Close,
+                                        close_r.shrink(4.0),
+                                        egui::Stroke::new(1.3, theme.text_secondary()),
+                                    );
+                                } else if *edited {
+                                    ui.painter().circle_filled(
+                                        close_r.center(),
+                                        3.0,
+                                        theme.text_secondary(),
+                                    );
+                                }
+                                if *edited && (resp.hovered() || on) {
+                                    ui.painter().circle_filled(
+                                        egui::pos2(close_r.left() - 6.0, close_r.center().y),
+                                        3.0,
+                                        theme.text_secondary(),
+                                    );
+                                }
+                                resp.clone().on_hover_text(name);
+                                if close_resp.clicked() || resp.middle_clicked() {
+                                    close = Some(i);
+                                } else if resp.clicked() {
+                                    switch = Some(i);
+                                }
                             }
-                            paint_icon(
-                                ui.painter(),
-                                ToolIcon::Close,
-                                close_r.shrink(4.0),
-                                egui::Stroke::new(1.3, theme.text_secondary()),
+                            let plus = icon_only_sized(
+                                ui,
+                                Surface::Panel,
+                                ToolIcon::Plus,
+                                "New Diagram (⌘N)",
+                                false,
+                                egui::vec2(28.0, 24.0),
+                                14.0,
                             );
-                        } else if *edited {
-                            ui.painter().circle_filled(
-                                close_r.center(),
-                                3.0,
-                                theme.text_secondary(),
-                            );
-                        }
-                        if *edited && (resp.hovered() || on) {
-                            ui.painter().circle_filled(
-                                egui::pos2(close_r.left() - 6.0, close_r.center().y),
-                                3.0,
-                                theme.text_secondary(),
-                            );
-                        }
-                        resp.clone().on_hover_text(name);
-                        if close_resp.clicked() || resp.middle_clicked() {
-                            close = Some(i);
-                        } else if resp.clicked() {
-                            switch = Some(i);
-                        }
-                    }
-                    let plus = icon_only_sized(
-                        ui,
-                        Surface::Panel,
-                        ToolIcon::Plus,
-                        "New Diagram (⌘N)",
-                        false,
-                        egui::vec2(28.0, 24.0),
-                        14.0,
-                    );
-                    new = plus.clicked();
-                });
+                            new = plus.clicked();
+                        });
+                    });
             });
         if let Some(i) = close {
             self.close_tab(i);
@@ -1444,8 +1514,9 @@ impl eframe::App for App {
             tracing::debug!(moved, "traffic lights moved to the band centre");
         }
         self.about.show(&ctx, &theme);
+        self.status_bar(ui, &theme);
         if let Some(gallery) = self.gallery.as_mut() {
-            // The gallery owns the whole window: no band of ours, status bar or Problems dock.
+            // The gallery owns the rest of the window, keeping the bottom status bar (Appearance).
             let ev = egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ui, |ui| gallery.show(ui, &theme))
@@ -1458,7 +1529,6 @@ impl eframe::App for App {
 
         self.band(ui, &theme);
         self.doc_tabs(ui, &theme);
-        self.status_bar(ui, &theme);
         if self.show_problems {
             self.problems_dock(ui, &theme);
         }
