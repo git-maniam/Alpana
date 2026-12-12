@@ -1,0 +1,185 @@
+{
+  "summary": {
+    "total": 22,
+    "passed": 17,
+    "failed": 5
+  },
+  "checks": [
+    {
+      "id": "SEC-01",
+      "category": "Security",
+      "title": "Decompression bomb in @alpana sidecar blocked at 10MB cap",
+      "status": "PASS",
+      "duration_ms": 4.9,
+      "detail": "warnings=[Decode(TooLarge)]"
+    },
+    {
+      "id": "SEC-02",
+      "category": "Security",
+      "title": "alp-io rejects >10MB, NUL bytes, non-UTF8, UTF-16LE without panic",
+      "status": "PASS",
+      "duration_ms": 3.9,
+      "detail": "exact=true, over_rejected=true, nul_rejected=true, utf16_rejected=true, bad_utf8_rejected=true"
+    },
+    {
+      "id": "SEC-03",
+      "category": "Security/Stability",
+      "title": "Deep nesting (1500 levels) handled safely without stack overflow",
+      "status": "PASS",
+      "duration_ms": 20.5,
+      "detail": "probe=flowchart depth=1500 status=exit status: 0 stderr="
+    },
+    {
+      "id": "SEC-03",
+      "category": "Security/Stability",
+      "title": "Deep nesting (1500 levels) handled safely without stack overflow",
+      "status": "PASS",
+      "duration_ms": 48.0,
+      "detail": "probe=state depth=1500 status=exit status: 0 stderr="
+    },
+    {
+      "id": "SEC-03",
+      "category": "Security/Stability",
+      "title": "Deep nesting (1500 levels) handled safely without stack overflow",
+      "status": "PASS",
+      "duration_ms": 11.7,
+      "detail": "probe=block depth=1500 status=exit status: 0 stderr="
+    },
+    {
+      "id": "SEC-03",
+      "category": "Security/Stability",
+      "title": "Deep nesting (1500 levels) handled safely without stack overflow",
+      "status": "PASS",
+      "duration_ms": 12.2,
+      "detail": "probe=sequence depth=1500 status=exit status: 0 stderr="
+    },
+    {
+      "id": "SEC-03",
+      "category": "Security/Stability",
+      "title": "Deep nesting (1500 levels) handled safely without stack overflow",
+      "status": "PASS",
+      "duration_ms": 12.2,
+      "detail": "probe=zenuml depth=1500 status=exit status: 0 stderr="
+    },
+    {
+      "id": "SEC-03",
+      "category": "Security/Stability",
+      "title": "Deep nesting (1500 levels) handled safely without stack overflow",
+      "status": "PASS",
+      "duration_ms": 1373.8,
+      "detail": "probe=architecture_deep depth=1500 status=exit status: 0 stderr="
+    },
+    {
+      "id": "SEC-03",
+      "category": "Security/Stability",
+      "title": "Cyclic parent groups do not hang or overflow",
+      "status": "PASS",
+      "duration_ms": 11.9,
+      "detail": "probe=architecture_cycle depth=1 status=exit status: 0 stderr="
+    },
+    {
+      "id": "SEC-04",
+      "category": "Security",
+      "title": "SVG export escapes HTML/XSS/event-handler payloads in labels and icon codes",
+      "status": "PASS",
+      "duration_ms": 13.0,
+      "detail": "All 4 XSS vector exports cleanly XML-escaped"
+    },
+    {
+      "id": "SEC-05",
+      "category": "Security",
+      "title": "Mermaid `click` javascript:/callback directives do not expose executable actions",
+      "status": "PASS",
+      "duration_ms": 0.2,
+      "detail": "elements=3 parse_errors=false"
+    },
+    {
+      "id": "SEC-06",
+      "category": "Security",
+      "title": "mermaid_with_icon_packs path sanitation with traversal/dot stems",
+      "status": "FAIL",
+      "duration_ms": 10.0,
+      "detail": "name=\".\" produced unsafe path \"..mmd\"; name=\".\" produced unsafe path \"..icons/aws.json\"; name=\".\" produced unsafe path \"..icons/README.md\"; name=\"..\" produced unsafe path \"...mmd\"; name=\"..\" produced unsafe path \"...icons/aws.json\"; name=\"..\" produced unsafe path \"...icons/README.md\"; name=\"../escape\" produced unsafe path \"../escape.mmd\"; name=\"../escape\" produced unsafe path \"../escape.icons/aws.json\"; name=\"../escape\" produced unsafe path \"../escape.icons/README.md\""
+    },
+    {
+      "id": "FUNC-01",
+      "category": "Functional/UX",
+      "title": "Gallery filter change clears off-filter selection (BUG CHECK)",
+      "status": "FAIL",
+      "duration_ms": 0.7,
+      "detail": "selected=Some(0) visible=[14, 23, 24, 25, 26] create_when_hidden=Some(\"Create { kind: DiagramTypeId(\\\"flowchart\\\"), text: \\\"flowchart \")"
+    },
+    {
+      "id": "FUNC-02",
+      "category": "Functional",
+      "title": "Corpus audit: all valid files save byte-identical and produce valid finite SVG",
+      "status": "PASS",
+      "duration_ms": 655.9,
+      "detail": "total=866 non_identical=0 empty_svg=0 bad_extent=0 samples=[]"
+    },
+    {
+      "id": "FUNC-03",
+      "category": "Functional/Export",
+      "title": "PNG export 2x on 5000x300 scene does not crop past 8192px cap",
+      "status": "FAIL",
+      "duration_ms": 61.0,
+      "detail": "world=5000x300 scale=2.0 output=8192x600 bytes=19660800 cropped_at_zoom_1=true"
+    },
+    {
+      "id": "FUNC-04",
+      "category": "Functional/Quadrant",
+      "title": "Quadrant boundary coords, out-of-range diagnostics, and X-axis palette drop",
+      "status": "FAIL",
+      "duration_ms": 1.1,
+      "detail": "boundary_diags=0 svg_ok=true oor_handled=false axis_drop=true"
+    },
+    {
+      "id": "FUNC-05",
+      "category": "Negative",
+      "title": "Extreme numeric/date/long-label inputs across Packet, Gantt, Grid Layout do not panic",
+      "status": "PASS",
+      "duration_ms": 2.0,
+      "detail": "All 3 extreme edge cases parsed, rendered, and accepted 400-char edit without panic"
+    },
+    {
+      "id": "PERF-01",
+      "category": "Performance",
+      "title": "Stress timings (500-node flowchart, 100-icon HLD, 9.5MB analyze+lex)",
+      "status": "PASS",
+      "duration_ms": 321.8,
+      "detail": "fc500_load=13.4ms fc500_svg=3.7ms(215039B); hld100_load=2.9ms hld100_svg=2.7ms(39404B); mb9_5_analyze=255.0ms(has_model=true) mb9_5_lex=43.2ms"
+    },
+    {
+      "id": "FUNC-06",
+      "category": "Security/Icons",
+      "title": "All bundled icons resolve cleanly and contain zero active SVG/script content",
+      "status": "PASS",
+      "duration_ms": 3.5,
+      "detail": "checked_icons=1678 bad=0"
+    },
+    {
+      "id": "FUNC-07",
+      "category": "Functional/Labels",
+      "title": "Space-only label & HTML entity round-trip checks (BUG CHECK)",
+      "status": "FAIL",
+      "duration_ms": 0.1,
+      "detail": "grid_layout_spaces=Ok(ChangeReport { body_changed: true, geometry_changed: false, new_elements: [], removed: [], selection_hint: [], fell_back: false, refused: None }) sequence_entity_got=Some(\"#35;1 <b>x</b> &amp#59;\")"
+    },
+    {
+      "id": "FUNC-08",
+      "category": "Functional/Persistence",
+      "title": "Layout sidecar hash detects external code edits accurately",
+      "status": "PASS",
+      "duration_ms": 0.1,
+      "detail": "clean_hash=Some(true) tampered_hash=Some(false)"
+    },
+    {
+      "id": "PERF-02",
+      "category": "Performance/Export",
+      "title": "PNG 2x software rasterizer latency (1200x800 & 4000x2000)",
+      "status": "PASS",
+      "duration_ms": 74.5,
+      "detail": "1200x800@2x=36.2ms(Some((2400, 1600))) 4000x2000@2x=38.2ms(Some((8000, 4000)))"
+    }
+  ]
+}

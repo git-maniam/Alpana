@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "alp-qa-runner"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+alp-core = { path = "../../crates/alp-core" }
+alp-diagrams = { path = "../../crates/alp-diagrams" }
+alp-export = { path = "../../crates/alp-export" }
+alp-icons = { path = "../../crates/alp-icons" }
+alp-io = { path = "../../crates/alp-io" }
+alp-mermaid-common = { path = "../../crates/alp-mermaid-common" }
+alp-render = { path = "../../crates/alp-render" }
+alp-sync = { path = "../../crates/alp-sync" }
+alp-canvas = { path = "../../crates/alp-canvas" }
+alp-ui = { path = "../../crates/alp-ui" }
+base64 = "0.23.1"
+egui = "0.38.0"
+flate2 = "1.1.11"
+kurbo = "0.13.1"
+serde_json = "1.0.157"
