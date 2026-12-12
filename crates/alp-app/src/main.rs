@@ -315,6 +315,8 @@ impl App {
     /// Open `text` in a new tab, or in place of the starter document when that is untouched.
     fn load(&mut self, text: &str, file: FileInfo) {
         self.gallery = None;
+        // A message about another document ("Opened a.mmd") must not stay under this one.
+        self.status.clear();
         if self.doc.pristine() {
             self.doc.editor.open_text(text);
             self.doc.file = file;
@@ -349,6 +351,7 @@ impl App {
         self.tabs[self.active] = Some(old);
         self.active = i;
         self.gallery = None;
+        self.status.clear();
     }
 
     /// Close tab `i`, asking first when it has unsaved changes. Closing the last tab leaves a
@@ -1596,6 +1599,8 @@ fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Alpana")
         .with_inner_size([1100.0, 760.0])
+        // Below this the palette and inspector leave no canvas and the toolbar overlaps itself.
+        .with_min_inner_size([980.0, 620.0])
         // The threshold band is the title bar: content runs under it, the traffic lights stay.
         .with_fullsize_content_view(true)
         .with_title_shown(false)
