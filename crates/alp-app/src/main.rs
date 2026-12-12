@@ -68,6 +68,9 @@ struct Ids {
     code: MenuId,
     arrange: MenuId,
     fit: MenuId,
+    zoom_in: MenuId,
+    zoom_out: MenuId,
+    zoom_100: MenuId,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -219,6 +222,9 @@ fn build_menu() -> (Menu, Ids) {
         true,
         accel(Modifiers::META | Modifiers::SHIFT, Code::Digit1),
     );
+    let zoom_in = MenuItem::new("Zoom In", true, accel(Modifiers::META, Code::Equal));
+    let zoom_out = MenuItem::new("Zoom Out", true, accel(Modifiers::META, Code::Minus));
+    let zoom_100 = MenuItem::new("Actual Size", true, accel(Modifiers::META, Code::Digit0));
     let arrange = MenuItem::new(
         "Auto-arrange Diagram",
         true,
@@ -229,6 +235,9 @@ fn build_menu() -> (Menu, Ids) {
         &canvas,
         &code,
         &PredefinedMenuItem::separator(),
+        &zoom_in,
+        &zoom_out,
+        &zoom_100,
         &fit,
         &arrange,
         &PredefinedMenuItem::separator(),
@@ -255,6 +264,9 @@ fn build_menu() -> (Menu, Ids) {
         code: code.id().clone(),
         arrange: arrange.id().clone(),
         fit: fit.id().clone(),
+        zoom_in: zoom_in.id().clone(),
+        zoom_out: zoom_out.id().clone(),
+        zoom_100: zoom_100.id().clone(),
     };
     (menu, ids)
 }
@@ -1386,6 +1398,12 @@ impl eframe::App for App {
                 self.doc.tab = Tab::Code;
             } else if ev.id == self.ids.fit {
                 self.doc.editor.view.request_fit_all();
+            } else if ev.id == self.ids.zoom_in {
+                self.doc.editor.view.request_zoom_in();
+            } else if ev.id == self.ids.zoom_out {
+                self.doc.editor.view.request_zoom_out();
+            } else if ev.id == self.ids.zoom_100 {
+                self.doc.editor.view.request_zoom_100();
             } else if ev.id == self.ids.arrange {
                 self.flush_code();
                 self.doc.editor.auto_arrange();

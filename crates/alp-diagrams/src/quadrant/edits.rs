@@ -142,6 +142,12 @@ fn apply_mut(m: &mut QuadrantChart, cmd: &ModelCommand) -> Result<(), ModelError
                 Ok(())
             }
             "grid" => {
+                if m.x_axis.is_some() && m.y_axis.is_some() && m.quadrants.iter().all(Option::is_some) {
+                    return Err(ModelError::Invalid(
+                        "The axes and all four quadrant labels already exist. Double-click a label to edit it."
+                            .into(),
+                    ));
+                }
                 if m.x_axis.is_none() {
                     let id1 = m.alloc_id();
                     let id2 = m.alloc_id();

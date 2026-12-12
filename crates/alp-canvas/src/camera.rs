@@ -68,6 +68,11 @@ impl Camera {
     /// Set the zoom (clamped), keeping the world point under `screen` fixed.
     pub fn set_zoom_about(&mut self, screen: (f32, f32), zoom: f64) {
         let new = clamp_zoom(zoom);
+        // A non-finite anchor (a pointer position that is NaN or infinite) must not poison the origin.
+        let screen = (
+            if screen.0.is_finite() { screen.0 } else { 0.0 },
+            if screen.1.is_finite() { screen.1 } else { 0.0 },
+        );
         // origin' = origin + s * (1/z - 1/z'): avoids a large-magnitude intermediate.
         let k = 1.0 / self.zoom - 1.0 / new;
         self.origin.x += f64::from(screen.0) * k;

@@ -235,6 +235,7 @@ fn the_validate_hook_runs() {
     }
     static D: crate::Dialect = crate::Dialect {
         validate_extra: Some(extra),
+        edge_operators: None,
         ..AGENT_COPY
     };
     const AGENT_COPY: crate::Dialect = crate::Dialect {
@@ -253,6 +254,7 @@ fn the_validate_hook_runs() {
         reserved_ids: &[],
         id_prefix: ("n", "g"),
         validate_extra: None,
+        edge_operators: None,
     };
     let (g, _, _) = parse(&D, "agentflow-beta TB\n  a --> b\n");
     assert!(g

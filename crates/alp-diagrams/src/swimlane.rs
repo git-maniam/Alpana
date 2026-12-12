@@ -99,6 +99,7 @@ pub static DIALECT: Dialect = Dialect {
     reserved_ids: RESERVED,
     id_prefix: ("n", "lane"),
     validate_extra: Some(validate_lanes),
+    edge_operators: None,
 };
 
 const TEMPLATES: &[Template] = &[

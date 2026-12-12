@@ -94,6 +94,35 @@ fn strip_emphasis(s: &str) -> String {
         .collect()
 }
 
+/// The few HTML named entities Mermaid's HTML labels show as characters (`&nbsp;` as a space).
+/// One pass, so `&amp;lt;` becomes `&lt;`, not `<`.
+fn decode_html_entities(s: &str) -> String {
+    const NAMED: [(&str, char); 5] = [
+        ("&nbsp;", '\u{a0}'),
+        ("&amp;", '&'),
+        ("&lt;", '<'),
+        ("&gt;", '>'),
+        ("&quot;", '"'),
+    ];
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    'outer: while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        for (name, ch) in NAMED {
+            if let Some(tail) = rest.strip_prefix(name) {
+                out.push(ch);
+                rest = tail;
+                continue 'outer;
+            }
+        }
+        out.push('&');
+        rest = &rest[1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Label text as drawn.
 ///
 /// - `<br>`, `<br/>` and `<br />` (any case) become a newline.
@@ -103,7 +132,7 @@ fn strip_emphasis(s: &str) -> String {
 ///   and `_` markers. Text not wrapped in backticks is never touched, so `a * b` and
 ///   `snake_case` survive.
 pub fn display_text(raw: &str) -> String {
-    let text = decode_entities(&breaks_to_newlines(raw));
+    let text = decode_html_entities(&decode_entities(&breaks_to_newlines(raw)));
     match text.strip_prefix('`').and_then(|t| t.strip_suffix('`')) {
         Some(inner) if !raw.is_empty() => strip_emphasis(inner),
         _ => text,
@@ -137,6 +166,8 @@ mod tests {
         assert_eq!(display_text("#35;1"), "#1");
         assert_eq!(display_text("#lt;br#gt;"), "<br>");
         assert_eq!(display_text("a # b #;"), "a # b #;");
+        assert_eq!(display_text("a&nbsp;&nbsp;b"), "a\u{a0}\u{a0}b");
+        assert_eq!(display_text("&amp;lt; &x; &"), "&lt; &x; &");
     }
 
     #[test]

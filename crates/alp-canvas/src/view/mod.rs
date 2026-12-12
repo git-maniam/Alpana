@@ -163,6 +163,8 @@ enum PendingFit {
     All,
     Selection,
     Zoom100,
+    ZoomIn,
+    ZoomOut,
 }
 
 /// The sides of an element that `h` moves: a corner needs both of its sides.
@@ -325,6 +327,16 @@ impl CanvasView {
     /// Frame the selection on the next paint (⇧⌘2).
     pub fn request_fit_selection(&mut self) {
         self.pending_fit = Some(PendingFit::Selection);
+    }
+
+    /// Zoom in to the next step on the next paint (⌘+).
+    pub fn request_zoom_in(&mut self) {
+        self.pending_fit = Some(PendingFit::ZoomIn);
+    }
+
+    /// Zoom out to the previous step on the next paint (⌘−).
+    pub fn request_zoom_out(&mut self) {
+        self.pending_fit = Some(PendingFit::ZoomOut);
     }
 
     /// Reset to 100 % on the next paint (⌘0).
@@ -659,6 +671,8 @@ impl CanvasView {
                 }
             }
             PendingFit::Zoom100 => self.camera.set_zoom_about(centre, 1.0),
+            PendingFit::ZoomIn => self.camera.step_zoom(centre, true),
+            PendingFit::ZoomOut => self.camera.step_zoom(centre, false),
         }
     }
 

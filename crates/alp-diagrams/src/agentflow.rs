@@ -136,6 +136,7 @@ pub static DIALECT: Dialect = Dialect {
     reserved_ids: RESERVED,
     id_prefix: ("n", "flow"),
     validate_extra: Some(validate_extra),
+    edge_operators: Some(EDGE_OPERATORS),
 };
 
 fn warn(span: std::ops::Range<usize>, code: &'static str, msg: String) -> Diagnostic {
@@ -163,16 +164,42 @@ const REMOVED_SHAPES: &[&str] = &[
     "curv-trap",
 ];
 
+/// The Edge fields with only what the three operators can express: a solid or dotted line and an
+/// arrow, cross or no end marker; no start marker, thick or invisible line.
+fn agent_edge_fields() -> Vec<alp_core::schema::Field> {
+    use alp_core::schema::FieldType;
+    let keep = |opts: &[(String, String)], allowed: &[&str]| -> FieldType {
+        FieldType::Enum(opts.iter().filter(|(v, _)| allowed.contains(&v.as_str())).cloned().collect())
+    };
+    edge_fields()
+        .into_iter()
+        .filter(|f| f.key.as_str() != "start_marker")
+        .map(|mut f| {
+            if let FieldType::Enum(opts) = &f.ty {
+                match f.key.as_str() {
+                    "line" => f.ty = keep(opts, &["solid", "dotted"]),
+                    "end_marker" => f.ty = keep(opts, &["none", "arrow", "cross"]),
+                    _ => {}
+                }
+            }
+            f
+        })
+        .collect()
+}
+
+/// The three edge operators of Mermaid's agentflow grammar: `-->`, `-.-` and `--x`.
+const EDGE_OPERATORS: &[(LineStyle, Marker, Marker)] = &[
+    (LineStyle::Solid, Marker::None, Marker::Arrow),
+    (LineStyle::Dotted, Marker::None, Marker::None),
+    (LineStyle::Solid, Marker::None, Marker::Cross),
+];
+
 /// Semantic warnings of the Agentflow guide: reference edges and connector references.
 fn validate_extra(g: &GraphModel) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     for e in &g.edges {
         // Mermaid's agentflow grammar has three operators only; the others are a parse error.
-        let allowed = matches!(
-            (e.line, e.start, e.end),
-            (LineStyle::Solid, Marker::None, Marker::Arrow | Marker::Cross)
-                | (LineStyle::Dotted, Marker::None, Marker::None)
-        );
+        let allowed = EDGE_OPERATORS.contains(&(e.line, e.start, e.end));
         if !allowed {
             out.push(Diagnostic::new(
                 Severity::Error,
@@ -629,7 +656,7 @@ fn agent_inspector() -> InspectorSchema {
             section("Node", &["node"], node_fields()),
             section("Agent details", &["node"], node_extra),
             section("Connector", &["connector"], connector),
-            section("Edge", &["edge"], edge_fields()),
+            section("Edge", &["edge"], agent_edge_fields()),
             section("Animation", &["edge"], animation_fields()),
             section("Flow", &["flow"], flow),
             diagram_section(

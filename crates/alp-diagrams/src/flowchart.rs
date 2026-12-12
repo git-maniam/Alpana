@@ -100,6 +100,7 @@ pub static DIALECT: Dialect = Dialect {
     reserved_ids: RESERVED,
     id_prefix: ("", ""),
     validate_extra: None,
+    edge_operators: None,
 };
 
 const TEMPLATES: &[Template] = &[

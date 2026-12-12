@@ -24,6 +24,13 @@ pub fn shape_item(d: &ShapeDef) -> PaletteItem {
     if d.key != shapes::DEFAULT_SHAPE {
         props.push(("shape".to_string(), s(d.key)));
     }
+    // An icon or image node is written by its `icon:` / `img:` key; without one the text would
+    // read back as an ordinary rectangle. Start with a placeholder the user replaces.
+    match d.key {
+        "icon" => props.push(("icon".to_string(), s("fa:bell"))),
+        "img" => props.push(("img".to_string(), s("https://example.com/image.png"))),
+        _ => {}
+    }
     PaletteItem {
         id: format!("shape:{}", d.key),
         name: d.name.to_string(),

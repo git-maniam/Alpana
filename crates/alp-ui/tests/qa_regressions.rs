@@ -1,0 +1,95 @@
+//! Regressions for the bugs of `docs/QA_BUG_LOG.md` that have a headless reproduction.
+
+use alp_canvas::camera::Camera;
+use alp_canvas::CanvasAction;
+use alp_core::PropValue;
+use alp_ui::editor::Editor;
+use alp_ui::inspector::InspectorEdit;
+use kurbo::Point;
+
+fn set(ed: &mut Editor, key: &str, v: &str) -> Result<(), String> {
+    let id = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.ends.is_some() && e.label.is_empty())
+        .map(|e| e.id)
+        .expect("an edge");
+    ed.apply_inspector_edit(InspectorEdit::Element {
+        ids: vec![id],
+        key: key.into(),
+        value: PropValue::Str(v.into()),
+    })
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+const AGENT: &str = "agentflow-beta TB\n    a[\"A\"]\n    b[\"B\"]\n    a --> b\n";
+
+#[test]
+fn agentflow_edge_styles_stay_valid_or_are_refused() {
+    let mut ed = Editor::new(AGENT);
+    set(&mut ed, "line", "dotted").unwrap();
+    assert!(ed.source().contains("a -.- b"), "{}", ed.source());
+    assert!(!ed.engine().has_errors());
+    assert!(set(&mut ed, "line", "thick").is_err());
+    assert!(set(&mut ed, "start_marker", "arrow").is_err());
+    set(&mut ed, "end_marker", "cross").unwrap();
+    assert!(ed.source().contains("a --x b"), "{}", ed.source());
+    assert!(!ed.engine().has_errors());
+}
+
+#[test]
+fn icon_and_image_shapes_can_be_dropped() {
+    for item in ["shape:icon", "shape:img"] {
+        let mut ed = Editor::new("flowchart TD\n    a[A] --> b[B]\n");
+        let r = ed
+            .dispatch(CanvasAction::AddFromPalette {
+                item: item.into(),
+                at: Point::new(5.0, 5.0),
+                parent: None,
+            })
+            .unwrap_or_else(|e| panic!("{item}: {e}"));
+        assert_eq!(r.new_elements.len(), 1, "{item}");
+        assert!(!ed.engine().has_errors());
+    }
+}
+
+#[test]
+fn a_second_quadrant_grid_is_refused_not_regenerated() {
+    let src = "quadrantChart\n    x-axis L --> H\n    y-axis L --> H\n    quadrant-1 a\n    quadrant-2 b\n    quadrant-3 c\n    quadrant-4 d\n";
+    let mut ed = Editor::new(src);
+    let before = ed.source().to_owned();
+    let r = ed.dispatch(CanvasAction::AddFromPalette {
+        item: "grid".into(),
+        at: Point::new(5.0, 5.0),
+        parent: None,
+    });
+    assert!(r.is_err() || r.unwrap().refused.is_some());
+    assert_eq!(ed.source(), before);
+}
+
+#[test]
+fn out_of_range_integers_do_not_panic() {
+    let mut ed = Editor::new("packet-beta\n    0-7: \"a\"\n");
+    if let Some(id) = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.ends.is_none())
+        .map(|e| e.id)
+    {
+        let _ = ed.apply_inspector_edit(InspectorEdit::Element {
+            ids: vec![id],
+            key: "end".into(),
+            value: PropValue::Int(i64::MAX),
+        });
+    }
+}
+
+#[test]
+fn a_non_finite_zoom_anchor_keeps_the_camera_finite() {
+    let mut c = Camera::default();
+    c.zoom_about((f32::NAN, f32::INFINITY), 2.0);
+    assert!(c.origin.x.is_finite() && c.origin.y.is_finite());
+}

@@ -4,7 +4,7 @@
 //! reads it while parsing, validating, applying commands and planning text edits, and never
 //! names a concrete kind.
 
-use crate::model::GraphModel;
+use crate::model::{GraphModel, LineStyle, Marker};
 use alp_core::DiagramTypeId;
 use alp_mermaid_common::Diagnostic;
 
@@ -104,6 +104,10 @@ pub struct Dialect {
     pub id_prefix: (&'static str, &'static str),
     /// Extra semantic diagnostics, appended to the engine's own in `DiagramModel::validate`.
     pub validate_extra: Option<fn(&GraphModel) -> Vec<Diagnostic>>,
+    /// The only `(line, start marker, end marker)` combinations the grammar has an operator for.
+    /// `None`: every combination. A style change that lands outside the list snaps to the entry
+    /// that matches the changed part, or is refused.
+    pub edge_operators: Option<&'static [(LineStyle, Marker, Marker)]>,
 }
 
 impl PartialEq for Dialect {
@@ -257,6 +261,7 @@ pub(crate) mod test_dialect {
         reserved_ids: RESERVED,
         id_prefix: ("", ""),
         validate_extra: None,
+        edge_operators: None,
     };
 
     /// An agent-flow-like dialect: open metadata, a required-id container, a region marker, a
@@ -317,5 +322,6 @@ pub(crate) mod test_dialect {
         ],
         id_prefix: ("n", "flow"),
         validate_extra: None,
+        edge_operators: None,
     };
 }

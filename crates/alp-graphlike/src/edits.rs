@@ -676,9 +676,16 @@ fn set_edge_property(
         "line" => {
             e.line = LineStyle::parse(str_of(value)?)
                 .ok_or_else(|| ModelError::Invalid("unknown line style".into()))?;
+            snap_operator(f.dialect, &mut f.edges[i], key)?;
         }
-        "start_marker" => e.start = marker_of(value)?,
-        "end_marker" => e.end = marker_of(value)?,
+        "start_marker" => {
+            e.start = marker_of(value)?;
+            snap_operator(f.dialect, &mut f.edges[i], key)?;
+        }
+        "end_marker" => {
+            e.end = marker_of(value)?;
+            snap_operator(f.dialect, &mut f.edges[i], key)?;
+        }
         "min_len" => match value {
             PropValue::Int(n) if (1..=64).contains(n) => e.min_len = *n as u32,
             _ => return Err(ModelError::Invalid("length must be 1 to 64".into())),
@@ -895,4 +902,34 @@ fn set_diagram(f: &mut GraphModel, key: &str, value: &PropValue) -> Result<(), M
         _ => return Err(ModelError::Unsupported),
     }
     Ok(())
+}
+
+/// A dialect with a fixed set of edge operators (Agentflow has `-->`, `-.-` and `--x`) cannot
+/// write every combination of line and markers. After the part named `changed` was set, a
+/// combination outside the list snaps to the first listed operator that keeps the changed part, or
+/// the change is refused.
+fn snap_operator(dialect: &Dialect, e: &mut Edge, changed: &str) -> Result<(), ModelError> {
+    let Some(ops) = dialect.edge_operators else {
+        return Ok(());
+    };
+    let now = (e.line, e.start, e.end);
+    if ops.contains(&now) {
+        return Ok(());
+    }
+    let keeps = |op: &&(LineStyle, Marker, Marker)| match changed {
+        "line" => op.0 == e.line,
+        "start_marker" => op.1 == e.start,
+        _ => op.2 == e.end,
+    };
+    match ops.iter().find(keeps) {
+        Some(&(line, start, end)) => {
+            e.line = line;
+            e.start = start;
+            e.end = end;
+            Ok(())
+        }
+        None => Err(ModelError::Invalid(
+            "this diagram type has no edge operator with that style".into(),
+        )),
+    }
 }

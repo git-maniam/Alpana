@@ -186,7 +186,7 @@ enum Coord {
 impl Coord {
     fn from_prop(v: &PropValue) -> Coord {
         match v {
-            PropValue::Int(i) if i.abs() <= SAFE_MAX => Coord::Valid(*i),
+            PropValue::Int(i) if i.unsigned_abs() <= SAFE_MAX.unsigned_abs() => Coord::Valid(*i),
             PropValue::Num(f) if f.fract() == 0.0 && f.abs() <= SAFE_MAX as f64 => {
                 Coord::Valid(*f as i64)
             }
@@ -197,7 +197,7 @@ impl Coord {
 
     fn from_json(v: &Value) -> Coord {
         match v.as_i64() {
-            Some(i) if i.abs() <= SAFE_MAX => Coord::Valid(i),
+            Some(i) if i.unsigned_abs() <= SAFE_MAX.unsigned_abs() => Coord::Valid(i),
             _ => Coord::Invalid,
         }
     }

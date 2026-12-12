@@ -108,12 +108,38 @@ fn boxed(scene: &mut Scene, r: Rect, label: &str, bold: bool, p: &Paint, cx: &Sc
 /// The paint of group colour `i`.
 fn paint(theme: &Theme, i: usize, event: bool) -> Paint {
     let c = theme.c_scale[i % 12];
+    let fill = if event { lighten(c, 10.0) } else { c };
+    let mut ink = theme.c_scale_label[i % 12];
+    // Lightening an event box can leave the group's white label on a pale fill: use the text
+    // colour when the label would not be readable.
+    if event && contrast(fill, ink) < 3.0 {
+        ink = theme.text;
+    }
     Paint {
-        fill: Some(if event { lighten(c, 10.0) } else { c }),
-        ink: theme.c_scale_label[i % 12],
+        fill: Some(fill),
+        ink,
         edge: theme.c_scale_inv[i % 12],
         dashed: false,
     }
+}
+
+/// Relative luminance of a colour, 0 (black) to 1 (white).
+fn luminance(c: Color) -> f64 {
+    let ch = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * ch(c.0) + 0.7152 * ch(c.1) + 0.0722 * ch(c.2)
+}
+
+/// WCAG contrast ratio of two colours (1 to 21).
+fn contrast(a: Color, b: Color) -> f64 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
 fn hidden_paint(theme: &Theme) -> Paint {
@@ -190,17 +216,13 @@ impl Draw<'_, '_> {
         if self.cx.visible.is_none_or(|v| v.contains(&p.eid)) {
             boxed(self.scene, r, &p.text, true, pa, self.cx);
         }
-        let mut last: Option<Rect> = None;
-        for e in &p.events {
-            let Some((er, _)) = self.rect_of(e.eid, own) else {
-                continue;
-            };
-            last = Some(er);
-            if self.cx.visible.is_none_or(|v| v.contains(&e.eid)) {
-                boxed(self.scene, er, &e.text, false, ea, self.cx);
-            }
-        }
-        if let (Some(last), true) = (last, self.cx.lod != Lod::Plain) {
+        // The dashed connector runs behind the events, so it is drawn before them.
+        let event_rects: Vec<Rect> = p
+            .events
+            .iter()
+            .filter_map(|e| self.rect_of(e.eid, own).map(|(er, _)| er))
+            .collect();
+        if let (Some(last), true) = (event_rects.last().copied(), self.cx.lod != Lod::Plain) {
             let ink = self.theme.line;
             let (a, b) = if self.td {
                 (
@@ -214,6 +236,14 @@ impl Draw<'_, '_> {
                 )
             };
             self.scene.push(line(a, b, ink, 2.0, Some((5.0, 5.0))));
+        }
+        for e in &p.events {
+            let Some((er, _)) = self.rect_of(e.eid, own) else {
+                continue;
+            };
+            if self.cx.visible.is_none_or(|v| v.contains(&e.eid)) {
+                boxed(self.scene, er, &e.text, false, ea, self.cx);
+            }
         }
     }
 

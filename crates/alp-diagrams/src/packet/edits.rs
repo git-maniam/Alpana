@@ -161,7 +161,7 @@ fn set_field(m: &mut Packet, id: ElementId, key: &str, v: &PropValue) -> Result<
             let Some(e) = as_int(v).filter(|e| *e >= i64::from(f.start)) else {
                 return invalid("The end bit cannot be before the start bit.");
             };
-            let w = e - i64::from(f.start) + 1;
+            let w = e.saturating_sub(i64::from(f.start)).saturating_add(1);
             if w > i64::from(MAX_BITS) {
                 return invalid("A field has between 1 and 65,536 bits.");
             }
