@@ -41,5 +41,5 @@ The 48 draft Rust tests in [`tdd/dac_contracts/`](tdd/dac_contracts/README.md) c
 
 1. Maintain the Mermaid file I/O and sync compatibility regressions above; log any failure as a defect, not a test to weaken.
 2. Decide and expose stable managed graph/codec contracts under the approved architecture; first red tests should cover valid/invalid envelope, stable IDs, save/reopen and untouched Mermaid. Build additional suites in the order W3–W8 in the implementation tech spec.
-3. Diagnose the sandbox experiment and create a packaged signed helper before claiming any S1/S2 live success. Test host and oldest supported target separately; record signatures and entitlements without secrets.
+3. Sandbox work is paused at the user's request. When resumed, diagnose the sandbox experiment and create a packaged signed helper before claiming any S1/S2 live success. Test host and oldest supported target separately; record signatures and entitlements without secrets.
 4. Update this matrix with concrete test paths and results as each API becomes available; add coverage for all approved resource mappings rather than assuming a small sample is exhaustive.
