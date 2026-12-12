@@ -201,14 +201,26 @@ pub trait Grammar: Sized + 'static {
             None => doc.entries.len(),
         }
     }
-    /// Builds an edge statement for `Connect`. Default: the kind has no edges.
+    /// Builds an edge statement for `Connect`. Each end is a statement index and, when the user
+    /// picked a part (a node of a Sankey link), its part index. Default: no connectors.
     fn connect(
         _doc: &LineModel<Self>,
-        _from: usize,
-        _to: usize,
+        _from: (usize, Option<usize>),
+        _to: (usize, Option<usize>),
         _props: &[(String, PropValue)],
     ) -> Result<(Self::Item, usize), String> {
         Err("this diagram has no connectors".to_owned())
+    }
+    /// Lets the kind handle a part edit that touches other statements (renaming a Sankey node
+    /// renames it in every row). `None`: the statement's own `set_part` applies.
+    fn set_part_hook(
+        _doc: &mut LineModel<Self>,
+        _entry: usize,
+        _part: usize,
+        _key: &str,
+        _value: &PropValue,
+    ) -> Option<Result<(), String>> {
+        None
     }
     /// Called after every successful command, before [`Grammar::check`]: brings statements that
     /// depend on each other back in line (pads every curve when an axis was added).

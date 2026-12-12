@@ -2,60 +2,27 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/sankey.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the `sankey` / `sankey-beta` header; CSV rows `source,target,value` with RFC 4180
+//! quoting (`"a, b"`, `""` for a quote), blank lines and `%%` comments.
+//! Canvas (DataChart, derived geometry): layered layout; every row is a flow handle and every end
+//! is a node. Drag a flow handle's top or bottom edge to change its value, drop a Flow from the
+//! Palette (on a node to start there), rename a node (it is renamed in every row), edit source,
+//! target and value in the Inspector.
+//! Unsupported: moving nodes by hand (their order follows the rows); colours, `labelStyle` and
+//! `nodeAlignment` config (read by the renderer only).
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
+#[allow(unused_imports)]
+use alp_render::Scene;
 
-/// The Sankey diagram type.
-struct Sankey;
-
-impl DiagramKind for Sankey {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("sankey")
-    }
-    fn display_name(&self) -> &'static str {
-        "Sankey"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::DataAndCharts
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Stable
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::DataChart
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["sankey", "sankey-beta"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["flow", "flows"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "sankey",
-            theme: "default",
-            look: "classic",
-            layout: "dagre",
-        }
-    }
-    fn gallery_art(&self, dark: bool) -> Option<alp_render::Scene> {
-        Some(art::scene(dark))
-    }
-    fn since(&self) -> Since {
-        Since::new(10, 3, 0)
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/sankey.html"
-    }
-}
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
 /// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Sankey;
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Sankey>::NEW;
 
 /// Gallery illustration: a hand-authored schematic, about 240 x 130 world units around the
 /// origin, drawn with the Mermaid pastel palette (light) or deeper fills (dark).

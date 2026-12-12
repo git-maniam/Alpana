@@ -303,7 +303,10 @@ impl<G: Grammar> LineModel<G> {
                 for (i, part) in targets {
                     let r = match part {
                         None => self.entries[i].item.set(key, value),
-                        Some(k) => self.entries[i].item.set_part(k, key, value),
+                        Some(k) => match G::set_part_hook(self, i, k, key, value) {
+                            Some(r) => r,
+                            None => self.entries[i].item.set_part(k, key, value),
+                        },
                     };
                     r.map_err(ModelError::Invalid)?;
                 }
@@ -315,7 +318,11 @@ impl<G: Grammar> LineModel<G> {
                     .map_err(ModelError::Invalid)?;
             }
             ModelCommand::Connect { from, to, props } => {
-                let (f, t) = (self.index(*from)?, self.index(*to)?);
+                let end = |id: ElementId| match self.resolve(id) {
+                    Some((0, _)) | None => Err(ModelError::UnknownElement),
+                    Some(r) => Ok(r),
+                };
+                let (f, t) = (end(*from)?, end(*to)?);
                 let (item, depth) = G::connect(self, f, t, props).map_err(ModelError::Invalid)?;
                 let at = G::insert_index(self, &item, None);
                 let id = self.alloc_id();
