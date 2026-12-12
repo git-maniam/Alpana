@@ -876,10 +876,17 @@ fn sidebar_row(ui: &mut Ui, theme: &Theme, label: &str, selected: bool, hue: usi
         } else {
             ui.painter().circle_filled(dot, 2.5, theme.hue(hue));
         }
-        let galley = ui
-            .painter()
-            .layout_no_wrap(label.to_owned(), font(ui.ctx(), role), color);
         let x = rect.left() + 22.0;
+        let room = rect.right() - x - 6.0;
+        let mut f = font(ui.ctx(), role);
+        let mut galley = ui
+            .painter()
+            .layout_no_wrap(label.to_owned(), f.clone(), color);
+        // A long label (e.g. "Enterprise Diagrams (HLD)") shrinks to fit instead of clipping.
+        if galley.size().x > room {
+            f.size = (f.size * room / galley.size().x).max(9.0);
+            galley = ui.painter().layout_no_wrap(label.to_owned(), f, color);
+        }
         ui.painter_at(rect).galley(
             pos2(x, rect.center().y - galley.size().y / 2.0),
             galley,
