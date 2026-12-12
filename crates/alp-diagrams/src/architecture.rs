@@ -29,7 +29,7 @@
 //! Limits: input of at most 10 MB, 4,096 bytes per id, icon or title.
 //!
 //! Gallery: hand-authored illustration
-use alp_core::kind::Template;
+use alp_core::kind::{GalleryVariant, Template};
 use alp_core::model::{DiagramModel, ModelCommand};
 use alp_mermaid_common::cst::Cst;
 use alp_mermaid_common::diag::TextEdit;
@@ -118,6 +118,40 @@ impl DiagramKind for Architecture {
     }
     fn plan_edits(&self, before: &dyn DiagramModel, cst: &Cst, cmd: &ModelCommand) -> Option<Vec<TextEdit>> {
         plan::plan(before, cst, cmd)
+    }
+    /// The vendor reference architectures: gallery cards of the Enterprise Diagrams (HLD)
+    /// category. Their starters are the `x-hld-*` corpus files, so the oracle and the conformance
+    /// suite check what the gallery creates.
+    fn gallery_variants(&self) -> &'static [GalleryVariant] {
+        &[
+            GalleryVariant {
+                name: "Amazon Web Services",
+                category: GalleryCategory::EnterpriseHld,
+                synonyms: &["aws", "hld", "cloud", "high level design", "reference architecture"],
+                templates: &[
+                    Template { name: "Web app in a VPC", source: include_str!("../../../corpus/architecture/x-hld-aws-starter.mmd") },
+                    Template { name: "Three tier", source: include_str!("../../../corpus/architecture/x-hld-aws-three-tier.mmd") },
+                ],
+            },
+            GalleryVariant {
+                name: "Microsoft Azure",
+                category: GalleryCategory::EnterpriseHld,
+                synonyms: &["azure", "microsoft", "hld", "cloud", "high level design", "reference architecture"],
+                templates: &[
+                    Template { name: "App Service and SQL", source: include_str!("../../../corpus/architecture/x-hld-azure-starter.mmd") },
+                    Template { name: "Web app", source: include_str!("../../../corpus/architecture/x-hld-azure-web-app.mmd") },
+                ],
+            },
+            GalleryVariant {
+                name: "Google Cloud",
+                category: GalleryCategory::EnterpriseHld,
+                synonyms: &["gcp", "google", "hld", "cloud", "high level design", "reference architecture"],
+                templates: &[
+                    Template { name: "Cloud Run and SQL", source: include_str!("../../../corpus/architecture/x-hld-gcp-starter.mmd") },
+                    Template { name: "Data platform", source: include_str!("../../../corpus/architecture/x-hld-gcp-data-platform.mmd") },
+                ],
+            },
+        ]
     }
     /// The official example; the vendor starters arrive with the gallery presets (step 7).
     fn templates(&self) -> &'static [Template] {

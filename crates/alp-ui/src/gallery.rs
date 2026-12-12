@@ -10,7 +10,9 @@
 //! Strings are English literals in [`strings`]: there is no Fluent scaffolding yet. Colours come
 //! from [`Theme`] accessors only.
 
-use alp_core::{DiagramKind, DiagramTypeId, GalleryCategory, SyntaxStatus, Template};
+use alp_core::{
+    DiagramKind, DiagramTypeId, GalleryCategory, GalleryVariant, SyntaxStatus, Template,
+};
 use egui::{
     pos2, vec2, Align2, CornerRadius, Key, Margin, Modifiers, Pos2, Rect, RichText, ScrollArea,
     Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder,
@@ -25,13 +27,14 @@ use crate::theme::{font, Hue, Role, Theme, RADIUS_POPUP, S2, S3, S4, S5, S6, S7}
 
 /// The pigment of each gallery category (colour system v2), in [`GalleryCategory::ALL`] order.
 /// "All" uses vermilion, the bindu's colour.
-const CATEGORY_HUES: [Hue; 6] = [
+const CATEGORY_HUES: [Hue; 7] = [
     Hue::Marigold,
     Hue::Indigo,
     Hue::Teal,
     Hue::Leaf,
     Hue::Lotus,
     Hue::Jamun,
+    Hue::Turmeric,
 ];
 
 /// The hue index of `category`.
@@ -137,6 +140,8 @@ pub enum Filter {
 pub struct Entry {
     kind: &'static dyn DiagramKind,
     code_only: bool,
+    /// A gallery variant of `kind` (ADR-0016) with its 1-based number; `None` for the type's own card.
+    variant: Option<(usize, &'static GalleryVariant)>,
 }
 
 impl Entry {
@@ -155,7 +160,34 @@ impl Entry {
             a.model.is_some() && a.kind == Some(kind.id())
         };
         let code_only = !(forced || detected);
-        Self { kind, code_only }
+        Self {
+            kind,
+            code_only,
+            variant: None,
+        }
+    }
+
+    /// The card for gallery variant `number` (1-based) of `base`'s type: the same type, its own
+    /// name, category and starters.
+    fn variant_of(base: Entry, number: usize, variant: &'static GalleryVariant) -> Self {
+        Self {
+            variant: Some((number, variant)),
+            ..base
+        }
+    }
+
+    /// Category the card is listed under.
+    #[must_use]
+    pub fn category(&self) -> GalleryCategory {
+        self.variant
+            .map_or_else(|| self.kind.category(), |(_, v)| v.category)
+    }
+
+    /// The preview-cache key of template `template` in the given appearance.
+    #[must_use]
+    pub fn preview_key(&self, template: usize, dark: bool) -> PreviewKey {
+        let key = PreviewKey::new(self.kind, template, dark);
+        self.variant.map_or(key, |(n, _)| key.in_variant(n))
     }
 
     /// The diagram type.
@@ -167,7 +199,8 @@ impl Entry {
     /// Name shown on the card.
     #[must_use]
     pub fn name(&self) -> &'static str {
-        self.kind.display_name()
+        self.variant
+            .map_or_else(|| self.kind.display_name(), |(_, v)| v.name)
     }
 
     /// Beta syntax.
@@ -185,13 +218,18 @@ impl Entry {
     /// Starter templates (possibly none).
     #[must_use]
     pub fn templates(&self) -> &'static [Template] {
-        self.kind.templates()
+        self.variant
+            .map_or_else(|| self.kind.templates(), |(_, v)| v.templates)
     }
 
     /// Text of the new document for template number `template` (clamped).
     #[must_use]
     pub fn starter(&self, template: usize) -> String {
-        starter_text(self.kind, template)
+        let templates = self.templates();
+        match templates.get(template.min(templates.len().saturating_sub(1))) {
+            Some(t) => t.source.to_owned(),
+            None => starter_text(self.kind, 0),
+        }
     }
 
     /// Whether every whitespace-separated word of `query` occurs (case-insensitively) in the
@@ -202,8 +240,12 @@ impl Entry {
         let mut hay = vec![
             k.display_name().to_lowercase(),
             k.id().as_str().to_lowercase(),
-            k.category().label().to_lowercase(),
+            self.category().label().to_lowercase(),
         ];
+        if let Some((_, v)) = self.variant {
+            hay.push(v.name.to_lowercase());
+            hay.extend(v.synonyms.iter().map(|s| s.to_lowercase()));
+        }
         hay.extend(k.header_keywords().iter().map(|s| s.to_lowercase()));
         hay.extend(k.synonyms().iter().map(|s| s.to_lowercase()));
         query
@@ -241,7 +283,15 @@ impl Gallery {
     #[must_use]
     pub fn new(kinds: &[&'static dyn DiagramKind]) -> Self {
         Self {
-            entries: kinds.iter().map(|k| Entry::new(*k)).collect(),
+            entries: kinds
+                .iter()
+                .flat_map(|k| {
+                    let base = Entry::new(*k);
+                    let variants = k.gallery_variants().iter().enumerate();
+                    std::iter::once(base)
+                        .chain(variants.map(move |(i, v)| Entry::variant_of(base, i + 1, v)))
+                })
+                .collect(),
             query: String::new(),
             filter: Filter::All,
             selected: None,
@@ -316,7 +366,7 @@ impl Gallery {
                     .entries
                     .iter()
                     .enumerate()
-                    .filter(|(_, e)| e.kind.category() == *c && e.matches(query))
+                    .filter(|(_, e)| e.category() == *c && e.matches(query))
                     .map(|(i, _)| i)
                     .collect();
                 (!ids.is_empty()).then_some((*c, ids))
@@ -336,7 +386,7 @@ impl Gallery {
     pub fn preload_previews(&mut self, ctx: &egui::Context, dark: bool) {
         for e in &self.entries {
             if !e.is_code_only() {
-                let key = PreviewKey::new(e.kind, 0, dark);
+                let key = e.preview_key(0, dark);
                 self.previews.build(ctx, key, &e.starter(0), PREVIEW_SIZE);
             }
         }
@@ -542,7 +592,7 @@ impl Gallery {
                         let items: Vec<(Option<ToolIcon>, &str)> =
                             templates.iter().map(|t| (None, t.name)).collect();
                         let sel = (*template).min(items.len() - 1);
-                        let hue = theme.hue(category_hue(entry.kind.category()));
+                        let hue = theme.hue(category_hue(entry.category()));
                         let hues = vec![hue; items.len()];
                         if let Some(i) = bindu_tabs_hued(
                             ui,
@@ -669,11 +719,11 @@ impl Gallery {
         let area = body.shrink(PREVIEW_PAD);
         let template = if selected { self.template } else { 0 };
         let state = if entry.is_code_only() {
-            let key = PreviewKey::new(entry.kind, 0, theme.appearance.is_dark());
+            let key = entry.preview_key(0, theme.appearance.is_dark());
             self.previews
                 .get_art(ui.ctx(), key, entry.kind, area.size())
         } else {
-            let key = PreviewKey::new(entry.kind, template, theme.appearance.is_dark());
+            let key = entry.preview_key(template, theme.appearance.is_dark());
             self.previews
                 .get(ui.ctx(), key, &entry.starter(template), area.size())
         };
@@ -687,7 +737,7 @@ impl Gallery {
         }
 
         let preview_font = egui::FontId::monospace(10.0);
-        let text = starter_text(entry.kind, 0);
+        let text = entry.starter(0);
         // Skip front matter so the header strip always shows the type keyword.
         let mut lines: Vec<&str> = text.lines().collect();
         if lines.first().is_some_and(|l| l.trim() == "---") {

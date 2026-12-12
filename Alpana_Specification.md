@@ -625,6 +625,9 @@ A modal sheet (⌘N) or start window, 880 × 620 pt. The header carries a thin c
 │  Charts      │                                                             │
 │ Thinking &   │                                                             │
 │  Strategy    │                                                             │
+│ Enterprise   │                                                             │
+│  Diagrams    │                                                             │
+│  (HLD)       │                                                             │
 ├──────────────┴────────────────────────────────────────────────────────────┤
 │ [Open File…]   [Paste Mermaid from Clipboard]          [Cancel]  [Create]  │
 └───────────────────────────────────────────────────────────────────────────┘
@@ -640,8 +643,9 @@ A modal sheet (⌘N) or start window, 880 × 620 pt. The header carries a thin c
 | Planning | Gantt, Timeline, Kanban, GitGraph |
 | Data & Charts | Pie, XY Chart, Quadrant Chart, Sankey, Radar (β), Treemap (β), Venn (β), Packet |
 | Thinking & Strategy | Mindmap, Ishikawa (β), Wardley Map (β), Cynefin (β), TreeView (β) |
+| Enterprise Diagrams (HLD) | Three cards that create Architecture (β) documents: Amazon Web Services, Microsoft Azure, Google Cloud, each with two vendor starters (a *gallery variant*, ADR-0016; the cards are not extra types, so the table above still lists 33 types) |
 
-- Each card shows a thumbnail of the type's first template, rendered by the app's own pipeline (the document engine and the kind's scene, in the Mermaid theme of the current appearance, fitted to the tile; labels too small to read become bars). Previews are built lazily, a few per frame, and cached per (type, template, appearance); the selected card follows the chosen template. A type without a parser shows a hand-authored illustration of the type (`DiagramKind::gallery_art`), and a failed build shows the starter source. Each card also shows the name and a **β** badge for beta syntaxes (header keyword ends in `-beta`).
+- Each card shows a thumbnail of the type's first template, rendered by the app's own pipeline (the document engine and the kind's scene, in the Mermaid theme of the current appearance, fitted to the tile; labels too small to read become bars). Previews are built lazily, a few per frame, and cached per (type, variant, template, appearance); the selected card follows the chosen template. A type without a parser shows a hand-authored illustration of the type (`DiagramKind::gallery_art`), and a failed build shows the starter source. Each card also shows the name and a **β** badge for beta syntaxes (header keyword ends in `-beta`).
 - Search matches name, keyword and synonyms ("fishbone" → Ishikawa, "ERD" → Entity Relationship, "spider" → Radar, "folder tree" → TreeView).
 - Templates per type: **Blank** (header only), **Example** (the canonical example from the Mermaid docs), **Tutorial** (MAY; an example with inline `%%` comments explaining the syntax).
 - **Paste Mermaid from Clipboard** creates a document and auto-detects the type.

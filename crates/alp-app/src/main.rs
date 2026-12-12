@@ -1374,15 +1374,46 @@ mod tests {
     #[test]
     fn gallery_lists_every_registered_kind_in_categories() {
         let g = gallery();
-        let all = alp_diagrams::registry().all().len();
+        let kinds = alp_diagrams::registry().all();
+        // One card per type plus the gallery variants (ADR-0016).
+        let all = kinds.len()
+            + kinds
+                .iter()
+                .map(|k| k.gallery_variants().len())
+                .sum::<usize>();
         assert_eq!(g.entries().len(), all);
         let shown: usize = g.groups().iter().map(|(_, ids)| ids.len()).sum();
-        assert_eq!(shown, all, "every kind is in exactly one category group");
+        assert_eq!(shown, all, "every card is in exactly one category group");
+        let hld: Vec<_> = g
+            .groups()
+            .into_iter()
+            .filter(|(c, _)| *c == alp_core::GalleryCategory::EnterpriseHld)
+            .flat_map(|(_, ids)| ids)
+            .map(|i| g.entries()[i].name())
+            .collect();
+        assert_eq!(
+            hld,
+            ["Amazon Web Services", "Microsoft Azure", "Google Cloud"]
+        );
+    }
+
+    #[test]
+    fn a_vendor_card_creates_an_architecture_document_with_its_own_starter() {
+        let mut g = gallery();
+        let GalleryEvent::Create { kind, text } = pick(&mut g, "Microsoft Azure") else {
+            panic!("a create event");
+        };
+        assert_eq!(kind.as_str(), "architecture");
+        assert!(text.contains("azure:"), "{text}");
+        g.set_template(1);
+        let GalleryEvent::Create { text: second, .. } = g.create_event().unwrap() else {
+            panic!("a create event");
+        };
+        assert_ne!(second, text);
     }
 
     #[test]
     fn every_kind_with_a_parser_has_a_rendered_preview_and_the_rest_fall_back_to_text() {
-        use alp_ui::gallery_preview::PreviewKey;
         let ctx = egui::Context::default();
         let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
         out.textures_delta.clear();
@@ -1399,7 +1430,7 @@ mod tests {
         let mut drawn = 0;
         for e in g.entries() {
             for dark in [false, true] {
-                let key = PreviewKey::new(e.kind(), 0, dark);
+                let key = e.preview_key(0, dark);
                 if e.is_code_only() {
                     assert!(
                         g.previews().preview(&key).is_none(),

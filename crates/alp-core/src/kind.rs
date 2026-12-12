@@ -59,17 +59,21 @@ pub enum GalleryCategory {
     DataAndCharts,
     /// Mindmap, Ishikawa, Wardley Map, Cynefin, TreeView.
     ThinkingAndStrategy,
+    /// Vendor reference architectures (AWS, Azure, Google Cloud): gallery variants of
+    /// Architecture (ADR-0016). No diagram type belongs to it.
+    EnterpriseHld,
 }
 
 impl GalleryCategory {
     /// All categories in gallery order.
-    pub const ALL: [GalleryCategory; 6] = [
+    pub const ALL: [GalleryCategory; 7] = [
         GalleryCategory::FlowAndProcess,
         GalleryCategory::SoftwareDesign,
         GalleryCategory::Architecture,
         GalleryCategory::Planning,
         GalleryCategory::DataAndCharts,
         GalleryCategory::ThinkingAndStrategy,
+        GalleryCategory::EnterpriseHld,
     ];
 
     /// English label shown in the gallery sidebar. The UI localises through Fluent; this is the
@@ -83,6 +87,7 @@ impl GalleryCategory {
             GalleryCategory::Planning => "Planning",
             GalleryCategory::DataAndCharts => "Data & Charts",
             GalleryCategory::ThinkingAndStrategy => "Thinking & Strategy",
+            GalleryCategory::EnterpriseHld => "Enterprise Diagrams (HLD)",
         }
     }
 }
@@ -231,6 +236,11 @@ pub trait DiagramKind: Send + Sync + 'static {
         ParseOutcome::NotYetImplemented
     }
 
+    /// Extra gallery cards for this type (ADR-0016). Default: none.
+    fn gallery_variants(&self) -> &'static [GalleryVariant] {
+        &[]
+    }
+
     /// Starter diagrams for the New Diagram gallery. Default: none.
     fn templates(&self) -> &'static [Template] {
         &[]
@@ -377,6 +387,21 @@ pub trait DiagramKind: Send + Sync + 'static {
         let _ = (model, geometry, cx);
         Scene::new()
     }
+}
+
+/// An extra gallery card of a diagram type that has its own name, category and starters
+/// (ADR-0016): the vendor reference architectures are variants of Architecture. The card creates a
+/// document of the same type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GalleryVariant {
+    /// Name on the card.
+    pub name: &'static str,
+    /// Category the card is listed under.
+    pub category: GalleryCategory,
+    /// Extra search terms.
+    pub synonyms: &'static [&'static str],
+    /// Starter diagrams of the card.
+    pub templates: &'static [Template],
 }
 
 /// A starter diagram.

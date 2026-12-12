@@ -34,6 +34,8 @@ const FRAME_BUDGET: Duration = Duration::from_millis(10);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PreviewKey {
     kind: &'static str,
+    /// 0 for the type's own card, else the 1-based number of its gallery variant (ADR-0016).
+    variant: usize,
     template: usize,
     dark: bool,
 }
@@ -50,9 +52,17 @@ impl PreviewKey {
     pub fn with_id(kind: &'static str, template: usize, dark: bool) -> Self {
         Self {
             kind,
+            variant: 0,
             template,
             dark,
         }
+    }
+
+    /// The same key for gallery variant `variant` (1-based) of the type.
+    #[must_use]
+    pub fn in_variant(mut self, variant: usize) -> Self {
+        self.variant = variant;
+        self
     }
 }
 
