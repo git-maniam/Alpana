@@ -444,19 +444,15 @@ impl<G: Grammar> DiagramModel for LineModel<G> {
 
     fn apply(&mut self, cmd: &ModelCommand) -> Result<(), ModelError> {
         let backup = (self.entries.clone(), self.next_id);
-        let r = self.apply_one(cmd);
+        let r = self.apply_one(cmd).and_then(|()| {
+            G::normalize(self);
+            G::check(self).map_err(ModelError::Invalid)
+        });
         match r {
-            Ok(()) => match G::check(self) {
-                Ok(()) => {
-                    self.rebuild_spans();
-                    Ok(())
-                }
-                Err(e) => {
-                    self.entries = backup.0;
-                    self.next_id = backup.1;
-                    Err(ModelError::Invalid(e))
-                }
-            },
+            Ok(()) => {
+                self.rebuild_spans();
+                Ok(())
+            }
             Err(e) => {
                 self.entries = backup.0;
                 self.next_id = backup.1;

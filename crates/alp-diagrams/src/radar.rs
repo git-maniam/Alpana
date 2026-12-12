@@ -2,63 +2,27 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/radar.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the `radar-beta` header, `title`, `axis` lines (several axes per line, with labels),
+//! `curve` lines in both value forms (`{1, 2, 3}` in axis order and `{ a: 1, b: 2 }` by axis id),
+//! and the `max`, `min`, `ticks`, `graticule` and `showLegend` options; `%%` comments.
+//! Canvas (DataChart, derived geometry): every curve value is a handle; drag it along its axis to
+//! set the value. Add curves, axes, a title and options from the Palette (a new axis pads every
+//! list-form curve with 0), rename axes and curves, and edit values in the Inspector.
+//! Unsupported: removing an axis on the canvas (every curve has a value for it, so do it in the
+//! code); curve colours and `curveTension` (theme and config, read by the renderer only).
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
+#[allow(unused_imports)]
+use alp_render::Scene;
 
-/// The Radar diagram type.
-struct Radar;
-
-impl DiagramKind for Radar {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("radar")
-    }
-    fn display_name(&self) -> &'static str {
-        "Radar"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::DataAndCharts
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Beta
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::DataChart
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["radar-beta"]
-    }
-    fn keywords(&self) -> &'static [&'static str] {
-        &["axis", "curve", "max", "min", "showLegend", "ticks", "graticule", "title"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["spider", "web chart", "star chart"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "radar",
-            theme: "default",
-            look: "classic",
-            layout: "dagre",
-        }
-    }
-    fn gallery_art(&self, dark: bool) -> Option<alp_render::Scene> {
-        Some(art::scene(dark))
-    }
-    fn since(&self) -> Since {
-        Since::new(11, 6, 0)
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/radar.html"
-    }
-}
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
 /// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Radar;
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Radar>::NEW;
 
 /// Gallery illustration: a hand-authored schematic, about 240 x 130 world units around the
 /// origin, drawn with the Mermaid pastel palette (light) or deeper fills (dark).
