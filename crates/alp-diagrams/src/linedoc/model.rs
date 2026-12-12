@@ -302,7 +302,10 @@ impl<G: Grammar> LineModel<G> {
                     .collect::<Result<Vec<_>, _>>()?;
                 for (i, part) in targets {
                     let r = match part {
-                        None => self.entries[i].item.set(key, value),
+                        None => match G::set_hook(self, i, key, value) {
+                            Some(r) => r,
+                            None => self.entries[i].item.set(key, value),
+                        },
                         Some(k) => match G::set_part_hook(self, i, k, key, value) {
                             Some(r) => r,
                             None => self.entries[i].item.set_part(k, key, value),

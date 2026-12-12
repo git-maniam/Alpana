@@ -211,6 +211,16 @@ pub trait Grammar: Sized + 'static {
     ) -> Result<(Self::Item, usize), String> {
         Err("this diagram has no connectors".to_owned())
     }
+    /// Lets the kind handle a property edit that touches other statements (renaming a Wardley
+    /// component renames it in every link). `None`: the statement's own `set` applies.
+    fn set_hook(
+        _doc: &mut LineModel<Self>,
+        _entry: usize,
+        _key: &str,
+        _value: &PropValue,
+    ) -> Option<Result<(), String>> {
+        None
+    }
     /// Lets the kind handle a part edit that touches other statements (renaming a Sankey node
     /// renames it in every row). `None`: the statement's own `set_part` applies.
     fn set_part_hook(

@@ -2,59 +2,30 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/wardley.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the `wardley-beta` header; `title`, `size`, `evolution` (kept as written), `component`
+//! (quoted or bare names, `label [dx, dy]`, `(build)` `(buy)` `(outsource)` `(market)` `(inertia)`),
+//! `anchor`, `note`, `accelerator`, `deaccelerator`, links (`->`, `+>`, `-.->`, `+<>`, `+'text'>`),
+//! `evolve`, `annotation` / `annotations`, `pipeline Name { component … [evolution] }`, trailing
+//! `%%` comments.
+//! Canvas (DataChart, derived geometry): positions are semantic, so a drag writes the
+//! `[visibility, evolution]` numbers (rounded to 2 decimals) on that statement's line only;
+//! pipeline members and evolve arrows move along the evolution axis. Renaming a component renames
+//! it in every link, `evolve` and `pipeline`; removing one removes the links and arrows that use it.
+//! Unsupported: custom stage widths are drawn but not editable on the canvas; `look: handDrawn`.
 //!
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
+#[allow(unused_imports)]
 use alp_render::Scene;
 
-/// The Wardley Map diagram type.
-struct Wardley;
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
-impl DiagramKind for Wardley {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("wardley")
-    }
-    fn display_name(&self) -> &'static str {
-        "Wardley Map"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::ThinkingAndStrategy
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Beta
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::DataChart
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["wardley-beta"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["wardley", "value chain", "strategy map"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "wardley-beta",
-            theme: "default",
-            look: "classic",
-            layout: "dagre",
-        }
-    }
-    fn since(&self) -> Since {
-        Since::new(11, 14, 0)
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/wardley.html"
-    }
-    fn gallery_art(&self, dark: bool) -> Option<Scene> {
-        Some(illustration(dark))
-    }
-}
+/// Registry entry for this type (see `register_kinds!` in `registry.rs`).
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Wardley>::NEW;
 
 /// Evolution bands, a value chain of linked components and a dashed evolution arrow.
 fn illustration(dark: bool) -> Scene {
@@ -134,9 +105,6 @@ fn illustration(dark: bool) -> Scene {
     art::text(&mut s, (a.0 - 24.0, a.1 - 5.0), "User", 11.0, p.text, true);
     s
 }
-
-/// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Wardley;
 
 /// Small drawing helpers for the gallery illustration (kept private to this kind).
 #[allow(dead_code)]
