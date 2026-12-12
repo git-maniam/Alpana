@@ -249,9 +249,9 @@ fn band_tokens_match_the_design() {
     assert_eq!(LIGHT.band_text_muted.a, 173); // 68 %
     assert_eq!(DARK.band_text_muted.a, 163); // 64 %
     assert_eq!(hex(LIGHT.panel_bg), "#F7F8FA");
-    assert_eq!(hex(DARK.panel_bg), "#3F444C");
+    assert_eq!(hex(DARK.panel_bg), "#4B515B");
     assert_eq!(LIGHT.gutter_bg, LIGHT.panel_bg);
-    assert_eq!(hex(DARK.gutter_bg), "#373B43");
+    assert_eq!(hex(DARK.gutter_bg), "#434851");
     assert_eq!(hex(LIGHT.error), "#D70015");
 }
 

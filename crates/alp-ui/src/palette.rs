@@ -797,7 +797,9 @@ impl PalettePanel {
             Some(hue_color),
         );
 
-        let label_font = font(ui.ctx(), Role::Label);
+        // Tile labels are a size smaller than section labels; the full name is in the tooltip.
+        let mut label_font = font(ui.ctx(), Role::Label);
+        label_font.size = (label_font.size - 2.0).max(9.0);
         // At most two lines, cut with an ellipsis: a long name must not climb over the icon.
         let mut job = egui::text::LayoutJob::simple(
             item.name.clone(),
