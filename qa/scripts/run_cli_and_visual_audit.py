@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / "target/debug/Alpana"
-OUT_JSON = ROOT / "qa/evidence/cli_audit_results.json"
+OUT_JSON = Path(os.environ.get("ALPANA_CLI_REPORT", ROOT / "qa/evidence/cli_audit_results.json"))
 
 
 def run_shot(args, out_png: Path, extra_env=None, timeout=15):

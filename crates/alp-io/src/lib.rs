@@ -29,6 +29,8 @@ pub enum IoError {
     TooLarge,
     #[error("file is binary or not valid UTF-8")]
     NotText,
+    #[error("file uses UTF-16 or UTF-32; save it as UTF-8 before opening")]
+    UnsupportedEncoding,
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -37,6 +39,12 @@ impl TextFile {
     pub fn decode(bytes: &[u8]) -> Result<Self, IoError> {
         if bytes.len() as u64 > MAX_BYTES {
             return Err(IoError::TooLarge);
+        }
+        if bytes.starts_with(b"\xff\xfe")
+            || bytes.starts_with(b"\xfe\xff")
+            || bytes.starts_with(b"\x00\x00\xfe\xff")
+        {
+            return Err(IoError::UnsupportedEncoding);
         }
         let (bom, body) = match bytes.strip_prefix(b"\xEF\xBB\xBF") {
             Some(rest) => (true, rest),
@@ -141,7 +149,15 @@ mod tests {
         assert!(matches!(TextFile::decode(b"ab\0cd"), Err(IoError::NotText)));
         assert!(matches!(
             TextFile::decode(&[0xff, 0xfe, 0x41]),
-            Err(IoError::NotText)
+            Err(IoError::UnsupportedEncoding)
+        ));
+        assert!(matches!(
+            TextFile::decode(b"\xfe\xff\x00a"),
+            Err(IoError::UnsupportedEncoding)
+        ));
+        assert!(matches!(
+            TextFile::decode(b"\x00\x00\xfe\xff"),
+            Err(IoError::UnsupportedEncoding)
         ));
     }
 

@@ -110,7 +110,7 @@ pub fn paint_scene_min_text(
                 text,
                 size,
                 color: c,
-                ..
+                bold,
             } => {
                 let px = (size * cam.zoom) as f32;
                 if px < min_text_px {
@@ -118,7 +118,7 @@ pub fn paint_scene_min_text(
                 }
                 let (x, y) = cam.world_to_screen(*center);
                 let pos = Pos2::new(origin.x + x, origin.y + y);
-                let font = crate::diagram_font(ctx, px.min(400.0));
+                let font = crate::diagram_font_weight(ctx, px.min(400.0), *bold);
                 let galley = ctx.fonts_mut(|f| f.layout_no_wrap(text.clone(), font, color(*c)));
                 let r = Align2::CENTER_CENTER.anchor_size(pos, galley.size());
                 out.push(Shape::galley(r.min, galley, color(*c)));
@@ -129,7 +129,7 @@ pub fn paint_scene_min_text(
                 size,
                 color: c,
                 angle,
-                ..
+                bold,
             } => {
                 let px = (size * cam.zoom) as f32;
                 if px < min_text_px {
@@ -137,7 +137,7 @@ pub fn paint_scene_min_text(
                 }
                 let (x, y) = cam.world_to_screen(*center);
                 let c_pos = Pos2::new(origin.x + x, origin.y + y);
-                let font = crate::diagram_font(ctx, px.min(400.0));
+                let font = crate::diagram_font_weight(ctx, px.min(400.0), *bold);
                 let galley = ctx.fonts_mut(|f| f.layout_no_wrap(text.clone(), font, color(*c)));
                 let sz = galley.size();
                 let a = *angle as f32;
@@ -397,7 +397,8 @@ pub fn render_scene_rgba(
 ) -> Option<(u32, u32, Vec<u8>)> {
     let w_pt = bounds.width().ceil().max(1.0) as f32;
     let h_pt = bounds.height().ceil().max(1.0) as f32;
-    let scale = scale.clamp(0.5, 4.0);
+    // Keep both dimensions within the raster limit without clipping either axis.
+    let scale = scale.clamp(0.5, 4.0).min(8192.0 / w_pt).min(8192.0 / h_pt);
     let px_w = ((w_pt * scale).ceil() as u32).clamp(1, 8192);
     let px_h = ((h_pt * scale).ceil() as u32).clamp(1, 8192);
 
@@ -568,6 +569,35 @@ mod tests {
         assert!((cam.zoom - 0.5).abs() < 1e-9);
         let (x, y) = cam.world_to_screen(world.center());
         assert!((x - 50.0).abs() < 1e-3 && (y - 50.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn large_export_scales_both_axes_and_keeps_far_edge() {
+        let ctx = egui::Context::default();
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+        for bounds in [
+            kurbo::Rect::new(0.0, 0.0, 5000.0, 100.0),
+            kurbo::Rect::new(0.0, 0.0, 100.0, 5000.0),
+        ] {
+            let mut scene = Scene::new();
+            scene.push(Prim::Path {
+                path: bounds.to_path(0.1),
+                fill: Some(Color(0, 0, 0, 255)),
+                stroke: None,
+            });
+            let (w, h, pixels) = render_scene_rgba(&ctx, &scene, bounds, 2.0).unwrap();
+            assert_eq!(w.max(h), 8192);
+            assert!((w.min(h) as i32 - 164).abs() <= 1);
+            let (x, y) = if w > h {
+                (w - 2, h / 2)
+            } else {
+                (w / 2, h - 2)
+            };
+            let i = ((y * w + x) * 4) as usize;
+            assert_ne!(&pixels[i..i + 3], &[255, 255, 255]);
+        }
     }
 
     #[test]

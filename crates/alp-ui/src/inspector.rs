@@ -539,6 +539,12 @@ fn diagram_tab(
 
     // General: the title, then the schema's own diagram fields.
     section(ui, &theme, "alp_insp_dg_general", "General", true, |ui| {
+        let has_diagram_title = diagram_sections
+            .iter()
+            .any(|s| s.fields.iter().any(|f| f.key == "title"));
+        let diagram_title = diagram("title")
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .or_else(|| has_diagram_title.then(String::new));
         let title = config
             .frontmatter
             .get("title")
@@ -554,7 +560,11 @@ fn diagram_tab(
             ui,
             env,
             env.base.with("alp_insp_dg_title"),
-            "Title",
+            if diagram_title.is_some() {
+                "Document title"
+            } else {
+                "Title"
+            },
             None,
             TextCore {
                 display: title,
@@ -564,6 +574,34 @@ fn diagram_tab(
                 finish,
             },
         );
+        if let Some(title) = diagram_title {
+            let cur = title.clone();
+            let finish: Finish = Arc::new(move |buf| {
+                let t = buf.trim();
+                Ok((t != cur).then(|| InspectorEdit::Diagram {
+                    key: "title".into(),
+                    value: if t.is_empty() {
+                        PropValue::None
+                    } else {
+                        PropValue::Str(t.to_owned())
+                    },
+                }))
+            });
+            labelled_text(
+                ui,
+                env,
+                env.base.with("alp_insp_native_title"),
+                "Diagram title",
+                None,
+                TextCore {
+                    display: title,
+                    hint: "Untitled".into(),
+                    multiline: false,
+                    mixed: false,
+                    finish,
+                },
+            );
+        }
         for s in diagram_sections
             .iter()
             .filter(|s| s.title.eq_ignore_ascii_case("General"))
@@ -607,16 +645,21 @@ fn diagram_tab(
             let look = explicit(&["look"])
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_else(|| defaults.look.to_owned());
-            ui.add_enabled_ui(look == "handDrawn", |ui| {
-                config_text(
-                    ui,
-                    env,
-                    "handDrawnSeed",
-                    ConfigType::Number,
-                    explicit(&["handDrawnSeed"]),
-                    Some(Value::from(0)),
-                    vec!["handDrawnSeed".into()],
-                );
+            ui.scope(|ui| {
+                // The default disabled opacity makes text unreadable on the dark inspector.
+                ui.visuals_mut().disabled_alpha = 0.85;
+                ui.visuals_mut().weak_text_color = Some(theme.text_secondary());
+                ui.add_enabled_ui(look == "handDrawn", |ui| {
+                    config_text(
+                        ui,
+                        env,
+                        "handDrawnSeed",
+                        ConfigType::Number,
+                        explicit(&["handDrawnSeed"]),
+                        Some(Value::from(0)),
+                        vec!["handDrawnSeed".into()],
+                    );
+                });
             });
             if !config.valid_layouts.is_empty() {
                 let valid: Vec<(String, String)> = config

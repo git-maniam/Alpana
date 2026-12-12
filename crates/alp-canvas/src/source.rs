@@ -66,6 +66,11 @@ pub trait CanvasSource {
     /// to a previewed element are included in `ids` so the source can reroute them.
     fn scene(&self, ids: &[ElementId], preview: &HashMap<ElementId, Rect>, lod: Lod) -> Scene;
 
+    /// Whether the canvas should enlarge small labels at low zoom, omitting overlaps.
+    fn adaptive_labels(&self) -> bool {
+        false
+    }
+
     /// The palette of this diagram type.
     fn palette(&self) -> &Palette;
 

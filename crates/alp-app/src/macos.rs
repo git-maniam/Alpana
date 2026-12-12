@@ -1,7 +1,7 @@
 //! The only module in the workspace allowed to use `unsafe` (ADR-0001).
 //!
-//! Finder opens documents via the `application:openFiles:` delegate message. winit's delegate
-//! does not implement it, so we add the method to winit's delegate class at runtime.
+//! Finder opens documents via the `application:openFiles:` delegate message. We add that and a
+//! termination handler to winit's delegate class when those methods are not already present.
 #![allow(unsafe_code)]
 
 use std::ffi::{c_char, CStr};
@@ -55,6 +55,24 @@ mod imp {
         }
     }
 
+    /// Cancel AppKit's immediate termination and route the request through the normal window
+    /// close handler, which asks about every dirty document. AppKit uses NSInteger values 0 and 1
+    /// for NSTerminateCancel and NSTerminateNow, respectively.
+    extern "C" fn should_terminate(_this: &AnyObject, _cmd: Sel, _app: &AnyObject) -> isize {
+        queue_termination(REPAINT.get())
+    }
+
+    fn queue_termination(ctx: Option<&egui::Context>) -> isize {
+        if let Some(ctx) = ctx {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            ctx.request_repaint();
+            0
+        } else {
+            // The UI has not been created, so there can be no unsaved documents.
+            1
+        }
+    }
+
     /// Arrange for `install_open_files` to run when AppKit is about to finish launching.
     ///
     /// AppKit sends `application:openFiles:` *before* `applicationDidFinishLaunching:`, so the
@@ -72,6 +90,10 @@ mod imp {
         let block = RcBlock::new(|_n: NonNull<NSNotification>| {
             let ok = install_open_files();
             tracing::info!(ok, "openFiles handler installed");
+            let ok = install_terminate_handler();
+            if !ok {
+                tracing::warn!("could not install macOS termination handler");
+            }
         });
         // SAFETY: the block is `'static`, takes the notification pointer AppKit passes, and the
         // returned observer token is intentionally leaked so it lives for the whole process.
@@ -98,6 +120,46 @@ mod imp {
                 c"v@:@@".as_ptr(),
             );
             ok.as_bool()
+        }
+    }
+
+    /// Add the termination callback without replacing any method supplied by winit.
+    fn install_terminate_handler() -> bool {
+        let Some(cls) = AnyClass::get(c"WinitApplicationDelegate") else {
+            return false;
+        };
+        type Imp = extern "C" fn(&AnyObject, Sel, &AnyObject) -> isize;
+        let imp: Imp = should_terminate;
+        // SAFETY: `applicationShouldTerminate:` returns NSInteger and accepts the application;
+        // `q@:@` matches the 64-bit macOS ABI and the registered delegate class is live.
+        unsafe {
+            ffi::class_addMethod(
+                cls as *const AnyClass as *mut _,
+                sel!(applicationShouldTerminate:),
+                std::mem::transmute::<Imp, unsafe extern "C-unwind" fn()>(imp),
+                c"q@:@".as_ptr(),
+            )
+            .as_bool()
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn termination_is_canceled_and_queues_a_close_request() {
+            assert_eq!(queue_termination(None), 1);
+            let ctx = egui::Context::default();
+            let mut reply = 1;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |_| {
+                reply = queue_termination(Some(&ctx));
+            });
+            assert_eq!(reply, 0);
+            assert!(output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close));
+            output.textures_delta.clear();
         }
     }
 }

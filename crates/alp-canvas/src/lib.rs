@@ -45,6 +45,8 @@ pub fn reduce_motion() -> bool {
 /// Name of the font family the app registers for diagram text (Trebuchet MS), kept apart from
 /// the system UI font used by the chrome (spec F.7).
 pub const DIAGRAM_FONT: &str = "alp-diagram";
+/// Font family registered for bold diagram labels.
+pub const DIAGRAM_FONT_BOLD: &str = "alp-diagram-bold";
 
 /// The font for diagram text at `px`: the [`DIAGRAM_FONT`] family when the app has registered
 /// it, otherwise the proportional family (tests and any app that loads no fonts).
@@ -55,6 +57,16 @@ pub fn diagram_font(ctx: &egui::Context, px: f32) -> egui::FontId {
         egui::FontId::new(px, family)
     } else {
         egui::FontId::proportional(px)
+    }
+}
+
+/// Select the registered bold diagram face, falling back to the regular face if unavailable.
+pub fn diagram_font_weight(ctx: &egui::Context, px: f32, bold: bool) -> egui::FontId {
+    let family = egui::FontFamily::Name(DIAGRAM_FONT_BOLD.into());
+    if bold && ctx.fonts(|f| f.families().contains(&family)) {
+        egui::FontId::new(px, family)
+    } else {
+        diagram_font(ctx, px)
     }
 }
 
@@ -95,5 +107,27 @@ mod font_tests {
         out.textures_delta.clear();
         let f = diagram_font(&ctx, 12.0);
         assert_eq!(f.family, egui::FontFamily::Name(DIAGRAM_FONT.into()));
+    }
+
+    #[test]
+    fn bold_face_is_used_only_when_registered_and_requested() {
+        let ctx = egui::Context::default();
+        let mut defs = egui::FontDefinitions::default();
+        defs.families.insert(
+            egui::FontFamily::Name(DIAGRAM_FONT_BOLD.into()),
+            vec!["Hack".into()],
+        );
+        ctx.set_fonts(defs);
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+        assert_eq!(
+            diagram_font_weight(&ctx, 14.0, true).family,
+            egui::FontFamily::Name(DIAGRAM_FONT_BOLD.into())
+        );
+        assert_eq!(
+            diagram_font_weight(&ctx, 14.0, false).family,
+            egui::FontFamily::Proportional
+        );
     }
 }

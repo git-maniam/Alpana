@@ -216,13 +216,25 @@ fn task_prims(d: &Draw<'_>, t: &Task, r: Rect, scene: &mut Scene) {
     let tw = d.m.measure(&label, g.cfg.font_size, false).width;
     let dark = t.has_tag("done") || t.has_tag("active") || t.has_tag("crit");
     let (cx, color) = if tw <= r.width() {
-        (r.center().x, if dark { gc.task_text_dark } else { gc.task_text })
+        let ink = if dark { gc.task_text_dark } else { gc.task_text };
+        (r.center().x, readable_task_text(ink, fill))
     } else if r.x1 + tw + 1.5 * g.cfg.left_padding > lay.width {
         (r.x0 - 5.0 - tw / 2.0, gc.task_text_outside)
     } else {
         (r.x1 + 5.0 + tw / 2.0, gc.task_text_outside)
     };
     scene.push(text(Point::new(cx, r.center().y), &label, g.cfg.font_size, color, false));
+}
+
+/// Normal-sized task text needs a 4.5:1 contrast ratio against its bar.
+fn readable_task_text(ink: Color, fill: Color) -> Color {
+    if contrast(ink, fill) >= 4.5 {
+        ink
+    } else {
+        let black = Color(0, 0, 0, 255);
+        let white = Color(255, 255, 255, 255);
+        if contrast(black, fill) >= contrast(white, fill) { black } else { white }
+    }
 }
 
 /// A thin elbow arrow from the end of each task a task follows (`after`) to its start.
@@ -257,6 +269,29 @@ fn dependency_arrows(g: &Gantt, lay: &Layout, th: &Theme, scene: &mut Scene) {
             head.line_to((x2 - 5.0, y2 + 3.0));
             head.close_path();
             scene.push(Prim::Path { path: head, fill: Some(th.line), stroke: None });
+        }
+    }
+}
+
+#[cfg(test)]
+mod contrast_tests {
+    use super::*;
+    use alp_render::text::ApproxMeasurer;
+
+    #[test]
+    fn task_labels_inside_bars_are_readable_in_each_theme() {
+        let g = super::super::tests::parse_ok("gantt\n dateFormat YYYY-MM-DD\n Task: 2024-01-01, 10d\n Active: active, 2024-01-01, 10d\n Done: done, 2024-01-01, 10d\n Critical: crit, 2024-01-01, 10d\n");
+        let lay = layout(&g);
+        for theme in ["default", "dark", "forest", "neutral"] {
+            let th = mt::theme_for(theme, "classic");
+            let draw = Draw { g: &g, lay: &lay, th: &th, full: true, m: &ApproxMeasurer };
+            for task in g.items.iter().filter_map(|item| match item { Item::Task(t) => Some(t), _ => None }) {
+                let mut scene = Scene::new();
+                task_prims(&draw, task, Rect::new(0.0, 0.0, 500.0, 20.0), &mut scene);
+                let (fill, _, _) = task_colors(task, &th.gantt);
+                let ink = scene.prims.iter().find_map(|p| match p { Prim::Text { color, .. } => Some(*color), _ => None }).expect("task label");
+                assert!(contrast(ink, fill) >= 4.5, "{theme}: {ink:?} on {fill:?}");
+            }
         }
     }
 }

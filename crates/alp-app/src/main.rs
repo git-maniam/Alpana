@@ -25,16 +25,103 @@ use alp_ui::toolbar::{icon_button_on, icon_only_on, icon_only_sized, paint_icon,
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use prefs::Prefs;
+use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
 
 const DEFAULT_TEXT: &str = "flowchart TD\n    A[Start] --> B[End]\n";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExportFormat {
+    Png,
+    Svg,
+    Mermaid,
+}
+
+impl ExportFormat {
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Svg => "svg",
+            Self::Mermaid => "mmd",
+        }
+    }
+}
+
+fn export_path(mut path: PathBuf, format: ExportFormat) -> Result<PathBuf, &'static str> {
+    match path.extension() {
+        None => {
+            path.set_extension(format.extension());
+        }
+        Some(ext)
+            if ext
+                .to_str()
+                .is_some_and(|s| s.eq_ignore_ascii_case(format.extension())) => {}
+        Some(_) => return Err("The filename extension does not match the selected format"),
+    }
+    Ok(path)
+}
+
+/// Write to a unique sibling file before replacing the target, so failures leave it intact.
+fn write_export_atomic(
+    path: &std::path::Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("Missing export filename"))?
+        .to_string_lossy();
+    let (tmp, mut file) = loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let tmp = dir.join(format!(".{name}.alpana-export-{}-{n}", std::process::id()));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(file) => break (tmp, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    let result = (|| {
+        write(&mut file)?;
+        file.sync_all()?;
+        if let Ok(meta) = std::fs::metadata(path) {
+            let _ = std::fs::set_permissions(&tmp, meta.permissions());
+        }
+        drop(file);
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
 
 /// File-level facts the editor does not own: where it lives and how it is encoded.
 struct FileInfo {
     bom: bool,
     line_ending: alp_io::LineEnding,
     path: Option<PathBuf>,
+    disk_fingerprint: Option<u64>,
+}
+
+fn disk_fingerprint(path: &std::path::Path) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    if std::fs::metadata(path).ok()?.len() > 10 * 1024 * 1024 {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hash);
+    Some(hash.finish())
 }
 
 impl FileInfo {
@@ -43,6 +130,7 @@ impl FileInfo {
             bom: false,
             line_ending: alp_io::LineEnding::default(),
             path: None,
+            disk_fingerprint: None,
         }
     }
 }
@@ -61,7 +149,9 @@ struct Ids {
     open: MenuId,
     save: MenuId,
     save_as: MenuId,
+    export: MenuId,
     close_tab: MenuId,
+    quit: MenuId,
     about: MenuId,
     problems: MenuId,
     canvas: MenuId,
@@ -171,6 +261,7 @@ struct App {
     shot: Option<shot::Shot>,
     ctx: egui::Context,
     about: about::About,
+    choosing_export_format: bool,
     /// The active document.
     doc: Doc,
     /// Every open document in tab order; the active one's slot is `None` (it is in `doc`).
@@ -185,6 +276,8 @@ struct App {
     prefs: Prefs,
     status: String,
     ids: Ids,
+    recent_menu: Submenu,
+    recent_items: Vec<(MenuId, PathBuf)>,
     _menu: Menu,
     menu_rx: std::sync::mpsc::Receiver<MenuEvent>,
     last_title: String,
@@ -198,9 +291,10 @@ fn accel(mods: Modifiers, code: Code) -> Option<Accelerator> {
     Some(Accelerator::new(mods, code))
 }
 
-fn build_menu() -> (Menu, Ids) {
+fn build_menu() -> (Menu, Ids, Submenu) {
     let menu = Menu::new();
     let about = MenuItem::new("About Alpana", true, None);
+    let quit = MenuItem::new("Quit Alpana", true, accel(Modifiers::META, Code::KeyQ));
     let app = Submenu::new("Alpana", true);
     let _ = app.append_items(&[
         &about,
@@ -211,10 +305,11 @@ fn build_menu() -> (Menu, Ids) {
         &PredefinedMenuItem::hide_others(None),
         &PredefinedMenuItem::show_all(None),
         &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::quit(None),
+        &quit,
     ]);
     let new = MenuItem::new("New Diagram…", true, accel(Modifiers::META, Code::KeyN));
     let open = MenuItem::new("Open…", true, accel(Modifiers::META, Code::KeyO));
+    let recent_menu = Submenu::new("Open Recent", true);
     let save = MenuItem::new("Save", true, accel(Modifiers::META, Code::KeyS));
     let save_as = MenuItem::new(
         "Save As…",
@@ -222,13 +317,16 @@ fn build_menu() -> (Menu, Ids) {
         accel(Modifiers::META | Modifiers::SHIFT, Code::KeyS),
     );
     let close_tab = MenuItem::new("Close Tab", true, accel(Modifiers::META, Code::KeyW));
+    let export = MenuItem::new("Export…", true, None);
     let file = Submenu::new("File", true);
     let _ = file.append_items(&[
         &new,
         &open,
+        &recent_menu,
         &PredefinedMenuItem::separator(),
         &save,
         &save_as,
+        &export,
         &PredefinedMenuItem::separator(),
         &close_tab,
     ]);
@@ -279,7 +377,9 @@ fn build_menu() -> (Menu, Ids) {
         open: open.id().clone(),
         save: save.id().clone(),
         save_as: save_as.id().clone(),
+        export: export.id().clone(),
         close_tab: close_tab.id().clone(),
+        quit: quit.id().clone(),
         about: about.id().clone(),
         problems: problems.id().clone(),
         canvas: canvas.id().clone(),
@@ -290,7 +390,7 @@ fn build_menu() -> (Menu, Ids) {
         zoom_out: zoom_out.id().clone(),
         zoom_100: zoom_100.id().clone(),
     };
-    (menu, ids)
+    (menu, ids, recent_menu)
 }
 
 /// The lexer configuration for the detected diagram type.
@@ -308,6 +408,21 @@ fn lex_config(analysis: &Analysis) -> (Vec<&'static str>, Vec<&'static str>, Lin
 }
 
 impl App {
+    fn refresh_recent_menu(&mut self) {
+        while self.recent_menu.remove_at(0).is_some() {}
+        self.recent_items.clear();
+        for path in &self.prefs.recent_files {
+            let item = MenuItem::new(path.to_string_lossy(), true, None);
+            if self.recent_menu.append(&item).is_ok() {
+                self.recent_items.push((item.id().clone(), path.clone()));
+            }
+        }
+        if self.recent_items.is_empty() {
+            let _ = self
+                .recent_menu
+                .append(&MenuItem::new("No Recent Files", false, None));
+        }
+    }
     fn analysis(&self) -> &Analysis {
         self.doc.editor.engine().analysis()
     }
@@ -408,6 +523,37 @@ impl App {
         self.active = next;
     }
 
+    /// Ask about each dirty document before allowing the window to close.
+    fn confirm_window_close(&mut self) -> bool {
+        for i in 0..self.tabs.len() {
+            let dirty = self.tabs[i].as_ref().unwrap_or(&self.doc).dirty();
+            if !dirty {
+                continue;
+            }
+            self.switch_to(i);
+            self.flush_code();
+            match rfd::MessageDialog::new()
+                .set_title("Quit Alpana")
+                .set_description(format!(
+                    "Save changes to {} before closing?",
+                    self.doc.name()
+                ))
+                .set_buttons(rfd::MessageButtons::YesNoCancel)
+                .show()
+            {
+                rfd::MessageDialogResult::Yes => {
+                    self.save(false);
+                    if self.doc.dirty() {
+                        return false;
+                    }
+                }
+                rfd::MessageDialogResult::No => {}
+                _ => return false,
+            }
+        }
+        true
+    }
+
     /// `(name, edited)` of every tab, in order.
     fn tab_labels(&self) -> Vec<(String, bool)> {
         self.tabs
@@ -441,13 +587,18 @@ impl App {
                         bom: f.bom,
                         line_ending: f.line_ending,
                         path: Some(p.clone()),
+                        disk_fingerprint: disk_fingerprint(&p),
                     },
                 );
                 self.prefs.add_recent(p.clone());
                 self.prefs.save();
+                self.refresh_recent_menu();
                 self.status = format!("Opened {}", p.display());
             }
-            Err(e) => self.status = format!("Cannot open {}: {e}", p.display()),
+            Err(e) => {
+                self.status = format!("Cannot open {}: {e}", p.display());
+                eprintln!("{}", self.status);
+            }
         }
     }
 
@@ -465,10 +616,11 @@ impl App {
     }
 
     fn open_dialog(&mut self) {
-        if let Some(p) = rfd::FileDialog::new()
-            .add_filter("Mermaid", &["mmd", "mermaid", "md"])
-            .pick_file()
-        {
+        let dialog = rfd::FileDialog::new();
+        // Unknown file type registrations can make .mmd files unselectable on macOS.
+        #[cfg(not(target_os = "macos"))]
+        let dialog = dialog.add_filter("Mermaid", &["mmd", "mermaid", "md"]);
+        if let Some(p) = dialog.pick_file() {
             self.open_path(p);
         }
     }
@@ -491,51 +643,114 @@ impl App {
             bom: self.doc.file.bom,
             line_ending: self.doc.file.line_ending,
         };
+        if self.doc.file.path.as_ref() == Some(&path)
+            && self.doc.file.disk_fingerprint.is_some()
+            && disk_fingerprint(&path) != self.doc.file.disk_fingerprint
+        {
+            let answer = rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Warning)
+                .set_title("File changed on disk")
+                .set_description("This file has changed or was removed since it was opened. Overwrite it with your current changes?")
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show();
+            if answer != rfd::MessageDialogResult::Yes {
+                self.status = "Save canceled: file changed on disk".into();
+                return;
+            }
+        }
         match alp_io::save_atomic(&path, &file) {
             Ok(()) => {
                 self.doc.file.path = Some(path.clone());
+                self.doc.file.disk_fingerprint = disk_fingerprint(&path);
                 self.doc.editor.mark_saved();
                 self.prefs.add_recent(path.clone());
                 self.prefs.save();
+                self.refresh_recent_menu();
                 self.status = format!("Saved {}", path.display());
             }
             Err(e) => self.status = format!("Save failed: {e}"),
         }
     }
 
-    fn export_diagram(&mut self, ctx: &egui::Context) {
+    fn export_diagram(&mut self) {
         self.flush_code();
         if self.doc.editor.engine().elements().is_empty() {
             self.status = "Nothing to export".into();
             return;
         }
+        self.choosing_export_format = true;
+    }
+
+    fn choose_export_format(&mut self, ctx: &egui::Context) {
+        if !self.choosing_export_format {
+            return;
+        }
+        let mut selected = None;
+        let mut cancel = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        egui::Modal::new(egui::Id::unique("export_format")).show(ctx, |ui| {
+            ui.heading("Export diagram");
+            ui.label("Choose a format:");
+            if ui.button("PNG image").clicked() {
+                selected = Some(ExportFormat::Png);
+            }
+            if ui.button("SVG image").clicked() {
+                selected = Some(ExportFormat::Svg);
+            }
+            if ui.button("Mermaid + icon packs").clicked() {
+                selected = Some(ExportFormat::Mermaid);
+            }
+            if ui.button("Cancel").clicked() {
+                cancel = true;
+            }
+        });
+        if cancel {
+            self.choosing_export_format = false;
+        }
+        if let Some(format) = selected {
+            self.choosing_export_format = false;
+            self.export_selected(ctx, format);
+        }
+    }
+
+    fn export_selected(&mut self, ctx: &egui::Context, format: ExportFormat) {
+        let extension = format.extension();
         let Some(p) = rfd::FileDialog::new()
-            .add_filter("PNG", &["png"])
-            .add_filter("SVG", &["svg"])
-            .add_filter("Mermaid + icon packs", &["mmd"])
-            .set_file_name("diagram.png")
+            .add_filter(extension.to_ascii_uppercase(), &[extension])
+            .set_file_name(format!("diagram.{extension}"))
             .save_file()
         else {
             return;
         };
-        let is_mmd = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("mmd"));
-        if is_mmd {
+        let selected_path = p.clone();
+        let p = match export_path(p, format) {
+            Ok(value) => value,
+            Err(message) => {
+                self.status = format!("Export failed: {message}");
+                return;
+            }
+        };
+        if p != selected_path
+            && p.exists()
+            && rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Warning)
+                .set_title("Replace exported file?")
+                .set_description(format!("{} already exists. Replace it?", p.display()))
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show()
+                != rfd::MessageDialogResult::Yes
+        {
+            return;
+        }
+        if format == ExportFormat::Mermaid {
             self.export_mermaid_with_packs(&p);
             return;
         }
-        let is_svg = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
-        if is_svg {
+        if format == ExportFormat::Svg {
             let Some(svg) = self.doc.editor.export_svg() else {
                 self.status = "Nothing to export".into();
                 return;
             };
-            self.status = match std::fs::write(&p, svg) {
+            self.status = match write_export_atomic(&p, |file| file.write_all(svg.as_bytes())) {
                 Ok(()) => format!("Exported {}", p.display()),
                 Err(e) => format!("Export failed: {e}"),
             };
@@ -544,18 +759,16 @@ impl App {
                 self.status = "Nothing to export".into();
                 return;
             };
-            let res = (|| -> Result<(), String> {
-                let file = std::fs::File::create(&p).map_err(|e| e.to_string())?;
-                let writer = std::io::BufWriter::new(file);
-                let mut encoder = png::Encoder::new(writer, w, h);
+            let res = write_export_atomic(&p, |file| {
+                let mut encoder = png::Encoder::new(file, w, h);
                 encoder.set_color(png::ColorType::Rgba);
                 encoder.set_depth(png::BitDepth::Eight);
-                let mut png_writer = encoder.write_header().map_err(|e| e.to_string())?;
+                let mut png_writer = encoder.write_header().map_err(std::io::Error::other)?;
                 png_writer
                     .write_image_data(&rgba)
-                    .map_err(|e| e.to_string())?;
-                Ok(())
-            })();
+                    .map_err(std::io::Error::other)?;
+                png_writer.finish().map_err(std::io::Error::other)
+            });
             self.status = match res {
                 Ok(()) => format!("Exported {}", p.display()),
                 Err(e) => format!("Export failed: {e}"),
@@ -599,18 +812,39 @@ impl App {
             .unwrap_or_default();
         let files = alp_export::mermaid_with_icon_packs(&name, self.doc.editor.source(), &codes);
         let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+        // The native save dialog asks about the chosen file, but not the generated icon files.
+        // It may also differ from the actual output if the export stem was sanitized.
+        let conflicts = files.iter().any(|f| {
+            let target = dir.join(&f.path);
+            target != path && target.exists()
+        });
+        if conflicts
+            && rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Warning)
+                .set_title("Replace exported files?")
+                .set_description("Some generated export files already exist. Replace them?")
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show()
+                != rfd::MessageDialogResult::Yes
+        {
+            return;
+        }
         let res = (|| -> std::io::Result<()> {
             for f in &files {
                 let target = dir.join(&f.path);
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                std::fs::write(target, &f.text)?;
+                write_export_atomic(&target, |file| file.write_all(f.text.as_bytes()))?;
             }
             Ok(())
         })();
         self.status = match res {
-            Ok(()) => format!("Exported {} ({} files)", path.display(), files.len()),
+            Ok(()) => format!(
+                "Exported {} ({} files)",
+                dir.join(&files[0].path).display(),
+                files.len()
+            ),
             Err(e) => format!("Export failed: {e}"),
         };
     }
@@ -975,7 +1209,7 @@ impl App {
             .on_hover_text("Export PNG / SVG / Mermaid + icon packs\u{2026}")
             .clicked()
         {
-            self.export_diagram(ui.ctx());
+            self.export_diagram();
         }
         if icon_button_on(ui, band, ToolIcon::Arrange, "Auto-arrange", false).clicked() {
             self.flush_code();
@@ -1322,6 +1556,12 @@ impl App {
         let mut close = None;
         let mut new = false;
         let ctx = ui.ctx().clone();
+        let scroll_id = egui::Id::unique("doc_tabs_last_active");
+        let reveal_active = ctx.data_mut(|d| {
+            let changed = d.get_temp::<usize>(scroll_id) != Some(active);
+            d.insert_temp(scroll_id, active);
+            changed
+        });
         egui::Panel::top("doc_tabs")
             .frame(
                 egui::Frame::new()
@@ -1329,120 +1569,132 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(8, 2)),
             )
             .show_separator_line(true)
-            .exact_size(TAB_STRIP_H + 2.0)
+            .exact_size(TAB_STRIP_H + 12.0)
             .show(ui, |ui| {
-                egui::ScrollArea::horizontal()
-                    .id_salt("doc_tabs_scroll")
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| {
-                        ui.horizontal_centered(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            let room = (ui.available_width() - TAB_STRIP_H).max(96.0);
-                            let w = (room / labels.len() as f32).clamp(112.0, 190.0);
-                            let dark = theme.appearance.is_dark();
-                            for (i, (name, edited)) in labels.iter().enumerate() {
-                                let (rect, resp) = ui.allocate_exact_size(
-                                    egui::vec2(w, TAB_STRIP_H - 4.0),
-                                    egui::Sense::click(),
-                                );
-                                let on = i == active;
-                                let p = ui.painter();
-                                let tab_r = egui::CornerRadius::same(8);
-                                if on {
-                                    p.rect_filled(rect, tab_r, theme.card_bg());
-                                    paint_glass_highlight(p, rect, 8, dark);
-                                    p.rect_stroke(
-                                        rect,
-                                        tab_r,
-                                        egui::Stroke::new(1.0, theme.border()),
-                                        egui::StrokeKind::Inside,
+                ui.horizontal_centered(|ui| {
+                    let tab_width = (ui.available_width() - 36.0).max(0.0);
+                    egui::ScrollArea::horizontal()
+                        .id_salt("doc_tabs_scroll")
+                        .max_width(tab_width)
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                        )
+                        .show(ui, |ui| {
+                            ui.horizontal_centered(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let room = (ui.available_width() - TAB_STRIP_H).max(96.0);
+                                let w = (room / labels.len() as f32).clamp(112.0, 190.0);
+                                let dark = theme.appearance.is_dark();
+                                for (i, (name, edited)) in labels.iter().enumerate() {
+                                    let (rect, resp) = ui.allocate_exact_size(
+                                        egui::vec2(w, TAB_STRIP_H - 4.0),
+                                        egui::Sense::click(),
                                     );
-                                    p.line_segment(
-                                        [
-                                            egui::pos2(rect.left() + 10.0, rect.bottom() - 1.5),
-                                            egui::pos2(rect.right() - 10.0, rect.bottom() - 1.5),
-                                        ],
-                                        egui::Stroke::new(2.0, theme.accent()),
+                                    let on = i == active;
+                                    if on && reveal_active {
+                                        resp.scroll_to_me(None);
+                                    }
+                                    let p = ui.painter();
+                                    let tab_r = egui::CornerRadius::same(8);
+                                    if on {
+                                        p.rect_filled(rect, tab_r, theme.card_bg());
+                                        paint_glass_highlight(p, rect, 8, dark);
+                                        p.rect_stroke(
+                                            rect,
+                                            tab_r,
+                                            egui::Stroke::new(1.0, theme.border()),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        p.line_segment(
+                                            [
+                                                egui::pos2(rect.left() + 10.0, rect.bottom() - 1.5),
+                                                egui::pos2(
+                                                    rect.right() - 10.0,
+                                                    rect.bottom() - 1.5,
+                                                ),
+                                            ],
+                                            egui::Stroke::new(2.0, theme.accent()),
+                                        );
+                                    } else if resp.hovered() {
+                                        p.rect_filled(rect, tab_r, theme.control_hover());
+                                    }
+                                    let close_r = egui::Rect::from_center_size(
+                                        egui::pos2(rect.right() - 14.0, rect.center().y),
+                                        egui::vec2(16.0, 16.0),
                                     );
-                                } else if resp.hovered() {
-                                    p.rect_filled(rect, tab_r, theme.control_hover());
-                                }
-                                let close_r = egui::Rect::from_center_size(
-                                    egui::pos2(rect.right() - 14.0, rect.center().y),
-                                    egui::vec2(16.0, 16.0),
-                                );
-                                let close_resp = ui.interact(
-                                    close_r,
-                                    ui.scope_id().with(("doc_tab_close", i)),
-                                    egui::Sense::click(),
-                                );
-                                let color = if on {
-                                    theme.text_primary()
-                                } else {
-                                    theme.text_secondary()
-                                };
-                                let room = (rect.width() - 44.0).max(20.0);
-                                let mut job = egui::text::LayoutJob::simple(
-                                    name.clone(),
-                                    font(&ctx, Role::Body),
-                                    color,
-                                    room,
-                                );
-                                job.wrap.max_rows = 1;
-                                let galley = ui.painter().layout_job(job);
-                                let text_pos = egui::pos2(
-                                    rect.left() + 12.0,
-                                    rect.center().y - galley.size().y / 2.0,
-                                );
-                                ui.painter().galley(text_pos, galley, color);
-                                if resp.hovered() || on {
-                                    let hot = close_resp.hovered();
-                                    if hot {
-                                        ui.painter().rect_filled(
-                                            close_r,
-                                            4.0,
-                                            theme.control_fill(),
+                                    let close_resp = ui.interact(
+                                        close_r,
+                                        ui.scope_id().with(("doc_tab_close", i)),
+                                        egui::Sense::click(),
+                                    );
+                                    let color = if on {
+                                        theme.text_primary()
+                                    } else {
+                                        theme.text_secondary()
+                                    };
+                                    let room = (rect.width() - 44.0).max(20.0);
+                                    let mut job = egui::text::LayoutJob::simple(
+                                        name.clone(),
+                                        font(&ctx, Role::Body),
+                                        color,
+                                        room,
+                                    );
+                                    job.wrap.max_rows = 1;
+                                    let galley = ui.painter().layout_job(job);
+                                    let text_pos = egui::pos2(
+                                        rect.left() + 12.0,
+                                        rect.center().y - galley.size().y / 2.0,
+                                    );
+                                    ui.painter().galley(text_pos, galley, color);
+                                    if resp.hovered() || on {
+                                        let hot = close_resp.hovered();
+                                        if hot {
+                                            ui.painter().rect_filled(
+                                                close_r,
+                                                4.0,
+                                                theme.control_fill(),
+                                            );
+                                        }
+                                        paint_icon(
+                                            ui.painter(),
+                                            ToolIcon::Close,
+                                            close_r.shrink(4.0),
+                                            egui::Stroke::new(1.3, theme.text_secondary()),
+                                        );
+                                    } else if *edited {
+                                        ui.painter().circle_filled(
+                                            close_r.center(),
+                                            3.0,
+                                            theme.text_secondary(),
                                         );
                                     }
-                                    paint_icon(
-                                        ui.painter(),
-                                        ToolIcon::Close,
-                                        close_r.shrink(4.0),
-                                        egui::Stroke::new(1.3, theme.text_secondary()),
-                                    );
-                                } else if *edited {
-                                    ui.painter().circle_filled(
-                                        close_r.center(),
-                                        3.0,
-                                        theme.text_secondary(),
-                                    );
+                                    if *edited && (resp.hovered() || on) {
+                                        ui.painter().circle_filled(
+                                            egui::pos2(close_r.left() - 6.0, close_r.center().y),
+                                            3.0,
+                                            theme.text_secondary(),
+                                        );
+                                    }
+                                    resp.clone().on_hover_text(name);
+                                    if close_resp.clicked() || resp.middle_clicked() {
+                                        close = Some(i);
+                                    } else if resp.clicked() {
+                                        switch = Some(i);
+                                    }
                                 }
-                                if *edited && (resp.hovered() || on) {
-                                    ui.painter().circle_filled(
-                                        egui::pos2(close_r.left() - 6.0, close_r.center().y),
-                                        3.0,
-                                        theme.text_secondary(),
-                                    );
-                                }
-                                resp.clone().on_hover_text(name);
-                                if close_resp.clicked() || resp.middle_clicked() {
-                                    close = Some(i);
-                                } else if resp.clicked() {
-                                    switch = Some(i);
-                                }
-                            }
-                            let plus = icon_only_sized(
-                                ui,
-                                Surface::Panel,
-                                ToolIcon::Plus,
-                                "New Diagram (⌘N)",
-                                false,
-                                egui::vec2(28.0, 24.0),
-                                14.0,
-                            );
-                            new = plus.clicked();
+                            });
                         });
-                    });
+                    let plus = icon_only_sized(
+                        ui,
+                        Surface::Panel,
+                        ToolIcon::Plus,
+                        "New Diagram (⌘N)",
+                        false,
+                        egui::vec2(28.0, 24.0),
+                        14.0,
+                    );
+                    new = plus.clicked();
+                });
             });
         if let Some(i) = close {
             self.close_tab(i);
@@ -1457,12 +1709,22 @@ impl App {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.confirm_window_close() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         if let Some(shot) = &mut self.shot {
             let hold = self.gallery.as_ref().is_some_and(|g| g.previews_pending());
             shot.tick(ctx, hold);
         }
         while let Ok(ev) = self.menu_rx.try_recv() {
-            if ev.id == self.ids.new {
+            if let Some(path) = self
+                .recent_items
+                .iter()
+                .find(|(id, _)| *id == ev.id)
+                .map(|(_, path)| path.clone())
+            {
+                self.open_path(path);
+            } else if ev.id == self.ids.new {
                 self.open_gallery();
             } else if ev.id == self.ids.open {
                 self.open_dialog();
@@ -1470,10 +1732,14 @@ impl eframe::App for App {
                 self.save(false);
             } else if ev.id == self.ids.save_as {
                 self.save(true);
+            } else if ev.id == self.ids.export {
+                self.export_diagram();
             } else if ev.id == self.ids.about {
                 self.about.open();
             } else if ev.id == self.ids.close_tab {
                 self.close_tab(self.active);
+            } else if ev.id == self.ids.quit {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             } else if ev.id == self.ids.problems {
                 self.show_problems = !self.show_problems;
             } else if ev.id == self.ids.canvas {
@@ -1495,6 +1761,10 @@ impl eframe::App for App {
         }
         for p in macos::take_pending_files() {
             self.open_path(p);
+        }
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        for file in dropped {
+            self.open_path(file.path().to_owned());
         }
         self.drive_sync(ctx);
         // Reduce Motion is a system setting that can change while the app runs: poll it once a
@@ -1525,6 +1795,7 @@ impl eframe::App for App {
             tracing::debug!(moved, "traffic lights moved to the band centre");
         }
         self.about.show(&ctx, &theme);
+        self.choose_export_format(&ctx);
         self.status_bar(ui, &theme);
         if let Some(gallery) = self.gallery.as_mut() {
             // The gallery owns the rest of the window, keeping the bottom status bar (Appearance).
@@ -1649,6 +1920,19 @@ fn load_fonts(ctx: &egui::Context) {
             .families
             .insert(FontFamily::Name(alp_canvas::DIAGRAM_FONT.into()), stack);
     }
+    if let Some(bytes) = read("/System/Library/Fonts/Supplemental/Trebuchet MS Bold.ttf") {
+        register(
+            &mut fonts,
+            "Trebuchet MS Bold",
+            FontData::from_blob(bytes, 0),
+        );
+        let mut stack = vec!["Trebuchet MS Bold".to_owned()];
+        stack.extend(fallback.iter().cloned());
+        fonts.families.insert(
+            FontFamily::Name(alp_canvas::DIAGRAM_FONT_BOLD.into()),
+            stack,
+        );
+    }
     // Code: SF Mono first, Menlo next (inserted in reverse so the order is SF Mono, Menlo).
     if let Some(bytes) = read("/System/Library/Fonts/Menlo.ttc") {
         register(&mut fonts, "Menlo", FontData::from_blob(bytes, 0));
@@ -1670,11 +1954,7 @@ fn main() -> eframe::Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
     // Every file named on the command line opens in its own tab.
-    let initial: Vec<PathBuf> = std::env::args()
-        .skip(1)
-        .map(PathBuf::from)
-        .filter(|p| p.is_file())
-        .collect();
+    let initial: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     macos::install_open_files_early();
     let shot = shot::Shot::from_env();
     let mut viewport = egui::ViewportBuilder::default()
@@ -1715,7 +1995,7 @@ fn main() -> eframe::Result<()> {
                 let _ = tx.send(e);
                 ctx.request_repaint();
             })));
-            let (menu, ids) = build_menu();
+            let (menu, ids, recent_menu) = build_menu();
             let editor = Editor::with_context(&cc.egui_ctx, DEFAULT_TEXT);
             let mut doc = Doc::new(editor, FileInfo::untitled(), 0);
             if std::env::var("ALPANA_TAB").is_ok_and(|v| v == "code") {
@@ -1725,6 +2005,7 @@ fn main() -> eframe::Result<()> {
                 shot,
                 ctx: cc.egui_ctx.clone(),
                 about: about::About::default(),
+                choosing_export_format: false,
                 doc,
                 tabs: vec![None],
                 active: 0,
@@ -1736,12 +2017,15 @@ fn main() -> eframe::Result<()> {
                 prefs,
                 status: String::new(),
                 ids,
+                recent_menu,
+                recent_items: Vec::new(),
                 _menu: menu,
                 menu_rx,
                 last_title: String::new(),
                 gallery: None,
                 motion_polled: None,
             };
+            app.refresh_recent_menu();
             // Dev switch for screenshots: open the About window.
             if std::env::var_os("ALPANA_ABOUT").is_some() {
                 app.about.open();
@@ -1817,6 +2101,44 @@ fn preset_name(engine: &alp_sync::DocumentEngine) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn export_extensions_are_explicit_and_unknown_formats_are_rejected() {
+        use super::{export_path, ExportFormat};
+        for (format, ext) in [
+            (ExportFormat::Png, "png"),
+            (ExportFormat::Svg, "svg"),
+            (ExportFormat::Mermaid, "mmd"),
+        ] {
+            assert_eq!(
+                export_path("diagram".into(), format).unwrap(),
+                std::path::PathBuf::from(format!("diagram.{ext}"))
+            );
+            assert!(export_path(
+                format!("diagram.{}", ext.to_ascii_uppercase()).into(),
+                format
+            )
+            .is_ok());
+            assert!(export_path("diagram.jpg".into(), format).is_err());
+        }
+        assert!(export_path("diagram.png".into(), ExportFormat::Svg).is_err());
+    }
+
+    #[test]
+    fn failed_atomic_export_preserves_existing_file() {
+        let dir = std::env::temp_dir().join(format!("alpana-export-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("diagram.svg");
+        std::fs::write(&path, b"original").unwrap();
+        let result = super::write_export_atomic(&path, |file| {
+            use std::io::Write;
+            file.write_all(b"incomplete")?;
+            Err(std::io::Error::other("test failure"))
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     use super::*;
     use alp_ui::gallery::Filter;
 
@@ -1840,6 +2162,17 @@ mod tests {
             !other.pristine(),
             "a diagram that is not the starter is kept"
         );
+    }
+
+    #[test]
+    fn disk_fingerprint_detects_external_edits_and_removal() {
+        let path = std::env::temp_dir().join(format!("alpana-conflict-{}.mmd", std::process::id()));
+        std::fs::write(&path, b"first").unwrap();
+        let original = disk_fingerprint(&path).unwrap();
+        std::fs::write(&path, b"other").unwrap();
+        assert_ne!(disk_fingerprint(&path), Some(original));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(disk_fingerprint(&path), None);
     }
 
     #[test]

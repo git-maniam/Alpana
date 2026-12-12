@@ -315,6 +315,7 @@ impl Gallery {
     /// Replace the search text.
     pub fn set_query(&mut self, query: impl Into<String>) {
         self.query = query.into();
+        self.reconcile_selection();
     }
 
     /// The sidebar filter.
@@ -326,6 +327,19 @@ impl Gallery {
     /// Choose the sidebar filter.
     pub fn set_filter(&mut self, filter: Filter) {
         self.filter = filter;
+        self.reconcile_selection();
+    }
+
+    fn reconcile_selection(&mut self) {
+        if let Some(index) = self.selected {
+            if !self
+                .groups()
+                .iter()
+                .any(|(_, indices)| indices.contains(&index))
+            {
+                self.select(None);
+            }
+        }
     }
 
     /// Index of the selected entry.
@@ -543,6 +557,9 @@ impl Gallery {
                 .min_size(SEARCH_SIZE)
                 .desired_width(SEARCH_SIZE.x)
                 .show(ui);
+            if out.response.changed() {
+                self.reconcile_selection();
+            }
             let r = out.response.rect;
             let glyph =
                 Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(12.0, 12.0));
@@ -562,12 +579,12 @@ impl Gallery {
         ui.spacing_mut().item_spacing.y = 0.0;
         let all = matches!(self.filter, Filter::All);
         if sidebar_row(ui, theme, strings::ALL, all, Hue::Indigo.index()) {
-            self.filter = Filter::All;
+            self.set_filter(Filter::All);
         }
         for c in GalleryCategory::ALL {
             let on = self.filter == Filter::Category(c);
             if sidebar_row(ui, theme, c.label(), on, category_hue(c)) {
-                self.filter = Filter::Category(c);
+                self.set_filter(Filter::Category(c));
             }
         }
     }

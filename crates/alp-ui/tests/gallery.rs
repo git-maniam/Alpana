@@ -189,6 +189,23 @@ fn groups_follow_category_order_and_skip_empty_ones() {
 }
 
 #[test]
+fn hidden_selection_is_cleared_when_filter_or_search_changes() {
+    let mut g = Gallery::new(&kinds());
+    g.select(Some(0));
+    g.set_query("flow");
+    assert_eq!(g.selected(), Some(0));
+    g.set_query("gantt");
+    assert_eq!(g.selected(), None);
+    assert!(g.create_event().is_none());
+
+    g.set_query("");
+    g.select(Some(0));
+    g.set_filter(Filter::Category(GalleryCategory::Planning));
+    assert_eq!(g.selected(), None);
+    assert!(g.create_event().is_none());
+}
+
+#[test]
 fn search_matches_name_synonym_keyword_and_category() {
     let mut g = Gallery::new(&kinds());
     for (q, want) in [

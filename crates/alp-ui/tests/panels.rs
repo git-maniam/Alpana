@@ -832,6 +832,29 @@ fn nothing_selected_shows_diagram_tab() {
 }
 
 #[test]
+fn diagram_and_document_titles_are_independent() {
+    let mut app = InspApp::new(&[]);
+    app.diagram
+        .insert("title".into(), PropValue::Str("A Gantt Diagram".into()));
+    let mut h = insp_harness(app);
+    h.run();
+    assert_eq!(
+        field(&h, "Diagram title").value().as_deref(),
+        Some("A Gantt Diagram")
+    );
+    assert!(h.query_by_label("Document title").is_some());
+    select_all_and_type(&mut h, "Diagram title", "Updated");
+    commit(&mut h);
+    assert_eq!(
+        h.state().edits,
+        vec![InspectorEdit::Diagram {
+            key: "title".into(),
+            value: PropValue::Str("Updated".into())
+        }]
+    );
+}
+
+#[test]
 fn title_and_accessibility_edits() {
     let mut h = insp_harness(InspApp::new(&[]));
     h.run();

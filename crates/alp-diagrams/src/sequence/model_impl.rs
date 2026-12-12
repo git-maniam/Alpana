@@ -159,8 +159,8 @@ impl DiagramModel for Sequence {
             let part = &self.participants[p];
             return match key {
                 "id" => Some(s(&part.id)),
-                "label" => Some(s(part.label())),
-                "alias" => Some(s(part.alias.as_deref().unwrap_or(""))),
+                "label" => Some(s(&alp_mermaid_common::entities::decode_entities(part.label()))),
+                "alias" => Some(s(&alp_mermaid_common::entities::decode_entities(part.alias.as_deref().unwrap_or("")))),
                 "type" => Some(s(self.type_value(p))),
                 _ => None,
             };
@@ -168,7 +168,7 @@ impl DiagramModel for Sequence {
         if let Some(b) = self.box_by_eid(id) {
             let bd = &self.boxes[b];
             return match key {
-                "label" => Some(s(&bd.label)),
+                "label" => Some(s(&alp_mermaid_common::entities::decode_entities(&bd.label))),
                 "color" => Some(s(bd.color.as_deref().unwrap_or(""))),
                 _ => None,
             };
@@ -176,22 +176,22 @@ impl DiagramModel for Sequence {
         let it = &self.items[self.item_by_eid(id)?];
         let name = |p: usize| s(&self.participants[p].id);
         match (&it.kind, key) {
-            (ItemKind::Message(m), "label") => Some(s(&m.text)),
+            (ItemKind::Message(m), "label") => Some(s(&alp_mermaid_common::entities::decode_entities(&m.text))),
             (ItemKind::Message(m), "arrow") => Some(s(m.arrow.token)),
             (ItemKind::Message(m), "activate") => Some(s(m.act.text())),
             (ItemKind::Message(m), "from_central") => Some(PropValue::Bool(m.from_c)),
             (ItemKind::Message(m), "to_central") => Some(PropValue::Bool(m.to_c)),
             (ItemKind::Message(m), "from") => Some(name(m.from)),
             (ItemKind::Message(m), "to") => Some(name(m.to)),
-            (ItemKind::Note(n), "label") => Some(s(&n.text)),
+            (ItemKind::Note(n), "label") => Some(s(&alp_mermaid_common::entities::decode_entities(&n.text))),
             (ItemKind::Note(n), "placement") => Some(s(n.place.text())),
             (ItemKind::Note(n), "participant") => Some(name(n.p1)),
             (ItemKind::Note(n), "participant2") => {
                 Some(n.p2.map_or_else(|| s(""), name))
             }
-            (ItemKind::Open(f), "label") => Some(s(&f.label)),
+            (ItemKind::Open(f), "label") => Some(s(&alp_mermaid_common::entities::decode_entities(&f.label))),
             (ItemKind::Open(f), "type") => Some(s(f.kind)),
-            (ItemKind::Branch(b), "label") => Some(s(&b.label)),
+            (ItemKind::Branch(b), "label") => Some(s(&alp_mermaid_common::entities::decode_entities(&b.label))),
             _ => None,
         }
     }

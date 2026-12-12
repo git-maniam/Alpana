@@ -187,7 +187,7 @@ fn main() {
         let r_exact = TextFile::decode(&exact).is_ok();
         let r_over = matches!(TextFile::decode(&over), Err(IoError::TooLarge));
         let r_nul = matches!(TextFile::decode(nul), Err(IoError::NotText));
-        let r_utf16 = matches!(TextFile::decode(utf16), Err(IoError::NotText));
+        let r_utf16 = matches!(TextFile::decode(utf16), Err(IoError::UnsupportedEncoding));
         let r_bad = matches!(TextFile::decode(bad_utf8), Err(IoError::NotText));
         push(
             &mut results,
@@ -443,7 +443,7 @@ fn main() {
     {
         let t0 = Instant::now();
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
         let mut s = Scene::new();
         let large_rect = Rect::new(0.0, 0.0, 5000.0, 300.0);
         s.push(Prim::Path {
@@ -452,16 +452,19 @@ fn main() {
             stroke: None,
         });
         let res = alp_canvas::render_scene_rgba(&ctx, &s, large_rect, 2.0);
-        let (pw, ph, len) = res.map(|(w, h, b)| (w, h, b.len())).unwrap_or((0, 0, 0));
-        // Expected 10000x600 at 2x, OR scaled down to 8192x491; actual implementation clamps px_w=8192 while keeping zoom=1.0 -> right 904pt silently cropped!
-        let cropped = pw == 8192 && (large_rect.width() * 2.0) > 8192.0;
+        let (pw, ph, len, scaled_to_fit) = res.map(|(w, h, b)| {
+            let aspect_ok = ((w as f64 / h as f64) - (large_rect.width() / large_rect.height())).abs() < 0.1;
+            let offset = (((h / 2) * w + (w - 2)) * 4) as usize;
+            let right_edge_drawn = b.get(offset..offset + 3).is_some_and(|pixel| pixel != [255, 255, 255]);
+            (w, h, b.len(), aspect_ok && right_edge_drawn)
+        }).unwrap_or((0, 0, 0, false));
         push(
             &mut results,
             "FUNC-03",
             "Functional/Export",
             "PNG export 2x on 5000x300 scene does not crop past 8192px cap",
-            !cropped && len > 0,
-            format!("world={}x{} scale=2.0 output={}x{} bytes={} cropped_at_zoom_1={cropped}", large_rect.width(), large_rect.height(), pw, ph, len),
+            scaled_to_fit && len > 0,
+            format!("world={}x{} scale=2.0 output={}x{} bytes={} scaled_to_fit={scaled_to_fit}", large_rect.width(), large_rect.height(), pw, ph, len),
             t0.elapsed(),
         );
     }
@@ -476,8 +479,8 @@ fn main() {
         let svg_ok = ed.export_svg().is_some_and(|s| !s.contains("NaN"));
         // Out-of-range coords [-0.5, 1.8] should produce diagnostic without panicking
         let oor = "quadrantChart\n    x-axis Left --> Right\n    P1: [-0.5, 1.8]\n";
-        let mut ed_oor = Editor::new(oor);
-        let oor_handled = !ed_oor.engine().analysis().diagnostics.is_empty() && ed_oor.export_svg().is_some();
+        let ed_oor = Editor::new(oor);
+        let oor_handled = ed_oor.engine().analysis().diagnostics.iter().any(|d| d.code == "bad-coords");
         // X-axis re-addition when missing
         let no_axes = "quadrantChart\n    A: [0.2, 0.3]\n";
         let mut ed2 = Editor::new(no_axes);
@@ -699,7 +702,7 @@ fn main() {
         // PERF-02: PNG 2x rasterization latency on standard (1200x800) and large (4000x2000) scenes
         let t_png = Instant::now();
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
         let s1200 = {
             let mut s = Scene::new();
             for i in 0..100 {
@@ -760,8 +763,11 @@ fn main() {
         },
         "checks": json_rows,
     });
+    let report_path = std::env::var_os("ALPANA_QA_REPORT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| ev_dir.join("qa_runner_results.json"));
     std::fs::write(
-        ev_dir.join("qa_runner_results.json"),
+        report_path,
         serde_json::to_string_pretty(&report).unwrap(),
     )
     .unwrap();

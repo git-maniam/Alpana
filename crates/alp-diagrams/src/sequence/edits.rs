@@ -6,9 +6,7 @@ use super::model::{
     Act, Branch, Decl, DeclSpans, Frag, Item, ItemKind, Message, Note, Place, Sequence,
 };
 use super::model_impl::{act_from, kinds, place_from};
-use super::syntax::{
-    arrow_by_token, branch_word, entity_len, is_reserved, keyword_of, FRAGMENTS, PTYPES,
-};
+use super::syntax::{arrow_by_token, branch_word, is_reserved, keyword_of, FRAGMENTS, PTYPES};
 use alp_core::model::{EdgeEnd, ElementKind, ModelCommand, ModelError, PropValue};
 use alp_core::ElementId;
 use alp_mermaid_common::ident::fresh_id;
@@ -29,15 +27,7 @@ pub fn clean_text(s: &str) -> String {
         match c {
             '\n' => out.push_str("<br/>"),
             ';' => out.push_str("#59;"),
-            '#' => {
-                let n = entity_len(rest);
-                if n > 0 {
-                    out.push_str(&rest[..n]);
-                    i += n;
-                    continue;
-                }
-                out.push_str("#35;");
-            }
+            '#' => out.push_str("#35;"),
             c => out.push(c),
         }
         i += c.len_utf8();

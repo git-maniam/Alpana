@@ -47,6 +47,17 @@ fn label_edit_replaces_one_statement() {
 }
 
 #[test]
+fn label_entities_survive_edits_and_reparse() {
+    for label in ["#1 <b>x</b> &amp;", "a; b", "literal #35; and #quot;"] {
+        let m = model(BASE);
+        let cmd = set(eid_of_message(&m, 0), "label", s(label));
+        let result = edited(BASE, &cmd).expect("a plan");
+        let reparsed = model(&result);
+        assert_eq!(reparsed.property(eid_of_message(&reparsed, 0), "label"), Some(s(label)), "{result}");
+    }
+}
+
+#[test]
 fn arrow_and_activation_edits() {
     let m = model(BASE);
     let got = edited(BASE, &set(eid_of_message(&m, 1), "arrow", s("--x"))).unwrap();

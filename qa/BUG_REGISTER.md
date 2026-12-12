@@ -12,6 +12,15 @@ Entries include the original audit findings from code inspection, automated test
 - **P4 (Informational):** 2  
 *(Total: 18 logged items — including one new user-reported defect and 2 informational/compliance observations)*
 
+## Remediation progress
+
+The entries below retain the original audit evidence. See [REMAINING_WORK_SPEC.md](REMAINING_WORK_SPEC.md) for the current handoff and verification steps. Subsequent changes include:
+
+- **Implemented, awaiting live verification:** BUG-001 window close, menu Quit and Dock Quit; BUG-016 native Open dialog; and BUG-018 save synchronization race (the exact reported workflow remains unverified).
+- **Implemented:** BUG-002, BUG-003, BUG-005, BUG-007; BUG-008 already had coordinate validation and its audit check was corrected.
+- **Partially addressed:** BUG-004 architecture fit-zoom labels and Gantt bar contrast; BUG-006 atomic per-file exports, overwrite prompts, Export menu and explicit format selection (native dialogs still need verification); BUG-009 tab overflow controls; BUG-010 recent files and CLI errors; BUG-011 minimap placement and About modal; BUG-012 inspector title and disabled contrast; BUG-013 UTF-16 guidance and external-change warning; BUG-015 file drop.
+- **Still to investigate or complete:** remaining BUG-011 and BUG-012 visual issues, BUG-014 localization/content policy, and BUG-017 packaged Finder association (a universal bundle has been built but not installed or verified in Finder).
+
 ---
 
 ## P0 — Critical

@@ -4,7 +4,7 @@
 
 The name **Alpana** is inspired by a traditional Indian folk art form, an intricate style of floor decoration featuring symmetrical patterns and geometric designs.
 
-Alpana is traditionally created in Eastern India, particularly during festivals and religious celebrations such as **Durga Puja**, as an expression of devotion to Goddess Durga. The icon of this app is inspired by Southern India ( Kolam - Floor Decoration) and it is called Hrudaya Kamalam. 
+Alpana is traditionally created in Eastern India, particularly during festivals and religious celebrations such as **Durga Puja**, as an expression of devotion to Goddess Durga. The icon of this app is inspired by Southern India (Kolam - Floor Decoration) and it is called Hrudaya Kamalam.
 
 Just like the art form, this application is built around simplicity, structure, creativity, and accessibility.
 

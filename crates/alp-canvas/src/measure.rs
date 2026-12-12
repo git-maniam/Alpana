@@ -8,7 +8,7 @@ use kurbo::Size;
 /// Measures text with the fonts loaded into an egui [`egui::Context`], using the diagram font
 /// family ([`crate::diagram_font`]) so layout agrees with what the canvas paints.
 ///
-/// egui has no bold face by default, so bold text is measured as regular text widened by 8 %.
+/// When no bold face is registered, bold text is measured as regular text widened by 8 %.
 #[derive(Clone)]
 pub struct EguiMeasurer {
     ctx: egui::Context,
@@ -28,12 +28,13 @@ impl TextMeasurer for EguiMeasurer {
         } else {
             14.0
         };
-        let font = crate::diagram_font(&self.ctx, size as f32);
+        let font = crate::diagram_font_weight(&self.ctx, size as f32, bold);
+        let has_bold = font.family == egui::FontFamily::Name(crate::DIAGRAM_FONT_BOLD.into());
         let galley = self
             .ctx
             .fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, Color32::WHITE));
         let s = galley.size();
-        let widen = if bold { 1.08 } else { 1.0 };
+        let widen = if bold && !has_bold { 1.08 } else { 1.0 };
         Size::new(f64::from(s.x) * widen, f64::from(s.y))
     }
 }

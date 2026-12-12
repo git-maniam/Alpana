@@ -267,6 +267,10 @@ pub struct EngineSource<'a> {
 }
 
 impl CanvasSource for EngineSource<'_> {
+    fn adaptive_labels(&self) -> bool {
+        self.cache.kind_id == Some("architecture")
+    }
+
     fn revision(&self) -> u64 {
         self.engine.revision().wrapping_add(self.cache.epoch << 40)
     }

@@ -332,8 +332,12 @@ fn parse_statement(
     }
 
     // Data point: Name[:::class]: [x, y] [attrs]
+    let diagnostics_before_point = diags.len();
     if let Some(pt) = parse_point(code, base, stmt_span.clone(), diags) {
         m.points.push(pt);
+        return;
+    }
+    if diags.len() > diagnostics_before_point {
         return;
     }
 

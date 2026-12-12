@@ -3,7 +3,7 @@
 //! decoded from the same artwork, for the window and the Dock.
 
 use alp_ui::theme::{font, Role, Theme};
-use egui::{Align2, Context, FontId, RichText, TextureHandle, Ui};
+use egui::{Context, FontId, RichText, TextureHandle, Ui};
 
 /// The About text, in the Markdown subset it uses: `###` headings, `-` bullets, `**bold**`,
 /// `[text](url)` links.
@@ -73,30 +73,29 @@ impl About {
                 ctx.load_texture("kolam", image, egui::TextureOptions::LINEAR)
             });
         }
-        let mut open = true;
         let mut close = false;
-        egui::Window::new("About Alpana")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .default_width(560.0)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height((ctx.content_rect().height() - 140.0).max(240.0))
-                    .show(ui, |ui| {
-                        ui.set_width(540.0);
-                        self.header(ui, theme);
-                        markdown(ui, theme, ABOUT_MD);
-                    });
-                ui.add_space(8.0);
-                ui.vertical_centered(|ui| {
-                    if alp_ui::theme::chrome::primary_button(ui, theme, "Close").clicked() {
-                        close = true;
-                    }
+        egui::Modal::new(egui::Id::unique("about_alpana")).show(ctx, |ui| {
+            ui.set_width(540.0_f32.min((ctx.content_rect().width() - 64.0).max(100.0)));
+            egui::ScrollArea::vertical()
+                .max_height((ctx.content_rect().height() - 140.0).max(240.0))
+                .show(ui, |ui| {
+                    self.header(ui, theme);
+                    markdown(
+                        ui,
+                        theme,
+                        ABOUT_MD
+                            .strip_prefix("# About Alpana\n")
+                            .unwrap_or(ABOUT_MD),
+                    );
                 });
+            ui.add_space(8.0);
+            ui.vertical_centered(|ui| {
+                if alp_ui::theme::chrome::primary_button(ui, theme, "Close").clicked() {
+                    close = true;
+                }
             });
-        self.open = open && !close;
+        });
+        self.open = !close;
     }
 
     /// The kolam, the name and the version.

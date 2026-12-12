@@ -22,8 +22,21 @@ pub struct ExportFile {
 /// block) named `name`: `<name>.mmd`, one `<name>.icons/<prefix>.json` per vendor pack the
 /// diagram uses, and a `<name>.icons/README.md` with the registration snippets. `codes` are the icon codes the
 /// diagram uses (as written); codes that no bundled pack knows are ignored.
+/// Path separators, consecutive dots and leading dots are removed from `name`; an empty name
+/// becomes `diagram`.
 #[must_use]
 pub fn mermaid_with_icon_packs(name: &str, source: &str, codes: &[String]) -> Vec<ExportFile> {
+    let safe_name = name
+        .chars()
+        .filter(|c| !matches!(c, '/' | '\\' | ':') && !c.is_control())
+        .collect::<String>()
+        .replace("..", "");
+    let safe_name = safe_name.trim().trim_matches('.').trim();
+    let name = if safe_name.is_empty() {
+        "diagram"
+    } else {
+        safe_name
+    };
     let refs: Vec<&str> = codes.iter().map(String::as_str).collect();
     let mut files = vec![ExportFile {
         path: format!("{name}.mmd"),
@@ -111,6 +124,32 @@ mod tests {
     fn no_vendor_icons_means_no_packs() {
         let files = mermaid_with_icon_packs("d", "architecture-beta\n", &["cloud".to_owned()]);
         assert_eq!(files.len(), 1, "just the diagram");
+    }
+
+    #[test]
+    fn export_names_cannot_escape_the_destination() {
+        for name in [
+            "",
+            ".",
+            "..",
+            "../escape",
+            r"..\escape",
+            "/absolute",
+            "C:escape",
+            "a...b",
+        ] {
+            let files = mermaid_with_icon_packs(name, "source", &["aws:arch-amazon-ec2".into()]);
+            for file in files {
+                assert!(!file.path.starts_with('.'), "{name:?}: {}", file.path);
+                assert!(!file.path.contains(".."), "{name:?}: {}", file.path);
+                assert!(
+                    !file.path.contains('\\') && !file.path.contains(':'),
+                    "{name:?}: {}",
+                    file.path
+                );
+                assert!(file.path.split('/').count() <= 2, "{name:?}: {}", file.path);
+            }
+        }
     }
 }
 

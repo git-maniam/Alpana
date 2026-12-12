@@ -47,6 +47,50 @@ pub enum Tool {
     Shape,
 }
 
+/// Find a clear position for the minimap, preferring bottom-right. Hide it if none fits.
+fn choose_minimap_rect(
+    viewport: egui::Rect,
+    obstacles: impl Iterator<Item = egui::Rect>,
+) -> Option<egui::Rect> {
+    let margin = 12.0_f32.min(viewport.width().min(viewport.height()).max(0.0) / 2.0);
+    let size = egui::vec2(
+        180.0_f32.min((viewport.width() - margin * 2.0).max(0.0)),
+        120.0_f32.min((viewport.height() - margin * 2.0).max(0.0)),
+    );
+    let lo = viewport.min + egui::vec2(margin, margin);
+    let hi = viewport.max - egui::vec2(margin, margin) - size;
+    let mut candidates = vec![
+        egui::Rect::from_min_size(hi, size),
+        egui::Rect::from_min_size(egui::pos2(lo.x, hi.y), size),
+        egui::Rect::from_min_size(egui::pos2(hi.x, lo.y), size),
+        egui::Rect::from_min_size(lo, size),
+    ];
+    // A label may occupy every corner even when there is free space along a viewport edge or
+    // between diagram elements. Check intermediate positions before covering a label.
+    for yi in (0..=4).rev() {
+        for xi in (0..=4).rev() {
+            let x = egui::lerp(lo.x..=hi.x, xi as f32 / 4.0);
+            let y = egui::lerp(lo.y..=hi.y, yi as f32 / 4.0);
+            candidates.push(egui::Rect::from_min_size(egui::pos2(x, y), size));
+        }
+    }
+    let obstacles: Vec<_> = obstacles.collect();
+    candidates
+        .into_iter()
+        .map(|candidate| {
+            let score = obstacles
+                .iter()
+                .map(|obstacle| {
+                    let overlap = candidate.intersect(*obstacle);
+                    overlap.width().max(0.0) * overlap.height().max(0.0)
+                })
+                .sum::<f32>();
+            (candidate, score)
+        })
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .and_then(|(candidate, score)| (score == 0.0).then_some(candidate))
+}
+
 /// Colours the canvas draws with. The app fills these from its theme; the default derives them
 /// from the egui visuals so the widget works without one.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -241,6 +285,7 @@ pub struct CanvasView {
     children: HashMap<ElementId, Vec<ElementId>>,
     edges_of: HashMap<ElementId, Vec<ElementId>>,
     drag: Drag,
+    minimap_drag_rect: Option<egui::Rect>,
     guides: Vec<Guide>,
     viewport: (f32, f32),
     pending_fit: Option<PendingFit>,
@@ -277,6 +322,7 @@ impl Default for CanvasView {
             children: HashMap::new(),
             edges_of: HashMap::new(),
             drag: Drag::None,
+            minimap_drag_rect: None,
             guides: Vec::new(),
             viewport: (800.0, 600.0),
             pending_fit: Some(PendingFit::All),
@@ -615,8 +661,16 @@ impl CanvasView {
         self.apply_pending(src);
 
         let has_content = !src.elements().is_empty();
-        let mm_rect = self.minimap_rect(rect);
-        let mm_resp = (self.show_minimap && has_content).then(|| {
+        let mm_rect = if matches!(self.drag, Drag::Minimap) {
+            self.minimap_drag_rect
+                .or_else(|| self.minimap_rect(rect, src))
+        } else {
+            self.minimap_rect(rect, src)
+        };
+        let mm_rect = (self.show_minimap && has_content)
+            .then_some(mm_rect)
+            .flatten();
+        let mm_resp = mm_rect.map(|mm_rect| {
             ui.interact(
                 mm_rect,
                 ui.make_persistent_id("alp-minimap"),
@@ -630,8 +684,8 @@ impl CanvasView {
         self.quick_add_overlay(ui, src, &mut out);
         self.pointer(ui, &resp, rect, src, &mut out);
         self.palette_drop(ui, &resp, rect, src, &mut out);
-        if let Some(r) = &mm_resp {
-            self.minimap_input(r, mm_rect, src);
+        if let (Some(r), Some(mm)) = (&mm_resp, mm_rect) {
+            self.minimap_input(r, mm, src);
         }
         self.context_menu(&resp, rect, src, &mut out);
         self.update_drop_line(ui, &resp, rect, src);
@@ -1382,9 +1436,40 @@ impl CanvasView {
 
     // --- minimap ---------------------------------------------------------------------------
 
-    fn minimap_rect(&self, rect: egui::Rect) -> egui::Rect {
-        let size = egui::vec2(180.0, 120.0);
-        egui::Rect::from_min_size(rect.right_bottom() - size - egui::vec2(12.0, 12.0), size)
+    fn minimap_rect(&self, rect: egui::Rect, src: &dyn CanvasSource) -> Option<egui::Rect> {
+        let obstacles = src
+            .elements()
+            .iter()
+            .filter(|e| e.kind == ElementClass::Node)
+            .flat_map(|e| {
+                let (x0, y0) = self.camera.world_to_screen(e.rect.origin());
+                let (x1, y1) = self
+                    .camera
+                    .world_to_screen(Point::new(e.rect.x1, e.rect.y1));
+                let shape = egui::Rect::from_two_pos(
+                    rect.min + egui::vec2(x0, y0),
+                    rect.min + egui::vec2(x1, y1),
+                );
+                // Point-like nodes can paint their label below the hit box. Reserve that text
+                // area too; otherwise a minimap can avoid the dot but still cover its name.
+                let label = if e.label.is_empty() || e.rect.width() > 40.0 {
+                    None
+                } else {
+                    let text = src.measurer().measure(&e.label, 14.0, false);
+                    let zoom = self.camera.zoom as f32;
+                    (text.width * self.camera.zoom > f64::from(shape.width())).then(|| {
+                        egui::Rect::from_center_size(
+                            egui::pos2(
+                                shape.center().x,
+                                shape.bottom() + 5.0 * zoom + text.height as f32 * zoom / 2.0,
+                            ),
+                            egui::vec2(text.width as f32 * zoom, text.height as f32 * zoom),
+                        )
+                    })
+                };
+                std::iter::once(shape).chain(label)
+            });
+        choose_minimap_rect(rect, obstacles)
     }
 
     fn minimap_map(&self, src: &dyn CanvasSource, mm: egui::Rect) -> crate::minimap::MinimapMap {
@@ -1403,6 +1488,7 @@ impl CanvasView {
         }
         if r.drag_started() {
             self.drag = Drag::Minimap;
+            self.minimap_drag_rect = Some(mm);
         }
         if let Some(p) = r.interact_pointer_pos() {
             let map = self.minimap_map(src, mm);
@@ -1411,5 +1497,40 @@ impl CanvasView {
                 / (2.0 * self.camera.zoom);
             self.camera.origin = Point::new(w.x - half.x, w.y - half.y);
         }
+    }
+}
+
+#[cfg(test)]
+mod minimap_placement_tests {
+    use super::*;
+
+    #[test]
+    fn minimap_avoids_labels_and_stays_inside_small_viewports() {
+        let viewport = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 500.0));
+        let label = egui::Rect::from_min_size(egui::pos2(450.0, 420.0), egui::vec2(120.0, 20.0));
+        let placement = choose_minimap_rect(viewport, std::iter::once(label)).unwrap();
+        assert!(!placement.intersects(label));
+        assert!(viewport.contains_rect(placement));
+        let small = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(100.0, 70.0));
+        assert!(small.contains_rect(choose_minimap_rect(small, std::iter::empty()).unwrap()));
+    }
+
+    #[test]
+    fn minimap_avoids_axis_labels_when_all_corners_are_occupied() {
+        let viewport = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 600.0));
+        let labels = [
+            egui::Rect::from_min_max(egui::pos2(20.0, 20.0), egui::pos2(150.0, 40.0)),
+            egui::Rect::from_min_max(egui::pos2(450.0, 20.0), egui::pos2(580.0, 40.0)),
+            egui::Rect::from_min_max(egui::pos2(20.0, 560.0), egui::pos2(150.0, 580.0)),
+            egui::Rect::from_min_max(egui::pos2(450.0, 560.0), egui::pos2(580.0, 580.0)),
+        ];
+        let placement = choose_minimap_rect(viewport, labels.into_iter()).unwrap();
+        assert!(labels.iter().all(|label| !placement.intersects(*label)));
+    }
+
+    #[test]
+    fn minimap_is_hidden_when_all_candidates_cover_content() {
+        let viewport = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(300.0, 200.0));
+        assert!(choose_minimap_rect(viewport, std::iter::once(viewport)).is_none());
     }
 }

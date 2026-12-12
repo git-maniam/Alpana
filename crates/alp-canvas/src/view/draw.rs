@@ -41,7 +41,7 @@ impl CanvasView {
         ui: &egui::Ui,
         rect: egui::Rect,
         src: &dyn CanvasSource,
-        mm_rect: egui::Rect,
+        mm_rect: Option<egui::Rect>,
     ) -> usize {
         let painter = ui.painter_at(rect);
         let col = self
@@ -76,7 +76,14 @@ impl CanvasView {
             }
             ids.sort_by_key(|id| self.pos.get(id).copied().unwrap_or(usize::MAX));
         }
-        let scene = src.scene(&ids, &preview, Lod::for_zoom(cam.zoom));
+        let lod = match (src.adaptive_labels(), Lod::for_zoom(cam.zoom)) {
+            (true, Lod::Plain) => Lod::Bars,
+            (_, lod) => lod,
+        };
+        let mut scene = src.scene(&ids, &preview, lod);
+        if src.adaptive_labels() {
+            adapt_labels(&mut scene, cam, origin, ui.ctx());
+        }
         let mut shapes = Vec::new();
         paint::paint_scene(&scene, cam, origin, ui.ctx(), &mut shapes);
         painter.extend(shapes);
@@ -253,7 +260,7 @@ impl CanvasView {
             }
         }
 
-        if self.show_minimap && !src.elements().is_empty() {
+        if let Some(mm_rect) = mm_rect {
             self.paint_minimap(&painter, src, mm_rect, &col);
         }
         ids.len()
@@ -370,6 +377,51 @@ impl CanvasView {
             egui::StrokeKind::Inside,
         );
     }
+}
+
+/// Enlarge architecture labels to a legible screen size when zoomed out. Keep the first label
+/// where enlarged labels would overlap, leaving the exported scene and geometry unchanged.
+fn adapt_labels(
+    scene: &mut alp_render::Scene,
+    cam: &crate::camera::Camera,
+    origin: Pos2,
+    ctx: &egui::Context,
+) {
+    const MIN_LABEL_PX: f32 = 8.0;
+    if cam.zoom <= 0.0 {
+        return;
+    }
+    let mut occupied = Vec::<egui::Rect>::new();
+    scene.prims.retain_mut(|prim| {
+        let alp_render::Prim::Text {
+            center,
+            text,
+            size,
+            bold,
+            ..
+        } = prim
+        else {
+            return true;
+        };
+        let px = (*size * cam.zoom) as f32;
+        if px >= MIN_LABEL_PX {
+            return true;
+        }
+        let (x, y) = cam.world_to_screen(*center);
+        let font = crate::diagram_font_weight(ctx, MIN_LABEL_PX, *bold);
+        let galley =
+            ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.clone(), font, egui::Color32::WHITE));
+        let pos = Pos2::new(origin.x + x, origin.y + y);
+        let bounds = egui::Align2::CENTER_CENTER
+            .anchor_size(pos, galley.size())
+            .expand(1.0);
+        if occupied.iter().any(|other| other.intersects(bounds)) {
+            return false;
+        }
+        occupied.push(bounds);
+        *size = f64::from(MIN_LABEL_PX) / cam.zoom;
+        true
+    });
 }
 
 /// A round dot as an 8-segment triangle fan (centre plus eight rim vertices).
@@ -636,4 +688,54 @@ pub(super) fn label_anchor(route: Option<&[Point]>, rect: Rect) -> Point {
     route
         .and_then(edge::polyline_midpoint)
         .unwrap_or_else(|| rect.center())
+}
+
+#[cfg(test)]
+mod adaptive_label_tests {
+    use super::*;
+    use alp_render::{Color, Prim, Scene};
+
+    fn label(x: f64, text: &str) -> Prim {
+        Prim::Text {
+            center: Point::new(x, 0.0),
+            text: text.into(),
+            size: 14.0,
+            color: Color(0, 0, 0, 255),
+            bold: false,
+        }
+    }
+
+    #[test]
+    fn zoomed_out_labels_are_legible_and_overlaps_are_omitted() {
+        let ctx = egui::Context::default();
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+        let cam = crate::camera::Camera {
+            origin: Point::ZERO,
+            zoom: 0.27,
+        };
+        let mut scene = Scene {
+            prims: vec![
+                label(0.0, "Users"),
+                label(2.0, "Overlap"),
+                label(500.0, "Database"),
+            ],
+        };
+        adapt_labels(&mut scene, &cam, Pos2::ZERO, &ctx);
+        assert_eq!(scene.prims.len(), 2);
+        assert!(scene.prims.iter().all(
+            |p| matches!(p, Prim::Text { size, .. } if (*size * cam.zoom - 8.0).abs() < 1e-9)
+        ));
+        let mut normal = Scene {
+            prims: vec![label(0.0, "Users"), label(2.0, "Overlap")],
+        };
+        adapt_labels(
+            &mut normal,
+            &crate::camera::Camera::default(),
+            Pos2::ZERO,
+            &ctx,
+        );
+        assert_eq!(normal.prims.len(), 2);
+    }
 }
