@@ -127,3 +127,44 @@ fn restyling_an_edge_with_an_inline_label_is_a_minimal_edit() {
         );
     }
 }
+
+#[test]
+fn a_node_grows_with_its_label_but_keeps_a_larger_user_size() {
+    let mut ed = Editor::new("flowchart TD\n    a[A] --> b[B]\n");
+    let a = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.label == "A")
+        .map(|e| e.id)
+        .unwrap();
+    let before = ed.engine().geometry().rects[&a];
+    ed.dispatch(CanvasAction::EditLabel {
+        id: a,
+        text: "A much longer label than before".into(),
+    })
+    .unwrap();
+    let grown = ed.engine().geometry().rects[&a];
+    assert!(
+        grown.width() > before.width() + 40.0,
+        "{before:?} -> {grown:?}"
+    );
+    assert!(
+        (grown.center().x - before.center().x).abs() < 1.0,
+        "grows about its centre"
+    );
+    // undo gives the old size back, redo the new one
+    ed.dispatch(CanvasAction::Undo).unwrap();
+    assert_eq!(ed.engine().geometry().rects[&a], before);
+    ed.dispatch(CanvasAction::Redo).unwrap();
+    assert_eq!(ed.engine().geometry().rects[&a], grown);
+    // a box the user made much larger keeps its size when the label changes
+    let big = grown.inflate(100.0, 60.0);
+    ed.dispatch(CanvasAction::SetRects(vec![(a, big)])).unwrap();
+    ed.dispatch(CanvasAction::EditLabel {
+        id: a,
+        text: "Short".into(),
+    })
+    .unwrap();
+    assert_eq!(ed.engine().geometry().rects[&a], big);
+}

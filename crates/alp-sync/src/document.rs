@@ -441,6 +441,8 @@ pub struct DocumentEngine {
     geometry: Geometry,
     next_id: u64,
     revision: u64,
+    /// Set while a command (not typed or pasted code) is committed: a relabeled node may grow.
+    grow_relabeled: bool,
     undo: VecDeque<Entry>,
     redo: Vec<Entry>,
     seal: bool,
@@ -503,6 +505,7 @@ impl DocumentEngine {
             geometry: Geometry::default(),
             next_id: 0,
             revision: 0,
+            grow_relabeled: false,
             undo: VecDeque::new(),
             redo: Vec::new(),
             seal: false,
@@ -807,7 +810,8 @@ impl DocumentEngine {
             }
         };
 
-        Ok(self.commit_text(
+        self.grow_relabeled = true;
+        let report = self.commit_text(
             new_body,
             analysis,
             key,
@@ -815,7 +819,9 @@ impl DocumentEngine {
             measurer,
             fell_back,
             before_side,
-        ))
+        );
+        self.grow_relabeled = false;
+        Ok(report)
     }
 
     /// The preamble of the current text followed by the canonical body.
@@ -1028,7 +1034,7 @@ impl DocumentEngine {
             }
             // No command, or it was refused: the shapes snap back.
             let old = self.geometry.clone();
-            self.resolve_geometry(&[], None, &*m);
+            self.resolve_geometry(&[], &[], None, &*m);
             return ChangeReport {
                 geometry_changed: old != self.geometry,
                 refused,
@@ -1144,7 +1150,7 @@ impl DocumentEngine {
         let old_geometry = self.geometry.clone();
         self.sidecar.positions.clear();
         self.sidecar.waypoints.clear();
-        self.resolve_geometry(&[], None, measurer);
+        self.resolve_geometry(&[], &[], None, measurer);
         let side = SidecarDelta::diff(&before, &self.sidecar);
         let changed = old_geometry != self.geometry;
         if side.is_empty() && !changed {
@@ -1346,6 +1352,22 @@ impl DocumentEngine {
         self.next_id = next;
         let elements = arc.elements();
 
+        // Nodes of the same document whose label changed: their box may now be too small.
+        let relabeled: Vec<ElementId> = if same_kind && self.grow_relabeled {
+            let old_label: HashMap<ElementId, &str> = old_elements
+                .iter()
+                .map(|e| (e.id, e.label.as_str()))
+                .collect();
+            elements
+                .iter()
+                .filter(|e| e.ends.is_none())
+                .filter(|e| old_label.get(&e.id).is_some_and(|l| *l != e.label))
+                .map(|e| e.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+
         let old_geometry = std::mem::take(&mut self.geometry);
         if mode == AdoptMode::Reconcile {
             let old_sidecar = if self.model.is_some() && !same_kind {
@@ -1370,7 +1392,7 @@ impl DocumentEngine {
         analysis.model = Some(arc);
         self.analysis = analysis;
 
-        self.resolve_geometry(&new_ids, at, measurer);
+        self.resolve_geometry(&new_ids, &relabeled, at, measurer);
         Adopted {
             geometry_changed: old_geometry != self.geometry,
             new_ids,
@@ -1410,6 +1432,7 @@ impl DocumentEngine {
     fn resolve_geometry(
         &mut self,
         new_ids: &[ElementId],
+        relabeled: &[ElementId],
         at: Option<Point>,
         measurer: &dyn TextMeasurer,
     ) {
@@ -1497,7 +1520,40 @@ impl DocumentEngine {
                 }
             }
         }
+        // A longer label must not run out of its box: grow a relabeled node to the size the kind
+        // gives its text, about its centre. A box the user made larger keeps its size.
         if let Some(kind) = kind {
+            for id in relabeled {
+                let Some(&cur) = geom.rects.get(id) else {
+                    continue;
+                };
+                let mut fixed = geom.clone();
+                fixed.rects.remove(id);
+                let opts = LayoutOptions {
+                    measurer,
+                    node_spacing: self.settings.node_spacing,
+                    rank_spacing: self.settings.rank_spacing,
+                    fixed: &fixed,
+                    place: std::slice::from_ref(id),
+                };
+                let laid = kind.auto_layout(&*model, &opts);
+                let Some(natural) = laid.rects.get(id).map(|r| sane(*r)) else {
+                    continue;
+                };
+                let (w, h) = (
+                    cur.width().max(natural.width()),
+                    cur.height().max(natural.height()),
+                );
+                if w > cur.width() + 0.5 || h > cur.height() + 0.5 {
+                    let grown = sane(Rect::from_center_size(cur.center(), (w, h)));
+                    geom.rects.insert(*id, grown);
+                    if let Some(&i) = self.index.get(id) {
+                        self.sidecar
+                            .positions
+                            .insert(self.elements[i].layout_key.clone(), grown);
+                    }
+                }
+            }
             kind.reroute(&*model, &mut geom, measurer);
         }
         self.geometry = geom;
