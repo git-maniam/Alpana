@@ -124,6 +124,9 @@ impl LineItem for MindItem {
                 if t.is_empty() {
                     return Err("a node needs text".to_owned());
                 }
+                if t.contains('\n') && !t.contains("\"`") {
+                    return Err("a node's text is one line (use a markdown string for more)".to_owned());
+                }
                 let (_, close) = shape.brackets();
                 let bad = if *shape == Shape::Plain {
                     t.contains(['[', ']', '(', ')', '{', '}'])

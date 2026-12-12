@@ -202,8 +202,8 @@ impl LineItem for RadarItem {
         match (self, key) {
             (RadarItem::Axes(a), "label") => {
                 let s = as_text(v).unwrap_or_default().trim().to_owned();
-                if s.contains(['"', '\n']) {
-                    return Err("a label cannot contain quotes".to_owned());
+                if s.contains(['"', '\n', '[', ']']) {
+                    return Err("a label cannot contain quotes, brackets or line breaks".to_owned());
                 }
                 a.get_mut(k).ok_or("no such axis")?.label = (!s.is_empty()).then_some(s);
                 Ok(())

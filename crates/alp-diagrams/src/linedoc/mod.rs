@@ -209,6 +209,11 @@ pub trait Grammar: Sized + 'static {
             None => doc.entries.len(),
         }
     }
+    /// Statements that must follow a freshly built one (the closing brace of a block), with
+    /// their depth relative to it.
+    fn trailing(_item: &Self::Item) -> Vec<(Self::Item, usize)> {
+        Vec::new()
+    }
     /// Builds an edge statement for `Connect`. Each end is a statement index and, when the user
     /// picked a part (a node of a Sankey link), its part index. Default: no connectors.
     fn connect(
@@ -346,7 +351,7 @@ impl<G: Grammar> DiagramKind for LineKind<G> {
         G::palette()
     }
     fn icon_scene(&self, icon_shape: &str) -> Option<Scene> {
-        G::icon(icon_shape)
+        G::icon(icon_shape).or_else(|| Some(ui::generic_icon(icon_shape)))
     }
     fn inspector_schema(&self) -> InspectorSchema {
         G::inspector()

@@ -201,6 +201,9 @@ impl Grammar for Ishikawa {
         let first = doc.entries.len() == 1;
         let (text, depth) = match kind {
             "category" => ("Category", 0),
+            // A duplicated line keeps its role: under a parent it is a cause, else a category.
+            "node" if parent.is_none() => ("Category", 0),
+            "node" => ("Cause", parent.map_or(1, |p| doc.entries[p].depth + 1)),
             "cause" => {
                 let d = match parent {
                     Some(p) => doc.entries[p].depth + 1,

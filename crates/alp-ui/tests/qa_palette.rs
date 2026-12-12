@@ -150,6 +150,13 @@ fn labels_roundtrip() {
             .elements()
             .iter()
             .filter(|e| e.ends.is_none())
+            // Only elements whose label is a property can be renamed this way (a Cynefin domain
+            // or a Radar axis line has a fixed or computed name).
+            .filter(|e| {
+                ed0.engine()
+                    .model()
+                    .is_some_and(|m| m.property(e.id, "label").is_some())
+            })
             .take(2)
             .map(|e| (e.id, e.label.clone()))
             .collect();

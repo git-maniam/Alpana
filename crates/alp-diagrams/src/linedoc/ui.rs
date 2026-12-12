@@ -22,7 +22,7 @@ pub fn item(
         name: name.to_owned(),
         aliases: aliases.iter().map(|s| (*s).to_owned()).collect(),
         syntax_hint: hint.to_owned(),
-        icon_shape: String::new(),
+        icon_shape: id.to_owned(),
         action: PaletteAction::AddElement {
             kind: ElementKind::new(kind),
             props: props.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
@@ -182,4 +182,40 @@ pub fn quote_if_needed(s: &str) -> String {
     } else {
         format!("\"{s}\"")
     }
+}
+
+/// A generic palette icon for item `id` (strokes only; the UI tints it): one of four outlines
+/// picked from the id, so neighbouring items differ.
+#[must_use]
+pub fn generic_icon(id: &str) -> alp_render::Scene {
+    use kurbo::Shape;
+    let h = id
+        .bytes()
+        .fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b)));
+    let stroke = Stroke {
+        color: Color(60, 56, 52, 255),
+        width: 1.5,
+        dash: None,
+    };
+    let path = match h % 4 {
+        0 => kurbo::Circle::new((0.0, 0.0), 6.0).to_path(0.1),
+        1 => kurbo::Rect::new(-6.0, -5.0, 6.0, 5.0).to_path(0.1),
+        2 => {
+            let mut p = BezPath::new();
+            p.move_to((0.0, -7.0));
+            p.line_to((7.0, 0.0));
+            p.line_to((0.0, 7.0));
+            p.line_to((-7.0, 0.0));
+            p.close_path();
+            p
+        }
+        _ => kurbo::RoundedRect::new(-7.0, -4.0, 7.0, 4.0, 3.0).to_path(0.1),
+    };
+    let mut s = alp_render::Scene::new();
+    s.push(Prim::Path {
+        path,
+        fill: None,
+        stroke: Some(stroke),
+    });
+    s
 }

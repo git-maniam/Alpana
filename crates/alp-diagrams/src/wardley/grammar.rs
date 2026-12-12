@@ -152,7 +152,7 @@ fn with_comment(s: String, comment: &str) -> String {
 }
 
 fn quote_name(s: &str) -> String {
-    if !s.is_empty() && !s.contains(['[', ']', '"', '\n', '{', '}']) && s == s.trim() && !s.contains("->") {
+    if !s.is_empty() && !s.contains(['[', ']', '"', '\n', '{', '}']) && s == s.trim() && !s.contains("->") && !s.contains("%%") {
         s.to_owned()
     } else {
         format!("\"{s}\"")
@@ -223,8 +223,8 @@ impl LineItem for WItem {
         match (self, key) {
             (WItem::Title(t), "label") => {
                 let s = text();
-                if s.is_empty() || s.contains('\n') {
-                    return Err("a title needs one line of text".to_owned());
+                if s.is_empty() || s.contains(['\n']) || s.contains("%%") {
+                    return Err("a title needs one line of text without `%%`".to_owned());
                 }
                 *t = s;
                 Ok(())
@@ -728,6 +728,13 @@ impl Grammar for Wardley {
             WItem::Node { .. } => last_of(&|i| matches!(i, WItem::Node { vis: Some(_), .. } | WItem::Title(_) | WItem::Header(_) | WItem::Size(_) | WItem::Evolution(_)))
                 .unwrap_or(1),
             _ => doc.entries.len(),
+        }
+    }
+
+    fn trailing(item: &WItem) -> Vec<(WItem, usize)> {
+        match item {
+            WItem::PipeOpen(_) => vec![(WItem::PipeClose, 1)],
+            _ => Vec::new(),
         }
     }
 

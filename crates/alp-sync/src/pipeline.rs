@@ -291,13 +291,25 @@ mod tests {
     }
 
     #[test]
-    fn a_type_without_a_parser_reports_info() {
-        let a = analyze("pie\n    \"A\" : 1\n");
-        assert!(!a.has_errors());
-        assert!(a
-            .diagnostics
-            .iter()
-            .any(|d| d.code == "kind-not-implemented"));
+    fn every_registered_type_has_a_parser() {
+        // All 33 types parse their own header-only document; none reports `kind-not-implemented`.
+        for kind in registry().all() {
+            let text = format!(
+                "{}\n",
+                kind.header_keywords().first().copied().unwrap_or("")
+            );
+            if kind.header_keywords().is_empty() {
+                continue;
+            }
+            let a = analyze(&text);
+            assert!(
+                !a.diagnostics
+                    .iter()
+                    .any(|d| d.code == "kind-not-implemented"),
+                "{} has no parser",
+                kind.id().0
+            );
+        }
     }
 
     #[test]

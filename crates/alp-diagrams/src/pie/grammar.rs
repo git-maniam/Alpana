@@ -88,8 +88,8 @@ impl LineItem for PieItem {
             }
             (PieItem::Slice { label, .. }, "label") => {
                 let l = as_text(v).unwrap_or_default();
-                if l.contains('"') {
-                    return Err("a slice label cannot contain a double quote".to_owned());
+                if l.contains(['"', '\n']) {
+                    return Err("a slice label cannot contain a double quote or a line break".to_owned());
                 }
                 *label = l;
                 Ok(())

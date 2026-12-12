@@ -383,10 +383,7 @@ mod tests {
     fn text_without_a_diagram_has_no_preview() {
         let ctx = ctx();
         let mut cache = PreviewCache::new();
-        for (i, text) in ["not a diagram at all\n", "pie\n", ""]
-            .into_iter()
-            .enumerate()
-        {
+        for (i, text) in ["not a diagram at all\n", ""].into_iter().enumerate() {
             let key = PreviewKey::with_id("x", i, false);
             cache.build(&ctx, key, text, SIZE);
             assert!(cache.failed(&key), "{text:?}");

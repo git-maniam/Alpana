@@ -127,8 +127,8 @@ impl LineItem for VennItem {
                 "label",
             ) => {
                 let s = text();
-                if s.contains(['"', '\n']) {
-                    return Err("a label cannot contain quotes".to_owned());
+                if s.contains(['"', '\n', '[', ']']) {
+                    return Err("a label cannot contain quotes, brackets or line breaks".to_owned());
                 }
                 *label = (!s.is_empty()).then_some(s);
                 Ok(())

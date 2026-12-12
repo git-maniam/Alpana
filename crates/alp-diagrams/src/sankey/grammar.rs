@@ -114,6 +114,7 @@ impl LineItem for SankeyItem {
                 let t = as_text(v).unwrap_or_default();
                 let (a, b) = t
                     .split_once('→')
+                    .or_else(|| t.split_once("-->"))
                     .or_else(|| t.split_once("->"))
                     .ok_or("write the flow as `From → To`")?;
                 let (a, b) = (a.trim(), b.trim());

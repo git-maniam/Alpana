@@ -557,6 +557,13 @@ impl Grammar for C4 {
         }
     }
 
+    fn trailing(item: &C4Item) -> Vec<(C4Item, usize)> {
+        match item {
+            C4Item::Open { .. } => vec![(C4Item::Close, 1)],
+            _ => Vec::new(),
+        }
+    }
+
     fn connect(
         doc: &LineModel<Self>,
         from: (usize, Option<usize>),

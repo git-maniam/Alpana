@@ -239,18 +239,31 @@ impl<G: Grammar> LineModel<G> {
                 }
                 let (item, depth) =
                     G::build(&kind.0, props, self, p).map_err(ModelError::Invalid)?;
-                let at = G::insert_index(self, &item, p);
-                let id = self.alloc_id();
-                self.entries.insert(
-                    at.clamp(1, self.entries.len()),
-                    Entry {
-                        id,
-                        item,
-                        depth,
-                        span: 0..0,
-                        parts: Vec::new(),
-                    },
+                let at = G::insert_index(self, &item, p).clamp(1, self.entries.len());
+                let mut block = vec![(item.clone(), depth)];
+                block.extend(
+                    G::trailing(&item)
+                        .into_iter()
+                        .map(|(i, rel)| (i, depth + rel)),
                 );
+                for (k, (it, d)) in block.into_iter().enumerate() {
+                    let id = if it.kind() == "raw" {
+                        self.next_raw += 1;
+                        ElementId(self.next_raw)
+                    } else {
+                        self.alloc_id()
+                    };
+                    self.entries.insert(
+                        at + k,
+                        Entry {
+                            id,
+                            item: it,
+                            depth: d,
+                            span: 0..0,
+                            parts: Vec::new(),
+                        },
+                    );
+                }
             }
             ModelCommand::RemoveElements { ids, keep_children } => {
                 let mut idx = Vec::new();
