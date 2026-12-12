@@ -26,13 +26,11 @@ const STUB: f64 = 20.0;
 /// Size of a group with nothing in it.
 const EMPTY_GROUP: Size = Size::new(160.0, 90.0);
 /// Space between a group's frame and its members, and the room for its title row.
-const GROUP_PAD: f64 = 24.0;
+const GROUP_PAD: f64 = 32.0;
 const GROUP_TITLE: f64 = 32.0;
 /// Gap between neighbouring cells.
-const GAP_X: f64 = 90.0;
-const GAP_Y: f64 = 80.0;
-/// Extra gap per level of group nesting (a frame is drawn between two cells).
-const GAP_PER_DEPTH: f64 = 30.0;
+const GAP_X: f64 = 80.0;
+const GAP_Y: f64 = 70.0;
 /// Components wrap into a new row beyond this many cells.
 const PACK_COLUMNS: i32 = 7;
 
@@ -68,27 +66,12 @@ fn nodes_of(m: &Architecture, meas: &dyn TextMeasurer) -> Vec<Node> {
     v.into_iter().map(|(_, n)| n).collect()
 }
 
-/// Neighbours of each node: `(side of this node the edge leaves by, other node)`.
-fn adjacency(m: &Architecture, index: &HashMap<&str, usize>, n: usize) -> Vec<Vec<(Port, usize)>> {
-    let mut adj = vec![Vec::new(); n];
-    for e in &m.edges {
-        if let (Some(&a), Some(&b)) = (index.get(e.lhs.id.as_str()), index.get(e.rhs.id.as_str())) {
-            if a != b {
-                adj[a].push((e.lhs.port, b));
-                adj[b].push((e.rhs.port, a));
-            }
-        }
-    }
-    adj
-}
-
-/// Grid cell of every node.
-fn grid_cells(m: &Architecture, nodes: &[Node]) -> Vec<(i32, i32)> {
-    let index: HashMap<&str, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
-    let adj = adjacency(m, &index, nodes.len());
-    let mut local: Vec<Option<(i32, i32)>> = vec![None; nodes.len()];
+/// Grid cell of every entity (`adj[i]`: the sides of `i` its edges leave by, and the entity at the
+/// other end), packed in rows per connected component, then moved by `aligns`.
+fn place_grid(n: usize, adj: &[Vec<(Port, usize)>], aligns: &[(AlignDir, Vec<usize>)]) -> Vec<(i32, i32)> {
+    let mut local: Vec<Option<(i32, i32)>> = vec![None; n];
     let mut components: Vec<Vec<usize>> = Vec::new();
-    for start in 0..nodes.len() {
+    for start in 0..n {
         if local[start].is_some() {
             continue;
         }
@@ -118,7 +101,7 @@ fn grid_cells(m: &Architecture, nodes: &[Node]) -> Vec<(i32, i32)> {
         components.push(members);
     }
     // Pack components in rows.
-    let mut cells = vec![(0, 0); nodes.len()];
+    let mut cells = vec![(0, 0); n];
     let (mut ox, mut oy, mut row_h) = (0, 0, 0);
     for members in components {
         let (min_x, max_x) = members.iter().fold((i32::MAX, i32::MIN), |a, &i| (a.0.min(local[i].map_or(0, |c| c.0)), a.1.max(local[i].map_or(0, |c| c.0))));
@@ -137,18 +120,17 @@ fn grid_cells(m: &Architecture, nodes: &[Node]) -> Vec<(i32, i32)> {
         row_h = row_h.max(h);
     }
     // `align`: members onto the first member's row or column, sliding along it past taken cells.
-    for a in &m.aligns {
-        let ids: Vec<usize> = a.members.iter().filter_map(|id| index.get(id.as_str()).copied()).collect();
+    for (dir, ids) in aligns {
         let Some(&first) = ids.first() else { continue };
         let target = cells[first];
         for &i in &ids[1..] {
             let taken: HashSet<(i32, i32)> = cells.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, c)| *c).collect();
-            let mut c = match a.dir {
+            let mut c = match dir {
                 AlignDir::Row => (cells[i].0, target.1),
                 AlignDir::Column => (target.0, cells[i].1),
             };
             while taken.contains(&c) {
-                match a.dir {
+                match dir {
                     AlignDir::Row => c.0 += 1,
                     AlignDir::Column => c.1 += 1,
                 }
@@ -159,53 +141,143 @@ fn grid_cells(m: &Architecture, nodes: &[Node]) -> Vec<(i32, i32)> {
     cells
 }
 
-/// Nesting depth of the deepest group.
-fn max_depth(m: &Architecture) -> usize {
-    m.groups
-        .iter()
-        .map(|g| {
-            let (mut d, mut cur) = (1, g.parent.as_deref());
-            while let Some(p) = cur {
-                d += 1;
-                if d > 64 {
-                    break;
-                }
-                cur = m.parent_of(p);
+/// One thing placed inside a scope: a service or junction, or a whole group.
+struct Entity {
+    /// Declaration id.
+    id: String,
+    /// Outer size (a group: its frame, content included).
+    size: Size,
+    /// The node, for a service or junction.
+    node: Option<ElementId>,
+}
+
+/// A laid-out scope: where each entity sits relative to the scope's top-left, and the extent.
+struct Block {
+    /// `(entity id, group's own block or None, offset)`.
+    placed: Vec<(Entity, Option<Box<Block>>, Point)>,
+    size: Size,
+}
+
+/// The child of `scope` that contains the declaration `id` (itself, if it is a direct child).
+fn child_in<'a>(m: &'a Architecture, scope: Option<&str>, id: &'a str) -> Option<&'a str> {
+    let mut cur = id;
+    for _ in 0..70 {
+        let parent = m.parent_of(cur);
+        if parent == scope {
+            return Some(cur);
+        }
+        cur = parent?;
+    }
+    None
+}
+
+/// Lay out `scope` bottom-up: every sub-group first (so its frame size is known), then the
+/// entities of this scope on a grid whose gaps are the same everywhere, so nested frames never
+/// share an edge and no frame is wider than its content needs.
+fn layout_scope(m: &Architecture, nodes: &HashMap<&str, &Node>, scope: Option<&str>, meas: &dyn TextMeasurer) -> Block {
+    let mut ents: Vec<(u32, Entity, Option<Box<Block>>)> = Vec::new();
+    for s in m.services.iter().filter(|x| x.parent.as_deref() == scope) {
+        if let Some(n) = nodes.get(s.id.as_str()) {
+            ents.push((s.seq, Entity { id: s.id.clone(), size: n.size, node: Some(n.eid) }, None));
+        }
+    }
+    for j in m.junctions.iter().filter(|x| x.parent.as_deref() == scope) {
+        if let Some(n) = nodes.get(j.id.as_str()) {
+            ents.push((j.seq, Entity { id: j.id.clone(), size: n.size, node: Some(n.eid) }, None));
+        }
+    }
+    for grp in m.groups.iter().filter(|x| x.parent.as_deref() == scope) {
+        let inner = layout_scope(m, nodes, Some(&grp.id), meas);
+        let title_w = grp.title.as_deref().map_or(0.0, |t| meas.measure(t, super::scene::FONT, false).width) + 24.0 + 18.0;
+        let size = Size::new((inner.size.width + 2.0 * GROUP_PAD).max(title_w), inner.size.height + 2.0 * GROUP_PAD + GROUP_TITLE);
+        let size = if inner.placed.is_empty() { EMPTY_GROUP } else { size };
+        ents.push((grp.seq, Entity { id: grp.id.clone(), size, node: None }, Some(Box::new(inner))));
+    }
+    ents.sort_by_key(|(seq, _, _)| *seq);
+    let index: HashMap<String, usize> = ents.iter().enumerate().map(|(i, (_, e, _))| (e.id.clone(), i)).collect();
+    // Edges between two different children of this scope, with the ports as written.
+    let mut adj: Vec<Vec<(Port, usize)>> = vec![Vec::new(); ents.len()];
+    for e in &m.edges {
+        let (Some(a), Some(b)) = (child_in(m, scope, &e.lhs.id), child_in(m, scope, &e.rhs.id)) else { continue };
+        if let (Some(&ia), Some(&ib)) = (index.get(a), index.get(b)) {
+            if ia != ib {
+                adj[ia].push((e.lhs.port, ib));
+                adj[ib].push((e.rhs.port, ia));
             }
-            d
+        }
+    }
+    let mut aligns: Vec<(AlignDir, Vec<usize>)> = Vec::new();
+    for a in &m.aligns {
+        let mut ids: Vec<usize> = Vec::new();
+        for id in &a.members {
+            if let Some(&i) = child_in(m, scope, id).and_then(|c| index.get(c)) {
+                if !ids.contains(&i) {
+                    ids.push(i);
+                }
+            }
+        }
+        if ids.len() >= 2 {
+            aligns.push((a.dir, ids));
+        }
+    }
+    let cells = place_grid(ents.len(), &adj, &aligns);
+    let (cols, rows) = (
+        cells.iter().map(|c| c.0).max().map_or(0, |x| x + 1) as usize,
+        cells.iter().map(|c| c.1).max().map_or(0, |y| y + 1) as usize,
+    );
+    let mut col_w = vec![0.0f64; cols];
+    let mut row_h = vec![0.0f64; rows];
+    for ((_, e, _), &(x, y)) in ents.iter().zip(&cells) {
+        col_w[x as usize] = col_w[x as usize].max(e.size.width);
+        row_h[y as usize] = row_h[y as usize].max(e.size.height);
+    }
+    let offsets = |sizes: &[f64], gap: f64| -> Vec<f64> {
+        let mut acc = 0.0;
+        sizes.iter().map(|s| { let o = acc; acc += s + gap; o }).collect()
+    };
+    let (xs, ys) = (offsets(&col_w, GAP_X), offsets(&row_h, GAP_Y));
+    let width = col_w.iter().sum::<f64>() + GAP_X * cols.saturating_sub(1) as f64;
+    let height = row_h.iter().sum::<f64>() + GAP_Y * rows.saturating_sub(1) as f64;
+    let placed = ents
+        .into_iter()
+        .zip(cells)
+        .map(|((_, e, inner), (x, y))| {
+            let (x, y) = (x as usize, y as usize);
+            let at = Point::new(xs[x] + (col_w[x] - e.size.width) / 2.0, ys[y] + (row_h[y] - e.size.height) / 2.0);
+            (e, inner, at)
         })
-        .max()
-        .unwrap_or(0)
+        .collect();
+    Block { placed, size: Size::new(width, height) }
+}
+
+/// Write the rectangles of a laid-out block (and of its groups' contents) into `g`, with the
+/// block's top-left at `origin`. Group frames are derived afterwards by `group_frames`.
+fn place_block(block: &Block, origin: Point, g: &mut Geometry) {
+    for (e, inner, at) in &block.placed {
+        let top_left = Point::new(origin.x + at.x, origin.y + at.y);
+        match (e.node, inner) {
+            (Some(eid), _) => {
+                g.rects.insert(eid, Rect::from_origin_size(top_left, e.size));
+            }
+            (None, Some(b)) => {
+                // The frame's content starts below the title row, inside the padding.
+                // A group narrower than its title is centred under it.
+                let content_w = b.size.width;
+                let dx = ((e.size.width - content_w) / 2.0).max(GROUP_PAD);
+                place_block(b, Point::new(top_left.x + dx, top_left.y + GROUP_PAD + GROUP_TITLE), g);
+            }
+            _ => {}
+        }
+    }
 }
 
 pub fn auto_layout(m: &Architecture, opts: &LayoutOptions<'_>) -> Geometry {
     let nodes = nodes_of(m, opts.measurer);
     let mut g = Geometry::default();
     if opts.place.is_empty() {
-        let cells = grid_cells(m, &nodes);
-        let depth = max_depth(m) as f64;
-        let (gx, gy) = (GAP_X + GAP_PER_DEPTH * depth, GAP_Y + GAP_PER_DEPTH * depth + if depth > 0.0 { GROUP_TITLE } else { 0.0 });
-        let (cols, rows) = (
-            cells.iter().map(|c| c.0).max().map_or(0, |x| x + 1) as usize,
-            cells.iter().map(|c| c.1).max().map_or(0, |y| y + 1) as usize,
-        );
-        let mut col_w = vec![0.0f64; cols];
-        let mut row_h = vec![0.0f64; rows];
-        for (n, &(x, y)) in nodes.iter().zip(&cells) {
-            col_w[x as usize] = col_w[x as usize].max(n.size.width);
-            row_h[y as usize] = row_h[y as usize].max(n.size.height);
-        }
-        let offsets = |sizes: &[f64], gap: f64| -> Vec<f64> {
-            let mut acc = 0.0;
-            sizes.iter().map(|s| { let o = acc; acc += s + gap; o }).collect()
-        };
-        let (xs, ys) = (offsets(&col_w, gx), offsets(&row_h, gy));
-        for (n, &(x, y)) in nodes.iter().zip(&cells) {
-            let (x, y) = (x as usize, y as usize);
-            let cx = xs[x] + col_w[x] / 2.0;
-            let top = ys[y] + (row_h[y] - n.size.height) / 2.0;
-            g.rects.insert(n.eid, Rect::from_origin_size((cx - n.size.width / 2.0, top), n.size));
-        }
+        let by_id: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let top = layout_scope(m, &by_id, None, opts.measurer);
+        place_block(&top, Point::ZERO, &mut g);
     } else {
         place_incremental(m, &nodes, opts, &mut g);
     }

@@ -38,16 +38,38 @@ fn item(id: &str, name: &str, hint: &str, icon: &str, aliases: Vec<String>, acti
     }
 }
 
-/// A service tile for an icon code, named `name`.
-fn service_item(code: &str, name: &str) -> PaletteItem {
-    let props = vec![("icon".to_owned(), s(code)), ("label".to_owned(), s(name))];
-    // The code itself is searchable ("ec2", "arch-amazon-ec2", "aws").
-    let aliases = vec![code.to_owned()];
-    item(code, name, &format!("service x({code})[{name}]"), code, aliases, add("service", props))
+/// The vendor prefixes a tile drops: the section already says whose icons these are, and a
+/// narrow palette cannot hold "Amazon Elastic Container Service for Kubernetes".
+const VENDOR_PREFIXES: [&str; 6] = ["Amazon ", "AWS ", "Azure ", "Microsoft ", "Google Cloud ", "Google "];
+
+/// The short display name of a service: the vendor prefix is dropped (when something is left).
+fn short_name(name: &str) -> String {
+    for p in VENDOR_PREFIXES {
+        if let Some(rest) = name.strip_prefix(p) {
+            if rest.chars().count() >= 2 {
+                return rest.to_owned();
+            }
+        }
+    }
+    name.to_owned()
+}
+
+/// A service tile for an icon code, named `full` (shown without its vendor prefix).
+fn service_item(code: &str, full: &str) -> PaletteItem {
+    let name = short_name(full);
+    let props = vec![("icon".to_owned(), s(code)), ("label".to_owned(), s(&name))];
+    // The code and the full name are searchable ("ec2", "arch-amazon-ec2", "amazon ec2").
+    let mut aliases = vec![code.to_owned()];
+    if name != full {
+        aliases.push(full.to_owned());
+    }
+    item(code, &name, &format!("service x({code})[{name}]"), code, aliases, add("service", props))
 }
 
 /// A group tile for a group-frame icon code (AWS Region, VPC, …).
-fn group_item(code: &str, name: &str) -> PaletteItem {
+fn group_item(code: &str, full: &str) -> PaletteItem {
+    let name = short_name(full);
+    let name = name.as_str();
     let props = vec![("icon".to_owned(), s(code)), ("label".to_owned(), s(name))];
     let id = format!("group:{code}");
     item(&id, name, &format!("group g({code})[{name}]"), code, vec![code.to_owned()], add("group", props))
@@ -100,7 +122,16 @@ fn titled(prefix_name: &str, cat: &str) -> String {
     if let Some(first) = c.get_mut(..1) {
         first.make_ascii_uppercase();
     }
-    format!("{prefix_name} · {c}")
+    format!("{} · {c}", short_vendor(prefix_name))
+}
+
+/// The vendor as a section heading.
+fn short_vendor(name: &str) -> &str {
+    match name {
+        "Amazon Web Services" => "AWS",
+        "Microsoft Azure" => "Azure",
+        other => other,
+    }
 }
 
 /// The palette: Basic, the vendors' common services, then every vendor category.
@@ -119,7 +150,7 @@ fn build_palette() -> Palette {
             .iter()
             .filter_map(|c| reg.meta(c).map(|m| service_item(c, &m.name)))
             .collect();
-        sections.push(PaletteSection { title: format!("{} · Common", p.name), items });
+        sections.push(PaletteSection { title: format!("{} · Common", short_vendor(&p.name)), items });
     }
     for p in presets {
         for (cat, codes) in reg.categories(&p.prefix) {
@@ -137,8 +168,8 @@ fn build_palette() -> Palette {
                 let mut title = titled(&p.name, &cat);
                 match set.as_str() {
                     "Service" | "Product" => {}
-                    "Group" => title = format!("{} · Group frames", p.name),
-                    "Category" => title = format!("{} · Category icons", p.name),
+                    "Group" => title = format!("{} · Group frames", short_vendor(&p.name)),
+                    "Category" => title = format!("{} · Category icons", short_vendor(&p.name)),
                     other => title = format!("{} ({})", title, other.to_lowercase()),
                 }
                 match sections.iter_mut().find(|sec| sec.title == title) {
@@ -243,7 +274,7 @@ mod tests {
     fn palette_has_basic_common_and_category_sections() {
         let p = palette();
         assert_eq!(p.sections[0].title, "Basic");
-        assert!(p.sections.iter().any(|x| x.title == "Amazon Web Services · Common"));
+        assert!(p.sections.iter().any(|x| x.title == "AWS · Common"));
         assert!(p.sections.len() > 40, "{}", p.sections.len());
         let ids: std::collections::HashSet<&str> =
             p.sections.iter().flat_map(|x| x.items.iter().map(|i| i.id.as_str())).collect();
@@ -256,7 +287,8 @@ mod tests {
     fn items_are_found_by_service_name_and_code() {
         let p = palette();
         let ec2 = p.sections.iter().flat_map(|x| &x.items).find(|i| i.id == "aws:arch-amazon-ec2").unwrap();
-        assert_eq!(ec2.name, "Amazon EC2");
+        assert_eq!(ec2.name, "EC2");
+        assert!(ec2.aliases.iter().any(|a| a == "Amazon EC2"));
         assert!(ec2.aliases.iter().any(|a| a == "aws:arch-amazon-ec2"));
         match &ec2.action {
             PaletteAction::AddElement { kind, props } => {

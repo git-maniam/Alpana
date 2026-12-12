@@ -29,6 +29,10 @@ pub struct SourceCache {
     shapes: Vec<(String, String)>,
     others: Vec<OtherPalette>,
     config: Option<EffectiveConfig>,
+    /// Whether the app is in the dark appearance: the Mermaid theme `dark` is the site default.
+    dark: bool,
+    /// Bumped when the appearance changes, so the canvas repaints its cached scenes.
+    epoch: u64,
 }
 
 impl Default for SourceCache {
@@ -49,6 +53,17 @@ impl SourceCache {
             shapes: Vec::new(),
             others: Vec::new(),
             config: None,
+            dark: false,
+            epoch: 0,
+        }
+    }
+
+    /// Set the appearance. The Mermaid theme of a document without its own `theme` follows it.
+    pub fn set_dark(&mut self, dark: bool) {
+        if self.dark != dark {
+            self.dark = dark;
+            self.epoch += 1;
+            self.revision = None;
         }
     }
 
@@ -105,7 +120,7 @@ impl SourceCache {
             return;
         }
         self.revision = Some(engine.revision());
-        self.config = kind.map(|k| effective_config(engine.body(), k.defaults()));
+        self.config = kind.map(|k| effective_config(engine.body(), k.defaults(), self.dark));
         self.elements = canvas_elements(engine);
     }
 }
@@ -126,17 +141,27 @@ pub(crate) fn starter_kind() -> Option<&'static dyn alp_core::DiagramKind> {
 }
 
 /// The effective config of a body, built the way the analysis pipeline builds it.
-pub fn effective_config(body: &str, defaults: alp_mermaid_common::KindDefaults) -> EffectiveConfig {
+pub fn effective_config(
+    body: &str,
+    defaults: alp_mermaid_common::KindDefaults,
+    dark: bool,
+) -> EffectiveConfig {
     let pre = parse_preamble(body);
     let fm = pre
         .frontmatter
         .as_ref()
         .map_or(serde_json::Value::Null, |f| f.config.clone());
+    // The appearance picks the site theme, so a document's own `theme` still wins.
+    let site = if dark {
+        serde_json::json!({ "theme": "dark" })
+    } else {
+        serde_json::Value::Null
+    };
     EffectiveConfig::resolve(
         ConfigSources {
             frontmatter: &fm,
             directives: &pre.directive_config,
-            site: &serde_json::Value::Null,
+            site: &site,
         },
         &defaults,
     )
@@ -216,7 +241,7 @@ pub struct EngineSource<'a> {
 
 impl CanvasSource for EngineSource<'_> {
     fn revision(&self) -> u64 {
-        self.engine.revision()
+        self.engine.revision().wrapping_add(self.cache.epoch << 40)
     }
 
     fn elements(&self) -> &[CanvasElement] {

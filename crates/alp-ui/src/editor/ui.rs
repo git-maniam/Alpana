@@ -41,6 +41,7 @@ impl Editor {
             self.cancel_type_switch();
         }
         // Refresh the cached palette and schema before the panels read them.
+        self.cache.set_dark(theme.appearance.is_dark());
         self.cache.refresh(&self.engine);
         self.palette_panel.set_armed(self.view.armed.clone());
 

@@ -135,3 +135,41 @@ fn incremental_placement_keeps_fixed_nodes_and_uses_the_named_side() {
     let (b, cr) = (rect(&m1, &g1, "b"), g1.rects[&c]);
     assert!(cr.y0 > b.y1, "c is below b: {b:?} {cr:?}");
 }
+
+/// Frames are nested or apart, never crossing; a service sits only in its own groups' frames.
+#[test]
+fn nested_frames_never_cross_each_other() {
+    for file in [
+        include_str!("../../../../corpus/architecture/x-hld-aws-three-tier.mmd"),
+        include_str!("../../../../corpus/architecture/x-hld-azure-web-app.mmd"),
+        include_str!("../../../../corpus/architecture/x-hld-gcp-data-platform.mmd"),
+    ] {
+        let m = parse(file);
+        let g = layout(&m);
+        let frames: Vec<(&str, Rect)> = m.groups.iter().map(|x| (x.id.as_str(), rect(&m, &g, &x.id))).collect();
+        let inside = |a: Rect, b: Rect| a.x0 >= b.x0 - 0.5 && a.y0 >= b.y0 - 0.5 && a.x1 <= b.x1 + 0.5 && a.y1 <= b.y1 + 0.5;
+        let apart = |a: Rect, b: Rect| a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
+        for (i, (ia, ra)) in frames.iter().enumerate() {
+            for (ib, rb) in &frames[i + 1..] {
+                assert!(inside(*ra, *rb) || inside(*rb, *ra) || apart(*ra, *rb), "{ia} and {ib} cross: {ra:?} {rb:?}");
+            }
+        }
+        for s in &m.services {
+            let r = rect(&m, &g, &s.id);
+            for (gid, fr) in &frames {
+                let mine = {
+                    let mut cur = s.parent.as_deref();
+                    let mut hit = false;
+                    while let Some(p) = cur {
+                        if p == *gid {
+                            hit = true;
+                        }
+                        cur = m.parent_of(p);
+                    }
+                    hit
+                };
+                assert!(mine || apart(r, *fr), "{} intrudes into {gid}", s.id);
+            }
+        }
+    }
+}

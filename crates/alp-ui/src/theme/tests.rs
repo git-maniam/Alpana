@@ -129,9 +129,9 @@ fn spec_palette_values_are_unchanged() {
     assert_eq!(hex(INDIGO_DARK), "#8C98E8");
     // Crisp Studio light & dark surfaces.
     assert_eq!(hex(LIGHT.canvas_bg), "#FFFFFF");
-    assert_eq!(hex(DARK.canvas_bg), "#14161A");
+    assert_eq!(hex(DARK.canvas_bg), "#2B2E35");
     assert_eq!(hex(LIGHT.grid_dot), "#D8DCE3");
-    assert_eq!(hex(DARK.grid_dot), "#282C34");
+    assert_eq!(hex(DARK.grid_dot), "#3D414A");
     assert_eq!(LIGHT.motif_stroke.a, 20); // 8 %
     assert_eq!(DARK.motif_stroke.a, 20); // 8 %
 }
@@ -239,9 +239,9 @@ fn only_floating_things_have_a_shadow_and_it_is_the_popup_shadow() {
 fn band_tokens_match_the_design() {
     let hex = |c: Rgba| format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b);
     assert_eq!(hex(LIGHT.band), "#1E222A");
-    assert_eq!(hex(DARK.band), "#111317");
+    assert_eq!(hex(DARK.band), "#25282E");
     assert_eq!(hex(LIGHT.band_edge), "#14171D");
-    assert_eq!(hex(DARK.band_edge), "#0B0C0F");
+    assert_eq!(hex(DARK.band_edge), "#1C1E23");
     assert_eq!(hex(LIGHT.band_text), "#FFFFFF");
     assert_eq!(hex(DARK.band_text), "#F8FAFC");
     assert_eq!(hex(LIGHT.band_accent), "#818CF8");
@@ -249,9 +249,9 @@ fn band_tokens_match_the_design() {
     assert_eq!(LIGHT.band_text_muted.a, 173); // 68 %
     assert_eq!(DARK.band_text_muted.a, 163); // 64 %
     assert_eq!(hex(LIGHT.panel_bg), "#F7F8FA");
-    assert_eq!(hex(DARK.panel_bg), "#1E2127");
+    assert_eq!(hex(DARK.panel_bg), "#33373F");
     assert_eq!(LIGHT.gutter_bg, LIGHT.panel_bg);
-    assert_eq!(hex(DARK.gutter_bg), "#1A1D22");
+    assert_eq!(hex(DARK.gutter_bg), "#30343B");
     assert_eq!(hex(LIGHT.error), "#D70015");
 }
 
@@ -476,16 +476,6 @@ struct KnownException {
 const KNOWN_EXCEPTIONS: &[KnownException] = &[
     KnownException {
         dark: true,
-        fg: "accent",
-        bg: "controlFill",
-        min: GLYPH,
-        floor: 2.8,
-        why: "Dark resting controls sit on the stone panel (#362D27), so their fill must be lighter \
-              than it; the fixed brand accent #E0574C is then 2.9:1 on it. Selected controls use \
-              accentSoft, never controlFill; focus uses the ring and halo.",
-    },
-    KnownException {
-        dark: true,
         fg: "error",
         bg: "panelBg",
         min: TEXT,
@@ -495,38 +485,14 @@ const KNOWN_EXCEPTIONS: &[KnownException] = &[
               message in primary text, never colour alone.",
     },
     KnownException {
-        dark: true,
-        fg: "onAccent",
-        bg: "accent",
-        min: TEXT,
-        floor: 4.0,
-        why: "F.4 dark accent #E0574C is only 4.1:1 against Earth Floor text (3.5:1 against rice). \
-              Primary-button labels in dark mode are below 4.5:1; keep them bold and 13 pt+.",
-    },
-    KnownException {
         dark: false,
         fg: "warning",
         bg: "panelBg",
         min: GLYPH,
         floor: 1.8,
-        why: "F.3 turmeric #E3A21A is 1.9:1 on light panels. Use it only as a fill with a text-safe \
+        why:
+            "F.3 turmeric #E3A21A is 1.9:1 on light panels. Use it only as a fill with a text-safe \
               label (warningText), never as a lone glyph.",
-    },
-    KnownException {
-        dark: true,
-        fg: "error",
-        bg: "canvasBg",
-        min: TEXT,
-        floor: 4.4,
-        why: "F.3 mandates the standard macOS system red for errors; as body text it is below 4.5:1. Errors are always paired with an icon and a message in primary text, never colour alone.",
-    },
-    KnownException {
-        dark: true,
-        fg: "error",
-        bg: "editorBg",
-        min: TEXT,
-        floor: 4.4,
-        why: "F.3 mandates the standard macOS system red for errors; as body text it is below 4.5:1. Errors are always paired with an icon and a message in primary text, never colour alone.",
     },
 ];
 

@@ -737,7 +737,8 @@ impl PalettePanel {
         );
 
         let label_font = font(ui.ctx(), Role::Label);
-        let galley = painter.layout(
+        // At most two lines, cut with an ellipsis: a long name must not climb over the icon.
+        let mut job = egui::text::LayoutJob::simple(
             item.name.clone(),
             label_font,
             if selected {
@@ -747,6 +748,9 @@ impl PalettePanel {
             },
             rect.width() - 10.0,
         );
+        job.wrap.max_rows = 2;
+        job.wrap.break_anywhere = true;
+        let galley = painter.layout_job(job);
         let label_pos = Pos2::new(
             (rect.center().x - galley.size().x / 2.0).max(rect.left() + 4.0),
             rect.bottom() - galley.size().y - 6.0,
