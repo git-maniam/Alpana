@@ -97,6 +97,8 @@ struct Doc {
     buffer: String,
     /// Engine revision the buffer was last synchronised with.
     synced_revision: u64,
+    /// The code buffer has user edits that have not yet reached the engine.
+    code_changed: bool,
     code: CodeEditor,
     debounce: Debounce,
     /// How the pending edit reached the buffer.
@@ -117,6 +119,7 @@ impl Doc {
             file,
             buffer,
             synced_revision,
+            code_changed: false,
             code: CodeEditor::new(("code", serial)),
             debounce: Debounce::default(),
             pending: SourceChange::Typing { burst: 0 },
@@ -127,6 +130,25 @@ impl Doc {
     /// Whether the document has unsaved changes (including text still in the debounce).
     fn dirty(&self) -> bool {
         self.editor.dirty() || self.buffer != self.editor.source()
+    }
+
+    fn sync_buffer(&mut self) {
+        self.buffer = self.editor.source().to_owned();
+        self.synced_revision = self.editor.engine().revision();
+        self.code_changed = false;
+        self.debounce.cancel();
+        self.code.invalidate_highlight();
+    }
+
+    fn flush_code(&mut self) {
+        if self.code_changed && self.buffer != self.editor.source() {
+            self.editor.set_source(&self.buffer, self.pending);
+        }
+        // Canvas operations can update the engine before the next UI synchronization. Never
+        // write the older code buffer over those changes when saving or switching tabs.
+        self.sync_buffer();
+        self.burst += 1;
+        self.pending = SourceChange::Typing { burst: self.burst };
     }
 
     /// An untouched starter document, which opening something else replaces instead of
@@ -292,24 +314,12 @@ impl App {
 
     /// Show the document's text in the Code tab.
     fn sync_buffer(&mut self) {
-        self.doc.buffer = self.doc.editor.source().to_owned();
-        self.doc.synced_revision = self.doc.editor.engine().revision();
-        self.doc.debounce.cancel();
-        self.doc.code.invalidate_highlight();
+        self.doc.sync_buffer();
     }
 
     /// Apply the Code tab's text to the document now (debounce fired, or before saving).
     fn flush_code(&mut self) {
-        if self.doc.buffer != self.doc.editor.source() {
-            let change = self.doc.pending;
-            self.doc.editor.set_source(&self.doc.buffer, change);
-        }
-        self.doc.synced_revision = self.doc.editor.engine().revision();
-        self.doc.debounce.cancel();
-        self.doc.burst += 1;
-        self.doc.pending = SourceChange::Typing {
-            burst: self.doc.burst,
-        };
+        self.doc.flush_code();
     }
 
     /// Open `text` in a new tab, or in place of the starter document when that is untouched.
@@ -1284,6 +1294,7 @@ impl App {
         self.doc.caret_moved |= self.doc.caret.is_some_and(|c| c != out.cursor_byte);
         self.doc.caret = Some(out.cursor_byte);
         if out.changed {
+            self.doc.code_changed = true;
             let pasted = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
             self.doc.pending = if pasted {
                 SourceChange::Paste
@@ -1829,6 +1840,74 @@ mod tests {
             !other.pristine(),
             "a diagram that is not the starter is kept"
         );
+    }
+
+    #[test]
+    fn canvas_changes_survive_save_and_reopen_before_and_after_code_sync() {
+        use alp_canvas::CanvasAction;
+        for (source, item) in [
+            ("flowchart TD\n", "shape:rect"),
+            ("block\n", "block:plain"),
+            ("eventmodeling\n", "frame:ui"),
+        ] {
+            for show_code in [false, true] {
+                let mut doc = Doc::new(editor(source), FileInfo::untitled(), 0);
+                let first = doc
+                    .editor
+                    .dispatch(CanvasAction::AddFromPalette {
+                        item: item.into(),
+                        at: Default::default(),
+                        parent: None,
+                    })
+                    .expect("add a canvas object")
+                    .new_elements[0];
+                if source.starts_with("flowchart") {
+                    doc.editor
+                        .dispatch(CanvasAction::ConnectToNew {
+                            from: first,
+                            item: item.into(),
+                            at: Default::default(),
+                        })
+                        .expect("connect a second object");
+                }
+                let edited = doc.editor.source().to_owned();
+                assert_ne!(edited, doc.buffer, "canvas edit is newer than the buffer");
+                if show_code {
+                    doc.sync_buffer();
+                    assert_eq!(doc.buffer, edited);
+                }
+                // Save immediately, including the case where the next UI sync has not run.
+                doc.flush_code();
+                assert_eq!(doc.editor.source(), edited);
+                let path = std::env::temp_dir().join(format!(
+                    "alpana-save-{}-{item}-{show_code}.mmd",
+                    std::process::id()
+                ));
+                let file = TextFile {
+                    text: doc.editor.save_text(),
+                    ..Default::default()
+                };
+                alp_io::save_atomic(&path, &file).unwrap();
+                let loaded = alp_io::load(&path).unwrap();
+                std::fs::remove_file(path).unwrap();
+                let reopened = editor(&loaded.text);
+                assert_eq!(reopened.source(), edited);
+                assert_eq!(
+                    reopened.engine().elements().len(),
+                    doc.editor.engine().elements().len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn flush_keeps_pending_code_edits() {
+        let mut doc = Doc::new(editor("flowchart TD\n"), FileInfo::untitled(), 0);
+        doc.buffer.push_str("    A --> B\n");
+        doc.code_changed = true;
+        doc.flush_code();
+        assert_eq!(doc.editor.source(), "flowchart TD\n    A --> B\n");
+        assert!(!doc.code_changed);
     }
 
     #[test]

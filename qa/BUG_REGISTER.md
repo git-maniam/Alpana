@@ -1,16 +1,16 @@
 # Alpana — Consolidated Bug Register
 
-All entries below were observed directly during code inspection, automated suite execution (`qa/qa_runner`, `cargo test`), CLI testing (`qa/scripts/run_cli_and_visual_audit.py`), or visual inspection of rendered screenshots (`qa/evidence/screenshots/`). Zero application edits were made.
+Entries include the original audit findings from code inspection, automated tests and visual inspection, as well as subsequent user reports. The original audit was read-only; some findings have since been addressed in the application.
 
 ---
 
 ## Severity Summary
-- **P0 (Critical):** 1
+- **P0 (Critical):** 2
 - **P1 (High):** 4
 - **P2 (Medium):** 7
 - **P3 (Low):** 3
 - **P4 (Informational):** 2  
-*(Total: 17 logged items — 15 confirmed defects + 2 informational/compliance observations)*
+*(Total: 18 logged items — including one new user-reported defect and 2 informational/compliance observations)*
 
 ---
 
@@ -32,6 +32,22 @@ All entries below were observed directly during code inspection, automated suite
 - **Probable Root Cause:** `impl eframe::App for App` omits close-request interception.
 - **Recommended Remediation:** Handle `ctx.input(|i| i.viewport().close_requested())` inside `App::logic`/`App::ui`, cancel close when any tab has unsaved changes, and run the save prompt queue cleanly before exiting.
 - **Related Test Case:** `TC-SESSION-02`
+
+### BUG-018: Canvas Objects Disappear After Saving and Reopening a Diagram
+- **Module / Screen:** Canvas editing and file save/open; affected component not yet identified.
+- **Category:** Functional / Data Loss
+- **Severity / Priority:** P0 — Critical / Blocker
+- **Preconditions:** Create a diagram and add objects on the canvas.
+- **Steps to Reproduce:**
+  1. Create a Flowchart TD diagram, add one or two objects, and connect them.
+  2. Switch to the Mermaid code view and verify the code is displayed.
+  3. Save the file as `Untitled`, then close the tab.
+  4. Reopen the saved file.
+- **Expected Behaviour:** All added objects and their connections remain in the reopened diagram.
+- **Actual Behaviour:** The objects added before saving are missing after reopening.
+- **Scope / Evidence:** User-reported during live testing; also observed with Event Modeling and Block diagrams. The user reports the issue occurs across diagram types.
+- **Investigation:** A save before canvas-to-code synchronization could overwrite newer canvas edits with the stale code buffer. This race has been fixed and covered by disk round-trip tests for Flowchart, Block and Event Modeling. The exact reported sequence after the code view has fully synchronized still needs live UI verification.
+- **Status:** Partially addressed; retain as a P0 until the reported workflow has been verified live.
 
 ---
 
