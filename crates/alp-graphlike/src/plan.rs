@@ -552,9 +552,7 @@ impl Cx<'_> {
                 _ => None,
             },
             "line" | "start_marker" | "end_marker" | "min_len" => {
-                if sp.label_form == LabelForm::Inline {
-                    return None;
-                }
+                let inline = sp.label_form == LabelForm::Inline;
                 let mut c = e.clone();
                 let mut probe = self.f.clone();
                 let i = probe.edges.iter().position(|x| x.eid == e.eid)?;
@@ -568,6 +566,14 @@ impl Cx<'_> {
                     },
                 );
                 c = probe.edges[i].clone();
+                if inline {
+                    // `A -- text --> B`: the start link and the end link are separate tokens.
+                    let (start, end) = serialize::inline_links(c.line, c.start, c.end, c.min_len)?;
+                    return Some(vec![
+                        replace(sp.op_start.as_ref()?, start),
+                        replace(&sp.link, end),
+                    ]);
+                }
                 Some(vec![replace(
                     &sp.link,
                     edge_op(c.line, c.start, c.end, c.min_len),

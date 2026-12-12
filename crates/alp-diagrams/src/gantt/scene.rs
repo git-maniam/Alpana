@@ -76,6 +76,36 @@ fn categories(g: &Gantt, lay: &Layout) -> Vec<usize> {
     out
 }
 
+fn luminance(c: Color) -> f64 {
+    let ch = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * ch(c.0) + 0.7152 * ch(c.1) + 0.0722 * ch(c.2)
+}
+
+fn contrast(a: Color, b: Color) -> f64 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// `ink` when it reads on `bg` (contrast of at least 3), else black or white, whichever reads better.
+fn readable_on(ink: Color, bg: Color) -> Color {
+    if contrast(ink, bg) >= 3.0 {
+        return ink;
+    }
+    let (black, white) = (Color(0, 0, 0, 255), Color(255, 255, 255, 255));
+    if contrast(black, bg) >= contrast(white, bg) {
+        black
+    } else {
+        white
+    }
+}
+
 pub fn build_scene(g: &Gantt, geometry: &Geometry, cx: &SceneContext<'_>) -> Scene {
     let th: Theme = mt::theme_for(cx.config.theme(), cx.config.look());
     let gc = th.gantt;
@@ -137,7 +167,14 @@ pub fn build_scene(g: &Gantt, geometry: &Geometry, cx: &SceneContext<'_>) -> Sce
             if let (Item::Section(s), Some((a, b))) = (item, lay.section_rows.get(&i)) {
                 let w = cx.measurer.measure(&s.name, SECTION_FONT, false).width;
                 let y = lay.row_y(*a) + (*b - *a) as f64 * lay.gap / 2.0 - 2.0;
-                scene.push(text(Point::new(10.0 + w / 2.0, y), &display_text(&s.name), SECTION_FONT, th.text, false));
+                // The label sits on the section's band: keep it readable on any theme's band colour.
+                let band = match cats[*a] % g.cfg.section_styles.max(1) {
+                    0 => gc.section_bkg,
+                    1 | 3 => gc.alt_section_bkg,
+                    _ => gc.section_bkg2,
+                };
+                let ink = readable_on(th.text, band);
+                scene.push(text(Point::new(10.0 + w / 2.0, y), &display_text(&s.name), SECTION_FONT, ink, false));
             }
         }
         if let Some(t) = g.setting(SettingKind::Title) {

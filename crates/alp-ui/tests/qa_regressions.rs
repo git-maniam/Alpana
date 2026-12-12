@@ -93,3 +93,37 @@ fn a_non_finite_zoom_anchor_keeps_the_camera_finite() {
     c.zoom_about((f32::NAN, f32::INFINITY), 2.0);
     assert!(c.origin.x.is_finite() && c.origin.y.is_finite());
 }
+
+#[test]
+fn restyling_an_edge_with_an_inline_label_is_a_minimal_edit() {
+    let src = "flowchart TD\n    a[A] -- yes --> b[B]\n    b --> c[C]\n";
+    for (key, v, want) in [
+        ("line", "dotted", "a[A] -. yes .-> b[B]"),
+        ("line", "thick", "a[A] == yes ==> b[B]"),
+        ("end_marker", "cross", "a[A] -- yes --x b[B]"),
+        ("end_marker", "none", "a[A] -- yes --- b[B]"),
+        ("start_marker", "arrow", "a[A] <-- yes --> b[B]"),
+    ] {
+        let mut ed = Editor::new(src);
+        let id = ed
+            .engine()
+            .elements()
+            .iter()
+            .find(|e| e.ends.is_some() && e.label == "yes")
+            .map(|e| e.id)
+            .unwrap();
+        ed.apply_inspector_edit(InspectorEdit::Element {
+            ids: vec![id],
+            key: key.into(),
+            value: PropValue::Str(v.into()),
+        })
+        .unwrap_or_else(|e| panic!("{key}={v}: {e}"));
+        assert!(!ed.engine().has_errors(), "{key}={v}\n{}", ed.source());
+        assert!(ed.source().contains(want), "{key}={v}\n{}", ed.source());
+        assert!(
+            ed.source().contains("    b --> c[C]"),
+            "other lines stay: {}",
+            ed.source()
+        );
+    }
+}
