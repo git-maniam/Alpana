@@ -4,6 +4,29 @@
 **Status:** plan only, awaiting approval. No code written yet.
 **Research basis:** official Mermaid 12.3 pages (fetched), the local `corpus/<kind>/` examples, PyPI metadata and public editor docs. Items marked *(unverified)* were not confirmed against a primary source.
 
+## Resume Work (bookmark: update after every kind, commit and push to `ComplexDiag`)
+
+**Say "Restart from last point"** and read this section first. Worktree: `/Users/rsmaniam/Projects/Alpana-ComplexDiag` (branch `ComplexDiag`; never edit `/Users/rsmaniam/Projects/Alpana`, which is `main`, or `Alpana-DAC`). Start every shell command with `cd /Users/rsmaniam/Projects/Alpana-ComplexDiag &&`.
+
+**Scope approved by the user:** everything Mermaid can express, now, for all 12 kinds including C4. "DAC only" badge is deferred until the DAC branch merges. After that merge, continue with the rest.
+
+**Method:** shared engine `crates/alp-diagrams/src/linedoc/` (parse, model, commands, minimal-edit planner, `tree::drop_command`, `ui` helpers, `testing` helpers). A kind = `<kind>.rs` (header doc, `KIND`, art) + `<kind>/{grammar,scene,tests}.rs`. Convert a stub with `python3 /private/tmp/claude-501/s/145510520715/scratchpad/cd/conv.py <kind> <Struct>` after writing `<kind>/grammar.rs` with a `{{META}}` placeholder (the scratchpad may be gone; the recipe is: delete the stub's `struct`+`impl DiagramKind`, keep `art` and tests, add `mod grammar; mod scene; #[cfg(test)] mod tests;` and `pub const KIND: &dyn DiagramKind = &LineKind::<grammar::X>::NEW;`, copy the metadata fns into the `Grammar` impl, call `super::illustration(dark)` if the stub has it).
+
+**Per-kind gate (all must pass before commit):** `cargo test -p alp-diagrams <kind>::`; `ALPANA_KIND=<id> cargo test -p alp-sync --test conformance`; `ALPANA_REQUIRE_ORACLE=1 ALPANA_KIND=<id> cargo test -p alp-sync --test oracle_kinds -- --ignored` (needs `tools/oracle/node_modules`, symlinked from the main tree and untracked); `cargo fmt -p alp-diagrams`; `cargo clippy -p alp-diagrams --all-targets -- -D warnings`. Run the full `cargo xtask ci` at the end of each phase.
+
+| Kind | Status |
+|---|---|
+| framework `linedoc` | done |
+| pie | done, pushed |
+| mindmap | done, pushed |
+| treeview | grammar, scene, unit tests (7) and oracle pass; conformance check 7 (parse every prefix) panics on box-drawing files: "byte range starts at N but ends at N-1" (likely `parse.rs` stmt_start/stmt_end when the prefix is box-drawing and a truncated line is shorter than the prefix; guard `stmt_end >= stmt_start`). NOT yet committed |
+| ishikawa, treemap | next (indent trees; use `linedoc::tree::drop_command`) |
+| xychart, radar, sankey | todo (data charts; handles write numbers) |
+| venn, cynefin, wardley | todo |
+| c4 | todo (Mermaid rules: statement order, `$name=` args must round-trip; no sidecar positions) |
+
+**Gotchas learned:** header entry has reserved id `1<<61`; non-element statements (`kind() == "raw"`, e.g. mindmap decorations) get ids from `1<<60`, so engine renumbering never collides; the engine only renumbers elements. `Reorder{before}` adopts the target's depth. Multi-line statements use `Grammar::needs_more`. After a kind lands, run `cargo test -p alp-ui --test gallery` (the code-only badge test uses Mindmap as its stub example: it still passes only because the test looks the kind up by name; re-check after each kind) and the alp-ui QA sweeps (`cargo test -p alp-ui --test qa_palette -- --ignored --nocapture`, same for `qa_misc`, `qa_ui`) once all kinds are in.
+
 ## 1. Key findings
 
 1. **All 12 types have official Mermaid syntax.** None is strictly "DAC only" today. They show "Code only" because Alpana has no parser, so `gallery::Entry::new` finds no model for the header-only starter. Once a kind parses its starter, the badge disappears with no gallery change.
