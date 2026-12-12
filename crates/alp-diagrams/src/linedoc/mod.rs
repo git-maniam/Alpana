@@ -33,6 +33,14 @@ use alp_render::Scene;
 use kurbo::{Point, Rect};
 use std::marker::PhantomData;
 
+/// A part of a statement that is an element of its own (one point of a series).
+pub struct PartInfo {
+    /// Element kind of the part.
+    pub kind: &'static str,
+    /// Its label.
+    pub label: String,
+}
+
 /// One parsed statement.
 pub trait LineItem: Clone + PartialEq + std::fmt::Debug + Send + Sync + 'static {
     /// Element kind string (`"slice"`, `"node"`, …).
@@ -57,6 +65,28 @@ pub trait LineItem: Clone + PartialEq + std::fmt::Debug + Send + Sync + 'static 
     fn set(&mut self, key: &str, value: &PropValue) -> Result<(), String>;
     /// The statement as canonical Mermaid, without indentation.
     fn format(&self) -> String;
+    /// The statement's parts, in order. Each is an element (selectable, draggable) whose
+    /// properties live inside this statement.
+    fn parts(&self) -> Vec<PartInfo> {
+        Vec::new()
+    }
+    /// Current value of a property of part `k`.
+    fn get_part(&self, _k: usize, _key: &str) -> Option<PropValue> {
+        None
+    }
+    /// Sets a property of part `k`.
+    fn set_part(&mut self, _k: usize, _key: &str, _value: &PropValue) -> Result<(), String> {
+        Err("this property does not apply here".to_owned())
+    }
+    /// Removes part `k`.
+    fn remove_part(&mut self, _k: usize) -> Result<(), String> {
+        Err("this part cannot be removed".to_owned())
+    }
+    /// Adds a part of `kind` (an `AddElement` with this statement as parent). `Ok(false)` when
+    /// the statement takes no such part and the command is an ordinary new statement.
+    fn add_part(&mut self, _kind: &str, _props: &[(String, PropValue)]) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 /// What a grammar makes of one source line.

@@ -31,6 +31,8 @@ pub struct Entry<I> {
     /// The statement's line in the source (indentation included, newline excluded); empty for
     /// statements that were not parsed from source.
     pub span: Span,
+    /// Ids of the statement's parts (the points of a series, …), one per `LineItem::parts`.
+    pub parts: Vec<ElementId>,
 }
 
 /// The semantic model: `entries[0]` is always the header.
@@ -68,6 +70,7 @@ impl<G: Grammar> LineModel<G> {
             item: G::empty_header(),
             depth: 0,
             span: 0..0,
+            parts: Vec::new(),
         });
         m
     }
@@ -92,6 +95,7 @@ impl<G: Grammar> LineModel<G> {
             item,
             depth,
             span,
+            parts: Vec::new(),
         });
     }
 
@@ -101,16 +105,48 @@ impl<G: Grammar> LineModel<G> {
         self.entries[0].span = span;
     }
 
-    /// Rebuilds the span map.
+    /// Gives every statement one id per part, allocating or dropping as the part count changed.
+    pub(super) fn sync_parts(&mut self) {
+        for i in 0..self.entries.len() {
+            let n = self.entries[i].item.parts().len();
+            while self.entries[i].parts.len() < n {
+                let id = self.alloc_id();
+                self.entries[i].parts.push(id);
+            }
+            self.entries[i].parts.truncate(n);
+        }
+    }
+
+    /// Rebuilds the span map (a part maps to its statement's line).
     pub(super) fn rebuild_spans(&mut self) {
-        self.spans = SpanMap {
-            spans: self
-                .entries
-                .iter()
-                .filter(|e| !e.span.is_empty())
-                .map(|e| (e.id, e.span.clone()))
-                .collect(),
-        };
+        self.sync_parts();
+        let mut spans = std::collections::HashMap::new();
+        for e in self.entries.iter().filter(|e| !e.span.is_empty()) {
+            spans.insert(e.id, e.span.clone());
+            for p in &e.parts {
+                spans.insert(*p, e.span.clone());
+            }
+        }
+        self.spans = SpanMap { spans };
+    }
+
+    /// What `id` names: a statement, or part `k` of statement `i`.
+    fn resolve(&self, id: ElementId) -> Option<(usize, Option<usize>)> {
+        for (i, e) in self.entries.iter().enumerate() {
+            if e.id == id {
+                return Some((i, None));
+            }
+            if let Some(k) = e.parts.iter().position(|p| *p == id) {
+                return Some((i, Some(k)));
+            }
+        }
+        None
+    }
+
+    /// The statement and part index behind an element id.
+    #[must_use]
+    pub fn locate(&self, id: ElementId) -> Option<(usize, Option<usize>)> {
+        self.resolve(id)
     }
 
     /// The header statement.
@@ -192,6 +228,15 @@ impl<G: Grammar> LineModel<G> {
                     Some(id) => Some(self.index(*id)?),
                     None => None,
                 };
+                if let Some(pi) = p {
+                    let done = self.entries[pi]
+                        .item
+                        .add_part(&kind.0, props)
+                        .map_err(ModelError::Invalid)?;
+                    if done {
+                        return Ok(());
+                    }
+                }
                 let (item, depth) =
                     G::build(&kind.0, props, self, p).map_err(ModelError::Invalid)?;
                 let at = G::insert_index(self, &item, p);
@@ -203,14 +248,35 @@ impl<G: Grammar> LineModel<G> {
                         item,
                         depth,
                         span: 0..0,
+                        parts: Vec::new(),
                     },
                 );
             }
             ModelCommand::RemoveElements { ids, keep_children } => {
-                let mut idx = ids
-                    .iter()
-                    .map(|id| self.index(*id))
-                    .collect::<Result<Vec<_>, _>>()?;
+                let mut idx = Vec::new();
+                let mut part_hits: Vec<(usize, usize)> = Vec::new();
+                for id in ids {
+                    match self.resolve(*id) {
+                        Some((0, _)) | None => return Err(ModelError::UnknownElement),
+                        Some((i, None)) => idx.push(i),
+                        Some((i, Some(k))) => part_hits.push((i, k)),
+                    }
+                }
+                // Parts of one statement go from the highest index down so indices stay valid.
+                part_hits.sort_unstable();
+                for &(i, k) in part_hits.iter().rev() {
+                    if idx.contains(&i) {
+                        continue;
+                    }
+                    self.entries[i]
+                        .item
+                        .remove_part(k)
+                        .map_err(ModelError::Invalid)?;
+                    let n = self.entries[i].parts.len();
+                    if n > 0 {
+                        self.entries[i].parts.remove(k.min(n - 1));
+                    }
+                }
                 idx.sort_unstable();
                 idx.dedup();
                 for &i in idx.iter().rev() {
@@ -230,15 +296,16 @@ impl<G: Grammar> LineModel<G> {
                 }
             }
             ModelCommand::SetProperty { ids, key, value } => {
-                let idx = ids
+                let targets = ids
                     .iter()
-                    .map(|id| self.index_or_header(*id))
+                    .map(|id| self.resolve(*id).ok_or(ModelError::UnknownElement))
                     .collect::<Result<Vec<_>, _>>()?;
-                for i in idx {
-                    self.entries[i]
-                        .item
-                        .set(key, value)
-                        .map_err(ModelError::Invalid)?;
+                for (i, part) in targets {
+                    let r = match part {
+                        None => self.entries[i].item.set(key, value),
+                        Some(k) => self.entries[i].item.set_part(k, key, value),
+                    };
+                    r.map_err(ModelError::Invalid)?;
                 }
             }
             ModelCommand::SetDiagramProperty { key, value } => {
@@ -259,6 +326,7 @@ impl<G: Grammar> LineModel<G> {
                         item,
                         depth,
                         span: 0..0,
+                        parts: Vec::new(),
                     },
                 );
             }
@@ -346,10 +414,6 @@ impl<G: Grammar> LineModel<G> {
         }
         Ok(())
     }
-
-    fn index_or_header(&self, id: ElementId) -> Result<usize, ModelError> {
-        self.index_of(id).ok_or(ModelError::UnknownElement)
-    }
 }
 
 impl<G: Grammar> Default for LineModel<G> {
@@ -425,6 +489,7 @@ impl<G: Grammar> DiagramModel for LineModel<G> {
                 .item
                 .ends()
                 .and_then(|(a, b)| Some((*name_to_id.get(&a)?, *name_to_id.get(&b)?)));
+            let entry_key = layout_key.clone();
             out.push(ElementRef {
                 id: e.id,
                 kind: ElementKind::new(kind),
@@ -436,12 +501,31 @@ impl<G: Grammar> DiagramModel for LineModel<G> {
                 ordinal,
                 is_container: self.subtree_end(i) > i + 1,
             });
+            for (k, (pid, info)) in e.parts.iter().zip(e.item.parts()).enumerate() {
+                let ord = ordinals.entry(info.kind).or_insert(0);
+                let ordinal = *ord;
+                *ord += 1;
+                out.push(ElementRef {
+                    id: *pid,
+                    kind: ElementKind::new(info.kind),
+                    mermaid_id: None,
+                    label: info.label,
+                    layout_key: format!("{entry_key}/{}:{k}", info.kind),
+                    parent: Some(e.id),
+                    ends: None,
+                    ordinal,
+                    is_container: false,
+                });
+            }
         }
         out
     }
 
     fn property(&self, id: ElementId, key: &str) -> Option<PropValue> {
-        self.entry(id)?.item.get(key)
+        match self.resolve(id)? {
+            (i, None) => self.entries[i].item.get(key),
+            (i, Some(k)) => self.entries[i].item.get_part(k, key),
+        }
     }
 
     fn diagram_property(&self, key: &str) -> Option<PropValue> {
@@ -463,8 +547,19 @@ impl<G: Grammar> DiagramModel for LineModel<G> {
             if let Some(&n) = map.get(&e.id) {
                 e.id = n;
             }
+            for p in &mut e.parts {
+                if let Some(&n) = map.get(p) {
+                    *p = n;
+                }
+            }
         }
-        let max = self.entries.iter().map(|e| e.id.0).max().unwrap_or(0);
+        let max = self
+            .entries
+            .iter()
+            .flat_map(|e| std::iter::once(e.id.0).chain(e.parts.iter().map(|p| p.0)))
+            .filter(|v| *v < RAW_BASE)
+            .max()
+            .unwrap_or(0);
         self.next_id = self.next_id.max(max + 1);
         self.rebuild_spans();
     }

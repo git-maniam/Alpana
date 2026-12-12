@@ -137,3 +137,49 @@ pub fn text(center: Point, s: &str, size: f64, color: Color, bold: bool) -> Prim
         bold,
     }
 }
+
+/// Splits `s` at commas that are outside double quotes; pieces are trimmed.
+#[must_use]
+pub fn split_top(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    for c in s.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                cur.push(c);
+            }
+            ',' if !quoted => {
+                out.push(cur.trim().to_owned());
+                cur.clear();
+            }
+            _ => cur.push(c),
+        }
+    }
+    if !cur.trim().is_empty() || !out.is_empty() {
+        out.push(cur.trim().to_owned());
+    }
+    out
+}
+
+/// `s` without one pair of surrounding double quotes.
+#[must_use]
+pub fn unquote(s: &str) -> &str {
+    s.strip_prefix('"')
+        .and_then(|r| r.strip_suffix('"'))
+        .unwrap_or(s)
+}
+
+/// `s` in double quotes when it has anything but letters, digits and `_`/`-`/`.`.
+#[must_use]
+pub fn quote_if_needed(s: &str) -> String {
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    {
+        s.to_owned()
+    } else {
+        format!("\"{s}\"")
+    }
+}

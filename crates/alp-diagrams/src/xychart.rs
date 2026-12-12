@@ -2,63 +2,27 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/xyChart.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the `xychart` / `xychart-beta` header (with `horizontal`), `title`, `x-axis` (title,
+//! categories or a numeric range), `y-axis` (title and range), `bar` and `line` series with
+//! optional names and per-point `"labels"`; `%%` comments.
+//! Canvas (DataChart, derived geometry): every value is an element. Drag a bar's top or a line
+//! point up or down, or resize a bar from its top edge, to change the value; add series, a title and
+//! axes from the Palette; edit names, values, categories and ranges in the Inspector.
+//! Unsupported: drawing `horizontal` charts (the keyword is kept), colour palettes and data-label
+//! config (read by the renderer only), a numeric x-axis range is kept but categories are drawn.
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
+#[allow(unused_imports)]
+use alp_render::Scene;
 
-/// The XY Chart diagram type.
-struct Xychart;
-
-impl DiagramKind for Xychart {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("xychart")
-    }
-    fn display_name(&self) -> &'static str {
-        "XY Chart"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::DataAndCharts
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Stable
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::DataChart
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["xychart", "xychart-beta"]
-    }
-    fn keywords(&self) -> &'static [&'static str] {
-        &["title", "x-axis", "y-axis", "line", "bar"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["xy", "bar chart", "line chart", "plot"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "xyChart",
-            theme: "default",
-            look: "classic",
-            layout: "dagre",
-        }
-    }
-    fn gallery_art(&self, dark: bool) -> Option<alp_render::Scene> {
-        Some(art::scene(dark))
-    }
-    fn since(&self) -> Since {
-        Since::UNSPECIFIED
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/xyChart.html"
-    }
-}
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
 /// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Xychart;
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Xychart>::NEW;
 
 /// Gallery illustration: a hand-authored schematic, about 240 x 130 world units around the
 /// origin, drawn with the Mermaid pastel palette (light) or deeper fills (dark).
