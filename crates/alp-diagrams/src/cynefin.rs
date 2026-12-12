@@ -2,59 +2,28 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/cynefin.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the `cynefin-beta` header; `title`, the domains `clear`, `complicated`, `complex`,
+//! `chaotic` and `confusion`, quoted items under each domain, transitions
+//! (`complex --> complicated : "label"`); `%%` comments.
+//! Canvas (Framework, derived geometry): the five regions are fixed. Drop Items onto a domain,
+//! drag an item into another domain to move it, add the missing domains and transitions from the
+//! Palette, edit text in the Inspector. Removing a domain removes the transitions that use it.
+//! Unsupported: the Mermaid layout's wavy boundaries (`boundaryAmplitude`, `seed`); items beyond
+//! the first three of confusion are listed as "+N more", as Mermaid does.
 //!
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
+#[allow(unused_imports)]
 use alp_render::Scene;
 
-/// The Cynefin diagram type.
-struct Cynefin;
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
-impl DiagramKind for Cynefin {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("cynefin")
-    }
-    fn display_name(&self) -> &'static str {
-        "Cynefin"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::ThinkingAndStrategy
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Beta
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::DataChart
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["cynefin-beta"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["complexity", "sense making", "domains"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "cynefin",
-            theme: "default",
-            look: "classic",
-            layout: "dagre",
-        }
-    }
-    fn since(&self) -> Since {
-        Since::new(11, 16, 0)
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/cynefin.html"
-    }
-    fn gallery_art(&self, dark: bool) -> Option<Scene> {
-        Some(illustration(dark))
-    }
-}
+/// Registry entry for this type (see `register_kinds!` in `registry.rs`).
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Cynefin>::NEW;
 
 /// A closed, softly wobbling superellipse through 16 points, smoothed with Catmull-Rom curves.
 fn blob(c: (f64, f64), rx: f64, ry: f64, phase: f64, e: f64) -> kurbo::BezPath {
@@ -114,9 +83,6 @@ fn illustration(dark: bool) -> Scene {
     art::text(&mut s, (120.0, 65.0), "Confusion", 11.0, p.text, false);
     s
 }
-
-/// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Cynefin;
 
 /// Small drawing helpers for the gallery illustration (kept private to this kind).
 #[allow(dead_code)]
