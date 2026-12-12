@@ -771,6 +771,7 @@ impl App {
             .and_then(|m| m.diagram_property("direction"))
             .and_then(|v| v.as_str().map(str::to_owned));
         let count = plural(self.editor.engine().elements().len(), "element", "elements");
+        let preset = preset_name(self.editor.engine());
         let error_text = self.editor.last_error.clone();
         let status = self.status.clone();
         let mut toggle = false;
@@ -789,6 +790,9 @@ impl App {
                         Self::fact(ui, d, theme.text_secondary());
                     }
                     Self::fact(ui, &count, theme.text_secondary());
+                    if let Some(name) = &preset {
+                        Self::fact(ui, name, theme.text_secondary());
+                    }
                     if let Some(e) = &error_text {
                         Self::fact(ui, e, theme.error());
                     } else if !status.is_empty() {
@@ -1301,10 +1305,57 @@ fn main() -> eframe::Result<()> {
     )
 }
 
+/// The vendor preset of the open document: the one stored in the layout block, else the vendor
+/// whose icons are used most (spec `docs/ENTERPRISE_HLD_SPEC.md` §5.1). `None` for documents that
+/// use no vendor icons.
+fn preset_name(engine: &alp_sync::DocumentEngine) -> Option<String> {
+    let presets = alp_icons::presets();
+    if let Some(p) = engine
+        .preset()
+        .and_then(|id| presets.iter().find(|p| p.id == id))
+    {
+        return Some(p.name.clone());
+    }
+    let model = engine.model()?;
+    let mut counts = vec![0usize; presets.len()];
+    for e in engine.elements() {
+        let Some(icon) = model.property(e.id, "icon") else {
+            continue;
+        };
+        let Some(icon) = icon.as_str() else { continue };
+        let Some((prefix, _)) = icon.split_once(':') else {
+            continue;
+        };
+        if let Some(i) = presets.iter().position(|p| p.prefix == prefix) {
+            counts[i] += 1;
+        }
+    }
+    let (best, n) = counts
+        .iter()
+        .enumerate()
+        .max_by_key(|(i, n)| (**n, std::cmp::Reverse(*i)))?;
+    (*n > 0).then(|| presets[best].name.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use alp_ui::gallery::Filter;
+
+    fn editor(src: &str) -> alp_ui::editor::Editor {
+        alp_ui::editor::Editor::new(src)
+    }
+
+    #[test]
+    fn preset_chip_follows_the_commonest_vendor() {
+        let none = editor("architecture-beta\n    service a(server)[A]\n");
+        assert_eq!(preset_name(none.engine()), None);
+        let ed = editor("architecture-beta\n    service a(aws:arch-amazon-ec2)[A]\n    service b(aws:arch-aws-lambda)[B]\n    service c(gcp:cloud-run)[C]\n");
+        assert_eq!(
+            preset_name(ed.engine()).as_deref(),
+            Some("Amazon Web Services")
+        );
+    }
 
     fn gallery() -> Gallery {
         Gallery::new(alp_diagrams::registry().all())

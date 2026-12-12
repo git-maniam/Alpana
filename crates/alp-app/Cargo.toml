@@ -17,6 +17,7 @@ workspace = true
 alp-canvas = { version = "0.1.0", path = "../alp-canvas" }
 alp-core = { version = "0.1.0", path = "../alp-core" }
 alp-diagrams = { version = "0.1.0", path = "../alp-diagrams" }
+alp-icons = { version = "0.1.0", path = "../alp-icons", default-features = false }
 alp-io = { version = "0.1.0", path = "../alp-io" }
 alp-mermaid-common = { version = "0.1.0", path = "../alp-mermaid-common" }
 alp-sync = { version = "0.1.0", path = "../alp-sync" }

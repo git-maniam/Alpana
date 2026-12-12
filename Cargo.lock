@@ -66,6 +66,7 @@ dependencies = [
  "alp-canvas",
  "alp-core",
  "alp-diagrams",
+ "alp-icons",
  "alp-io",
  "alp-mermaid-common",
  "alp-sync",
