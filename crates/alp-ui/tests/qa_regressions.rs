@@ -401,3 +401,61 @@ fn armed_edge_draws_freehand_draft_then_snaps_to_valid_mermaid() {
     assert!(!ed.source().contains("==>"));
     let _ = PropValue::None;
 }
+
+#[test]
+fn auto_arrange_scopes_to_selected_edge_or_shapes_and_full_diagram_when_unselected() {
+    let ctx = egui::Context::default();
+    let mut ed = Editor::with_context(&ctx, "flowchart TD\n    A[One] --> B[Two]\n    C[Three]\n");
+    let id_of = |ed: &Editor, label: &str| {
+        ed.engine()
+            .elements()
+            .iter()
+            .find(|e| e.label == label)
+            .unwrap()
+            .id
+    };
+    let a = id_of(&ed, "One");
+    let b = id_of(&ed, "Two");
+    let c = id_of(&ed, "Three");
+    let edge = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.ends == Some((a, b)))
+        .unwrap()
+        .id;
+
+    // Manually scatter nodes A and C, and add a manual bend to A->B.
+    let displaced_a = ed.engine().geometry().rects[&a] + kurbo::Vec2::new(150.0, 80.0);
+    let displaced_c = ed.engine().geometry().rects[&c] + kurbo::Vec2::new(-180.0, 140.0);
+    ed.dispatch(CanvasAction::SetRects(vec![
+        (a, displaced_a),
+        (c, displaced_c),
+    ]))
+    .unwrap();
+    let route = ed.engine().geometry().routes[&edge].clone();
+    let mid_bend = Point::new(500.0, 350.0);
+    ed.dispatch(CanvasAction::SetEdgeRoute {
+        edge,
+        route: vec![route[0], mid_bend, route[route.len() - 1]],
+    })
+    .unwrap();
+
+    // 1. Selecting only the edge and running Auto-arrange straightens ONLY that edge; nodes stay put.
+    ed.view.set_selection(vec![edge]);
+    ed.auto_arrange();
+    assert_eq!(ed.engine().geometry().rects[&a], displaced_a);
+    assert_eq!(ed.engine().geometry().rects[&c], displaced_c);
+    assert!(!ed.engine().geometry().routes[&edge].contains(&mid_bend));
+
+    // 2. Selecting only shape A rearranges A while leaving unselected C untouched.
+    ed.view.set_selection(vec![a]);
+    ed.auto_arrange();
+    assert_ne!(ed.engine().geometry().rects[&a], displaced_a);
+    assert_eq!(ed.engine().geometry().rects[&c], displaced_c);
+
+    // 3. Clearing selection and running Auto-arrange lays out the whole diagram (including C).
+    ed.view.set_selection(Vec::new());
+    ed.auto_arrange();
+    assert_ne!(ed.engine().geometry().rects[&c], displaced_c);
+}

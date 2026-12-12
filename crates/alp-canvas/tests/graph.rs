@@ -590,9 +590,21 @@ fn committing_an_unchanged_label_emits_nothing() {
 }
 
 #[test]
-fn double_clicking_an_edge_edits_its_label() {
+fn double_clicking_an_edge_activates_bend_selector_and_enter_edits_label() {
     let mut h = setup();
+    // Plain drag on an edge without double-clicking must NOT bend it into rubber.
+    drag(&mut h, (230.0, 40.0), (230.0, 120.0), Modifiers::NONE);
+    h.run();
+    assert!(take_log(&mut h).is_empty());
+
+    // Double-clicking an edge activates its bend selector instead of moving or opening text edit.
     double_click(&mut h, (230.0, 40.0));
+    h.run();
+    assert_eq!(h.state().view.bend_editing, Some(E1));
+    assert_eq!(h.state().view.editing_label, None);
+
+    // Pressing Enter while the edge is selected still edits its label.
+    key(&mut h, Modifiers::NONE, Key::Enter);
     h.run();
     assert_eq!(h.state().view.editing_label, Some(E1));
     type_text(&mut h, "yes");

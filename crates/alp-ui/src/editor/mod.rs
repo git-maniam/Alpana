@@ -193,11 +193,16 @@ impl Editor {
         report
     }
 
-    /// Re-run the automatic layout on every element (Arrange > Auto-arrange, one undo step).
+    /// Re-run the automatic layout on the current selection (or every element when nothing is
+    /// selected; Arrange > Auto-arrange, one undo step).
     pub fn auto_arrange(&mut self) -> ChangeReport {
-        let report = self.engine.auto_arrange(&*self.measurer);
+        let sel = self.view.selection.clone();
+        let report = self.engine.auto_arrange_selection(&sel, &*self.measurer);
+        self.view.bend_editing = None;
         self.after_change(&report, false);
-        self.view.request_fit_all();
+        if sel.is_empty() {
+            self.view.request_fit_all();
+        }
         report
     }
 
