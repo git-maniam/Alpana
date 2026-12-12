@@ -13,4 +13,4 @@ workspace = true
 flate2 = "1.1.11"
 roxmltree = "0.21"
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
-zip = { version = "2.2.1", default-features = false, features = ["deflate-flate2", "flate2"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }

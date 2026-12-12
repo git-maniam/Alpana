@@ -103,6 +103,7 @@ fn restyling_an_edge_with_an_inline_label_is_a_minimal_edit() {
         ("end_marker", "cross", "a[A] -- yes --x b[B]"),
         ("end_marker", "none", "a[A] -- yes --- b[B]"),
         ("start_marker", "arrow", "a[A] <-- yes --> b[B]"),
+        ("line", "invisible", "a[A] ~~~|yes| b[B]"),
     ] {
         let mut ed = Editor::new(src);
         let id = ed
@@ -167,4 +168,30 @@ fn a_node_grows_with_its_label_but_keeps_a_larger_user_size() {
     })
     .unwrap();
     assert_eq!(ed.engine().geometry().rects[&a], big);
+}
+
+#[test]
+fn a_longer_inline_labelled_edge_stays_a_minimal_edit() {
+    let src = "flowchart TD\n    a[A] -- yes --> b[B]\n    b --> c[C]\n";
+    let mut ed = Editor::new(src);
+    let id = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.ends.is_some() && e.label == "yes")
+        .map(|e| e.id)
+        .unwrap();
+    ed.apply_inspector_edit(InspectorEdit::Element {
+        ids: vec![id],
+        key: "min_len".into(),
+        value: PropValue::Int(3),
+    })
+    .unwrap();
+    assert!(!ed.engine().has_errors(), "{}", ed.source());
+    assert!(
+        ed.source().contains("a[A] -- yes ----> b[B]"),
+        "{}",
+        ed.source()
+    );
+    assert!(ed.source().contains("    b --> c[C]"));
 }

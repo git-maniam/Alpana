@@ -197,7 +197,10 @@ fn zip_svgs(path: &Path) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for i in 0..z.len() {
         let mut e = z.by_index(i).map_err(|e| e.to_string())?;
-        let n = e.name().to_string();
+        let n = e
+            .name()
+            .map(std::borrow::Cow::into_owned)
+            .map_err(|er| format!("{}: {er}", path.display()))?;
         if !n.to_lowercase().ends_with(".svg") || n.contains("__MACOSX") || n.contains("/._") {
             continue;
         }

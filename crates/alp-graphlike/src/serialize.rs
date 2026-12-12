@@ -377,16 +377,18 @@ pub(super) fn edge_op(line: LineStyle, start: Marker, end: Marker, min_len: u32)
 }
 
 /// The two links of an edge with an inline label (`A -- text --> B`): `(start link, end link)`.
-/// `None` for a style that has no inline form (invisible, or a longer minimum length).
+/// A longer minimum length lengthens the end link only. `None` for an invisible edge, which has
+/// no inline form (it is written `A ~~~|text| B`).
 pub(super) fn inline_links(
     line: LineStyle,
     start: Marker,
     end: Marker,
     min_len: u32,
 ) -> Option<(String, String)> {
-    if min_len > 1 || line == LineStyle::Invisible {
+    if line == LineStyle::Invisible {
         return None;
     }
+    let extra = min_len.saturating_sub(1).min(64) as usize;
     let prefix = match start {
         Marker::Arrow => "<",
         Marker::Circle => "o",
@@ -400,17 +402,19 @@ pub(super) fn inline_links(
         Marker::None => "",
     };
     let bar = |c: &str| {
-        let end = if head.is_empty() {
-            c.repeat(3)
-        } else {
-            format!("{}{head}", c.repeat(2))
-        };
-        (format!("{prefix}{}", c.repeat(2)), end)
+        let n = if head.is_empty() { 3 } else { 2 } + extra;
+        (
+            format!("{prefix}{}", c.repeat(2)),
+            format!("{}{head}", c.repeat(n)),
+        )
     };
     Some(match line {
         LineStyle::Solid => bar("-"),
         LineStyle::Thick => bar("="),
-        LineStyle::Dotted => (format!("{prefix}-."), format!(".-{head}")),
+        LineStyle::Dotted => (
+            format!("{prefix}-."),
+            format!("{}-{head}", ".".repeat(1 + extra)),
+        ),
         LineStyle::Invisible => return None,
     })
 }

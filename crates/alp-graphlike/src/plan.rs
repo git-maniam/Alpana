@@ -567,6 +567,12 @@ impl Cx<'_> {
                 );
                 c = probe.edges[i].clone();
                 if inline {
+                    // An invisible edge has no inline form: `A ~~~|text| B`.
+                    if c.line == super::model::LineStyle::Invisible {
+                        let text = fmt_label(c.label.as_ref()?, true);
+                        let op = edge_op(c.line, c.start, c.end, c.min_len);
+                        return Some(vec![replace(&sp.op, format!("{op}|{text}|"))]);
+                    }
                     // `A -- text --> B`: the start link and the end link are separate tokens.
                     let (start, end) = serialize::inline_links(c.line, c.start, c.end, c.min_len)?;
                     return Some(vec![
