@@ -18,9 +18,21 @@ pub fn drop_command<G: Grammar>(
 ) -> Option<ModelCommand> {
     let i = doc.index_of(id)?;
     let own_end = doc.subtree_end(i);
-    let (ti, target) = doc.entries.iter().enumerate().skip(1).find(|(j, e)| {
-        e.id != id && !(*j >= i && *j < own_end) && rects.get(&e.id).is_some_and(|r| r.contains(at))
-    })?;
+    // The innermost row under the point: nested containers also contain the point.
+    let (ti, target) = doc
+        .entries
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter(|(j, e)| {
+            e.id != id
+                && !(*j >= i && *j < own_end)
+                && rects.get(&e.id).is_some_and(|r| r.contains(at))
+        })
+        .min_by(|a, b| {
+            let area = |e: &Entry<G::Item>| rects.get(&e.id).map_or(f64::MAX, Rect::area);
+            area(a.1).total_cmp(&area(b.1))
+        })?;
     if accepts(target) {
         let parent_now = doc.parent_of(i).map(|k| doc.entries[k].id);
         if parent_now == Some(target.id) {

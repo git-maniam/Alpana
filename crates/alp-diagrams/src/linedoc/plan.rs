@@ -147,7 +147,11 @@ fn diff<G: Grammar>(b: &LineModel<G>, a: &LineModel<G>, src: &str) -> Option<Vec
         } else if old.depth == e.depth {
             format!("{}{}", indent_text::<G>(src, old), e.item.format())
         } else {
-            format!("{}{}", indent_for(e.depth), e.item.format())
+            format!(
+                "{}{}",
+                indent_for(e.depth - usize::from(e.item.outdent() && e.depth > 0)),
+                e.item.format()
+            )
         };
         replaces.push(TextEdit {
             range: s..t,
@@ -190,7 +194,11 @@ fn diff<G: Grammar>(b: &LineModel<G>, a: &LineModel<G>, src: &str) -> Option<Vec
             anchor = Some(e.id);
             continue;
         }
-        pending.push(format!("{}{}", indent_for(e.depth), e.item.format()));
+        pending.push(format!(
+            "{}{}",
+            indent_for(e.depth - usize::from(e.item.outdent() && e.depth > 0)),
+            e.item.format()
+        ));
     }
     flush(anchor, &mut pending, &mut inserts)?;
 

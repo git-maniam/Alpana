@@ -176,6 +176,9 @@ impl LineItem for WItem {
     fn is_header(&self) -> bool {
         matches!(self, WItem::Header(_))
     }
+    fn outdent(&self) -> bool {
+        matches!(self, WItem::PipeClose)
+    }
     fn label(&self) -> String {
         match self {
             WItem::Title(t) => unquote(t).to_owned(),

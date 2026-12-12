@@ -33,6 +33,9 @@ use alp_render::Scene;
 use kurbo::{Point, Rect};
 use std::marker::PhantomData;
 
+/// A string newtype used by scene builders for optional captions.
+pub struct PropValueExt(pub String);
+
 /// A part of a statement that is an element of its own (one point of a series).
 pub struct PartInfo {
     /// Element kind of the part.
@@ -47,6 +50,11 @@ pub trait LineItem: Clone + PartialEq + std::fmt::Debug + Send + Sync + 'static 
     fn kind(&self) -> &'static str;
     /// True for the header statement (`pie showData`): printed unindented, never deleted.
     fn is_header(&self) -> bool {
+        false
+    }
+    /// True for a closing brace: printed one level shallower than its depth (which keeps it in
+    /// the subtree of the statement that opened the block).
+    fn outdent(&self) -> bool {
         false
     }
     /// Display label.

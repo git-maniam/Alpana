@@ -2,66 +2,34 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/c4.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the headers `C4Context`, `C4Container`, `C4Component`, `C4Dynamic` and
+//! `C4Deployment`; `title`; people, systems, containers and components (every `_Ext`, `Db` and
+//! `Queue` form); `Boundary`, `Enterprise_Boundary`, `System_Boundary`, `Container_Boundary`,
+//! `Deployment_Node`, `Node`, `Node_L` and `Node_R` with their `{ }` bodies; `Rel`, `BiRel`,
+//! `Rel_U/D/L/R`, `Rel_Back` and `RelIndex`; `UpdateElementStyle`, `UpdateRelStyle` and
+//! `UpdateLayoutConfig` (kept as written, `$name=` arguments included); `%%` comments.
+//! Canvas (Framework, derived geometry): shapes flow in rows in statement order inside their
+//! boundaries, as Mermaid's own C4 layout does, so a drag changes statement order or the
+//! boundary an element belongs to and never stores a position. Drop elements and boundaries from
+//! the Palette (onto a boundary to nest them), connect two elements for a `Rel`, edit label,
+//! technology and description in the Inspector (or rename the alias, which rewrites every
+//! relationship that uses it). Removing an element removes its relationships.
+//! Unsupported: sprites, tags, links and legends (Mermaid has none), `Lay_*` layout statements,
+//! drawing `UpdateRelStyle` offsets; per-element colours need the Python (DAC) route.
 //!
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
 use alp_render::{Color, Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, RoundedRect, Shape};
 
-/// The C4 diagram type.
-struct C4;
-
-impl DiagramKind for C4 {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("c4")
-    }
-    fn display_name(&self) -> &'static str {
-        "C4"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::Architecture
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Stable
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::FreeGraph
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment"]
-    }
-    fn keywords(&self) -> &'static [&'static str] {
-        &["Person", "Person_Ext", "System", "System_Ext", "SystemDb", "SystemDb_Ext", "SystemQueue", "Container", "ContainerDb", "ContainerQueue", "Component", "ComponentDb", "ComponentQueue", "Boundary", "Enterprise_Boundary", "System_Boundary", "Container_Boundary", "Deployment_Node", "Node", "Rel", "BiRel", "Rel_U", "Rel_D", "Rel_L", "Rel_R", "Rel_Back", "RelIndex", "UpdateElementStyle", "UpdateRelStyle", "UpdateLayoutConfig", "title"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["c4 model", "context", "container", "component", "deployment", "system context"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "c4",
-            theme: "default",
-            look: "classic",
-            layout: "dagre",
-        }
-    }
-    fn since(&self) -> Since {
-        Since::UNSPECIFIED
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/c4.html"
-    }
-    fn gallery_art(&self, dark: bool) -> Option<Scene> {
-        Some(art(dark))
-    }
-}
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod canvas_tests;
 
 /// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &C4;
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::C4>::NEW;
 
 // ---- Gallery illustration ----------------------------------------------------------------
 
@@ -251,7 +219,7 @@ mod tests {
     #[test]
     fn gallery_art_exists_for_both_appearances() {
         for dark in [false, true] {
-            let scene = C4.gallery_art(dark).expect("art");
+            let scene = KIND.gallery_art(dark).expect("art");
             assert!(!scene.is_empty());
             assert!(finite(&scene.prims));
         }

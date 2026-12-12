@@ -444,7 +444,8 @@ impl<G: Grammar> DiagramModel for LineModel<G> {
             if e.item.is_header() {
                 out.push_str(&e.item.format());
             } else {
-                out.push_str(&" ".repeat(step * (e.depth + 1)));
+                let level = e.depth + 1 - usize::from(e.item.outdent() && e.depth > 0);
+                out.push_str(&" ".repeat(step * level));
                 out.push_str(&e.item.format());
             }
             out.push('\n');

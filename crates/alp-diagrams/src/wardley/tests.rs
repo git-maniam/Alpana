@@ -13,7 +13,7 @@ fn round_trip_keeps_decorators_comments_and_pipelines() {
     let c = canonical(KIND, SRC);
     assert!(c.contains("component Cup of Tea [0.79, 0.61] (buy)  %% main"));
     assert!(c.contains("component Kettle [0.43, 0.35] label [-50, 10]"));
-    assert!(c.contains("pipeline Kettle {\n        component \"Gas\" [0.25]\n        }"));
+    assert!(c.contains("pipeline Kettle {\n        component \"Gas\" [0.25]\n    }"));
 }
 
 #[test]
