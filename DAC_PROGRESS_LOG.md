@@ -6,9 +6,9 @@ Keep this file current after each meaningful investigation, change, test, or pus
 
 - Branch: `DAC`, tracking `origin/DAC`; worktree: `/Users/rsmaniam/Projects/Alpana-DAC`.
 - The original `/Users/rsmaniam/Projects/Alpana` worktree remains on `main` with unrelated uncommitted bug-fix changes. Do not move, overwrite, commit, or revert them. Gemini and Claude may work on `main` independently.
-- Governing design: [multi-engine specification](ALPANA_MULTI_ENGINE_DIAGRAM_AS_CODE_SPEC.md). Phase 0 evidence and test plan: [feasibility report](DAC_PHASE_0_FEASIBILITY.md).
+- Governing design: [multi-engine specification](ALPANA_MULTI_ENGINE_DIAGRAM_AS_CODE_SPEC.md). Phase 0 evidence: [feasibility report](DAC_PHASE_0_FEASIBILITY.md). Code map, dependencies, implementation mind map and test plan: [implementation tech spec](DAC_IMPLEMENTATION_TECH_SPEC.md).
 - `c9ca3cf`: added the specification; `566cd60`: added the initial feasibility investigation. Both were pushed to `origin/DAC`.
-- No engine, helper, `.alpdiag` format, or UI implementation has been added. No application tests or sandbox tests have been run for this feature.
+- No production engine, helper, `.alpdiag` format, or UI implementation has been added. No application tests have been run for this feature. The experimental sandbox check ran and was inconclusive as recorded below.
 
 ## Decisions and constraints
 
@@ -23,10 +23,11 @@ Keep this file current after each meaningful investigation, change, test, or pus
 3. An exploratory `sandbox-exec -h` returned `illegal option -- h` and printed usage. This did not exercise a sandbox or establish security properties. The existing build's target and signing references are in `xtask/src/main.rs` and `docs/adr/0002-minimum-macos-and-universal-binary.md`.
 4. Checked [Apple's sandbox guidance](https://developer.apple.com/documentation/security/discovering-and-diagnosing-app-sandbox-violations): a directly launched child inherits the sandbox of a sandboxed parent; separate capabilities require a design such as an XPC service. Apple's [entitlement reference](https://developer.apple.com/library/archive/documentation/Miscellaneous/Reference/EntitlementKeyReference/Chapters/EnablingAppSandbox.html) recommends XPC over a child process for privilege separation. This supports investigating XPC; it does not prove security of any proposed helper.
 5. Added `experiments/dac-sandbox/`, a temporary-fixture and loopback experiment using ad-hoc-signed minimal helpers. On the host above the unsandboxed control passed all three operations; the sandbox-entitled standalone helper terminated with signal 5 even for the baseline. The run returned 1 (inconclusive/failed). Cause unknown; this is not evidence of file or network denial. No production code changed. See the experiment README for scope and reproduction. A mistaken inspection of `run.sh` failed because the script is named `run.py`; inspection was corrected.
+6. Mapped core, persistence, UI, canvas, packaging, dependencies and tests through read-only repository investigations. Added `DAC_IMPLEMENTATION_TECH_SPEC.md` with a mind map, file impact matrix, contracts, phased work packages, test commands and resume checklist. Verified CI explicitly installs cargo-deny/oracle, while local `cargo xtask ci` can skip them; CI push trigger is limited to `main`. No app or sandbox tests were run for this documentation step.
 
 ## Resume here
 
-1. Run `git status --short --branch` in the DAC worktree and read this log and the feasibility report; preserve any new changes from other sessions.
+1. Run `git status --short --branch` in the DAC worktree and read this log, the implementation tech spec and the feasibility report; preserve any new changes from other sessions.
 2. Continue phase 0: investigate the signal 5 baseline failure and build a properly packaged, signed XPC/helper experiment. Distinguish ad-hoc local experiments from production distribution and record actual findings and limitations. Do not treat `sandbox-exec` availability as proof of a supported production boundary.
 3. Confirm the intended managed-model/ADR decision and pilot scope before integrating the engine. Prove no-network, no-user-file and resource/descendant limits on supported signed targets before enabling rendering. Record failed or unavailable tests explicitly.
 4. After each meaningful step, append results and exact next actions here; commit and push the DAC checkpoint when appropriate. Check the remote and branch status before reporting completion.
