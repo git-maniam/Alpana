@@ -3,6 +3,8 @@
 //! This crate does not execute code or integrate with the editor. Unsupported fields in the
 //! current schema are rejected rather than silently dropped on re-save.
 
+pub mod persistence;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
