@@ -2,60 +2,28 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/venn.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the `venn-beta` header; `title`, `set A["Label"]:size`, `union A,B["Label"]:size`
+//! (any number of sets), indented `text` nodes under a set or union, `style` lines (kept as
+//! written); `%%` comments.
+//! Canvas (DataChart, derived geometry): sets are circles on a ring sized by their `size`;
+//! overlaps sit at the centroid of their sets. Drop Sets, Overlaps, Text and a Title from the
+//! Palette (Text onto a set), resize a set or overlap to change its size, drag a text node onto
+//! another set to move it. Removing a set removes the overlaps that use it.
+//! Unsupported: exact area-proportional overlaps (the layout is a ring, not an Euler fit); style
+//! lines are preserved but not drawn.
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
+#[allow(unused_imports)]
+use alp_render::Scene;
 
-/// The Venn diagram type.
-struct Venn;
-
-impl DiagramKind for Venn {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("venn")
-    }
-    fn display_name(&self) -> &'static str {
-        "Venn"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::DataAndCharts
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Beta
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::DataChart
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["venn-beta"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["sets", "overlap", "intersection"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "venn",
-            theme: "redux-color",
-            look: "neo",
-            layout: "dagre",
-        }
-    }
-    fn gallery_art(&self, dark: bool) -> Option<alp_render::Scene> {
-        Some(art::scene(dark))
-    }
-    fn since(&self) -> Since {
-        Since::new(11, 12, 3)
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/venn.html"
-    }
-}
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
 /// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Venn;
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Venn>::NEW;
 
 /// Gallery illustration: a hand-authored schematic, about 240 x 130 world units around the
 /// origin, drawn with the Mermaid pastel palette (light) or deeper fills (dark).
