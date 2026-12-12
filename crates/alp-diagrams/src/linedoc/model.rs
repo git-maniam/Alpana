@@ -15,6 +15,10 @@ use std::collections::HashMap;
 /// engine hands out (small integers) or draft edges (bit 62).
 pub const HEADER_ID: ElementId = ElementId(1 << 61);
 
+/// First id of statements that are not elements (decorations). Disjoint from element ids, so
+/// reconciliation (which renumbers elements only) can never collide with them.
+const RAW_BASE: u64 = 1 << 60;
+
 /// One statement with its place in the document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry<I> {
@@ -34,6 +38,7 @@ pub struct LineModel<G: Grammar> {
     /// Header first, then the statements in source order.
     pub entries: Vec<Entry<G::Item>>,
     next_id: u64,
+    next_raw: u64,
     spans: SpanMap,
 }
 
@@ -42,6 +47,7 @@ impl<G: Grammar> Clone for LineModel<G> {
         Self {
             entries: self.entries.clone(),
             next_id: self.next_id,
+            next_raw: self.next_raw,
             spans: self.spans.clone(),
         }
     }
@@ -54,6 +60,7 @@ impl<G: Grammar> LineModel<G> {
         let mut m = Self {
             entries: Vec::new(),
             next_id: 1,
+            next_raw: RAW_BASE,
             spans: SpanMap::default(),
         };
         m.entries.push(Entry {
@@ -74,7 +81,12 @@ impl<G: Grammar> LineModel<G> {
 
     /// Appends a parsed statement.
     pub(super) fn push_parsed(&mut self, item: G::Item, depth: usize, span: Span) {
-        let id = self.alloc_id();
+        let id = if item.kind() == "raw" {
+            self.next_raw += 1;
+            ElementId(self.next_raw)
+        } else {
+            self.alloc_id()
+        };
         self.entries.push(Entry {
             id,
             item,

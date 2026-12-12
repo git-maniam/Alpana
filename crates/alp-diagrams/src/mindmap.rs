@@ -2,62 +2,29 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/mindmap.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the `mindmap` header; nodes by indentation in all six shapes (`id[text]`, `(text)`,
+//! `((text))`, `))text((`, `)text(`, `{{text}}`) and plain text; `::icon()` and `:::class` lines
+//! (kept as written, and they travel with their node); multi-line markdown strings; `%%`
+//! comments. Indentation that is not aligned nests under the nearest shallower node, as
+//! Mermaid does.
+//! Canvas (Hierarchy, derived geometry): drop nodes from the Palette (onto a node to make a
+//! child), edit text and shape in the Inspector, drag a node onto another to re-parent it, drag
+//! it up or down among its siblings to reorder.
+//! Unsupported: icon drawing, `colorBy` is read by the renderer only.
 //!
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
+#[allow(unused_imports)]
 use alp_render::Scene;
 
-/// The Mindmap diagram type.
-struct Mindmap;
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
-impl DiagramKind for Mindmap {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("mindmap")
-    }
-    fn display_name(&self) -> &'static str {
-        "Mindmap"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::ThinkingAndStrategy
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Stable
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::Hierarchy
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["mindmap"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["mind map", "brainstorm", "outline"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "mindmap",
-            theme: "default",
-            look: "classic",
-            layout: "cose-bilkent",
-        }
-    }
-    fn since(&self) -> Since {
-        Since::UNSPECIFIED
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/mindmap.html"
-    }
-    fn grid_capable(&self) -> bool {
-        true
-    }
-    fn gallery_art(&self, dark: bool) -> Option<Scene> {
-        Some(illustration(dark))
-    }
-}
+/// Registry entry for this type (see `register_kinds!` in `registry.rs`).
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Mindmap>::NEW;
 
 /// A root with six curved branches, each ending in a coloured node with two leaves.
 fn illustration(dark: bool) -> Scene {
@@ -104,9 +71,6 @@ fn illustration(dark: bool) -> Scene {
     art::text(&mut s, root, "Root", 13.0, p.text, true);
     s
 }
-
-/// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Mindmap;
 
 /// Small drawing helpers for the gallery illustration (kept private to this kind).
 #[allow(dead_code)]

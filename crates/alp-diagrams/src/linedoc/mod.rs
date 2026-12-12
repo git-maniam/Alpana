@@ -97,6 +97,10 @@ pub trait Grammar: Sized + 'static {
     }
     /// Configuration defaults.
     fn defaults() -> KindDefaults;
+    /// Mermaid release that introduced the syntax.
+    fn since() -> Since {
+        Since::UNSPECIFIED
+    }
     /// Official documentation URL.
     fn docs_url() -> &'static str;
     /// Starter diagrams.
@@ -123,6 +127,10 @@ pub trait Grammar: Sized + 'static {
     /// Parses one trimmed statement. `depth` is its indentation level; `prev` holds the
     /// statements before it (header first).
     fn parse_line(line: &str, depth: usize, prev: &[Entry<Self::Item>]) -> LineParse<Self::Item>;
+    /// True while `text` (a statement so far) is unfinished and continues on the next line.
+    fn needs_more(_text: &str) -> bool {
+        false
+    }
     /// Fixes the depth of a parsed statement where the grammar's own structure decides it
     /// (a Cynefin item sits one level under its domain). Default: as indented.
     fn normalize_depth(_item: &Self::Item, raw: usize, _prev: &[Entry<Self::Item>]) -> usize {
@@ -227,7 +235,7 @@ impl<G: Grammar> DiagramKind for LineKind<G> {
         G::gallery_art(dark)
     }
     fn since(&self) -> Since {
-        Since::UNSPECIFIED
+        G::since()
     }
     fn docs_url(&self) -> &'static str {
         G::docs_url()

@@ -150,6 +150,18 @@ pub(super) fn parse<G: Grammar>(input: &ParseInput<'_>) -> ParseOutcome {
             continue;
         }
 
+        // A statement that continues on the next lines (a multi-line markdown string).
+        let (mut line_end, mut text_end, mut stmt_end) = (line_end, text_end, stmt_end);
+        while G::needs_more(&src[stmt_start..stmt_end]) && line_end < src.len() {
+            line_end = src[line_end..]
+                .find('\n')
+                .map_or(src.len(), |r| line_end + r + 1);
+            text_end = src[line_start..line_end].trim_end_matches(['\r', '\n']);
+            stmt_end = line_start + text_end.trim_end().len();
+        }
+        pos = line_end;
+        let trimmed = src[stmt_start..stmt_end].trim();
+
         // Indentation level from a stack of widths.
         let w = indent_width(text_end);
         while indents.last().is_some_and(|&t| t > w) {
