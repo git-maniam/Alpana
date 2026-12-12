@@ -1,0 +1,139 @@
+//! Small builders for palettes, inspectors and scene pieces shared by the line-oriented kinds.
+
+use alp_core::model::{ElementKind, PropValue};
+use alp_core::schema::{
+    Field, FieldType, InspectorSection, Palette, PaletteAction, PaletteItem, PaletteSection,
+};
+use alp_render::{Color, Prim, Stroke};
+use kurbo::{Arc, BezPath, Point, Vec2};
+
+/// A palette item that adds one element.
+#[must_use]
+pub fn item(
+    id: &str,
+    name: &str,
+    aliases: &[&str],
+    hint: &str,
+    kind: &str,
+    props: Vec<(&str, PropValue)>,
+) -> PaletteItem {
+    PaletteItem {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        aliases: aliases.iter().map(|s| (*s).to_owned()).collect(),
+        syntax_hint: hint.to_owned(),
+        icon_shape: String::new(),
+        action: PaletteAction::AddElement {
+            kind: ElementKind::new(kind),
+            props: props.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
+        },
+    }
+}
+
+/// A palette from `(title, items)` sections.
+#[must_use]
+pub fn palette(sections: Vec<(&str, Vec<PaletteItem>)>) -> Palette {
+    Palette {
+        sections: sections
+            .into_iter()
+            .map(|(t, items)| PaletteSection {
+                title: t.to_owned(),
+                items,
+            })
+            .collect(),
+    }
+}
+
+/// An inspector field.
+#[must_use]
+pub fn field(key: &str, label: &str, ty: FieldType) -> Field {
+    Field {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        ty,
+        help: None,
+    }
+}
+
+/// An inspector section for `kinds` (empty: the diagram itself).
+#[must_use]
+pub fn section(title: &str, kinds: &[&str], fields: Vec<Field>) -> InspectorSection {
+    InspectorSection {
+        title: title.to_owned(),
+        applies_to: kinds.iter().map(|k| ElementKind::new(k)).collect(),
+        fields,
+    }
+}
+
+/// `PropValue` as text, if it is text.
+#[must_use]
+pub fn as_text(v: &PropValue) -> Option<String> {
+    match v {
+        PropValue::Str(s) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// `PropValue` as a number (text is parsed).
+#[must_use]
+pub fn as_num(v: &PropValue) -> Option<f64> {
+    let n = match v {
+        PropValue::Num(n) => *n,
+        PropValue::Int(i) => *i as f64,
+        PropValue::Str(s) => s.trim().parse::<f64>().ok()?,
+        _ => return None,
+    };
+    n.is_finite().then_some(n)
+}
+
+/// A number as Mermaid text: no trailing `.0`, no exponent for ordinary values.
+#[must_use]
+pub fn num_text(n: f64) -> String {
+    if n.fract() == 0.0 && n.abs() < 1e15 {
+        format!("{}", n as i64)
+    } else {
+        let s = format!("{n}");
+        s
+    }
+}
+
+/// A pie wedge from `start` radians (0 = 12 o'clock, clockwise) over `sweep` radians.
+#[must_use]
+pub fn wedge(center: Point, radius: f64, start: f64, sweep: f64) -> BezPath {
+    let a0 = start - std::f64::consts::FRAC_PI_2;
+    let arc = Arc::new(center, Vec2::new(radius, radius), a0, sweep, 0.0);
+    let mut p = BezPath::new();
+    p.move_to(center);
+    p.line_to(center + Vec2::new(radius * a0.cos(), radius * a0.sin()));
+    for el in arc.append_iter(0.1) {
+        p.push(el);
+    }
+    p.close_path();
+    p
+}
+
+/// A filled, outlined path.
+#[must_use]
+pub fn filled(path: BezPath, fill: Color, stroke: Color, width: f64) -> Prim {
+    Prim::Path {
+        path,
+        fill: Some(fill),
+        stroke: Some(Stroke {
+            color: stroke,
+            width,
+            dash: None,
+        }),
+    }
+}
+
+/// Centred text.
+#[must_use]
+pub fn text(center: Point, s: &str, size: f64, color: Color, bold: bool) -> Prim {
+    Prim::Text {
+        center,
+        text: s.to_owned(),
+        size,
+        color,
+        bold,
+    }
+}

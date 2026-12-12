@@ -2,63 +2,22 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/pie.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: `pie [showData] [title …]`, `title`, `"label" : value` slices (negative values are
+//! refused, as Mermaid does), `accTitle`/`accDescr` (kept as written).
+//! Canvas (DataChart, derived geometry): drop Slices and a Title from the Palette; edit label and
+//! value in the Inspector or in place; drag a slice around the pie to reorder it.
+//! Unsupported: per-slice colours (Mermaid has none); `pie` config keys are read by the renderer only.
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
 
-/// The Pie diagram type.
-struct Pie;
-
-impl DiagramKind for Pie {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("pie")
-    }
-    fn display_name(&self) -> &'static str {
-        "Pie"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::DataAndCharts
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Stable
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::DataChart
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["pie"]
-    }
-    fn keywords(&self) -> &'static [&'static str] {
-        &["showData", "title"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["pie chart", "donut", "share"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "pie",
-            theme: "default",
-            look: "classic",
-            layout: "dagre",
-        }
-    }
-    fn gallery_art(&self, dark: bool) -> Option<alp_render::Scene> {
-        Some(art::scene(dark))
-    }
-    fn since(&self) -> Since {
-        Since::UNSPECIFIED
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/pie.html"
-    }
-}
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
 /// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Pie;
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Pie>::NEW;
 
 /// Gallery illustration: a hand-authored schematic, about 240 x 130 world units around the
 /// origin, drawn with the Mermaid pastel palette (light) or deeper fills (dark).

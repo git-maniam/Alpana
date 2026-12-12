@@ -1,0 +1,461 @@
+//! The model of a line-oriented kind: a header and a list of statements with depths.
+
+use super::{Grammar, LineItem};
+use alp_core::model::{
+    DiagramModel, ElementKind, ElementRef, ModelCommand, ModelError, PropValue, SerializeStyle,
+    SpanMap,
+};
+use alp_core::{DiagramTypeId, ElementId};
+use alp_mermaid_common::diag::Span;
+use alp_mermaid_common::Diagnostic;
+use std::any::Any;
+use std::collections::HashMap;
+
+/// Id of the header entry. It is not an element, so it must never collide with the ids the
+/// engine hands out (small integers) or draft edges (bit 62).
+pub const HEADER_ID: ElementId = ElementId(1 << 61);
+
+/// One statement with its place in the document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry<I> {
+    /// Stable element id.
+    pub id: ElementId,
+    /// The statement.
+    pub item: I,
+    /// Indentation level (0 = first level under the header). Meaningless for the header.
+    pub depth: usize,
+    /// The statement's line in the source (indentation included, newline excluded); empty for
+    /// statements that were not parsed from source.
+    pub span: Span,
+}
+
+/// The semantic model: `entries[0]` is always the header.
+pub struct LineModel<G: Grammar> {
+    /// Header first, then the statements in source order.
+    pub entries: Vec<Entry<G::Item>>,
+    next_id: u64,
+    spans: SpanMap,
+}
+
+impl<G: Grammar> Clone for LineModel<G> {
+    fn clone(&self) -> Self {
+        Self {
+            entries: self.entries.clone(),
+            next_id: self.next_id,
+            spans: self.spans.clone(),
+        }
+    }
+}
+
+impl<G: Grammar> LineModel<G> {
+    /// An empty document.
+    #[must_use]
+    pub fn new() -> Self {
+        let mut m = Self {
+            entries: Vec::new(),
+            next_id: 1,
+            spans: SpanMap::default(),
+        };
+        m.entries.push(Entry {
+            id: HEADER_ID,
+            item: G::empty_header(),
+            depth: 0,
+            span: 0..0,
+        });
+        m
+    }
+
+    /// A fresh element id.
+    pub fn alloc_id(&mut self) -> ElementId {
+        let id = ElementId(self.next_id);
+        self.next_id += 1;
+        id
+    }
+
+    /// Appends a parsed statement.
+    pub(super) fn push_parsed(&mut self, item: G::Item, depth: usize, span: Span) {
+        let id = self.alloc_id();
+        self.entries.push(Entry {
+            id,
+            item,
+            depth,
+            span,
+        });
+    }
+
+    /// Replaces the header (parse time).
+    pub(super) fn set_header(&mut self, item: G::Item, span: Span) {
+        self.entries[0].item = item;
+        self.entries[0].span = span;
+    }
+
+    /// Rebuilds the span map.
+    pub(super) fn rebuild_spans(&mut self) {
+        self.spans = SpanMap {
+            spans: self
+                .entries
+                .iter()
+                .filter(|e| !e.span.is_empty())
+                .map(|e| (e.id, e.span.clone()))
+                .collect(),
+        };
+    }
+
+    /// The header statement.
+    #[must_use]
+    pub fn header(&self) -> &G::Item {
+        &self.entries[0].item
+    }
+
+    /// Index of the entry with `id`.
+    #[must_use]
+    pub fn index_of(&self, id: ElementId) -> Option<usize> {
+        self.entries.iter().position(|e| e.id == id)
+    }
+
+    /// The entry with `id`.
+    #[must_use]
+    pub fn entry(&self, id: ElementId) -> Option<&Entry<G::Item>> {
+        self.index_of(id).map(|i| &self.entries[i])
+    }
+
+    /// One past the last entry of the subtree rooted at `i` (the entry plus deeper ones after it).
+    #[must_use]
+    pub fn subtree_end(&self, i: usize) -> usize {
+        if i == 0 {
+            return 1;
+        }
+        let d = self.entries[i].depth;
+        let mut j = i + 1;
+        while j < self.entries.len() && self.entries[j].depth > d {
+            j += 1;
+        }
+        j
+    }
+
+    /// Index of the parent of entry `i`, or `None` at the top level.
+    #[must_use]
+    pub fn parent_of(&self, i: usize) -> Option<usize> {
+        let d = self.entries[i].depth;
+        (1..i).rev().find(|&j| self.entries[j].depth < d)
+    }
+
+    /// Statements (not the header), in source order.
+    pub fn statements(&self) -> impl Iterator<Item = &Entry<G::Item>> {
+        self.entries.iter().skip(1)
+    }
+
+    fn index(&self, id: ElementId) -> Result<usize, ModelError> {
+        match self.index_of(id) {
+            Some(0) | None => Err(ModelError::UnknownElement),
+            Some(i) => Ok(i),
+        }
+    }
+
+    fn insert_subtree(&mut self, at: usize, mut block: Vec<Entry<G::Item>>, new_top: usize) {
+        let old_top = block.first().map_or(0, |e| e.depth);
+        for e in &mut block {
+            e.depth = e.depth - old_top + new_top;
+            e.span = 0..0;
+        }
+        let tail = self.entries.split_off(at.min(self.entries.len()));
+        self.entries.extend(block);
+        self.entries.extend(tail);
+    }
+
+    fn take_subtree(&mut self, i: usize) -> Vec<Entry<G::Item>> {
+        let end = self.subtree_end(i);
+        self.entries.drain(i..end).collect()
+    }
+
+    fn apply_one(&mut self, cmd: &ModelCommand) -> Result<(), ModelError> {
+        match cmd {
+            ModelCommand::AddElement {
+                kind,
+                props,
+                parent,
+                ..
+            } => {
+                let p = match parent {
+                    Some(id) => Some(self.index(*id)?),
+                    None => None,
+                };
+                let (item, depth) =
+                    G::build(&kind.0, props, self, p).map_err(ModelError::Invalid)?;
+                let at = G::insert_index(self, &item, p);
+                let id = self.alloc_id();
+                self.entries.insert(
+                    at.clamp(1, self.entries.len()),
+                    Entry {
+                        id,
+                        item,
+                        depth,
+                        span: 0..0,
+                    },
+                );
+            }
+            ModelCommand::RemoveElements { ids, keep_children } => {
+                let mut idx = ids
+                    .iter()
+                    .map(|id| self.index(*id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                idx.sort_unstable();
+                idx.dedup();
+                for &i in idx.iter().rev() {
+                    if i >= self.entries.len() {
+                        continue;
+                    }
+                    if *keep_children {
+                        let end = self.subtree_end(i);
+                        for e in &mut self.entries[i + 1..end] {
+                            e.depth = e.depth.saturating_sub(1);
+                        }
+                        self.entries.remove(i);
+                    } else {
+                        let end = self.subtree_end(i);
+                        self.entries.drain(i..end);
+                    }
+                }
+            }
+            ModelCommand::SetProperty { ids, key, value } => {
+                let idx = ids
+                    .iter()
+                    .map(|id| self.index_or_header(*id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                for i in idx {
+                    self.entries[i]
+                        .item
+                        .set(key, value)
+                        .map_err(ModelError::Invalid)?;
+                }
+            }
+            ModelCommand::SetDiagramProperty { key, value } => {
+                self.entries[0]
+                    .item
+                    .set(key, value)
+                    .map_err(ModelError::Invalid)?;
+            }
+            ModelCommand::Connect { from, to, props } => {
+                let (f, t) = (self.index(*from)?, self.index(*to)?);
+                let (item, depth) = G::connect(self, f, t, props).map_err(ModelError::Invalid)?;
+                let at = G::insert_index(self, &item, None);
+                let id = self.alloc_id();
+                self.entries.insert(
+                    at.clamp(1, self.entries.len()),
+                    Entry {
+                        id,
+                        item,
+                        depth,
+                        span: 0..0,
+                    },
+                );
+            }
+            ModelCommand::Reconnect { .. } => return Err(ModelError::Unsupported),
+            ModelCommand::Reorder { id, before } => {
+                let i = self.index(*id)?;
+                let top = self.entries[i].depth;
+                let target_before = match before {
+                    Some(b) => {
+                        let bi = self.index(*b)?;
+                        if bi >= i && bi < self.subtree_end(i) {
+                            return Err(ModelError::Invalid(
+                                "cannot move an element before itself".to_owned(),
+                            ));
+                        }
+                        Some(bi)
+                    }
+                    None => None,
+                };
+                // Where the block goes, measured after it is lifted out.
+                let block_len = self.subtree_end(i) - i;
+                let depth;
+                let mut at = match target_before {
+                    Some(bi) => {
+                        depth = self.entries[bi].depth;
+                        if bi > i {
+                            bi - block_len
+                        } else {
+                            bi
+                        }
+                    }
+                    None => {
+                        depth = top;
+                        match self.parent_of(i) {
+                            Some(p) => {
+                                let e = self.subtree_end(p);
+                                if e > i {
+                                    e - block_len
+                                } else {
+                                    e
+                                }
+                            }
+                            None => self.entries.len() - block_len,
+                        }
+                    }
+                };
+                let block = self.take_subtree(i);
+                at = at.min(self.entries.len());
+                self.insert_subtree(at, block, depth);
+            }
+            ModelCommand::Reparent { ids, parent } => {
+                for id in ids {
+                    let i = self.index(*id)?;
+                    let (new_top, p_idx) = match parent {
+                        Some(pid) => {
+                            let pi = self.index(*pid)?;
+                            if pi >= i && pi < self.subtree_end(i) {
+                                return Err(ModelError::Invalid(
+                                    "cannot move an element into itself".to_owned(),
+                                ));
+                            }
+                            (self.entries[pi].depth + 1, Some(pi))
+                        }
+                        None => (0, None),
+                    };
+                    let block_len = self.subtree_end(i) - i;
+                    let end_target = match p_idx {
+                        Some(pi) => self.subtree_end(pi),
+                        None => self.entries.len(),
+                    };
+                    let at = if end_target > i {
+                        end_target - block_len
+                    } else {
+                        end_target
+                    };
+                    let block = self.take_subtree(i);
+                    self.insert_subtree(at, block, new_top);
+                }
+            }
+            ModelCommand::Batch(cmds) => {
+                for c in cmds {
+                    self.apply_one(c)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn index_or_header(&self, id: ElementId) -> Result<usize, ModelError> {
+        self.index_of(id).ok_or(ModelError::UnknownElement)
+    }
+}
+
+impl<G: Grammar> Default for LineModel<G> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<G: Grammar> DiagramModel for LineModel<G> {
+    fn kind_id(&self) -> DiagramTypeId {
+        DiagramTypeId(G::id())
+    }
+
+    fn serialize(&self, style: &SerializeStyle) -> String {
+        let step = style.indent.max(1);
+        let mut out = String::new();
+        for e in &self.entries {
+            if e.item.is_header() {
+                out.push_str(&e.item.format());
+            } else {
+                out.push_str(&" ".repeat(step * (e.depth + 1)));
+                out.push_str(&e.item.format());
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    fn apply(&mut self, cmd: &ModelCommand) -> Result<(), ModelError> {
+        let backup = (self.entries.clone(), self.next_id);
+        let r = self.apply_one(cmd);
+        match r {
+            Ok(()) => {
+                G::after_edit(self);
+                self.rebuild_spans();
+                Ok(())
+            }
+            Err(e) => {
+                self.entries = backup.0;
+                self.next_id = backup.1;
+                Err(e)
+            }
+        }
+    }
+
+    fn elements(&self) -> Vec<ElementRef> {
+        let name_to_id: HashMap<String, ElementId> = self
+            .statements()
+            .filter_map(|e| e.item.mermaid_id().map(|n| (n, e.id)))
+            .collect();
+        let mut seen: HashMap<(&'static str, String), usize> = HashMap::new();
+        let mut ordinals: HashMap<&'static str, u32> = HashMap::new();
+        let mut out = Vec::new();
+        for (i, e) in self.entries.iter().enumerate().skip(1) {
+            let kind = e.item.kind();
+            if kind == "raw" {
+                continue;
+            }
+            let label = e.item.label();
+            let occ = seen.entry((kind, label.clone())).or_insert(0);
+            let layout_key = format!("{kind}:{label}#{occ}");
+            *occ += 1;
+            let ord = ordinals.entry(kind).or_insert(0);
+            let ordinal = *ord;
+            *ord += 1;
+            let ends = e
+                .item
+                .ends()
+                .and_then(|(a, b)| Some((*name_to_id.get(&a)?, *name_to_id.get(&b)?)));
+            out.push(ElementRef {
+                id: e.id,
+                kind: ElementKind::new(kind),
+                mermaid_id: e.item.mermaid_id(),
+                label,
+                layout_key,
+                parent: self.parent_of(i).map(|p| self.entries[p].id),
+                ends,
+                ordinal,
+                is_container: self.subtree_end(i) > i + 1,
+            });
+        }
+        out
+    }
+
+    fn property(&self, id: ElementId, key: &str) -> Option<PropValue> {
+        self.entry(id)?.item.get(key)
+    }
+
+    fn diagram_property(&self, key: &str) -> Option<PropValue> {
+        self.entries[0].item.get(key)
+    }
+
+    fn validate(&self) -> Vec<Diagnostic> {
+        Vec::new()
+    }
+
+    fn source_spans(&self) -> &SpanMap {
+        &self.spans
+    }
+
+    fn remap_ids(&mut self, choose: &mut dyn FnMut(&ElementRef) -> ElementId) {
+        let map: HashMap<ElementId, ElementId> =
+            self.elements().iter().map(|r| (r.id, choose(r))).collect();
+        for e in &mut self.entries {
+            if let Some(&n) = map.get(&e.id) {
+                e.id = n;
+            }
+        }
+        let max = self.entries.iter().map(|e| e.id.0).max().unwrap_or(0);
+        self.next_id = self.next_id.max(max + 1);
+        self.rebuild_spans();
+    }
+
+    fn clone_box(&self) -> Box<dyn DiagramModel> {
+        Box::new(self.clone())
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}

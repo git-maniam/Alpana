@@ -6,6 +6,7 @@
 // `register_kinds!` lives in registry.rs and declares one `mod <kind>;` per diagram type. Those
 // declarations must resolve to `src/<kind>.rs`, not `src/registry/<kind>.rs`, so the registry is
 // loaded through `#[path]`, which makes it behave like a `mod.rs` file.
+mod linedoc;
 #[path = "registry.rs"]
 mod registry;
 
