@@ -31,7 +31,8 @@ This is a living test backlog, not a claim that proposed tests or feature APIs e
 
 - `crates/alp-io/tests/dac_compatibility.rs`: eight tests cover BOM and uniform LF/CRLF, 10 MiB limit, invalid encodings, missing files, and atomic save success/failure. `cargo test -p alp-io --test dac_compatibility --offline`: 8 passed.
 - `crates/alp-sync/tests/dac_mermaid_compatibility.rs`: two tests cover untouched architecture corpus serialization and source/sidecar/dirty state across undo/redo. `cargo test -p alp-sync --test dac_mermaid_compatibility --offline`: 2 passed.
-- These guard existing behavior; they do not implement or verify the managed engine or establish security isolation.
+- `crates/alp-dac/tests/document.rs`: nine tests cover the provisional managed graph/codec including validation, future-version byte preservation and malformed UTF-8/object-shape regressions. `cargo test -p alp-dac --offline`: 9 passed. This does not cover file persistence, assets, UI, runtime or security isolation.
+- The Mermaid tests guard existing behavior; none of these tests establishes security isolation.
 
 ## Uncompiled future contract drafts
 

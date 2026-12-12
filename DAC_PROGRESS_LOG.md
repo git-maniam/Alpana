@@ -2,13 +2,13 @@
 
 Keep this file current after each meaningful investigation, change, test, or push. Record evidence, failures, decisions, and the next action. Do not include credentials or sensitive user data.
 
-## Current checkpoint — 2026-12-12
+## Current checkpoint — 2026-12-13
 
 - Branch: `DAC`, tracking `origin/DAC`; worktree: `/Users/rsmaniam/Projects/Alpana-DAC`.
 - The original `/Users/rsmaniam/Projects/Alpana` worktree remains on `main` with unrelated uncommitted bug-fix changes. Do not move, overwrite, commit, or revert them. Gemini and Claude may work on `main` independently.
 - Governing design: [multi-engine specification](ALPANA_MULTI_ENGINE_DIAGRAM_AS_CODE_SPEC.md). Phase 0 evidence: [feasibility report](DAC_PHASE_0_FEASIBILITY.md). Code map, dependencies, implementation mind map and test plan: [implementation tech spec](DAC_IMPLEMENTATION_TECH_SPEC.md).
 - Published checkpoints include `c9ca3cf` (specification), `566cd60` (feasibility), `009822b` (sandbox experiment), `554ee8a` (implementation map), `5aed935` (10 passing regressions and TDD plan), and `aa2ac36` (48 uncompiled contract drafts). See `git log` for the latest documentation checkpoint.
-- No production engine, helper, `.alpdiag` format, or UI implementation has been added. No application tests have been run for this feature. The experimental sandbox check ran and was inconclusive as recorded below.
+- An experimental standalone `alp-dac` managed graph and JSON codec now exists. It is not connected to the application and its schema is provisional; file persistence, assets, history, editor integration, generation and rendering remain outstanding. The experimental sandbox check was inconclusive as recorded below.
 
 ## Decisions and constraints
 
@@ -27,10 +27,11 @@ Keep this file current after each meaningful investigation, change, test, or pus
 7. Added `DAC_TDD_TEST_PLAN.md`, tracing R1, E1, C1–C4, P1, S1–S2, U1, B1 and F1 to planned tests and explicitly identifying missing APIs and live-test requirements. Added `crates/alp-io/tests/dac_compatibility.rs` and `crates/alp-sync/tests/dac_mermaid_compatibility.rs`. Targeted offline tests passed 8/8 and 2/2 respectively. These test current Mermaid behavior only; managed engine tests cannot yet be executable because the interfaces do not exist. No production code changed. A first formatting/test invocation was aborted before dispatch; the retry succeeded.
 8. At the user's request, paused sandbox work and drafted 48 proposed Rust contract tests under `tdd/dac_contracts/` for managed persistence, conversion, generation and editor behavior. Their independently sketched `alp_dac_contract` interfaces do not exist: these files are outside Cargo, uncompiled and unrun, and require reconciliation with the approved design. Updated the test plan. No application code or sandbox changed, and no tests were run in this step.
 9. Updated the handoff to list the published checkpoints and consistently mark sandbox investigation as paused. No tests or implementation changes in this documentation step.
+10. Started implementation in standalone `crates/alp-dac`: typed nodes/edges/clusters, versioned JSON envelope, size/count/depth/reference/geometry validation, deterministic encoding, exact read-only bytes for unknown future schemas, and rejection of unknown v1 fields. Security review identified malformed UTF-8 in ignored fields and positional-array decoding; both were fixed with regression tests. `cargo test -p alp-dac --offline` passed 9 tests and targeted Clippy passed. Existing DAC Mermaid compatibility suites passed 8 + 2 tests; `cargo test --workspace --offline` and `cargo fmt --all -- --check` passed. The workspace run overlapped the final decoder edits, whose targeted tests and lint were rerun afterward. No UI, filesystem save, assets, renderer or sandbox work was added.
 
 ## Resume here
 
 1. Run `git status --short --branch` in the DAC worktree and read this log, the implementation tech spec and the feasibility report; preserve any new changes from other sessions.
 2. Sandbox investigation is paused at the user's request. Resume it only when directed: investigate the signal 5 baseline failure and build a properly packaged, signed XPC/helper experiment. Do not treat `sandbox-exec` availability as proof of a supported production boundary.
-3. Confirm the intended managed-model/ADR decision and pilot scope before integrating the engine. Reconcile the draft contract tests with actual interfaces and integrate them incrementally; prove no-network, no-user-file and resource/descendant limits on supported signed targets before enabling rendering. Record failed or unavailable tests explicitly.
+3. Extend the provisional codec with the approved schema, asset validation and safe file persistence; adapt the draft contract tests to real APIs. Confirm the managed-model/ADR decision and pilot scope before integrating the engine. Prove no-network, no-user-file and resource/descendant limits on supported signed targets before enabling rendering. Record failed or unavailable tests explicitly.
 4. After each meaningful step, append results and exact next actions here; commit and push the DAC checkpoint when appropriate. Check the remote and branch status before reporting completion.
