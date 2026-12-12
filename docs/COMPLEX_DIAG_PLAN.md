@@ -20,12 +20,13 @@
 | pie | done, pushed |
 | mindmap | done, pushed (synonyms and grid_capable restored in the treeview commit) |
 | treeview | done, pushed (unit tests, conformance, oracle all pass) |
-| ishikawa, treemap | next (indent trees; use `linedoc::tree::drop_command`) |
+| treemap | done, pushed (unit tests, conformance, oracle pass; squarified layout, resize rescales value) |
+| ishikawa | next (indent tree: effect line, categories, causes; use `linedoc::tree::drop_command`) |
 | xychart, radar, sankey | todo (data charts; handles write numbers) |
 | venn, cynefin, wardley | todo |
 | c4 | todo (Mermaid rules: statement order, `$name=` args must round-trip; no sidecar positions) |
 
-**Gotchas learned:** header entry has reserved id `1<<61`; non-element statements (`kind() == "raw"`, e.g. mindmap decorations) get ids from `1<<60`, so engine renumbering never collides; the engine only renumbers elements. `Reorder{before}` adopts the target's depth. Multi-line statements use `Grammar::needs_more`. After a kind lands, run `cargo test -p alp-ui --test gallery` (the code-only badge test uses Mindmap as its stub example: it still passes only because the test looks the kind up by name; re-check after each kind) and the alp-ui QA sweeps (`cargo test -p alp-ui --test qa_palette -- --ignored --nocapture`, same for `qa_misc`, `qa_ui`) once all kinds are in. The converter script must also copy grid_capable; when you delete a duplicate method from a grammar, check that str.replace did not remove both copies.
+**Gotchas learned:** header entry has reserved id `1<<61`; non-element statements (`kind() == "raw"`, e.g. mindmap decorations) get ids from `1<<60`, so engine renumbering never collides; the engine only renumbers elements. `Reorder{before}` adopts the target's depth. Multi-line statements use `Grammar::needs_more`. After a kind lands, run `cargo test -p alp-ui --test gallery` (the code-only badge test uses Mindmap as its stub example: it still passes only because the test looks the kind up by name; re-check after each kind) and the alp-ui QA sweeps (`cargo test -p alp-ui --test qa_palette -- --ignored --nocapture`, same for `qa_misc`, `qa_ui`) once all kinds are in. The converter script must also copy grid_capable; when you delete a duplicate method from a grammar, check that str.replace did not remove both copies. Grammar::after_edit was replaced by Grammar::check (returns Err to refuse and roll back a command). The converter turns Some(art::..) into Some(super::art::..).
 
 ## 1. Key findings
 

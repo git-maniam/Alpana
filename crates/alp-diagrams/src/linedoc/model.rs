@@ -382,11 +382,17 @@ impl<G: Grammar> DiagramModel for LineModel<G> {
         let backup = (self.entries.clone(), self.next_id);
         let r = self.apply_one(cmd);
         match r {
-            Ok(()) => {
-                G::after_edit(self);
-                self.rebuild_spans();
-                Ok(())
-            }
+            Ok(()) => match G::check(self) {
+                Ok(()) => {
+                    self.rebuild_spans();
+                    Ok(())
+                }
+                Err(e) => {
+                    self.entries = backup.0;
+                    self.next_id = backup.1;
+                    Err(ModelError::Invalid(e))
+                }
+            },
             Err(e) => {
                 self.entries = backup.0;
                 self.next_id = backup.1;

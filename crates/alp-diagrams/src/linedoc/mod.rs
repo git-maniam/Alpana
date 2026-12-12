@@ -180,8 +180,11 @@ pub trait Grammar: Sized + 'static {
     ) -> Result<(Self::Item, usize), String> {
         Err("this diagram has no connectors".to_owned())
     }
-    /// Called after every successful command (renames that touch several statements, …).
-    fn after_edit(_doc: &mut LineModel<Self>) {}
+    /// Called after every successful command. An error refuses the command and undoes it
+    /// (a leaf given children, …).
+    fn check(_doc: &LineModel<Self>) -> Result<(), String> {
+        Ok(())
+    }
 
     /// Computes the canvas geometry.
     fn auto_layout(doc: &LineModel<Self>, opts: &LayoutOptions<'_>) -> Geometry;

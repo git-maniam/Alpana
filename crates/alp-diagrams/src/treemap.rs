@@ -2,63 +2,26 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/treemap.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the `treemap-beta` / `treemap` header; nested sections by indentation, valued
+//! leaves (`"Leaf": 12`), `:::class` on either, `classDef` lines (kept as written), `%%` comments.
+//! Canvas (DataChart, derived geometry): squarified layout (area is proportional to value). Drop
+//! a Leaf or Section (onto a section to nest it), edit name, value and class in the Inspector,
+//! drag a tile onto a section to move it, onto a tile to put it before that tile, and resize a
+//! leaf to rescale its value. Leaves cannot hold children.
+//! Unsupported: `valueFormat` and padding config are read by the renderer only.
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
+#[allow(unused_imports)]
+use alp_render::Scene;
 
-/// The Treemap diagram type.
-struct Treemap;
-
-impl DiagramKind for Treemap {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("treemap")
-    }
-    fn display_name(&self) -> &'static str {
-        "Treemap"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::DataAndCharts
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Beta
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::Hierarchy
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["treemap-beta", "treemap"]
-    }
-    fn keywords(&self) -> &'static [&'static str] {
-        &["classDef"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["tree map", "hierarchy", "nested boxes"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "treemap",
-            theme: "default",
-            look: "classic",
-            layout: "dagre",
-        }
-    }
-    fn gallery_art(&self, dark: bool) -> Option<alp_render::Scene> {
-        Some(art::scene(dark))
-    }
-    fn since(&self) -> Since {
-        Since::UNSPECIFIED
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/treemap.html"
-    }
-}
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
 /// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Treemap;
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Treemap>::NEW;
 
 /// Gallery illustration: a hand-authored schematic, about 240 x 130 world units around the
 /// origin, drawn with the Mermaid pastel palette (light) or deeper fills (dark).
