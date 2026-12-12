@@ -26,7 +26,7 @@ use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use prefs::Prefs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 const DEFAULT_TEXT: &str = "flowchart TD\n    A[Start] --> B[End]\n";
@@ -511,6 +511,7 @@ impl App {
             let editor = Editor::with_context(&self.ctx, DEFAULT_TEXT);
             self.doc = Doc::new(editor, FileInfo::untitled(), self.serial);
             self.serial += 1;
+            self.status.clear();
             self.open_gallery();
             return;
         }
@@ -521,6 +522,7 @@ impl App {
             self.doc = doc;
         }
         self.active = next;
+        self.status.clear();
     }
 
     /// Ask about each dirty document before allowing the window to close.
@@ -604,6 +606,7 @@ impl App {
 
     /// Show the New Diagram gallery (File > New Diagram, ⌘N, launch).
     fn open_gallery(&mut self) {
+        self.status.clear();
         self.gallery = Some(Gallery::new(alp_diagrams::registry().all()));
     }
 
@@ -615,8 +618,32 @@ impl App {
         }
     }
 
-    fn open_dialog(&mut self) {
+    fn file_dialog(&self) -> rfd::FileDialog {
         let dialog = rfd::FileDialog::new();
+        match dialog_start_dir(
+            self.doc.file.path.as_deref(),
+            &self.prefs.recent_files,
+            dirs::document_dir().as_deref(),
+            dirs::home_dir().as_deref(),
+        ) {
+            Some(dir) => dialog.set_directory(dir),
+            None => dialog,
+        }
+    }
+
+    fn suggested_file_stem(&self, fallback: &str) -> String {
+        let title = self
+            .doc
+            .editor
+            .engine()
+            .model()
+            .and_then(|model| model.diagram_property("title"))
+            .and_then(|value| value.as_str().map(str::to_owned));
+        document_file_stem(self.doc.file.path.as_deref(), title.as_deref(), fallback)
+    }
+
+    fn open_dialog(&mut self) {
+        let dialog = self.file_dialog();
         // Unknown file type registrations can make .mmd files unselectable on macOS.
         #[cfg(not(target_os = "macos"))]
         let dialog = dialog.add_filter("Mermaid", &["mmd", "mermaid", "md"]);
@@ -629,9 +656,10 @@ impl App {
         self.flush_code();
         let path = match (&self.doc.file.path, as_new) {
             (Some(p), false) => p.clone(),
-            _ => match rfd::FileDialog::new()
+            _ => match self
+                .file_dialog()
                 .add_filter("Mermaid", &["mmd"])
-                .set_file_name("Untitled.mmd")
+                .set_file_name(format!("{}.mmd", self.suggested_file_stem("Untitled")))
                 .save_file()
             {
                 Some(p) => p,
@@ -714,9 +742,11 @@ impl App {
 
     fn export_selected(&mut self, ctx: &egui::Context, format: ExportFormat) {
         let extension = format.extension();
-        let Some(p) = rfd::FileDialog::new()
+        let stem = self.suggested_file_stem("diagram");
+        let Some(p) = self
+            .file_dialog()
             .add_filter(extension.to_ascii_uppercase(), &[extension])
-            .set_file_name(format!("diagram.{extension}"))
+            .set_file_name(format!("{stem}.{extension}"))
             .save_file()
         else {
             return;
@@ -2099,6 +2129,63 @@ fn preset_name(engine: &alp_sync::DocumentEngine) -> Option<String> {
     (*n > 0).then(|| presets[best].name.clone())
 }
 
+/// Choose the safest existing directory for native Open/Save/Export panels instead of falling back
+/// to `/` on macOS.
+fn dialog_start_dir(
+    doc_path: Option<&Path>,
+    recent: &[PathBuf],
+    docs_dir: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    let valid_dir = |dir: &Path| !dir.as_os_str().is_empty() && dir.is_dir();
+    if let Some(parent) = doc_path.and_then(Path::parent).filter(|d| valid_dir(d)) {
+        return Some(parent.to_path_buf());
+    }
+    if let Some(parent) = recent
+        .iter()
+        .filter_map(|p| Path::parent(p))
+        .find(|d| valid_dir(d))
+    {
+        return Some(parent.to_path_buf());
+    }
+    if let Some(docs) = docs_dir.filter(|d| valid_dir(d)) {
+        return Some(docs.to_path_buf());
+    }
+    home_dir.filter(|d| valid_dir(d)).map(Path::to_path_buf)
+}
+
+/// Pick a filesystem-safe default filename stem from the saved file, diagram title, or fallback.
+fn document_file_stem(doc_path: Option<&Path>, title: Option<&str>, fallback: &str) -> String {
+    if let Some(stem) = doc_path
+        .and_then(Path::file_stem)
+        .and_then(|s| s.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return stem.to_owned();
+    }
+    if let Some(raw_title) = title {
+        let cleaned = raw_title
+            .chars()
+            .map(|c| {
+                if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+                    || c.is_control()
+                {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect::<String>();
+        let normalized = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+        let trimmed = normalized.trim_matches('.').trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_owned();
+        }
+    }
+    fallback.to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2387,5 +2474,70 @@ mod tests {
             panic!("create event");
         };
         assert!(text.starts_with("swimlane-beta"), "{text:?}");
+    }
+
+    #[test]
+    fn dialog_start_dir_prefers_document_parent_then_recent_then_documents_then_home() {
+        let root = std::env::temp_dir().join(format!("alpana-dir-test-{}", std::process::id()));
+        let doc_dir = root.join("doc");
+        let recent_dir = root.join("recent");
+        let docs_dir = root.join("documents");
+        let home_dir = root.join("home");
+        for dir in [&doc_dir, &recent_dir, &docs_dir, &home_dir] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let doc_file = doc_dir.join("arch.mmd");
+        let recent_file = recent_dir.join("flow.mmd");
+        let missing_file = root.join("missing").join("gone.mmd");
+
+        assert_eq!(
+            dialog_start_dir(
+                Some(&doc_file),
+                std::slice::from_ref(&recent_file),
+                Some(&docs_dir),
+                Some(&home_dir)
+            ),
+            Some(doc_dir.clone())
+        );
+        assert_eq!(
+            dialog_start_dir(
+                Some(&missing_file),
+                std::slice::from_ref(&recent_file),
+                Some(&docs_dir),
+                Some(&home_dir)
+            ),
+            Some(recent_dir.clone())
+        );
+        assert_eq!(
+            dialog_start_dir(None, &[missing_file], Some(&docs_dir), Some(&home_dir)),
+            Some(docs_dir.clone())
+        );
+        assert_eq!(
+            dialog_start_dir(None, &[], Some(&root.join("no-docs")), Some(&home_dir)),
+            Some(home_dir.clone())
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn document_file_stem_derives_from_path_then_sanitized_title_then_fallback() {
+        assert_eq!(
+            document_file_stem(
+                Some(Path::new("/Users/test/Architecture Overview.mmd")),
+                Some("Ignored Title"),
+                "diagram"
+            ),
+            "Architecture Overview"
+        );
+        assert_eq!(
+            document_file_stem(None, Some("API / Auth: v2?"), "diagram"),
+            "API Auth v2"
+        );
+        assert_eq!(
+            document_file_stem(None, Some("   ...///...  "), "Untitled"),
+            "Untitled"
+        );
+        assert_eq!(document_file_stem(None, None, "diagram"), "diagram");
     }
 }

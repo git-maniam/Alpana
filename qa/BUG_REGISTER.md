@@ -16,10 +16,10 @@ Entries include the original audit findings from code inspection, automated test
 
 The entries below retain the original audit evidence. See [REMAINING_WORK_SPEC.md](REMAINING_WORK_SPEC.md) for the current handoff and verification steps. Subsequent changes include:
 
-- **Implemented, awaiting live verification:** BUG-001 window close, menu Quit and Dock Quit; BUG-016 native Open dialog; and BUG-018 save synchronization race (the exact reported workflow remains unverified).
-- **Implemented:** BUG-002, BUG-003, BUG-005, BUG-007; BUG-008 already had coordinate validation and its audit check was corrected.
-- **Partially addressed:** BUG-004 architecture fit-zoom labels and Gantt bar contrast; BUG-006 atomic per-file exports, overwrite prompts, Export menu and explicit format selection (native dialogs still need verification); BUG-009 tab overflow controls; BUG-010 recent files and CLI errors; BUG-011 minimap placement and About modal; BUG-012 inspector title and disabled contrast; BUG-013 UTF-16 guidance and external-change warning; BUG-015 file drop.
-- **Still to investigate or complete:** remaining BUG-011 and BUG-012 visual issues, BUG-014 localization/content policy, and BUG-017 packaged Finder association (a universal bundle has been built but not installed or verified in Finder).
+- **Implemented, awaiting live interactive verification:** BUG-001 window close, menu Quit and Dock Quit; BUG-016 native Open dialog; BUG-018 save/reopen sequence; BUG-006 native Export panel interaction; BUG-013 save conflict prompts; BUG-015 Finder file drop; QA-018 native Open/Save/Export panel defaults.
+- **Implemented and verified (unit/QA runner):** BUG-002, BUG-003, BUG-005, BUG-007, BUG-008, QA-018 helpers (`dialog_start_dir`, `document_file_stem`), QA-019 (`close_tab` and `open_gallery` status clearing); `cargo test --workspace --offline`, `qa_runner` (22/22 pass), and `run_cli_and_visual_audit.py` (`CLI-01`..`CLI-07` exit 0) all pass.
+- **Implemented and visually verified via offscreen `ALPANA_SCREENSHOT` captures:** BUG-004 architecture fit-zoom labels and dark-mode contrast + Gantt Light dark-ink bar labels; BUG-009 multi-tab overflow layout with 14 open tabs keeping active tab and `+` accessible; BUG-010 CLI missing/directory status errors (Recent menu still needs interactive click-through); BUG-011/012 Quadrant minimap non-overlap, `"Need to promote"` glyph top-clipping fix, About modal dim backdrop / heading / spacing, disabled `handDrawnSeed` contrast in Dark Mode, and `Document title` vs `Diagram title` separation in Inspector.
+- **Built, awaiting Finder/LaunchServices registration or scoped design:** BUG-017 Universal 2 ad-hoc-signed bundle (`target/bundle/Alpana.app`) rebuilt via `cargo xtask bundle` (not yet installed/registered in Finder); BUG-014 (`fluent-rs` localization and branding/content alignment require scoped design decision).
 
 ---
 
