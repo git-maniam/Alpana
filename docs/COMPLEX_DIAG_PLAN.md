@@ -21,8 +21,9 @@
 | mindmap | done, pushed (synonyms and grid_capable restored in the treeview commit) |
 | treeview | done, pushed (unit tests, conformance, oracle all pass) |
 | treemap | done, pushed (unit tests, conformance, oracle pass; squarified layout, resize rescales value) |
-| ishikawa | next (indent tree: effect line, categories, causes; use `linedoc::tree::drop_command`) |
-| xychart, radar, sankey | todo (data charts; handles write numbers) |
+| ishikawa | done, pushed (unit tests, conformance, oracle pass; fishbone layout) |
+| xychart | next (data chart; handles write numbers) |
+| radar, sankey | todo |
 | venn, cynefin, wardley | todo |
 | c4 | todo (Mermaid rules: statement order, `$name=` args must round-trip; no sidecar positions) |
 

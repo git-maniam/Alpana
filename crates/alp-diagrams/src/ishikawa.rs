@@ -2,59 +2,26 @@
 //!
 //! Official docs: <https://mermaid.js.org/syntax/ishikawa.html>
 //!
-//! Supported: none yet (M2 stub: detection and metadata only)
-//! Unsupported: everything else
+//! Supported: the `ishikawa-beta` header; the effect (first line), categories (lines at its
+//! indentation) and causes and sub-causes (deeper lines); `%%` comments.
+//! Canvas (Hierarchy, derived geometry): a spine to the effect with categories as ribs above and
+//! below. Drop a Category or a Cause (onto a rib to attach it), edit text in the Inspector, drag a
+//! cause onto another line to nest it, a category onto another to reorder.
+//! Unsupported: Mermaid documents no styling, classes or quoting for this type.
 //!
 //! Gallery: hand-authored illustration
-use alp_core::{
-    DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory, Since, SyntaxStatus,
-};
-use alp_mermaid_common::KindDefaults;
+use crate::linedoc::LineKind;
+use alp_core::DiagramKind;
+#[allow(unused_imports)]
 use alp_render::Scene;
 
-/// The Ishikawa diagram type.
-struct Ishikawa;
+mod grammar;
+mod scene;
+#[cfg(test)]
+mod tests;
 
-impl DiagramKind for Ishikawa {
-    fn id(&self) -> DiagramTypeId {
-        DiagramTypeId("ishikawa")
-    }
-    fn display_name(&self) -> &'static str {
-        "Ishikawa"
-    }
-    fn category(&self) -> GalleryCategory {
-        GalleryCategory::ThinkingAndStrategy
-    }
-    fn status(&self) -> SyntaxStatus {
-        SyntaxStatus::Beta
-    }
-    fn paradigm(&self) -> EditingParadigm {
-        EditingParadigm::Hierarchy
-    }
-    fn header_keywords(&self) -> &'static [&'static str] {
-        &["ishikawa-beta"]
-    }
-    fn synonyms(&self) -> &'static [&'static str] {
-        &["fishbone", "cause and effect", "root cause"]
-    }
-    fn defaults(&self) -> KindDefaults {
-        KindDefaults {
-            config_key: "ishikawa",
-            theme: "default",
-            look: "classic",
-            layout: "dagre",
-        }
-    }
-    fn since(&self) -> Since {
-        Since::new(11, 12, 3)
-    }
-    fn docs_url(&self) -> &'static str {
-        "https://mermaid.js.org/syntax/ishikawa.html"
-    }
-    fn gallery_art(&self, dark: bool) -> Option<Scene> {
-        Some(illustration(dark))
-    }
-}
+/// Registry entry for this type (see `register_kinds!` in `registry.rs`).
+pub const KIND: &dyn DiagramKind = &LineKind::<grammar::Ishikawa>::NEW;
 
 /// A fishbone: spine, fish-head "Effect" box, three bones above and below with sub-bones.
 fn illustration(dark: bool) -> Scene {
@@ -98,9 +65,6 @@ fn illustration(dark: bool) -> Scene {
     art::text(&mut s, (206.0, y), "Effect", 13.0, p.text, true);
     s
 }
-
-/// Registry entry for this type (see `register_kinds!` in `registry.rs`).
-pub const KIND: &dyn DiagramKind = &Ishikawa;
 
 /// Small drawing helpers for the gallery illustration (kept private to this kind).
 #[allow(dead_code)]
