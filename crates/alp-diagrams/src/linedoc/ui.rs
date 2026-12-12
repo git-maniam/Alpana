@@ -197,10 +197,27 @@ pub fn generic_icon(id: &str) -> alp_render::Scene {
         width: 1.5,
         dash: None,
     };
-    let path = match h % 4 {
+    // Item ids that name a shape get that shape; the rest are told apart by a hash.
+    let pick = if id.contains("circle") || id.contains("set") || id.contains("anchor") {
+        1
+    } else if id.contains("square")
+        || id.contains("rect")
+        || id.contains("leaf")
+        || id.contains("file")
+    {
+        2
+    } else if id.contains("rounded") || id.contains("cloud") || id.contains("bang") {
+        3
+    } else if id.contains("diamond") || id.contains("component") {
+        4
+    } else {
+        h % 4 + 1
+    };
+    let path = match pick - 1 {
         0 => kurbo::Circle::new((0.0, 0.0), 6.0).to_path(0.1),
         1 => kurbo::Rect::new(-6.0, -5.0, 6.0, 5.0).to_path(0.1),
-        2 => {
+        2 => kurbo::RoundedRect::new(-7.0, -4.0, 7.0, 4.0, 3.0).to_path(0.1),
+        _ => {
             let mut p = BezPath::new();
             p.move_to((0.0, -7.0));
             p.line_to((7.0, 0.0));
@@ -209,7 +226,6 @@ pub fn generic_icon(id: &str) -> alp_render::Scene {
             p.close_path();
             p
         }
-        _ => kurbo::RoundedRect::new(-7.0, -4.0, 7.0, 4.0, 3.0).to_path(0.1),
     };
     let mut s = alp_render::Scene::new();
     s.push(Prim::Path {
