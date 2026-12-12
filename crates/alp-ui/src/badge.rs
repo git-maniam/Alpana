@@ -7,9 +7,11 @@ const LIGHT: &[u8] = include_bytes!("../../../resources/brand/make-in-india/ligh
 const DARK: &[u8] = include_bytes!("../../../resources/brand/make-in-india/dark.png");
 
 /// Width of the mark on screen, in points. Small enough to sit quietly under the palette.
-const WIDTH: f32 = 88.0;
+const WIDTH: f32 = 60.0;
+/// Gap from the panel edge, matching the palette tiles.
+const LEFT: f32 = 4.0;
 /// Height of the strip that holds it, in points.
-pub const STRIP_H: f32 = 74.0;
+pub const STRIP_H: f32 = 50.0;
 
 fn decode(bytes: &[u8]) -> Option<egui::ColorImage> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
@@ -41,13 +43,14 @@ fn texture(ui: &Ui, dark: bool) -> Option<TextureHandle> {
     Some(t)
 }
 
-/// Draw the mark centred in the space `ui` has left, for the given appearance.
+/// Draw the mark in the left corner of the space `ui` has left, in line with the palette tiles.
 pub fn make_in_india(ui: &mut Ui, dark: bool) {
     let Some(tex) = texture(ui, dark) else { return };
     let size = tex.resolution_vec2();
     let scale = WIDTH / size.x;
-    ui.vertical_centered(|ui| {
-        ui.add_space(((STRIP_H - size.y * scale) / 2.0).max(0.0));
+    ui.add_space(((STRIP_H - size.y * scale) / 2.0).max(0.0));
+    ui.horizontal(|ui| {
+        ui.add_space(LEFT);
         ui.add(egui::Image::new((tex.id(), size * scale)))
             .on_hover_text("Make in India");
     });
