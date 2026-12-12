@@ -13,9 +13,9 @@ three cards of one type, `architecture-beta`, in a category of their own, Enterp
   `Template` is unchanged, so no other kind's template list changes.
 - **A variant is the same type.** Creating one makes a document of the type (`kind.id()`), with the
   variant's starter text. Nothing else in the editor knows about variants.
-- **`GalleryCategory::EnterpriseHld`** is the seventh category (`ALL` has 7 entries). No type
-  belongs to it by `category()`; only variants do. It takes the turmeric hue (vermilion stays
-  reserved for "All").
+- **The vendor cards live in the Architecture category** (revised after review: a separate
+  "Enterprise Diagrams (HLD)" category was removed, `ALL` has 6 entries). A variant names its
+  category, so a card can sit in any category.
 - **Previews** are keyed by `(type, variant, template, appearance)`; without the variant number
   every vendor card would preview Architecture's own starter.
 - **One source for starters.** The starters are the `corpus/architecture/x-hld-*.mmd` files,

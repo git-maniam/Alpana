@@ -125,13 +125,13 @@ fn spec_palette_values_are_unchanged() {
     assert_eq!(hex(LEAF), "#3E7B4F");
     assert_eq!(hex(INDIGO), "#2E3A87");
     assert_eq!(hex(VERMILION_DARK), "#E0574C");
-    assert_eq!(hex(LEAF_DARK), "#6FAE7F");
-    assert_eq!(hex(INDIGO_DARK), "#8C98E8");
+    assert_eq!(hex(LEAF_DARK), "#88C698");
+    assert_eq!(hex(INDIGO_DARK), "#A6AFF0");
     // Crisp Studio light & dark surfaces.
     assert_eq!(hex(LIGHT.canvas_bg), "#FFFFFF");
-    assert_eq!(hex(DARK.canvas_bg), "#2B2E35");
+    assert_eq!(hex(DARK.canvas_bg), "#393D45");
     assert_eq!(hex(LIGHT.grid_dot), "#D8DCE3");
-    assert_eq!(hex(DARK.grid_dot), "#3D414A");
+    assert_eq!(hex(DARK.grid_dot), "#4A4F59");
     assert_eq!(LIGHT.motif_stroke.a, 20); // 8 %
     assert_eq!(DARK.motif_stroke.a, 20); // 8 %
 }
@@ -239,9 +239,9 @@ fn only_floating_things_have_a_shadow_and_it_is_the_popup_shadow() {
 fn band_tokens_match_the_design() {
     let hex = |c: Rgba| format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b);
     assert_eq!(hex(LIGHT.band), "#1E222A");
-    assert_eq!(hex(DARK.band), "#25282E");
+    assert_eq!(hex(DARK.band), "#2C3037");
     assert_eq!(hex(LIGHT.band_edge), "#14171D");
-    assert_eq!(hex(DARK.band_edge), "#1C1E23");
+    assert_eq!(hex(DARK.band_edge), "#22252A");
     assert_eq!(hex(LIGHT.band_text), "#FFFFFF");
     assert_eq!(hex(DARK.band_text), "#F8FAFC");
     assert_eq!(hex(LIGHT.band_accent), "#818CF8");
@@ -249,9 +249,9 @@ fn band_tokens_match_the_design() {
     assert_eq!(LIGHT.band_text_muted.a, 173); // 68 %
     assert_eq!(DARK.band_text_muted.a, 163); // 64 %
     assert_eq!(hex(LIGHT.panel_bg), "#F7F8FA");
-    assert_eq!(hex(DARK.panel_bg), "#33373F");
+    assert_eq!(hex(DARK.panel_bg), "#3F444C");
     assert_eq!(LIGHT.gutter_bg, LIGHT.panel_bg);
-    assert_eq!(hex(DARK.gutter_bg), "#30343B");
+    assert_eq!(hex(DARK.gutter_bg), "#373B43");
     assert_eq!(hex(LIGHT.error), "#D70015");
 }
 

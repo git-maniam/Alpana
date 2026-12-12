@@ -1498,14 +1498,16 @@ mod tests {
         let hld: Vec<_> = g
             .groups()
             .into_iter()
-            .filter(|(c, _)| *c == alp_core::GalleryCategory::EnterpriseHld)
+            .filter(|(c, _)| *c == alp_core::GalleryCategory::Architecture)
             .flat_map(|(_, ids)| ids)
             .map(|i| g.entries()[i].name())
             .collect();
-        assert_eq!(
-            hld,
-            ["Amazon Web Services", "Microsoft Azure", "Google Cloud"]
-        );
+        for vendor in ["Amazon Web Services", "Microsoft Azure", "Google Cloud"] {
+            assert!(
+                hld.contains(&vendor),
+                "{vendor} is listed under Architecture"
+            );
+        }
     }
 
     #[test]

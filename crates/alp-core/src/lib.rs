@@ -29,6 +29,6 @@ pub use model::{
 };
 pub use schema::{
     Field, FieldType, InspectorSchema, InspectorSection, Palette, PaletteAction, PaletteItem,
-    PaletteSection,
+    PaletteSection, PARENT_SEP,
 };
 pub use undo::UndoStack;

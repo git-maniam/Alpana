@@ -11,6 +11,22 @@ use kurbo::{Point, Vec2};
 
 type Props = Vec<(PropKey, PropValue)>;
 
+/// Split a connector's properties into those the type's `Connect` takes and the canvas-only
+/// `style.*` ones (as `(name, value)` text, without the `style.` prefix).
+fn split_styles(props: Props) -> (Props, Vec<(String, String)>) {
+    let (styles, rest): (Props, Props) = props
+        .into_iter()
+        .partition(|(k, _)| k.starts_with("style."));
+    let styles = styles
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let name = k.strip_prefix("style.")?.to_owned();
+            v.as_str().map(|s| (name, s.to_owned()))
+        })
+        .collect();
+    (rest, styles)
+}
+
 /// Every property of `id` that the inspector schema offers for its kind, except the Mermaid id.
 fn copy_props(
     model: &dyn DiagramModel,
@@ -105,8 +121,10 @@ impl Editor {
             }
             CanvasAction::ConnectToNew { from, item, at } => self.connect_to_new(from, &item, at),
             CanvasAction::Connect { from, to, at } => {
-                let props = self.default_edge.clone();
-                self.run(ModelCommand::Connect { from, to, props }, Some(at), None)
+                let (props, styles) = split_styles(self.default_edge.clone());
+                let report = self.run(ModelCommand::Connect { from, to, props }, Some(at), None)?;
+                self.style_new_edges(&report, &styles);
+                Ok(report)
             }
             CanvasAction::Reconnect { edge, end, to } => {
                 self.run(ModelCommand::Reconnect { edge, end, to }, None, None)
@@ -231,6 +249,25 @@ impl Editor {
         e
     }
 
+    /// Give the connections `report` created the canvas-only styles of the palette's connector
+    /// (`style.*` properties, kept in the layout block, not in the Mermaid text).
+    fn style_new_edges(&mut self, report: &ChangeReport, styles: &[(String, String)]) {
+        if styles.is_empty() {
+            return;
+        }
+        let edges: Vec<ElementId> = report
+            .new_elements
+            .iter()
+            .copied()
+            .filter(|i| self.engine.element(*i).is_some_and(|e| e.ends.is_some()))
+            .collect();
+        for id in edges {
+            for (key, value) in styles {
+                self.engine.set_style(id, key, Some(value), None);
+            }
+        }
+    }
+
     fn new_node(&self, report: &ChangeReport) -> Option<ElementId> {
         report
             .new_elements
@@ -262,9 +299,12 @@ impl Editor {
         let Some(to) = self.new_node(&report) else {
             return Err(self.abandon(EditorError::NothingToDo));
         };
-        let props = self.default_edge.clone();
+        let (props, styles) = split_styles(self.default_edge.clone());
         match self.run(ModelCommand::Connect { from, to, props }, None, group) {
-            Ok(second) => merge(&mut report, second),
+            Ok(second) => {
+                self.style_new_edges(&second, &styles);
+                merge(&mut report, second);
+            }
             Err(e) => return Err(self.abandon(e)),
         }
         self.after_change(&report, true);

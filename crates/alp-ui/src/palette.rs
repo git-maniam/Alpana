@@ -249,30 +249,91 @@ impl PalettePanel {
                         );
                     }
                 }
-                // A long palette (Architecture has one section per vendor category) opens only its
-                // first sections; a closed section builds no tiles.
+                // Sections titled "Parent › Child" nest under one collapsible parent (Architecture:
+                // "AWS › Analytics"). A palette with parents opens nothing; a long flat palette
+                // opens only its first sections; a closed section builds no tiles.
+                let nested = palette
+                    .sections
+                    .iter()
+                    .any(|s| s.title.contains(PARENT_SEP));
                 let many = palette.sections.len() > MANY_SECTIONS;
-                for (index, section) in palette.sections.iter().enumerate() {
-                    let items: Vec<&PaletteItem> = section
-                        .items
+                let mut index = 0;
+                while index < palette.sections.len() {
+                    let section = &palette.sections[index];
+                    let (parent, _) = split_title(&section.title);
+                    let Some(parent) = parent else {
+                        let items: Vec<&PaletteItem> = section
+                            .items
+                            .iter()
+                            .filter(|it| item_matches(it, &query))
+                            .collect();
+                        let open = !nested && (!many || index < OPEN_SECTIONS);
+                        index += 1;
+                        if items.is_empty() {
+                            continue;
+                        }
+                        shown_any = true;
+                        let title = section.title.as_str();
+                        self.collapsing(
+                            ui,
+                            theme,
+                            title,
+                            title,
+                            Level::Top,
+                            open,
+                            searching,
+                            |p, ui| {
+                                p.items_grid(ui, title, &items, None, theme, icon, ev);
+                            },
+                        );
+                        continue;
+                    };
+                    // The run of sections sharing this parent.
+                    let end = palette.sections[index..]
                         .iter()
-                        .filter(|it| item_matches(it, &query))
+                        .position(|x| split_title(&x.title).0 != Some(parent))
+                        .map_or(palette.sections.len(), |n| index + n);
+                    let children: Vec<(&str, Vec<&PaletteItem>)> = palette.sections[index..end]
+                        .iter()
+                        .map(|x| {
+                            let items = x
+                                .items
+                                .iter()
+                                .filter(|it| item_matches(it, &query))
+                                .collect();
+                            (split_title(&x.title).1, items)
+                        })
+                        .filter(|(_, items): &(&str, Vec<&PaletteItem>)| !items.is_empty())
                         .collect();
-                    if items.is_empty() {
+                    index = end;
+                    if children.is_empty() {
                         continue;
                     }
                     shown_any = true;
-                    let title = section.title.as_str();
                     self.collapsing(
                         ui,
                         theme,
-                        title,
-                        title,
+                        parent,
+                        parent,
                         Level::Top,
-                        !many || index < OPEN_SECTIONS,
+                        false,
                         searching,
                         |p, ui| {
-                            p.items_grid(ui, title, &items, None, theme, icon, ev);
+                            for (child, items) in &children {
+                                let salt = format!("{parent}{PARENT_SEP}{child}");
+                                p.collapsing(
+                                    ui,
+                                    theme,
+                                    &salt,
+                                    child,
+                                    Level::Kind,
+                                    false,
+                                    searching,
+                                    |p, ui| {
+                                        p.items_grid(ui, &salt, items, None, theme, icon, ev);
+                                    },
+                                );
+                            }
                         },
                     );
                 }
@@ -886,6 +947,16 @@ fn paint_drag_ghost(
         FontId::proportional(crate::theme::SMALL_SIZE),
         theme.text_primary(),
     );
+}
+
+use alp_core::PARENT_SEP;
+
+/// `(parent, child)` of a section title; a plain title has no parent.
+fn split_title(title: &str) -> (Option<&str>, &str) {
+    match title.split_once(PARENT_SEP) {
+        Some((parent, child)) => (Some(parent), child),
+        None => (None, title),
+    }
 }
 
 /// A palette with more sections than this opens only the first [`OPEN_SECTIONS`].

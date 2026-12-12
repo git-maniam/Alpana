@@ -3,6 +3,11 @@
 
 use crate::model::{ElementKind, PropKey, PropValue};
 
+/// Separates the parent and the child of a nested palette section title ("AWS › Analytics").
+/// The palette panel nests on it, and a kind may limit the parents shown
+/// ([`DiagramKind::palette_scope`](crate::DiagramKind::palette_scope)).
+pub const PARENT_SEP: &str = " › ";
+
 /// The left-hand palette of a diagram type.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Palette {

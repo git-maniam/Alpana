@@ -53,3 +53,46 @@ fn dropping_on_the_canvas_adds_a_top_level_service() {
         .lines()
         .any(|l| l.trim_start().starts_with("service s") && l.contains(" in ")));
 }
+
+#[test]
+fn a_curved_connector_from_the_palette_connects_without_changing_the_type() {
+    let mut ed = Editor::new(DOC);
+    ed.dispatch(CanvasAction::SetDefaultEdgeFromPalette(
+        "edge:curved".into(),
+    ))
+    .expect("choose the connector");
+    let ids: Vec<_> = ed
+        .engine()
+        .elements()
+        .iter()
+        .filter(|e| e.ends.is_none() && !e.is_container)
+        .map(|e| e.id)
+        .collect();
+    // The two services are already joined; connect the second to a fresh one.
+    let b = ids[1];
+    let r = ed
+        .dispatch(CanvasAction::AddFromPalette {
+            item: "basic:service".into(),
+            at: Point::new(400.0, 400.0),
+            parent: None,
+        })
+        .expect("drop");
+    let c = r.new_elements[0];
+    let r = ed
+        .dispatch(CanvasAction::Connect {
+            from: b,
+            to: c,
+            at: Point::new(0.0, 0.0),
+        })
+        .expect("connect");
+    let edge = r
+        .new_elements
+        .iter()
+        .copied()
+        .find(|i| ed.engine().element(*i).is_some_and(|e| e.ends.is_some()))
+        .expect("an edge");
+    assert_eq!(ed.engine().style_of(edge, "curve"), Some("curved"));
+    assert!(ed.source().contains("-->"), "{}", ed.source());
+    assert!(ed.source().starts_with("architecture-beta"));
+    assert!(!ed.has_errors());
+}

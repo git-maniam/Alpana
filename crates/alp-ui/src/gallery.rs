@@ -27,14 +27,13 @@ use crate::theme::{font, Hue, Role, Theme, RADIUS_POPUP, S2, S3, S4, S5, S6, S7}
 
 /// The pigment of each gallery category (colour system v2), in [`GalleryCategory::ALL`] order.
 /// "All" uses vermilion, the bindu's colour.
-const CATEGORY_HUES: [Hue; 7] = [
+const CATEGORY_HUES: [Hue; 6] = [
     Hue::Marigold,
     Hue::Indigo,
     Hue::Teal,
     Hue::Leaf,
     Hue::Lotus,
     Hue::Jamun,
-    Hue::Turmeric,
 ];
 
 /// The hue index of `category`.
@@ -882,7 +881,7 @@ fn sidebar_row(ui: &mut Ui, theme: &Theme, label: &str, selected: bool, hue: usi
         let mut galley = ui
             .painter()
             .layout_no_wrap(label.to_owned(), f.clone(), color);
-        // A long label (e.g. "Enterprise Diagrams (HLD)") shrinks to fit instead of clipping.
+        // A long label shrinks to fit instead of clipping.
         if galley.size().x > room {
             f.size = (f.size * room / galley.size().x).max(9.0);
             galley = ui.painter().layout_no_wrap(label.to_owned(), f, color);

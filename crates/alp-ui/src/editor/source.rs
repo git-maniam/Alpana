@@ -24,6 +24,8 @@ pub struct SourceCache {
     revision: Option<u64>,
     kind_id: Option<&'static str>,
     elements: Vec<CanvasElement>,
+    /// The kind's whole palette; `palette` is it without the parents out of scope.
+    full_palette: Palette,
     palette: Palette,
     schema: InspectorSchema,
     shapes: Vec<(String, String)>,
@@ -48,6 +50,7 @@ impl SourceCache {
             revision: None,
             kind_id: None,
             elements: Vec::new(),
+            full_palette: Palette::default(),
             palette: Palette::default(),
             schema: InspectorSchema::default(),
             shapes: Vec::new(),
@@ -109,7 +112,7 @@ impl SourceCache {
             .or_else(|| is_blank(engine).then(starter_kind).flatten());
         let kind_id = kind.map(|k| k.id().as_str());
         if self.kind_id != kind_id || self.revision.is_none() {
-            self.palette = kind.map(|k| k.palette()).unwrap_or_default();
+            self.full_palette = kind.map(|k| k.palette()).unwrap_or_default();
             self.schema = kind.map(|k| k.inspector_schema()).unwrap_or_default();
             self.shapes = kind.map(shape_catalogue).unwrap_or_default();
             self.others = other_palettes(kind_id);
@@ -122,7 +125,31 @@ impl SourceCache {
         self.revision = Some(engine.revision());
         self.config = kind.map(|k| effective_config(engine.body(), k.defaults(), self.dark));
         self.elements = canvas_elements(engine);
+        // A nested palette ("AWS › Analytics") shows only the parent the document works in.
+        let scope = kind
+            .zip(engine.model())
+            .and_then(|(k, m)| k.palette_scope(&**m, engine.preset()));
+        self.palette = scope_palette(&self.full_palette, scope.as_deref());
     }
+}
+
+/// `full` without the sections whose parent ("AWS" of "AWS › Analytics") is not `scope`.
+/// Sections without a parent always stay; no scope keeps everything.
+fn scope_palette(full: &Palette, scope: Option<&str>) -> Palette {
+    let Some(scope) = scope else {
+        return full.clone();
+    };
+    let sections = full
+        .sections
+        .iter()
+        .filter(|s| {
+            s.title
+                .split_once(alp_core::PARENT_SEP)
+                .is_none_or(|(parent, _)| parent == scope)
+        })
+        .cloned()
+        .collect();
+    Palette { sections }
 }
 
 /// What a blank document becomes when the first shape is added.

@@ -59,6 +59,8 @@ mod tests_layout;
 mod tests_parse;
 #[cfg(test)]
 mod tests_style;
+#[cfg(test)]
+mod tests_support;
 
 /// The Architecture diagram type.
 struct Architecture;
@@ -114,6 +116,10 @@ impl DiagramKind for Architecture {
     fn inspector_schema(&self) -> alp_core::schema::InspectorSchema {
         palette::inspector_schema()
     }
+    fn palette_scope(&self, model: &dyn DiagramModel, preset: Option<&str>) -> Option<String> {
+        let m = model.as_any().downcast_ref::<model::Architecture>()?;
+        palette::scope_of(m, preset)
+    }
     fn complete(&self, text: &str, cursor: usize) -> Option<alp_core::Completion> {
         assist::complete(text, cursor)
     }
@@ -126,14 +132,14 @@ impl DiagramKind for Architecture {
     fn plan_edits(&self, before: &dyn DiagramModel, cst: &Cst, cmd: &ModelCommand) -> Option<Vec<TextEdit>> {
         plan::plan(before, cst, cmd)
     }
-    /// The vendor reference architectures: gallery cards of the Enterprise Diagrams (HLD)
+    /// The vendor reference architectures: gallery cards of the Architecture category
     /// category. Their starters are the `x-hld-*` corpus files, so the oracle and the conformance
     /// suite check what the gallery creates.
     fn gallery_variants(&self) -> &'static [GalleryVariant] {
         &[
             GalleryVariant {
                 name: "Amazon Web Services",
-                category: GalleryCategory::EnterpriseHld,
+                category: GalleryCategory::Architecture,
                 synonyms: &["aws", "hld", "cloud", "high level design", "reference architecture"],
                 templates: &[
                     Template { name: "Web app in a VPC", source: include_str!("../../../corpus/architecture/x-hld-aws-starter.mmd") },
@@ -142,7 +148,7 @@ impl DiagramKind for Architecture {
             },
             GalleryVariant {
                 name: "Microsoft Azure",
-                category: GalleryCategory::EnterpriseHld,
+                category: GalleryCategory::Architecture,
                 synonyms: &["azure", "microsoft", "hld", "cloud", "high level design", "reference architecture"],
                 templates: &[
                     Template { name: "App Service and SQL", source: include_str!("../../../corpus/architecture/x-hld-azure-starter.mmd") },
@@ -151,7 +157,7 @@ impl DiagramKind for Architecture {
             },
             GalleryVariant {
                 name: "Google Cloud",
-                category: GalleryCategory::EnterpriseHld,
+                category: GalleryCategory::Architecture,
                 synonyms: &["gcp", "google", "hld", "cloud", "high level design", "reference architecture"],
                 templates: &[
                     Template { name: "Cloud Run and SQL", source: include_str!("../../../corpus/architecture/x-hld-gcp-starter.mmd") },

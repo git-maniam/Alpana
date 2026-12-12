@@ -51,7 +51,8 @@ pub enum GalleryCategory {
     FlowAndProcess,
     /// Sequence, ZenUML, Class, State, Entity Relationship, Requirement, Use Case.
     SoftwareDesign,
-    /// C4, Architecture.
+    /// C4, Architecture, and the vendor reference architectures (AWS, Azure, Google Cloud: gallery
+    /// variants of Architecture, ADR-0016).
     Architecture,
     /// Gantt, Timeline, Kanban, GitGraph.
     Planning,
@@ -59,21 +60,17 @@ pub enum GalleryCategory {
     DataAndCharts,
     /// Mindmap, Ishikawa, Wardley Map, Cynefin, TreeView.
     ThinkingAndStrategy,
-    /// Vendor reference architectures (AWS, Azure, Google Cloud): gallery variants of
-    /// Architecture (ADR-0016). No diagram type belongs to it.
-    EnterpriseHld,
 }
 
 impl GalleryCategory {
     /// All categories in gallery order.
-    pub const ALL: [GalleryCategory; 7] = [
+    pub const ALL: [GalleryCategory; 6] = [
         GalleryCategory::FlowAndProcess,
         GalleryCategory::SoftwareDesign,
         GalleryCategory::Architecture,
         GalleryCategory::Planning,
         GalleryCategory::DataAndCharts,
         GalleryCategory::ThinkingAndStrategy,
-        GalleryCategory::EnterpriseHld,
     ];
 
     /// English label shown in the gallery sidebar. The UI localises through Fluent; this is the
@@ -87,7 +84,6 @@ impl GalleryCategory {
             GalleryCategory::Planning => "Planning",
             GalleryCategory::DataAndCharts => "Data & Charts",
             GalleryCategory::ThinkingAndStrategy => "Thinking & Strategy",
-            GalleryCategory::EnterpriseHld => "Enterprise Diagrams (HLD)",
         }
     }
 }
@@ -246,6 +242,14 @@ pub trait DiagramKind: Send + Sync + 'static {
     /// What to show when the pointer rests on byte `at` of `text`. Default: nothing.
     fn hover(&self, text: &str, at: usize) -> Option<HoverInfo> {
         let _ = (text, at);
+        None
+    }
+
+    /// The palette parent ("AWS", "Azure", …) the open document works in, when the palette nests
+    /// its sections as "Parent › Child". The editor then hides the other parents. `preset` is the
+    /// one stored in the layout block. Default: none (show everything).
+    fn palette_scope(&self, model: &dyn DiagramModel, preset: Option<&str>) -> Option<String> {
+        let _ = (model, preset);
         None
     }
 

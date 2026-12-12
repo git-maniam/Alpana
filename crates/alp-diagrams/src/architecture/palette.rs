@@ -75,6 +75,39 @@ fn group_item(code: &str, full: &str) -> PaletteItem {
     item(&id, name, &format!("group g({code})[{name}]"), code, vec![code.to_owned()], add("group", props))
 }
 
+/// The connector styles of the Basic section. The same ones draw the arrows of AWS, Azure and
+/// Google Cloud reference diagrams, so no other diagram type is needed. `from_arrow` and
+/// `to_arrow` are part of the Mermaid text; the `style.*` properties are canvas-only and go to the
+/// layout block.
+/// `(id, name, syntax hint, search aliases, properties)` of one connector tile.
+type ConnectorSpec<'a> = (&'a str, &'a str, &'a str, &'a [&'a str], Vec<(&'a str, PropValue)>);
+
+fn connectors() -> Vec<PaletteItem> {
+    let b = PropValue::Bool;
+    let spec: [ConnectorSpec; 7] = [
+        ("line", "Line", "a:R -- L:b", &["connector", "link", "plain"], vec![("from_arrow", b(false)), ("to_arrow", b(false))]),
+        ("arrow", "Arrow", "a:R --> L:b", &["connector", "directed", "flow"], vec![("from_arrow", b(false)), ("to_arrow", b(true))]),
+        ("both", "Two-way arrow", "a:R <--> L:b", &["connector", "bidirectional", "both"], vec![("from_arrow", b(true)), ("to_arrow", b(true))]),
+        ("dashed", "Dashed arrow", "a:R --> L:b", &["connector", "dashed", "optional", "async"], vec![("from_arrow", b(false)), ("to_arrow", b(true)), ("style.line", s("dashed"))]),
+        ("dotted", "Dotted line", "a:R -- L:b", &["connector", "dotted"], vec![("from_arrow", b(false)), ("to_arrow", b(false)), ("style.line", s("dotted"))]),
+        ("curved", "Curved arrow", "a:R --> L:b", &["connector", "curve", "curved"], vec![("from_arrow", b(false)), ("to_arrow", b(true)), ("style.curve", s("curved"))]),
+        ("straight", "Straight arrow", "a:R --> L:b", &["connector", "diagonal", "straight"], vec![("from_arrow", b(false)), ("to_arrow", b(true)), ("style.curve", s("straight"))]),
+    ];
+    spec.into_iter()
+        .map(|(id, name, hint, aliases, props)| {
+            let props = props.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+            item(
+                &format!("edge:{id}"),
+                name,
+                hint,
+                &format!("edge:{id}"),
+                aliases.iter().map(|a| (*a).to_owned()).collect(),
+                PaletteAction::EdgeStyle { props },
+            )
+        })
+        .collect()
+}
+
 fn basic() -> PaletteSection {
     let mut items = vec![
         item(
@@ -102,6 +135,7 @@ fn basic() -> PaletteSection {
             add("junction", Vec::new()),
         ),
     ];
+    items.extend(connectors());
     for code in registry().names("shape") {
         let code = format!("shape:{code}");
         let name = registry().meta(&code).map_or(code.as_str(), |m| m.name.as_str());
@@ -122,7 +156,7 @@ fn titled(prefix_name: &str, cat: &str) -> String {
     if let Some(first) = c.get_mut(..1) {
         first.make_ascii_uppercase();
     }
-    format!("{} · {c}", short_vendor(prefix_name))
+    format!("{} › {c}", short_vendor(prefix_name))
 }
 
 /// The vendor as a section heading.
@@ -140,46 +174,79 @@ pub fn palette() -> Palette {
     P.get_or_init(build_palette).clone()
 }
 
+/// Display order of the source sets of a category: services first, so that a resource icon with
+/// the same name as a service icon is the one dropped.
+fn set_rank(set: &str) -> u8 {
+    match set {
+        "Service" | "Product" => 0,
+        "Resource" => 1,
+        _ => 2,
+    }
+}
+
 fn build_palette() -> Palette {
     let reg = registry();
     let mut sections = vec![basic()];
-    let presets = alp_icons::presets();
-    for p in presets {
-        let items = p
+    for p in alp_icons::presets() {
+        let vendor = short_vendor(&p.name);
+        let common = p
             .common
             .iter()
             .filter_map(|c| reg.meta(c).map(|m| service_item(c, &m.name)))
             .collect();
-        sections.push(PaletteSection { title: format!("{} · Common", short_vendor(&p.name)), items });
-    }
-    for p in presets {
+        sections.push(PaletteSection { title: format!("{vendor}{SEP}Common"), items: common });
         for (cat, codes) in reg.categories(&p.prefix) {
-            // Icons of one source set go together; group frames become group tiles.
-            let mut by_set: Vec<(String, Vec<PaletteItem>)> = Vec::new();
-            for code in codes {
-                let Some(m) = reg.meta(&code) else { continue };
+            // Services and resources of one category share a section (resources only add what
+            // the services lack, by name); group frames and category icons stay apart.
+            let mut metas: Vec<_> = codes.iter().filter_map(|c| reg.meta(c).map(|m| (c.clone(), m))).collect();
+            metas.sort_by_key(|(_, m)| set_rank(&m.set));
+            for (code, m) in metas {
+                let title = match m.set.as_str() {
+                    "Group" => format!("{vendor}{SEP}Group frames"),
+                    "Category" => format!("{vendor}{SEP}Category icons"),
+                    _ => titled(&p.name, &cat),
+                };
                 let it = if m.set == "Group" { group_item(&code, &m.name) } else { service_item(&code, &m.name) };
-                match by_set.iter_mut().find(|(set, _)| *set == m.set) {
-                    Some((_, v)) => v.push(it),
-                    None => by_set.push((m.set.clone(), vec![it])),
-                }
-            }
-            for (set, items) in by_set {
-                let mut title = titled(&p.name, &cat);
-                match set.as_str() {
-                    "Service" | "Product" => {}
-                    "Group" => title = format!("{} · Group frames", short_vendor(&p.name)),
-                    "Category" => title = format!("{} · Category icons", short_vendor(&p.name)),
-                    other => title = format!("{} ({})", title, other.to_lowercase()),
-                }
                 match sections.iter_mut().find(|sec| sec.title == title) {
-                    Some(sec) => sec.items.extend(items),
-                    None => sections.push(PaletteSection { title, items }),
+                    Some(sec) => {
+                        let key = it.name.to_lowercase();
+                        if !sec.items.iter().any(|x| x.name.to_lowercase() == key) {
+                            sec.items.push(it);
+                        }
+                    }
+                    None => sections.push(PaletteSection { title, items: vec![it] }),
                 }
             }
         }
     }
     Palette { sections }
+}
+
+use alp_core::PARENT_SEP as SEP;
+
+/// The vendor ("AWS", "Azure", "Google Cloud") the document works in: the preset stored in the
+/// layout block, else the vendor whose icons it uses most. `None` for a document with no vendor
+/// icons, which shows every vendor.
+pub fn scope_of(m: &super::model::Architecture, preset: Option<&str>) -> Option<String> {
+    let presets = alp_icons::presets();
+    if let Some(p) = preset.and_then(|id| presets.iter().find(|p| p.id == id)) {
+        return Some(short_vendor(&p.name).to_owned());
+    }
+    let mut counts = vec![0usize; presets.len()];
+    let service_codes = m.services.iter().filter_map(|x| match x.icon.as_ref()? {
+        super::model::Icon::Code(c) => Some(c.as_str()),
+        super::model::Icon::Text(_) => None,
+    });
+    let group_codes = m.groups.iter().filter_map(|x| x.icon.as_deref());
+    for code in service_codes.chain(group_codes) {
+        if let Some((prefix, _)) = code.split_once(':') {
+            if let Some(i) = presets.iter().position(|p| p.prefix == prefix) {
+                counts[i] += 1;
+            }
+        }
+    }
+    let (best, n) = counts.iter().enumerate().max_by_key(|(i, n)| (**n, std::cmp::Reverse(*i)))?;
+    (*n > 0).then(|| short_vendor(&presets[best].name).to_owned())
 }
 
 /// The artwork of a tile: the icon alone on a square (the UI draws it in its own colours).
@@ -188,6 +255,9 @@ pub fn icon_scene(icon_shape: &str) -> Option<Scene> {
         return None;
     }
     let mut scene = Scene::new();
+    if let Some(style) = icon_shape.strip_prefix("edge:") {
+        return Some(edge_icon(style));
+    }
     if icon_shape == "junction" {
         let ink = Color(0x80, 0x80, 0x80, 0xff);
         scene.push(Prim::Path {
@@ -205,6 +275,56 @@ pub fn icon_scene(icon_shape: &str) -> Option<Scene> {
         plate: Color(0xff, 0xff, 0xff, 0xff),
     });
     Some(scene)
+}
+
+/// A connector tile: a short line of the style, with an arrowhead where the style has one.
+fn edge_icon(style: &str) -> Scene {
+    use kurbo::{BezPath, Point};
+    let ink = Color(0x80, 0x80, 0x80, 0xff);
+    let (y, x0, x1) = (TILE / 2.0, TILE * 0.14, TILE * 0.86);
+    let mut scene = Scene::new();
+    let mut line = BezPath::new();
+    match style {
+        "curved" => {
+            line.move_to(Point::new(x0, TILE * 0.72));
+            line.curve_to(Point::new(TILE * 0.45, TILE * 0.72), Point::new(TILE * 0.55, TILE * 0.28), Point::new(x1 - 4.0, TILE * 0.28));
+        }
+        "straight" => {
+            line.move_to(Point::new(x0, TILE * 0.72));
+            line.line_to(Point::new(x1 - 3.0, TILE * 0.3));
+        }
+        _ => {
+            line.move_to(Point::new(x0, y));
+            line.line_to(Point::new(x1, y));
+        }
+    }
+    let dash = match style {
+        "dashed" => Some((6.0, 5.0)),
+        "dotted" => Some((1.5, 5.0)),
+        _ => None,
+    };
+    scene.push(Prim::Path { path: line, fill: None, stroke: Some(Stroke { color: ink, width: 3.0, dash }) });
+    let head = |tip: Point, dir: f64| {
+        let mut h = BezPath::new();
+        let (dx, dy) = (dir.cos(), dir.sin());
+        let back = |l: f64, w: f64| Point::new(tip.x - dx * l - dy * w, tip.y - dy * l + dx * w);
+        h.move_to(tip);
+        h.line_to(back(11.0, 6.0));
+        h.line_to(back(11.0, -6.0));
+        h.close_path();
+        Prim::Path { path: h, fill: Some(ink), stroke: None }
+    };
+    match style {
+        "arrow" | "dashed" => scene.push(head(Point::new(x1, y), 0.0)),
+        "both" => {
+            scene.push(head(Point::new(x1, y), 0.0));
+            scene.push(head(Point::new(x0, y), std::f64::consts::PI));
+        }
+        "curved" => scene.push(head(Point::new(x1, TILE * 0.28), 0.0)),
+        "straight" => scene.push(head(Point::new(x1, TILE * 0.28 - 1.0), -(0.42f64).atan2(1.0) - 0.05)),
+        _ => {}
+    }
+    scene
 }
 
 fn field(key: &str, label: &str, ty: FieldType) -> Field {
@@ -274,7 +394,7 @@ mod tests {
     fn palette_has_basic_common_and_category_sections() {
         let p = palette();
         assert_eq!(p.sections[0].title, "Basic");
-        assert!(p.sections.iter().any(|x| x.title == "AWS · Common"));
+        assert!(p.sections.iter().any(|x| x.title == "AWS › Common"));
         assert!(p.sections.len() > 40, "{}", p.sections.len());
         let ids: std::collections::HashSet<&str> =
             p.sections.iter().flat_map(|x| x.items.iter().map(|i| i.id.as_str())).collect();
@@ -323,5 +443,43 @@ mod tests {
         for k in ["label", "icon", "from_port", "style.line", "style.curve", "style.frame.stroke"] {
             assert!(keys.contains(&k), "{k}");
         }
+    }
+
+    #[test]
+    fn resources_merge_into_their_category_without_duplicates() {
+        let p = palette();
+        assert!(p.sections.iter().all(|x| !x.title.contains("(resource)")), "no separate resource sections");
+        for sec in &p.sections {
+            let mut names: Vec<String> = sec.items.iter().map(|i| i.name.to_lowercase()).collect();
+            let n = names.len();
+            names.sort();
+            names.dedup();
+            assert_eq!(names.len(), n, "duplicate names in {}", sec.title);
+        }
+        assert!(p.sections.iter().any(|x| x.title == "AWS › Security Identity"));
+    }
+
+    #[test]
+    fn vendor_sections_nest_under_their_vendor_and_basic_has_connectors() {
+        let p = palette();
+        for x in &p.sections[1..] {
+            assert!(x.title.contains(alp_core::PARENT_SEP), "{}", x.title);
+        }
+        let basic = &p.sections[0];
+        for id in ["edge:line", "edge:arrow", "edge:curved", "edge:dashed"] {
+            let it = basic.items.iter().find(|i| i.id == id).unwrap_or_else(|| panic!("{id}"));
+            assert!(matches!(it.action, PaletteAction::EdgeStyle { .. }));
+            assert!(icon_scene(&it.icon_shape).is_some());
+        }
+    }
+
+    #[test]
+    fn the_scope_is_the_vendor_the_document_uses() {
+        use super::super::tests_support::parse_model;
+        let m = parse_model("architecture-beta\n    service a(azure:10035-icon-service-app-services)[A]\n    service b(azure:03565-icon-service-sql-database-fleet-manager)[B]\n    service c(aws:arch-amazon-ec2)[C]\n");
+        assert_eq!(scope_of(&m, None).as_deref(), Some("Azure"));
+        assert_eq!(scope_of(&m, Some("gcp")).as_deref(), Some("Google Cloud"));
+        let plain = parse_model("architecture-beta\n    service a(server)[A]\n");
+        assert_eq!(scope_of(&plain, None), None);
     }
 }
