@@ -195,3 +195,34 @@ fn a_longer_inline_labelled_edge_stays_a_minimal_edit() {
     );
     assert!(ed.source().contains("    b --> c[C]"));
 }
+
+#[test]
+fn open_text_refreshes_cached_scene_and_canvas_view_on_first_frame() {
+    let ctx = egui::Context::default();
+    let mut ed = Editor::with_context(&ctx, "flowchart TD\n    A[Start] --> B[End]\n");
+    let paint = |ed: &mut Editor| {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ed.ui(ui);
+        });
+        out.textures_delta.clear();
+    };
+    paint(&mut ed);
+    let initial_svg = ed.export_svg().expect("starter svg");
+    assert!(initial_svg.contains("Start") && initial_svg.contains("End"));
+
+    // Replacing a pristine flowchart with another flowchart resets DocumentEngine revision to 0;
+    // the cache and CanvasView hit index must still rebuild immediately without needing an edit.
+    ed.open_text("flowchart TD\n    X[Alpha] --> Y[Beta]\n    Y --> Z[Gamma]\n");
+    paint(&mut ed);
+    let opened_svg = ed.export_svg().expect("opened flowchart svg");
+    assert!(!opened_svg.contains("Start"), "{opened_svg}");
+    assert!(opened_svg.contains("Alpha") && opened_svg.contains("Gamma"));
+    assert_eq!(ed.view.stats.visible, 5);
+
+    // Cross-kind replacement also bumps the source epoch so CanvasView rebuilds its hit index.
+    ed.open_text("quadrantChart\n    title Matrix\n    P1: [0.3, 0.7]\n");
+    paint(&mut ed);
+    let quad_svg = ed.export_svg().expect("opened quadrant svg");
+    assert!(quad_svg.contains("Matrix") && quad_svg.contains("P1"));
+    assert!(ed.view.stats.visible > 0);
+}

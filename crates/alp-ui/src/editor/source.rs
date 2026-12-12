@@ -61,6 +61,20 @@ impl SourceCache {
         }
     }
 
+    /// Discard cached data and bump the epoch so views treating `revision` as a change key rebuild.
+    pub fn invalidate(&mut self) {
+        self.revision = None;
+        self.kind_id = None;
+        self.elements.clear();
+        self.config = None;
+        self.palette = Palette::default();
+        self.full_palette = Palette::default();
+        self.schema = InspectorSchema::default();
+        self.shapes.clear();
+        self.others.clear();
+        self.epoch = self.epoch.wrapping_add(1);
+    }
+
     /// Set the appearance. The Mermaid theme of a document without its own `theme` follows it.
     pub fn set_dark(&mut self, dark: bool) {
         if self.dark != dark {

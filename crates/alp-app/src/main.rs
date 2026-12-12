@@ -446,6 +446,7 @@ impl App {
             self.doc.editor.open_text(text);
             self.doc.file = file;
             self.sync_buffer();
+            self.ctx.request_repaint();
             return;
         }
         self.flush_code();
@@ -453,6 +454,7 @@ impl App {
         let doc = Doc::new(editor, file, self.serial);
         self.serial += 1;
         self.push_tab(doc);
+        self.ctx.request_repaint();
     }
 
     /// Make `doc` a new last tab and the active one.

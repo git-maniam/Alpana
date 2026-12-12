@@ -137,6 +137,10 @@ impl Editor {
             settings,
             self.measurer.clone(),
         );
+        self.cache.invalidate();
+        self.default_edge.clear();
+        self.group_seq = 0;
+        self.view.forget_last_item();
         self.view.selection.clear();
         // Dev switch for screenshots: `ALPANA_SELECT_FIRST=1` selects the first element, so the
         // inspector's Element tab can be captured (CLAUDE.md "Screenshots").
