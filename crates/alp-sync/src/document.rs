@@ -1426,6 +1426,124 @@ impl DocumentEngine {
         }
     }
 
+    /// Re-run layout for `selection` only (or the whole diagram when `selection` is empty):
+    /// - Selected edges (and draft edges): reset manual bends and re-route only those edges.
+    /// - Selected shapes: re-layout only those shapes while keeping unselected shapes fixed.
+    pub fn auto_arrange_selection(
+        &mut self,
+        selection: &[ElementId],
+        measurer: &dyn TextMeasurer,
+    ) -> ChangeReport {
+        if selection.is_empty() {
+            return self.auto_arrange(measurer);
+        }
+        let Some(model) = self.model.clone() else {
+            return ChangeReport::default();
+        };
+        let before_side = self.sidecar.clone();
+        let before_drafts = self.draft_edges.clone();
+        let old_geometry = self.geometry.clone();
+
+        let sel_set: HashSet<ElementId> = selection.iter().copied().collect();
+        // Expand selected containers to include descendant shapes cleanly.
+        let mut shape_ids: Vec<ElementId> = Vec::new();
+        let mut shape_set: HashSet<ElementId> = HashSet::new();
+        let mut edge_ids: HashSet<ElementId> = HashSet::new();
+        for &id in selection {
+            if let Some(&idx) = self.index.get(&id) {
+                let e = &self.elements[idx];
+                if e.ends.is_some() {
+                    edge_ids.insert(id);
+                } else if shape_set.insert(id) {
+                    shape_ids.push(id);
+                }
+            }
+        }
+        // Pull descendants of any selected containers into `shape_ids`.
+        let mut added = true;
+        while added {
+            added = false;
+            for e in &self.elements {
+                if e.ends.is_none()
+                    && e.parent.is_some_and(|p| shape_set.contains(&p))
+                    && shape_set.insert(e.id)
+                {
+                    shape_ids.push(e.id);
+                    added = true;
+                }
+            }
+        }
+
+        // Straighten any selected temporary draft connectors.
+        for d in &mut self.draft_edges {
+            if sel_set.contains(&d.id) && d.points.len() > 2 {
+                d.points = vec![d.points[0], d.points[d.points.len() - 1]];
+            }
+        }
+
+        // Reset manual bends on explicitly selected edges, plus edges connected to moved shapes.
+        for e in &self.elements {
+            let Some((a, b)) = e.ends else { continue };
+            if edge_ids.contains(&e.id) || shape_set.contains(&a) || shape_set.contains(&b) {
+                self.sidecar.waypoints.shift_remove(&e.layout_key);
+            }
+        }
+
+        if let Some(kind) = self.kind() {
+            if !shape_ids.is_empty() && !kind.derived_geometry() {
+                let mut fixed = self.geometry.clone();
+                for &id in &shape_ids {
+                    fixed.rects.remove(&id);
+                    if let Some(&i) = self.index.get(&id) {
+                        self.sidecar
+                            .positions
+                            .shift_remove(&self.elements[i].layout_key);
+                    }
+                }
+                let opts = LayoutOptions {
+                    measurer,
+                    node_spacing: self.settings.node_spacing,
+                    rank_spacing: self.settings.rank_spacing,
+                    fixed: &fixed,
+                    place: &shape_ids,
+                };
+                let laid = kind.auto_layout(&*model, &opts);
+                for &id in &shape_ids {
+                    if let Some(r) = laid.rects.get(&id).map(|r| sane(*r)) {
+                        self.geometry.rects.insert(id, r);
+                        if let Some(&i) = self.index.get(&id) {
+                            self.sidecar
+                                .positions
+                                .insert(self.elements[i].layout_key.clone(), r);
+                        }
+                    }
+                }
+            }
+            kind.reroute(&*model, &mut self.geometry, measurer);
+            apply_manual_waypoints(&self.elements, &self.sidecar.waypoints, &mut self.geometry);
+        }
+        sync_draft_edges(&mut self.draft_edges, &self.index, &self.geometry);
+
+        let side = SidecarDelta::diff(&before_side, &self.sidecar);
+        let drafts_changed = before_drafts != self.draft_edges;
+        let changed = old_geometry != self.geometry || drafts_changed;
+        if side.is_empty() && !changed {
+            return ChangeReport::default();
+        }
+        self.push_entry_with_drafts(
+            None,
+            side,
+            drafts_changed.then(|| (before_drafts, self.draft_edges.clone())),
+            None,
+            "",
+        );
+        self.revision += 1;
+        ChangeReport {
+            geometry_changed: changed,
+            ..ChangeReport::default()
+        }
+    }
+
     // ---- undo and redo ----------------------------------------------------------------------
 
     /// Undo the last step. The text is restored byte for byte, the sidecar exactly.

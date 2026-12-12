@@ -304,6 +304,9 @@ pub struct CanvasView {
     /// Edge style armed in Edge Drawing mode (CR-002). Setting it enters freehand/snap connector
     /// drawing mode until Esc or toggling off.
     pub armed_edge: Option<ArmedEdge>,
+    /// Edge id whose bend selector (interior vertices & segment midpoints) was activated by
+    /// double-clicking it (CR-001). Cleared when clicking elsewhere or pressing Esc.
+    pub bend_editing: Option<ElementId>,
     /// The element whose label is being edited in place. Set it (for example right after a
     /// palette drop created an element) to open the editor; the canvas clears it when the edit
     /// is committed or cancelled.
@@ -345,6 +348,7 @@ impl Default for CanvasView {
             colors: None,
             armed: None,
             armed_edge: None,
+            bend_editing: None,
             editing_label: None,
             index: HitIndex::build(std::iter::empty()),
             index_rev: None,
@@ -545,6 +549,12 @@ impl CanvasView {
         }
         if self.editing_label.is_some_and(|e| !pos.contains_key(&e)) {
             self.editing_label = None;
+        }
+        if self
+            .bend_editing
+            .is_some_and(|b| !pos.contains_key(&b) && !drafts.iter().any(|d| d.id == b))
+        {
+            self.bend_editing = None;
         }
         if self
             .quick_add
@@ -985,12 +995,15 @@ impl CanvasView {
             self.tool = Tool::Select;
             self.armed = None;
             self.armed_edge = None;
+            self.bend_editing = None;
             self.drop_hint = None;
             self.drop_line = None;
         }
         if consume(Modifiers::NONE, Key::Enter) && editable {
             if let [only] = self.selection[..] {
-                self.start_edit(only);
+                if !is_draft_edge_id(only) {
+                    self.start_edit(only);
+                }
             }
         }
         if consume(Modifiers::NONE, Key::V) {
@@ -1189,12 +1202,14 @@ impl CanvasView {
                             cur: w,
                         };
                     }
-                    if let Some(bend) = self.start_bend_drag(d.id, &d.points, true, w) {
-                        return bend;
+                    if self.bend_editing == Some(only) {
+                        if let Some(bend) = self.start_bend_drag(d.id, &d.points, true, w) {
+                            return bend;
+                        }
                     }
                 }
                 let el = self.el(src, only);
-                // An end or bend handle of the selected edge.
+                // An end or bend handle of the selected edge (bending requires double-click).
                 if let Some((e, route)) = el
                     .filter(|e| e.kind == ElementClass::Edge)
                     .and_then(|e| src.route(e.id).map(|r| (e, r)))
@@ -1213,7 +1228,10 @@ impl CanvasView {
                             };
                         }
                     }
-                    if e.behaviour.drag == DragAxis::Locked && !e.locked {
+                    if self.bend_editing == Some(only)
+                        && e.behaviour.drag == DragAxis::Locked
+                        && !e.locked
+                    {
                         if let Some(bend) = self.start_bend_drag(e.id, route, false, w) {
                             return bend;
                         }
@@ -1273,6 +1291,9 @@ impl CanvasView {
                     self.selection = vec![hit];
                 }
             }
+            if self.bend_editing != Some(hit) {
+                self.bend_editing = None;
+            }
             if !editable {
                 return Drag::None;
             }
@@ -1287,22 +1308,26 @@ impl CanvasView {
                         cur: w,
                     };
                 }
-                if let Some(bend) = self.start_bend_drag(d.id, &d.points, true, w) {
-                    return bend;
+                if self.bend_editing == Some(hit) {
+                    if let Some(bend) = self.start_bend_drag(d.id, &d.points, true, w) {
+                        return bend;
+                    }
                 }
             }
-            if let Some((e, route)) = self
-                .el(src, hit)
-                .filter(|e| {
-                    e.kind == ElementClass::Edge
-                        && e.behaviour.drag == DragAxis::Locked
-                        && !e.locked
-                })
-                .and_then(|e| src.route(e.id).map(|r| (e, r)))
-            {
-                if self.edge_end_at(route, w).is_none() {
-                    if let Some(bend) = self.start_bend_drag(e.id, route, false, w) {
-                        return bend;
+            if self.bend_editing == Some(hit) {
+                if let Some((e, route)) = self
+                    .el(src, hit)
+                    .filter(|e| {
+                        e.kind == ElementClass::Edge
+                            && e.behaviour.drag == DragAxis::Locked
+                            && !e.locked
+                    })
+                    .and_then(|e| src.route(e.id).map(|r| (e, r)))
+                {
+                    if self.edge_end_at(route, w).is_none() {
+                        if let Some(bend) = self.start_bend_drag(e.id, route, false, w) {
+                            return bend;
+                        }
                     }
                 }
             }
@@ -1334,6 +1359,7 @@ impl CanvasView {
             Vec::new()
         };
         self.selection = base.clone();
+        self.bend_editing = None;
         Drag::Marquee { start: w, base }
     }
 
@@ -1744,38 +1770,53 @@ impl CanvasView {
         if resp.double_clicked() {
             if let Some(p) = pointer_pos.filter(|_| editable) {
                 let w = world(p);
-                // Double-clicking an interior bend handle removes that bend waypoint (CR-001).
+                // When bend-edit mode is already active on an arrow, double-clicking an interior
+                // bend vertex removes that bend point (CR-001).
                 if let [only] = self.selection[..] {
-                    if let Some(route) = self.route_of(src, only) {
-                        if let Some(idx) =
-                            edge::hit_interior_vertex(w, route, EDGE_END_PX / self.camera.zoom)
-                        {
-                            let mut next = route.to_vec();
-                            next.remove(idx);
-                            if let Some(d) = self.draft_edge(src, only) {
-                                out.push(CanvasAction::UpdateDraftEdge {
-                                    id: d.id,
-                                    from: d.from,
-                                    to: d.to,
-                                    points: next,
-                                });
-                            } else {
-                                out.push(CanvasAction::SetEdgeRoute {
-                                    edge: only,
-                                    route: next,
-                                });
+                    if self.bend_editing == Some(only) {
+                        if let Some(route) = self.route_of(src, only) {
+                            if let Some(idx) =
+                                edge::hit_interior_vertex(w, route, EDGE_END_PX / self.camera.zoom)
+                            {
+                                let mut next = route.to_vec();
+                                next.remove(idx);
+                                if let Some(d) = self.draft_edge(src, only) {
+                                    out.push(CanvasAction::UpdateDraftEdge {
+                                        id: d.id,
+                                        from: d.from,
+                                        to: d.to,
+                                        points: next,
+                                    });
+                                } else {
+                                    out.push(CanvasAction::SetEdgeRoute {
+                                        edge: only,
+                                        route: next,
+                                    });
+                                }
+                                return;
                             }
-                            return;
                         }
                     }
                 }
                 match self.hit_at(src, w) {
-                    Some(id) if !is_draft_edge_id(id) => {
+                    Some(id)
+                        if is_draft_edge_id(id)
+                            || self.el(src, id).is_some_and(|e| {
+                                e.kind == ElementClass::Edge
+                                    && e.behaviour.drag == DragAxis::Locked
+                                    && !e.locked
+                            }) =>
+                    {
                         self.selection = vec![id];
+                        self.bend_editing = Some(id);
+                    }
+                    Some(id) => {
+                        self.selection = vec![id];
+                        self.bend_editing = None;
                         self.start_edit(id);
                     }
-                    Some(_) => {}
                     None if now - self.last_placed > 0.6 => {
+                        self.bend_editing = None;
                         if let Some(item) = self.item_to_place(src, true) {
                             out.push(CanvasAction::AddFromPalette {
                                 item,
@@ -1784,7 +1825,9 @@ impl CanvasView {
                             });
                         }
                     }
-                    None => {}
+                    None => {
+                        self.bend_editing = None;
+                    }
                 }
             }
         } else if resp.clicked() {
@@ -1794,6 +1837,7 @@ impl CanvasView {
                     && (self.armed.is_some() || self.tool == Tool::Shape)
                     && self.tool != Tool::Hand;
                 if placing {
+                    self.bend_editing = None;
                     if let Some(item) = self.item_to_place(src, true) {
                         let parent = self.container_at(src, w, &HashSet::new());
                         out.push(CanvasAction::AddFromPalette {
@@ -1806,14 +1850,23 @@ impl CanvasView {
                 } else if self.tool == Tool::Select {
                     match self.hit_at(src, w) {
                         Some(h) if mods.shift => {
+                            self.bend_editing = None;
                             if let Some(i) = self.selection.iter().position(|x| *x == h) {
                                 self.selection.remove(i);
                             } else {
                                 self.selection.push(h);
                             }
                         }
-                        Some(h) => self.selection = vec![h],
-                        None if !mods.shift => self.selection.clear(),
+                        Some(h) => {
+                            if self.bend_editing != Some(h) {
+                                self.bend_editing = None;
+                            }
+                            self.selection = vec![h];
+                        }
+                        None if !mods.shift => {
+                            self.selection.clear();
+                            self.bend_editing = None;
+                        }
                         None => {}
                     }
                 }

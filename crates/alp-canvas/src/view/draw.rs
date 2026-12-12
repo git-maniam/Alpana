@@ -208,14 +208,22 @@ impl CanvasView {
             if let [only] = self.selection.as_slice() {
                 if active_bend_id != Some(*only) && active_draft_end != Some(*only) {
                     if let Some(d) = self.draft_edge(src, *only) {
-                        paint_edge_bend_handles(&painter, &d.points, &sc, col.handle_fill, sel);
+                        if self.bend_editing == Some(*only) {
+                            paint_edge_bend_handles(&painter, &d.points, &sc, col.handle_fill, sel);
+                        } else if let (Some(&p0), Some(&pn)) = (d.points.first(), d.points.last()) {
+                            painter.circle(sc(p0), 4.5, col.handle_fill, Stroke::new(1.5, sel));
+                            painter.circle(sc(pn), 4.5, col.handle_fill, Stroke::new(1.5, sel));
+                        }
                     } else if let Some((e, r)) = self
                         .el(src, *only)
                         .filter(|e| e.kind == ElementClass::Edge)
                         .and_then(|e| src.route(*only).map(|r| (e, r)))
                         .filter(|(_, r)| r.len() >= 2)
                     {
-                        if e.behaviour.drag == crate::source::DragAxis::Locked && !e.locked {
+                        if self.bend_editing == Some(*only)
+                            && e.behaviour.drag == crate::source::DragAxis::Locked
+                            && !e.locked
+                        {
                             paint_edge_bend_handles(&painter, r, &sc, col.handle_fill, sel);
                         } else {
                             for p in [r[0], r[r.len() - 1]] {
