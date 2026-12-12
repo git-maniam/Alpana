@@ -256,7 +256,11 @@ pub(super) fn placement_command(
         rect.center().y
     };
     let span = p.ymax - p.ymin;
-    let v = ((p.v_of(y).clamp(p.ymin - span, p.ymax + span)) * 100.0).round() / 100.0;
+    // Round to about three significant digits of the axis span, so a drag gives 8594 rather
+    // than 8593.75 on a 4000..11000 axis.
+    let step = 10f64.powf(span.log10().floor() - 3.0).max(0.01);
+    let v = ((p.v_of(y).clamp(p.ymin - span, p.ymax + span)) / step).round() * step;
+    let v = (v * 100.0).round() / 100.0;
     if (v - cur).abs() < span * 0.002 {
         return None;
     }

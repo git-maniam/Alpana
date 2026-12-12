@@ -253,7 +253,8 @@ pub(super) fn placement_command(
     let c = rect.center();
     let along = (c.x - CX) * a.cos() + (c.y - CY) * a.sin();
     let v = (s.min + (along / R) * (s.max - s.min)).clamp(s.min, s.max * 1.5);
-    let v = (v * 100.0).round() / 100.0;
+    let step = 10f64.powf((s.max - s.min).log10().floor() - 2.0).max(0.01);
+    let v = ((v / step).round() * step * 100.0).round() / 100.0;
     if (v - cur).abs() < (s.max - s.min) * 0.002 {
         return None;
     }
