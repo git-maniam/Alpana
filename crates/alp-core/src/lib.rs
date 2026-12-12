@@ -24,8 +24,8 @@ pub use layout::{
     no_styles, Geometry, LayoutOptions, LayoutSidecar, SceneContext, StyleMap, TextMeasurerRef,
 };
 pub use model::{
-    DiagramModel, EdgeEnd, ElementKind, ElementRef, ModelCommand, ModelError, PropKey, PropValue,
-    SerializeStyle, SpanMap,
+    is_draft_edge_id, DiagramModel, DraftEdge, EdgeEnd, ElementKind, ElementRef, ModelCommand,
+    ModelError, PropKey, PropValue, SerializeStyle, SpanMap, DRAFT_EDGE_TAG,
 };
 pub use schema::{
     Field, FieldType, InspectorSchema, InspectorSection, Palette, PaletteAction, PaletteItem,

@@ -30,13 +30,14 @@ use crate::reconcile::{match_elements, removed_ids};
 use crate::sidecar::{block_from_sidecar, sidecar_from_block, BlockExtras};
 use alp_core::kind::{DiagramKind, DiagramTypeId};
 use alp_core::{
-    DiagramModel, ElementId, ElementRef, Geometry, LayoutOptions, LayoutSidecar, ModelCommand,
-    ModelError, SerializeStyle, StyleMap,
+    DiagramModel, DraftEdge, ElementId, ElementRef, Geometry, LayoutOptions, LayoutSidecar,
+    ModelCommand, ModelError, PropKey, PropValue, SerializeStyle, StyleMap, DRAFT_EDGE_TAG,
 };
 use alp_mermaid_common::diag::apply_edits;
 use alp_mermaid_common::preamble::{
     parse_preamble, remove_frontmatter_value, set_frontmatter_value,
 };
+use alp_mermaid_common::{Diagnostic, Severity};
 use alp_render::text::{ApproxMeasurer, TextMeasurer};
 use indexmap::{IndexMap, IndexSet};
 use kurbo::{Point, Rect, Vec2};
@@ -389,6 +390,7 @@ struct Entry {
     key: Option<EntryKey>,
     text: Option<TextDelta>,
     side: SidecarDelta,
+    drafts: Option<(Vec<DraftEdge>, Vec<DraftEdge>)>,
 }
 
 /// What the saved file looked like when it was loaded or last saved.
@@ -439,6 +441,8 @@ pub struct DocumentEngine {
     sidecar: LayoutSidecar,
     extras: BlockExtras,
     geometry: Geometry,
+    draft_edges: Vec<DraftEdge>,
+    draft_seq: u64,
     next_id: u64,
     revision: u64,
     /// Set while a command (not typed or pasted code) is committed: a relabeled node may grow.
@@ -503,6 +507,8 @@ impl DocumentEngine {
             sidecar,
             extras,
             geometry: Geometry::default(),
+            draft_edges: Vec::new(),
+            draft_seq: 0,
             next_id: 0,
             revision: 0,
             grow_relabeled: false,
@@ -601,9 +607,34 @@ impl DocumentEngine {
         self.analysis.has_errors()
     }
 
-    /// True if text or layout differ from the last load or save.
+    /// True if text, layout or unfinished canvas connectors differ from the last load or save.
     pub fn dirty(&self) -> bool {
-        self.body != self.baseline.body || !same_content(&self.sidecar, &self.baseline.sidecar)
+        self.body != self.baseline.body
+            || !same_content(&self.sidecar, &self.baseline.sidecar)
+            || !self.draft_edges.is_empty()
+    }
+
+    /// Temporary unconnected canvas connectors waiting for both ends to snap onto shapes.
+    pub fn draft_edges(&self) -> &[DraftEdge] {
+        &self.draft_edges
+    }
+
+    /// Error diagnostics for unconnected canvas connectors (so the status bar and Problems dock
+    /// reflect incomplete Mermaid while keeping the canvas editable).
+    pub fn draft_diagnostics(&self) -> Vec<Diagnostic> {
+        self.draft_edges
+            .iter()
+            .map(|d| Diagnostic {
+                severity: Severity::Error,
+                span: 0..0,
+                message: format!(
+                    "Unconnected connector ({}) on canvas: snap both ends to shapes or delete it for valid Mermaid.",
+                    d.label
+                ),
+                code: "unconnected-connector",
+                fixes: Vec::new(),
+            })
+            .collect()
     }
 
     /// Whether there is a step to undo.
@@ -935,7 +966,19 @@ impl DocumentEngine {
         key: Option<EntryKey>,
         before_body: &str,
     ) {
-        if text.is_none() && side.is_empty() {
+        self.push_entry_with_drafts(text, side, None, key, before_body);
+    }
+
+    fn push_entry_with_drafts(
+        &mut self,
+        text: Option<TextDelta>,
+        side: SidecarDelta,
+        drafts: Option<(Vec<DraftEdge>, Vec<DraftEdge>)>,
+        key: Option<EntryKey>,
+        before_body: &str,
+    ) {
+        let drafts = drafts.filter(|(b, a)| b != a);
+        if text.is_none() && side.is_empty() && drafts.is_none() {
             return;
         }
         self.redo.clear();
@@ -952,7 +995,16 @@ impl DocumentEngine {
                     if let Some(merged) = merged {
                         top.text = merged;
                         top.side = std::mem::take(&mut top.side).then(side);
-                        if top.text.is_none() && top.side.is_empty() {
+                        if let Some((b_new, a_new)) = drafts {
+                            top.drafts = Some(match top.drafts.take() {
+                                Some((b_old, _)) => (b_old, a_new),
+                                None => (b_new, a_new),
+                            });
+                        }
+                        if top.drafts.as_ref().is_some_and(|(b, a)| b == a) {
+                            top.drafts = None;
+                        }
+                        if top.text.is_none() && top.side.is_empty() && top.drafts.is_none() {
                             self.undo.pop_back();
                         }
                         return;
@@ -960,7 +1012,12 @@ impl DocumentEngine {
                 }
             }
         }
-        self.undo.push_back(Entry { key, text, side });
+        self.undo.push_back(Entry {
+            key,
+            text,
+            side,
+            drafts,
+        });
         if self.undo.len() > UNDO_CAP {
             self.undo.pop_front();
         }
@@ -1057,14 +1114,219 @@ impl DocumentEngine {
         }
         if let Some(kind) = kind {
             kind.reroute(&*model, &mut self.geometry, &*m);
+            apply_manual_waypoints(&self.elements, &self.sidecar.waypoints, &mut self.geometry);
         }
-        self.push_entry(None, delta, key, "");
+        let before_drafts = self.draft_edges.clone();
+        sync_draft_edges(&mut self.draft_edges, &self.index, &self.geometry);
+        let drafts =
+            (before_drafts != self.draft_edges).then(|| (before_drafts, self.draft_edges.clone()));
+        self.push_entry_with_drafts(None, delta, drafts, key, "");
         self.revision += 1;
         ChangeReport {
             geometry_changed: true,
             refused,
             ..ChangeReport::default()
         }
+    }
+
+    /// Store or reset manual bend waypoints for an edge (`route.len() < 2` clears manual bends and
+    /// restores automatic routing). Undoable and persisted in `@alpana` `edge_routes`.
+    pub fn set_edge_waypoints(
+        &mut self,
+        id: ElementId,
+        route: Vec<Point>,
+        coalesce: Option<u64>,
+    ) -> ChangeReport {
+        if self.kind().is_some_and(|k| k.derived_geometry()) {
+            return ChangeReport::default();
+        }
+        let Some(&idx) = self.index.get(&id) else {
+            return ChangeReport::default();
+        };
+        let elem = &self.elements[idx];
+        if elem.ends.is_none() {
+            return ChangeReport::default();
+        }
+        let key = elem.layout_key.clone();
+        let before = self.sidecar.clone();
+        let old_route = self.geometry.routes.get(&id).cloned();
+        if route.len() < 2 {
+            self.sidecar.waypoints.shift_remove(&key);
+            if let (Some(kind), Some(model)) = (self.kind(), self.model.clone()) {
+                let m = self.measurer.clone();
+                kind.reroute(&*model, &mut self.geometry, &*m);
+            }
+        } else {
+            self.sidecar.waypoints.insert(key, route);
+        }
+        apply_manual_waypoints(&self.elements, &self.sidecar.waypoints, &mut self.geometry);
+        let side = SidecarDelta::diff(&before, &self.sidecar);
+        let changed = self.geometry.routes.get(&id) != old_route.as_ref();
+        if side.is_empty() && !changed {
+            return ChangeReport::default();
+        }
+        self.push_entry(None, side, coalesce.map(|c| (Origin::Layout, c)), "");
+        self.revision += 1;
+        ChangeReport {
+            geometry_changed: changed,
+            ..ChangeReport::default()
+        }
+    }
+
+    /// Add a temporary unconnected connector on the canvas (CR-002). Undoable.
+    pub fn add_draft_edge(
+        &mut self,
+        from: Option<ElementId>,
+        to: Option<ElementId>,
+        points: Vec<Point>,
+        style_item: String,
+        label: String,
+        props: Vec<(PropKey, PropValue)>,
+    ) -> Option<ElementId> {
+        if points.len() < 2 {
+            return None;
+        }
+        let before = self.draft_edges.clone();
+        self.draft_seq = self.draft_seq.wrapping_add(1);
+        let id = ElementId(DRAFT_EDGE_TAG | self.draft_seq);
+        self.draft_edges.push(DraftEdge {
+            id,
+            from,
+            to,
+            points,
+            style_item,
+            label,
+            props,
+        });
+        sync_draft_edges(&mut self.draft_edges, &self.index, &self.geometry);
+        let after = self.draft_edges.clone();
+        self.push_entry_with_drafts(
+            None,
+            SidecarDelta::default(),
+            Some((before, after)),
+            None,
+            "",
+        );
+        self.revision += 1;
+        Some(id)
+    }
+
+    /// Update endpoints or bend points of a temporary draft connector (CR-001 / CR-002). Undoable.
+    pub fn update_draft_edge(
+        &mut self,
+        id: ElementId,
+        from: Option<ElementId>,
+        to: Option<ElementId>,
+        points: Vec<Point>,
+        coalesce: Option<u64>,
+    ) -> bool {
+        if points.len() < 2 {
+            return false;
+        }
+        let before = self.draft_edges.clone();
+        let Some(d) = self.draft_edges.iter_mut().find(|d| d.id == id) else {
+            return false;
+        };
+        d.from = from;
+        d.to = to;
+        d.points = points;
+        sync_draft_edges(&mut self.draft_edges, &self.index, &self.geometry);
+        if before == self.draft_edges {
+            return false;
+        }
+        let after = self.draft_edges.clone();
+        self.push_entry_with_drafts(
+            None,
+            SidecarDelta::default(),
+            Some((before, after)),
+            coalesce.map(|c| (Origin::Layout, c)),
+            "",
+        );
+        self.revision += 1;
+        true
+    }
+
+    /// Delete one or more temporary draft connectors. Undoable.
+    pub fn remove_draft_edges(&mut self, ids: &[ElementId]) -> bool {
+        let before = self.draft_edges.clone();
+        self.draft_edges.retain(|d| !ids.contains(&d.id));
+        if before == self.draft_edges {
+            return false;
+        }
+        let after = self.draft_edges.clone();
+        self.push_entry_with_drafts(
+            None,
+            SidecarDelta::default(),
+            Some((before, after)),
+            None,
+            "",
+        );
+        self.revision += 1;
+        true
+    }
+
+    /// Promote a temporary draft connector whose ends both attached to shapes into a real Mermaid
+    /// `Connect` command in one atomic undoable step (preserving manual bends).
+    pub fn promote_draft_edge(
+        &mut self,
+        id: ElementId,
+        from: ElementId,
+        to: ElementId,
+        at: Point,
+        route: Option<Vec<Point>>,
+        measurer: &dyn TextMeasurer,
+    ) -> Result<ChangeReport, EngineError> {
+        let before_drafts = self.draft_edges.clone();
+        let Some(pos) = self.draft_edges.iter().position(|d| d.id == id) else {
+            return Err(EngineError::Model(ModelError::UnknownElement));
+        };
+        let draft = self.draft_edges.remove(pos);
+        let before_side = self.sidecar.clone();
+        let before_undo_len = self.undo.len();
+        let cmd = ModelCommand::Connect {
+            from,
+            to,
+            props: draft.props.clone(),
+        };
+        let res = self.apply_command_opts(
+            cmd,
+            measurer,
+            ApplyOptions {
+                at: Some(at),
+                ..ApplyOptions::default()
+            },
+        );
+        let mut report = match res {
+            Ok(r) => r,
+            Err(e) => {
+                self.draft_edges = before_drafts;
+                return Err(e);
+            }
+        };
+        if let Some(r) = route.filter(|r| r.len() > 2) {
+            if let Some(&new_id) = report.new_elements.first() {
+                if let Some(&idx) = self.index.get(&new_id) {
+                    let key = self.elements[idx].layout_key.clone();
+                    self.sidecar.waypoints.insert(key, r);
+                    apply_manual_waypoints(
+                        &self.elements,
+                        &self.sidecar.waypoints,
+                        &mut self.geometry,
+                    );
+                    report.geometry_changed = true;
+                }
+            }
+        }
+        let after_drafts = self.draft_edges.clone();
+        if self.undo.len() > before_undo_len {
+            if let Some(top) = self.undo.back_mut() {
+                top.side = SidecarDelta::diff(&before_side, &self.sidecar);
+                if before_drafts != after_drafts {
+                    top.drafts = Some((before_drafts, after_drafts));
+                }
+            }
+        }
+        Ok(report)
     }
 
     /// Canvas-only styles by layout key (never part of the Mermaid text).
@@ -1209,11 +1471,19 @@ impl DocumentEngine {
             None => self.body.clone(),
         };
         entry.side.apply(&mut self.sidecar, forward);
+        if let Some((before, after)) = &entry.drafts {
+            self.draft_edges = if forward {
+                after.clone()
+            } else {
+                before.clone()
+            };
+        }
         let analysis = self.resolver.analyze(&new_body);
         let body_changed = new_body != self.body;
         self.body = new_body;
         let m = self.measurer.clone();
         let adopted = self.adopt(analysis, AdoptMode::Restore, None, &*m);
+        sync_draft_edges(&mut self.draft_edges, &self.index, &self.geometry);
         self.seal = true;
         self.revision += 1;
         Some(self.report(body_changed, adopted, false))
@@ -1420,9 +1690,11 @@ impl DocumentEngine {
         }
         if let Some(kind) = self.kind() {
             kind.reroute(&*model, &mut geom, measurer);
+            apply_manual_waypoints(&self.elements, &self.sidecar.waypoints, &mut geom);
         }
         let changed = geom != self.geometry;
         self.geometry = geom;
+        sync_draft_edges(&mut self.draft_edges, &self.index, &self.geometry);
         changed
     }
 
@@ -1555,9 +1827,81 @@ impl DocumentEngine {
                 }
             }
             kind.reroute(&*model, &mut geom, measurer);
+            apply_manual_waypoints(&self.elements, &self.sidecar.waypoints, &mut geom);
         }
         self.geometry = geom;
+        sync_draft_edges(&mut self.draft_edges, &self.index, &self.geometry);
     }
+}
+
+/// Overlay manual `sidecar.waypoints` onto `geom.routes`, re-anchoring endpoints to connected
+/// node rectangle perimeters when nodes exist/move.
+fn apply_manual_waypoints(
+    elements: &[ElementRef],
+    waypoints: &IndexMap<String, Vec<Point>>,
+    geom: &mut Geometry,
+) {
+    if waypoints.is_empty() {
+        return;
+    }
+    for e in elements {
+        let Some((from, to)) = e.ends else { continue };
+        let Some(saved) = waypoints.get(&e.layout_key) else {
+            continue;
+        };
+        if saved.len() < 2 {
+            continue;
+        }
+        let mut route = saved.clone();
+        let n = route.len();
+        if let Some(&r_from) = geom.rects.get(&from) {
+            route[0] = rect_boundary_anchor(r_from, route[1]);
+        }
+        if let Some(&r_to) = geom.rects.get(&to) {
+            route[n - 1] = rect_boundary_anchor(r_to, route[n - 2]);
+        }
+        geom.routes.insert(e.id, route);
+    }
+}
+
+/// Re-anchor attached endpoints of temporary draft connectors onto current node rectangles, and
+/// release endpoints whose target element was removed.
+fn sync_draft_edges(drafts: &mut [DraftEdge], index: &HashMap<ElementId, usize>, geom: &Geometry) {
+    for d in drafts {
+        if d.points.len() < 2 {
+            continue;
+        }
+        if let Some(from) = d.from {
+            if !index.contains_key(&from) {
+                d.from = None;
+            } else if let Some(&r) = geom.rects.get(&from) {
+                d.points[0] = rect_boundary_anchor(r, d.points[1]);
+            }
+        }
+        let last = d.points.len() - 1;
+        if let Some(to) = d.to {
+            if !index.contains_key(&to) {
+                d.to = None;
+            } else if let Some(&r) = geom.rects.get(&to) {
+                d.points[last] = rect_boundary_anchor(r, d.points[last - 1]);
+            }
+        }
+    }
+}
+
+/// Point on rectangle `r`'s outline along the ray from `r.center()` toward `toward`.
+fn rect_boundary_anchor(r: Rect, toward: Point) -> Point {
+    let r = r.abs();
+    let c = r.center();
+    let dx = toward.x - c.x;
+    let dy = toward.y - c.y;
+    if dx.abs() < 1e-6 && dy.abs() < 1e-6 {
+        return Point::new(r.x1, c.y);
+    }
+    let hw = (r.width() / 2.0).max(1.0);
+    let hh = (r.height() / 2.0).max(1.0);
+    let s = (dx.abs() / hw).max(dy.abs() / hh).max(1e-6);
+    Point::new(c.x + dx / s, c.y + dy / s)
 }
 
 /// Keep rectangles finite so they can be saved.

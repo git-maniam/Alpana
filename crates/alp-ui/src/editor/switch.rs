@@ -146,6 +146,7 @@ impl Editor {
         // The canvas must not offer this item again on a plain double-click.
         self.view.forget_last_item();
         self.view.armed = None;
+        self.view.arm_edge(None);
         let Some(target) = convert::kind_named(&key) else {
             return Routed::Done(Err(EditorError::UnknownItem(full)));
         };

@@ -293,6 +293,10 @@ impl CanvasSource for EngineSource<'_> {
         &self.cache.elements
     }
 
+    fn draft_edges(&self) -> &[alp_core::DraftEdge] {
+        self.engine.draft_edges()
+    }
+
     fn route(&self, edge: ElementId) -> Option<&[Point]> {
         self.engine
             .geometry()

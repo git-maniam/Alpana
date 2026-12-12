@@ -16,9 +16,10 @@ use crate::quickadd;
 use crate::resize::{hit_handle, resize_rect, Handle};
 use crate::snap::{snap_move, snap_to_grid, Axis, Guide};
 use crate::source::{
-    CanvasAction, CanvasElement, CanvasSource, DragAxis, EdgeEnd, ElementClass, ResizeEdges,
+    ArmedEdge, CanvasAction, CanvasElement, CanvasSource, DragAxis, EdgeEnd, ElementClass,
+    ResizeEdges,
 };
-use alp_core::ElementId;
+use alp_core::{is_draft_edge_id, DraftEdge, ElementId};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Sense, Vec2 as EVec2};
 use kurbo::{Point, Rect, Size, Vec2};
 use std::collections::{HashMap, HashSet};
@@ -30,6 +31,7 @@ const GUIDE_PX: f64 = 6.0;
 const HANDLE_PX: f64 = 6.0;
 const EDGE_TOL_PX: f64 = 6.0;
 const EDGE_END_PX: f64 = 8.0;
+const SNAP_CONNECT_PX: f64 = 18.0;
 const BORDER_BAND_PX: f64 = 12.0;
 const MIN_SIZE: Size = Size::new(24.0, 16.0);
 /// Containers nest at most this deep when collecting descendants (cycle and stack guard).
@@ -199,6 +201,30 @@ enum Drag {
         fixed: Point,
         cur: Point,
     },
+    /// Bending an existing edge or draft connector by adding/moving a waypoint (CR-001).
+    EdgeBend {
+        id: ElementId,
+        route: Vec<Point>,
+        index: usize,
+        is_draft: bool,
+        orig: Vec<Point>,
+    },
+    /// Freehand connector drawing from an armed palette edge style (CR-002).
+    DrawConnector {
+        edge: ArmedEdge,
+        from: Option<ElementId>,
+        start_pt: Point,
+        cur: Point,
+    },
+    /// Dragging either endpoint of a temporary draft connector to snap it to a shape (CR-002).
+    DraftEnd {
+        id: ElementId,
+        end: EdgeEnd,
+        from: Option<ElementId>,
+        to: Option<ElementId>,
+        route: Vec<Point>,
+        cur: Point,
+    },
     Minimap,
 }
 
@@ -275,6 +301,9 @@ pub struct CanvasView {
     /// The palette item armed for placement: the next click on the canvas creates it. Esc
     /// disarms. Set by the palette when the user clicks an item.
     pub armed: Option<String>,
+    /// Edge style armed in Edge Drawing mode (CR-002). Setting it enters freehand/snap connector
+    /// drawing mode until Esc or toggling off.
+    pub armed_edge: Option<ArmedEdge>,
     /// The element whose label is being edited in place. Set it (for example right after a
     /// palette drop created an element) to open the editor; the canvas clears it when the edit
     /// is committed or cancelled.
@@ -315,6 +344,7 @@ impl Default for CanvasView {
             stats: FrameStats::default(),
             colors: None,
             armed: None,
+            armed_edge: None,
             editing_label: None,
             index: HitIndex::build(std::iter::empty()),
             index_rev: None,
@@ -358,7 +388,64 @@ fn to_egui(p: Point, cam: &Camera, origin: Pos2) -> Pos2 {
     Pos2::new(origin.x + x, origin.y + y)
 }
 
+fn rect_perimeter_anchor(r: Rect, toward: Point) -> Point {
+    let r = r.abs();
+    let c = r.center();
+    let dx = toward.x - c.x;
+    let dy = toward.y - c.y;
+    if dx.abs() < 1e-6 && dy.abs() < 1e-6 {
+        return Point::new(r.x1, c.y);
+    }
+    let hw = (r.width() / 2.0).max(1.0);
+    let hh = (r.height() / 2.0).max(1.0);
+    let s = (dx.abs() / hw).max(dy.abs() / hh).max(1e-6);
+    Point::new(c.x + dx / s, c.y + dy / s)
+}
+
 impl CanvasView {
+    /// Arm or clear Edge Drawing mode (CR-002). Arming an edge clears any armed shape and switches
+    /// back to the active pointer flow so dragging anywhere on canvas draws a connector.
+    pub fn arm_edge(&mut self, edge: Option<ArmedEdge>) {
+        self.armed_edge = edge;
+        if self.armed_edge.is_some() {
+            self.armed = None;
+            self.tool = Tool::Select;
+        }
+    }
+
+    /// Look up a temporary draft connector by its synthetic id.
+    pub(super) fn draft_edge<'a>(
+        &self,
+        src: &'a dyn CanvasSource,
+        id: ElementId,
+    ) -> Option<&'a DraftEdge> {
+        is_draft_edge_id(id)
+            .then(|| src.draft_edges().iter().find(|d| d.id == id))
+            .flatten()
+    }
+
+    /// Route polyline of either a diagram edge or a temporary draft connector.
+    pub(super) fn route_of<'a>(
+        &self,
+        src: &'a dyn CanvasSource,
+        id: ElementId,
+    ) -> Option<&'a [Point]> {
+        if is_draft_edge_id(id) {
+            self.draft_edge(src, id).map(|d| d.points.as_slice())
+        } else {
+            src.route(id)
+        }
+    }
+
+    pub(super) fn outline_anchor_toward(
+        &self,
+        src: &dyn CanvasSource,
+        id: ElementId,
+        toward: Point,
+    ) -> Option<Point> {
+        self.el(src, id)
+            .map(|e| rect_perimeter_anchor(e.rect, toward))
+    }
     /// Forget the last placed palette item, so that a double-click on empty canvas falls back to
     /// the palette's default item (the palette changed, for example with the diagram type).
     pub fn forget_last_item(&mut self) {
@@ -401,9 +488,15 @@ impl CanvasView {
         self.hover
     }
 
-    /// True while a connector is being dragged from a handle.
+    /// True while a connector is being dragged from a handle or drawn freely.
     pub fn is_connecting(&self) -> bool {
-        matches!(self.drag, Drag::Connect { .. } | Drag::EdgeEnd { .. })
+        matches!(
+            self.drag,
+            Drag::Connect { .. }
+                | Drag::EdgeEnd { .. }
+                | Drag::DrawConnector { .. }
+                | Drag::DraftEnd { .. }
+        )
     }
 
     /// True while the quick-add popover is open.
@@ -444,7 +537,9 @@ impl CanvasView {
         }
         self.index_rev = Some(src.revision());
         let pos = &self.pos;
-        self.selection.retain(|id| pos.contains_key(id));
+        let drafts = src.draft_edges();
+        self.selection
+            .retain(|id| pos.contains_key(id) || drafts.iter().any(|d| d.id == *id));
         if self.hover.is_some_and(|h| !pos.contains_key(&h)) {
             self.hover = None;
         }
@@ -544,6 +639,14 @@ impl CanvasView {
         {
             return Some(e.id);
         }
+        if let Some(d) = src
+            .draft_edges()
+            .iter()
+            .rev()
+            .find(|d| edge::dist_to_polyline(w, &d.points) <= tol)
+        {
+            return Some(d.id);
+        }
         if let Some(e) = els.iter().find(|e| {
             e.kind == ElementClass::Edge
                 && src
@@ -555,6 +658,45 @@ impl CanvasView {
         els.iter()
             .find(|e| e.kind == ElementClass::Container && rect_has(e.rect, w))
             .map(|e| e.id)
+    }
+
+    /// Like [`CanvasView::connect_target`], plus a generous outer perimeter snap margin for
+    /// freehand connector drawing and snap-attaching draft endpoints (CR-002).
+    pub(super) fn connect_target_near(
+        &self,
+        src: &dyn CanvasSource,
+        w: Point,
+    ) -> Option<ElementId> {
+        if let Some(t) = self.connect_target(src, w) {
+            return Some(t);
+        }
+        let reach = SNAP_CONNECT_PX / self.camera.zoom;
+        let cands = self.index.query_rect(Rect::new(
+            w.x - reach,
+            w.y - reach,
+            w.x + reach,
+            w.y + reach,
+        ));
+        let mut best: Option<(ElementId, f64)> = None;
+        for id in cands.into_iter().rev() {
+            let Some(e) = self.el(src, id) else { continue };
+            if e.kind == ElementClass::Edge {
+                continue;
+            }
+            let r = e.rect.abs();
+            let d = if e.kind == ElementClass::Node {
+                let cx = w.x.clamp(r.x0, r.x1);
+                let cy = w.y.clamp(r.y0, r.y1);
+                w.distance(Point::new(cx, cy))
+            } else {
+                let anchor = rect_perimeter_anchor(r, w);
+                w.distance(anchor)
+            };
+            if d <= reach && best.is_none_or(|(_, bd)| d < bd) {
+                best = Some((e.id, d));
+            }
+        }
+        best.map(|(id, _)| id)
     }
 
     /// The topmost node under `w`, or a container whose border band is under `w`: what a
@@ -660,7 +802,7 @@ impl CanvasView {
         }
         self.apply_pending(src);
 
-        let has_content = !src.elements().is_empty();
+        let has_content = !src.elements().is_empty() || !src.draft_edges().is_empty();
         let mm_rect = if matches!(self.drag, Drag::Minimap) {
             self.minimap_drag_rect
                 .or_else(|| self.minimap_rect(rect, src))
@@ -689,6 +831,7 @@ impl CanvasView {
         }
         self.context_menu(&resp, rect, src, &mut out);
         self.update_drop_line(ui, &resp, rect, src);
+        self.edge_draw_banner(ui, rect);
         self.stats.visible = self.paint(ui, rect, src, mm_rect);
         self.stats.build_ms = t0.elapsed().as_secs_f32() * 1000.0;
         out
@@ -841,6 +984,7 @@ impl CanvasView {
             self.guides.clear();
             self.tool = Tool::Select;
             self.armed = None;
+            self.armed_edge = None;
             self.drop_hint = None;
             self.drop_line = None;
         }
@@ -914,7 +1058,10 @@ impl CanvasView {
             .selection
             .iter()
             .copied()
-            .filter(|id| self.el(src, *id).is_some_and(|e| !e.locked))
+            .filter(|id| {
+                is_draft_edge_id(*id) && self.draft_edge(src, *id).is_some()
+                    || self.el(src, *id).is_some_and(|e| !e.locked)
+            })
             .collect();
         if !ids.is_empty() {
             self.selection.retain(|s| !ids.contains(s));
@@ -972,6 +1119,55 @@ impl CanvasView {
         item
     }
 
+    fn start_bend_drag(
+        &self,
+        id: ElementId,
+        route: &[Point],
+        is_draft: bool,
+        w: Point,
+    ) -> Option<Drag> {
+        if route.len() < 2 {
+            return None;
+        }
+        let end_tol = EDGE_END_PX / self.camera.zoom;
+        let line_tol = EDGE_TOL_PX / self.camera.zoom;
+        if let Some(idx) = edge::hit_interior_vertex(w, route, end_tol) {
+            return Some(Drag::EdgeBend {
+                id,
+                route: route.to_vec(),
+                index: idx,
+                is_draft,
+                orig: route.to_vec(),
+            });
+        }
+        if let Some(seg) = edge::hit_segment_midpoint(w, route, end_tol) {
+            let mut next = route.to_vec();
+            let mid = next[seg].midpoint(next[seg + 1]);
+            next.insert(seg + 1, mid);
+            return Some(Drag::EdgeBend {
+                id,
+                route: next,
+                index: seg + 1,
+                is_draft,
+                orig: route.to_vec(),
+            });
+        }
+        if let Some((seg, proj, d)) = edge::nearest_segment(w, route) {
+            if d <= line_tol {
+                let mut next = route.to_vec();
+                next.insert(seg + 1, proj);
+                return Some(Drag::EdgeBend {
+                    id,
+                    route: next,
+                    index: seg + 1,
+                    is_draft,
+                    orig: route.to_vec(),
+                });
+            }
+        }
+        None
+    }
+
     fn begin_drag(
         &mut self,
         src: &dyn CanvasSource,
@@ -982,8 +1178,23 @@ impl CanvasView {
         let zoom = self.camera.zoom;
         if editable {
             if let [only] = self.selection[..] {
+                if let Some(d) = self.draft_edge(src, only) {
+                    if let Some(end) = self.edge_end_at(&d.points, w) {
+                        return Drag::DraftEnd {
+                            id: d.id,
+                            end,
+                            from: d.from,
+                            to: d.to,
+                            route: d.points.clone(),
+                            cur: w,
+                        };
+                    }
+                    if let Some(bend) = self.start_bend_drag(d.id, &d.points, true, w) {
+                        return bend;
+                    }
+                }
                 let el = self.el(src, only);
-                // An end of the selected edge.
+                // An end or bend handle of the selected edge.
                 if let Some((e, route)) = el
                     .filter(|e| e.kind == ElementClass::Edge)
                     .and_then(|e| src.route(e.id).map(|r| (e, r)))
@@ -1002,6 +1213,11 @@ impl CanvasView {
                             };
                         }
                     }
+                    if e.behaviour.drag == DragAxis::Locked && !e.locked {
+                        if let Some(bend) = self.start_bend_drag(e.id, route, false, w) {
+                            return bend;
+                        }
+                    }
                 }
                 // A resize handle of the selected node.
                 if let Some((id, r, h)) = el.and_then(|e| {
@@ -1014,6 +1230,29 @@ impl CanvasView {
                         cur: r,
                     };
                 }
+            }
+            // Armed Edge-Draw mode (CR-002): drag anywhere to draw a freehand or snapped connector.
+            if let Some(edge) = self.armed_edge.clone() {
+                if let Some((id, side)) = self.handle_at(src, w) {
+                    if let Some(e) = self.el(src, id) {
+                        return Drag::DrawConnector {
+                            edge,
+                            from: Some(id),
+                            start_pt: handles::outline_anchor(e.rect, side),
+                            cur: w,
+                        };
+                    }
+                }
+                let from = self.connect_target_near(src, w);
+                let start_pt = from
+                    .and_then(|id| self.outline_anchor_toward(src, id, w))
+                    .unwrap_or_else(|| self.snap_point(w, mods));
+                return Drag::DrawConnector {
+                    edge,
+                    from,
+                    start_pt,
+                    cur: w,
+                };
             }
             // A connection handle.
             if let Some((id, side)) = self.handle_at(src, w) {
@@ -1036,6 +1275,36 @@ impl CanvasView {
             }
             if !editable {
                 return Drag::None;
+            }
+            if let Some(d) = self.draft_edge(src, hit) {
+                if let Some(end) = self.edge_end_at(&d.points, w) {
+                    return Drag::DraftEnd {
+                        id: d.id,
+                        end,
+                        from: d.from,
+                        to: d.to,
+                        route: d.points.clone(),
+                        cur: w,
+                    };
+                }
+                if let Some(bend) = self.start_bend_drag(d.id, &d.points, true, w) {
+                    return bend;
+                }
+            }
+            if let Some((e, route)) = self
+                .el(src, hit)
+                .filter(|e| {
+                    e.kind == ElementClass::Edge
+                        && e.behaviour.drag == DragAxis::Locked
+                        && !e.locked
+                })
+                .and_then(|e| src.route(e.id).map(|r| (e, r)))
+            {
+                if self.edge_end_at(route, w).is_none() {
+                    if let Some(bend) = self.start_bend_drag(e.id, route, false, w) {
+                        return bend;
+                    }
+                }
             }
             let roots = self.movable_selection(src);
             let duplicate = mods.alt;
@@ -1182,9 +1451,19 @@ impl CanvasView {
                     *cur_rect = resize_rect(*orig, *handle, p, mods.shift, mods.alt, MIN_SIZE);
                 }
             }
-            Drag::Connect { cur: c, .. } | Drag::EdgeEnd { cur: c, .. } => {
+            Drag::Connect { cur: c, .. }
+            | Drag::EdgeEnd { cur: c, .. }
+            | Drag::DrawConnector { cur: c, .. }
+            | Drag::DraftEnd { cur: c, .. } => {
                 if let Some(p) = cur {
                     *c = p;
+                }
+            }
+            Drag::EdgeBend { route, index, .. } => {
+                if let Some(p) = cur {
+                    if let Some(slot) = route.get_mut(*index) {
+                        *slot = self.snap_point(p, mods);
+                    }
                 }
             }
             Drag::None | Drag::Minimap => {}
@@ -1199,6 +1478,7 @@ impl CanvasView {
         src: &dyn CanvasSource,
         out: &mut Vec<CanvasAction>,
     ) {
+        let mods = ui.input(|i| i.modifiers);
         match drag {
             Drag::Move {
                 roots,
@@ -1267,6 +1547,116 @@ impl CanvasView {
                         out.push(CanvasAction::Reconnect { edge, end, to });
                     }
                 }
+            }
+            Drag::EdgeBend {
+                id,
+                route,
+                is_draft,
+                orig,
+                ..
+            } if route != orig => {
+                if is_draft {
+                    if let Some(d) = self.draft_edge(src, id) {
+                        out.push(CanvasAction::UpdateDraftEdge {
+                            id,
+                            from: d.from,
+                            to: d.to,
+                            points: route,
+                        });
+                    }
+                } else {
+                    out.push(CanvasAction::SetEdgeRoute { edge: id, route });
+                }
+            }
+            Drag::DrawConnector {
+                edge,
+                from,
+                start_pt,
+                cur,
+            } => {
+                let to = self.connect_target_near(src, cur);
+                let end_pt = to
+                    .and_then(|t| self.outline_anchor_toward(src, t, start_pt))
+                    .unwrap_or_else(|| self.snap_point(cur, mods));
+                let start_pt = from
+                    .and_then(|f| self.outline_anchor_toward(src, f, end_pt))
+                    .unwrap_or(start_pt);
+                let min_len = start_pt.distance(end_pt) * self.camera.zoom >= 6.0;
+                if !min_len && !(from.is_some() && to.is_some() && from != to) {
+                    return;
+                }
+                if let (Some(f), Some(t)) = (from, to) {
+                    if f != t {
+                        out.push(CanvasAction::Connect {
+                            from: f,
+                            to: t,
+                            at: end_pt,
+                        });
+                        return;
+                    }
+                }
+                out.push(CanvasAction::AddDraftEdge {
+                    from,
+                    to,
+                    points: vec![start_pt, end_pt],
+                    style_item: edge.item,
+                    label: edge.label,
+                    props: edge.props,
+                });
+            }
+            Drag::DraftEnd {
+                id,
+                end,
+                mut from,
+                mut to,
+                mut route,
+                cur,
+            } => {
+                let target = self.connect_target_near(src, cur);
+                let neighbor = match end {
+                    EdgeEnd::From => route.get(1).copied().unwrap_or(cur),
+                    EdgeEnd::To => route
+                        .len()
+                        .checked_sub(2)
+                        .and_then(|i| route.get(i))
+                        .copied()
+                        .unwrap_or(cur),
+                };
+                let pt = target
+                    .and_then(|t| self.outline_anchor_toward(src, t, neighbor))
+                    .unwrap_or_else(|| self.snap_point(cur, mods));
+                match end {
+                    EdgeEnd::From => {
+                        from = target;
+                        if let Some(first) = route.first_mut() {
+                            *first = pt;
+                        }
+                    }
+                    EdgeEnd::To => {
+                        to = target;
+                        if let Some(last) = route.last_mut() {
+                            *last = pt;
+                        }
+                    }
+                }
+                if let (Some(f), Some(t)) = (from, to) {
+                    if f != t {
+                        out.push(CanvasAction::PromoteDraftEdge {
+                            id,
+                            from: f,
+                            to: t,
+                            at: cur,
+                            route: (route.len() > 2).then_some(route),
+                        });
+                        return;
+                    }
+                }
+                out.push(CanvasAction::UpdateDraftEdge {
+                    id,
+                    from,
+                    to,
+                    points: route,
+                });
             }
             _ => {}
         }
@@ -1354,11 +1744,37 @@ impl CanvasView {
         if resp.double_clicked() {
             if let Some(p) = pointer_pos.filter(|_| editable) {
                 let w = world(p);
+                // Double-clicking an interior bend handle removes that bend waypoint (CR-001).
+                if let [only] = self.selection[..] {
+                    if let Some(route) = self.route_of(src, only) {
+                        if let Some(idx) =
+                            edge::hit_interior_vertex(w, route, EDGE_END_PX / self.camera.zoom)
+                        {
+                            let mut next = route.to_vec();
+                            next.remove(idx);
+                            if let Some(d) = self.draft_edge(src, only) {
+                                out.push(CanvasAction::UpdateDraftEdge {
+                                    id: d.id,
+                                    from: d.from,
+                                    to: d.to,
+                                    points: next,
+                                });
+                            } else {
+                                out.push(CanvasAction::SetEdgeRoute {
+                                    edge: only,
+                                    route: next,
+                                });
+                            }
+                            return;
+                        }
+                    }
+                }
                 match self.hit_at(src, w) {
-                    Some(id) => {
+                    Some(id) if !is_draft_edge_id(id) => {
                         self.selection = vec![id];
                         self.start_edit(id);
                     }
+                    Some(_) => {}
                     None if now - self.last_placed > 0.6 => {
                         if let Some(item) = self.item_to_place(src, true) {
                             out.push(CanvasAction::AddFromPalette {
@@ -1411,9 +1827,17 @@ impl CanvasView {
             Drag::Pan => egui::CursorIcon::Grabbing,
             _ if space || self.tool == Tool::Hand => egui::CursorIcon::Grab,
             Drag::Move { .. } => egui::CursorIcon::Move,
-            Drag::Connect { .. } | Drag::EdgeEnd { .. } => egui::CursorIcon::Crosshair,
+            Drag::Connect { .. }
+            | Drag::EdgeEnd { .. }
+            | Drag::DrawConnector { .. }
+            | Drag::DraftEnd { .. } => egui::CursorIcon::Crosshair,
+            Drag::EdgeBend { .. } => egui::CursorIcon::Grabbing,
             _ if over_handle => egui::CursorIcon::Crosshair,
-            _ if editable && (self.armed.is_some() || self.tool == Tool::Shape) => {
+            _ if editable
+                && (self.armed.is_some()
+                    || self.armed_edge.is_some()
+                    || self.tool == Tool::Shape) =>
+            {
                 egui::CursorIcon::Crosshair
             }
             _ => match (resp.hover_pos(), self.selection.len()) {

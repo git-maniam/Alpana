@@ -25,7 +25,7 @@ pub use icons::paint_icon_rect;
 pub use measure::EguiMeasurer;
 pub use paint::{fit_camera, paint_scene, paint_scene_min_text, render_scene_rgba, scene_extent};
 pub use source::{
-    CanvasAction, CanvasElement, CanvasSource, EdgeEnd, ElementClass, PaletteDragPayload,
+    ArmedEdge, CanvasAction, CanvasElement, CanvasSource, EdgeEnd, ElementClass, PaletteDragPayload,
 };
 pub use view::{export_svg, CanvasColors, CanvasView, FrameStats, Tool};
 

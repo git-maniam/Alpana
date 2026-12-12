@@ -151,6 +151,7 @@ impl Editor {
         }
         self.view.editing_label = None;
         self.view.armed = None;
+        self.view.arm_edge(None);
         self.reveal = None;
         self.pending_switch = None;
         self.last_error = None;

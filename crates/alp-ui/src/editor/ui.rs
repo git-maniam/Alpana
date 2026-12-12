@@ -189,10 +189,23 @@ impl Editor {
 
     fn palette_event(&mut self, event: PaletteEvent) {
         match event {
-            PaletteEvent::Arm(id) => self.view.armed = Some(id),
+            PaletteEvent::Arm(id) => {
+                self.view.arm_edge(None);
+                self.view.armed = Some(id);
+            }
             PaletteEvent::Disarm => self.view.armed = None,
             PaletteEvent::EdgeStyle(id) => {
-                let _ = self.dispatch(CanvasAction::SetDefaultEdgeFromPalette(id));
+                let was_armed = self.view.armed_edge.as_ref().is_some_and(|e| e.item == id);
+                if self
+                    .dispatch(CanvasAction::SetDefaultEdgeFromPalette(id.clone()))
+                    .is_ok()
+                {
+                    if was_armed {
+                        self.view.arm_edge(None);
+                    } else if let Some(edge) = self.armed_edge_spec(&id) {
+                        self.view.arm_edge(Some(edge));
+                    }
+                }
             }
             PaletteEvent::PlaceAtCentre(item) => {
                 self.view.armed = None;

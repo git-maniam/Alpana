@@ -1310,7 +1310,8 @@ impl App {
     fn status_bar(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let in_gallery = self.gallery.is_some();
         let a = self.analysis();
-        let (errors, warnings) = (a.errors(), a.warnings());
+        let draft_errors = self.doc.editor.engine().draft_edges().len();
+        let (errors, warnings) = (a.errors() + draft_errors, a.warnings());
         let kind = a.kind_name.unwrap_or("Unknown diagram type").to_owned();
         let direction = a
             .model
@@ -1473,11 +1474,11 @@ impl App {
             .resizable(true)
             .default_size(176.0)
             .show(ui, |ui| {
-                let (action, close) = self.problems.show_with_header(
-                    ui,
-                    &self.doc.editor.engine().analysis().diagnostics,
-                    self.doc.editor.source(),
-                );
+                let mut diags = self.doc.editor.engine().analysis().diagnostics.clone();
+                diags.extend(self.doc.editor.engine().draft_diagnostics());
+                let (action, close) =
+                    self.problems
+                        .show_with_header(ui, &diags, self.doc.editor.source());
                 if close {
                     self.show_problems = false;
                 }
@@ -1532,6 +1533,29 @@ impl App {
     }
 
     fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let draft_errors = self.doc.editor.engine().draft_edges().len();
+        if draft_errors > 0 {
+            let msg = format!(
+                "{} on canvas \u{2014} snap both ends to shapes (or remove) to produce valid Mermaid.",
+                plural(
+                    draft_errors,
+                    "unconnected connector",
+                    "unconnected connectors"
+                )
+            );
+            egui::Frame::new()
+                .fill(theme.panel_bg())
+                .stroke(egui::Stroke::new(1.0, theme.error()))
+                .inner_margin(egui::Margin::symmetric(12, 6))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(msg).small().color(theme.error()));
+                        if ui.small_button("Go to Canvas").clicked() {
+                            self.doc.tab = Tab::Canvas;
+                        }
+                    });
+                });
+        }
         let ctx = ui.ctx().clone();
         let (keywords, headers, comment) = lex_config(self.analysis());
         let highlight = move |t: &str| -> Vec<HighlightSpan> {

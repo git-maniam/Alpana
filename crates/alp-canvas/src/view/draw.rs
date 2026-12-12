@@ -4,9 +4,9 @@ use super::{handle_sides, to_egui, CanvasColors, CanvasView, Drag, DropHint};
 use crate::handles::{self, Side};
 use crate::resize::Handle;
 use crate::snap::Axis;
-use crate::source::{CanvasSource, ElementClass};
+use crate::source::{CanvasSource, EdgeEnd, ElementClass};
 use crate::{edge, paint};
-use alp_core::ElementId;
+use alp_core::{is_draft_edge_id, ElementId, PropKey, PropValue};
 use alp_render::Lod;
 use egui::{Pos2, Stroke};
 use kurbo::{Point, Rect};
@@ -54,7 +54,7 @@ impl CanvasView {
         let sc = |p: Point| to_egui(p, cam, origin);
 
         self.paint_grid(&painter, rect, &col);
-        if src.elements().is_empty() {
+        if src.elements().is_empty() && src.draft_edges().is_empty() {
             paint_empty_state(&painter, rect, &col, ui.ctx());
         } else {
             trace_reset(ui.ctx());
@@ -87,6 +87,30 @@ impl CanvasView {
         let mut shapes = Vec::new();
         paint::paint_scene(&scene, cam, origin, ui.ctx(), &mut shapes);
         painter.extend(shapes);
+
+        // Paint temporary draft connectors (CR-002) with their style, arrowhead, and unattached rings.
+        let active_bend_id = match &self.drag {
+            Drag::EdgeBend { id, .. } => Some(*id),
+            _ => None,
+        };
+        let active_draft_end = match &self.drag {
+            Drag::DraftEnd { id, .. } => Some(*id),
+            _ => None,
+        };
+        for d in src.draft_edges() {
+            if active_bend_id == Some(d.id) || active_draft_end == Some(d.id) {
+                continue;
+            }
+            let pts: Vec<Pos2> = d.points.iter().map(|p| sc(*p)).collect();
+            let base_col = col.guide;
+            paint_styled_polyline(&painter, &pts, &d.props, base_col, cam.zoom as f32);
+            if let (Some(&p0), None) = (pts.first(), d.from) {
+                painter.circle(p0, 5.0, col.handle_fill, Stroke::new(1.8, col.guide));
+            }
+            if let (Some(&pn), None) = (pts.last(), d.to) {
+                painter.circle(pn, 5.0, col.handle_fill, Stroke::new(1.8, col.guide));
+            }
+        }
 
         // Overlay: selection, handles, guides, marquee (never exported).
         let sel = col.accent;
@@ -132,10 +156,21 @@ impl CanvasView {
         }
 
         for id in &self.selection {
+            if is_draft_edge_id(*id) {
+                if let Some(d) = self.draft_edge(src, *id) {
+                    if active_bend_id != Some(d.id) && active_draft_end != Some(d.id) {
+                        let pts: Vec<Pos2> = d.points.iter().map(|p| sc(*p)).collect();
+                        painter.add(egui::Shape::line(pts, Stroke::new(2.5, sel)));
+                    }
+                }
+                continue;
+            }
             let Some(e) = self.el(src, *id) else { continue };
             if e.kind == ElementClass::Edge {
-                if let Some(pts) = route_pts(*id) {
-                    painter.add(egui::Shape::line(pts, Stroke::new(2.5, sel)));
+                if active_bend_id != Some(*id) {
+                    if let Some(pts) = route_pts(*id) {
+                        painter.add(egui::Shape::line(pts, Stroke::new(2.5, sel)));
+                    }
                 }
             } else if let Some(r) = rect_of(id) {
                 painter.rect_stroke(
@@ -144,6 +179,13 @@ impl CanvasView {
                     Stroke::new(1.5, sel),
                     egui::StrokeKind::Outside,
                 );
+            }
+        }
+        if let Drag::EdgeBend { route, index, .. } = &self.drag {
+            let pts: Vec<Pos2> = route.iter().map(|p| sc(*p)).collect();
+            painter.add(egui::Shape::line(pts.clone(), Stroke::new(2.5, sel)));
+            if let Some(&v) = pts.get(*index) {
+                painter.circle(v, 5.0, sel, Stroke::new(1.5, col.handle_fill));
             }
         }
         if let Drag::Move {
@@ -164,14 +206,25 @@ impl CanvasView {
         }
         if editable {
             if let [only] = self.selection.as_slice() {
-                let el = self.el(src, *only);
-                if el.is_some_and(|e| e.kind == ElementClass::Edge) {
-                    if let Some(r) = src.route(*only).filter(|r| r.len() >= 2) {
-                        for p in [r[0], r[r.len() - 1]] {
-                            painter.circle(sc(p), 4.5, col.handle_fill, Stroke::new(1.5, sel));
+                if active_bend_id != Some(*only) && active_draft_end != Some(*only) {
+                    if let Some(d) = self.draft_edge(src, *only) {
+                        paint_edge_bend_handles(&painter, &d.points, &sc, col.handle_fill, sel);
+                    } else if let Some((e, r)) = self
+                        .el(src, *only)
+                        .filter(|e| e.kind == ElementClass::Edge)
+                        .and_then(|e| src.route(*only).map(|r| (e, r)))
+                        .filter(|(_, r)| r.len() >= 2)
+                    {
+                        if e.behaviour.drag == crate::source::DragAxis::Locked && !e.locked {
+                            paint_edge_bend_handles(&painter, r, &sc, col.handle_fill, sel);
+                        } else {
+                            for p in [r[0], r[r.len() - 1]] {
+                                painter.circle(sc(p), 4.5, col.handle_fill, Stroke::new(1.5, sel));
+                            }
                         }
                     }
                 }
+                let el = self.el(src, *only);
                 // Resize handles: only the sides the element's behaviour allows.
                 if let (Some(e), Some(r)) = (el, rect_of(only)) {
                     for h in Handle::ALL {
@@ -218,23 +271,122 @@ impl CanvasView {
             }
         }
 
-        // Rubber band of a connector or a dragged edge end.
-        let band = match &self.drag {
-            Drag::Connect { from_pt, cur, .. } => Some((*from_pt, *cur)),
-            Drag::EdgeEnd { fixed, cur, .. } => Some((*fixed, *cur)),
-            _ => None,
-        };
-        if let Some((a, b)) = band {
-            let (pa, pb) = (sc(a), sc(b));
-            painter.line_segment([pa, pb], Stroke::new(2.0, sel));
-            painter.circle_filled(pb, 3.5, sel);
-            if let Some(t) = self.connect_target(src, b).and_then(|t| rect_of(&t)) {
-                painter.rect_stroke(
-                    Self::screen_rect(t, cam, origin),
-                    0.0,
-                    Stroke::new(2.5, sel),
-                    egui::StrokeKind::Outside,
-                );
+        // Rubber band of a connector, armed edge draw, or dragged edge end.
+        match &self.drag {
+            Drag::Connect { from_pt, cur, .. }
+            | Drag::EdgeEnd {
+                fixed: from_pt,
+                cur,
+                ..
+            } => {
+                let (pa, pb) = (sc(*from_pt), sc(*cur));
+                painter.line_segment([pa, pb], Stroke::new(2.0, sel));
+                painter.circle_filled(pb, 3.5, sel);
+                if let Some(t) = self.connect_target(src, *cur).and_then(|t| rect_of(&t)) {
+                    painter.rect_stroke(
+                        Self::screen_rect(t, cam, origin),
+                        0.0,
+                        Stroke::new(2.5, sel),
+                        egui::StrokeKind::Outside,
+                    );
+                }
+            }
+            Drag::DrawConnector {
+                edge,
+                from,
+                start_pt,
+                cur,
+            } => {
+                let to = self.connect_target_near(src, *cur);
+                let end_w = to
+                    .and_then(|t| self.outline_anchor_toward(src, t, *start_pt))
+                    .unwrap_or(*cur);
+                let start_w = from
+                    .and_then(|f| self.outline_anchor_toward(src, f, end_w))
+                    .unwrap_or(*start_pt);
+                let pts = [sc(start_w), sc(end_w)];
+                paint_styled_polyline(&painter, &pts, &edge.props, sel, cam.zoom as f32);
+                painter.circle_filled(pts[0], 3.5, sel);
+                painter.circle_filled(pts[1], 3.5, sel);
+                for target in from.iter().copied().chain(to) {
+                    if let Some(t) = rect_of(&target) {
+                        painter.rect_stroke(
+                            Self::screen_rect(t, cam, origin).expand(2.0),
+                            3.0,
+                            Stroke::new(2.5, sel),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                }
+            }
+            Drag::DraftEnd {
+                id,
+                end,
+                route,
+                cur,
+                ..
+            } => {
+                let target = self.connect_target_near(src, *cur);
+                let mut preview_pts = route.clone();
+                let neighbor = match end {
+                    EdgeEnd::From => preview_pts.get(1).copied().unwrap_or(*cur),
+                    EdgeEnd::To => preview_pts
+                        .len()
+                        .checked_sub(2)
+                        .and_then(|i| preview_pts.get(i))
+                        .copied()
+                        .unwrap_or(*cur),
+                };
+                let snapped_end = target
+                    .and_then(|t| self.outline_anchor_toward(src, t, neighbor))
+                    .unwrap_or(*cur);
+                match end {
+                    EdgeEnd::From => {
+                        if let Some(first) = preview_pts.first_mut() {
+                            *first = snapped_end;
+                        }
+                    }
+                    EdgeEnd::To => {
+                        if let Some(last) = preview_pts.last_mut() {
+                            *last = snapped_end;
+                        }
+                    }
+                }
+                let spts: Vec<Pos2> = preview_pts.iter().map(|p| sc(*p)).collect();
+                let props = self
+                    .draft_edge(src, *id)
+                    .map(|d| d.props.as_slice())
+                    .unwrap_or(&[]);
+                paint_styled_polyline(&painter, &spts, props, sel, cam.zoom as f32);
+                painter.circle_filled(sc(snapped_end), 4.0, sel);
+                if let Some(t) = target.and_then(|id| rect_of(&id)) {
+                    painter.rect_stroke(
+                        Self::screen_rect(t, cam, origin).expand(2.0),
+                        3.0,
+                        Stroke::new(2.5, sel),
+                        egui::StrokeKind::Outside,
+                    );
+                }
+            }
+            _ => {
+                // Subtle snap target outline while hovering in Edge Drawing mode (CR-002).
+                if editable && self.armed_edge.is_some() && matches!(self.drag, Drag::None) {
+                    if let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
+                        let w = self
+                            .camera
+                            .screen_to_world(p.x - rect.min.x, p.y - rect.min.y);
+                        if let Some(t) =
+                            self.connect_target_near(src, w).and_then(|id| rect_of(&id))
+                        {
+                            painter.rect_stroke(
+                                Self::screen_rect(t, cam, origin).expand(2.0),
+                                3.0,
+                                Stroke::new(2.0, sel.gamma_multiply(0.75)),
+                                egui::StrokeKind::Outside,
+                            );
+                        }
+                    }
+                }
             }
         }
 
@@ -688,6 +840,137 @@ pub(super) fn label_anchor(route: Option<&[Point]>, rect: Rect) -> Point {
     route
         .and_then(edge::polyline_midpoint)
         .unwrap_or_else(|| rect.center())
+}
+
+/// Draw endpoint circles, interior bend vertices, and segment midpoint handles on a selected
+/// connector (CR-001).
+fn paint_edge_bend_handles(
+    painter: &egui::Painter,
+    route: &[Point],
+    sc: &impl Fn(Point) -> Pos2,
+    fill: egui::Color32,
+    accent: egui::Color32,
+) {
+    if route.len() < 2 {
+        return;
+    }
+    for p in [route[0], route[route.len() - 1]] {
+        painter.circle(sc(p), 4.5, fill, Stroke::new(1.5, accent));
+    }
+    for v in &route[1..route.len() - 1] {
+        painter.circle(sc(*v), 4.5, accent, Stroke::new(1.5, fill));
+    }
+    for seg in route.windows(2) {
+        let mid = sc(seg[0].midpoint(seg[1]));
+        painter.circle(
+            mid,
+            3.0,
+            fill.gamma_multiply(0.9),
+            Stroke::new(1.2, accent.gamma_multiply(0.75)),
+        );
+    }
+}
+
+/// Draw a connector preview or temporary draft connector matching its palette edge properties
+/// (solid/thick/dotted line + end/start arrowhead).
+fn paint_styled_polyline(
+    painter: &egui::Painter,
+    pts: &[Pos2],
+    props: &[(PropKey, PropValue)],
+    color: egui::Color32,
+    zoom: f32,
+) {
+    if pts.len() < 2 {
+        return;
+    }
+    let prop_str = |key: &str| {
+        props
+            .iter()
+            .find(|(k, _)| k == key)
+            .and_then(|(_, v)| v.as_str())
+    };
+    let line = prop_str("line").unwrap_or("solid");
+    let end_marker = prop_str("end_marker")
+        .or_else(|| prop_str("end_arrow"))
+        .or_else(|| prop_str("arrow"))
+        .unwrap_or("arrow");
+    let start_marker = prop_str("start_marker")
+        .or_else(|| prop_str("start_arrow"))
+        .unwrap_or("none");
+    let width = match line {
+        "thick" => (3.5 * zoom).clamp(2.5, 6.0),
+        "invisible" => 1.2,
+        _ => (2.0 * zoom).clamp(1.5, 4.0),
+    };
+    let stroke_color = if line == "invisible" {
+        color.gamma_multiply(0.45)
+    } else {
+        color
+    };
+    if matches!(line, "dotted" | "dashed" | "invisible") {
+        let (dash, gap) = if line == "dotted" {
+            (4.0, 4.0)
+        } else {
+            (8.0, 5.0)
+        };
+        for seg in pts.windows(2) {
+            painter.add(egui::Shape::dashed_line(
+                seg,
+                Stroke::new(width, stroke_color),
+                dash,
+                gap,
+            ));
+        }
+    } else {
+        painter.add(egui::Shape::line(
+            pts.to_vec(),
+            Stroke::new(width, stroke_color),
+        ));
+    }
+    if !matches!(end_marker, "none" | "open") {
+        let a = pts[pts.len() - 2];
+        let b = pts[pts.len() - 1];
+        paint_arrowhead(painter, a, b, stroke_color, end_marker);
+    }
+    if !matches!(start_marker, "none" | "open") {
+        paint_arrowhead(painter, pts[1], pts[0], stroke_color, start_marker);
+    }
+}
+
+fn paint_arrowhead(
+    painter: &egui::Painter,
+    from: Pos2,
+    tip: Pos2,
+    color: egui::Color32,
+    kind: &str,
+) {
+    let dir = tip - from;
+    let len = dir.length();
+    if len < 1.0 {
+        return;
+    }
+    let u = dir / len;
+    let perp = egui::vec2(-u.y, u.x);
+    match kind {
+        "circle" => {
+            painter.circle_filled(tip - u * 4.0, 4.0, color);
+        }
+        "cross" => {
+            let c = tip - u * 5.0;
+            let d1 = u * 4.0 + perp * 4.0;
+            let d2 = u * 4.0 - perp * 4.0;
+            painter.line_segment([c - d1, c + d1], Stroke::new(1.8, color));
+            painter.line_segment([c - d2, c + d2], Stroke::new(1.8, color));
+        }
+        _ => {
+            let back = tip - u * 9.0;
+            painter.add(egui::Shape::convex_polygon(
+                vec![tip, back + perp * 4.5, back - perp * 4.5],
+                color,
+                Stroke::NONE,
+            ));
+        }
+    }
 }
 
 #[cfg(test)]

@@ -256,3 +256,32 @@ impl Clone for Box<dyn DiagramModel> {
         self.clone_box()
     }
 }
+
+/// High bit marking temporary unconnected canvas connectors so their ids never collide with
+/// parsed diagram element ids.
+pub const DRAFT_EDGE_TAG: u64 = 1 << 62;
+
+/// True when `id` belongs to a temporary unconnected canvas connector (`DraftEdge`).
+pub fn is_draft_edge_id(id: ElementId) -> bool {
+    (id.0 & DRAFT_EDGE_TAG) != 0
+}
+
+/// A freehand / partially attached connector on the canvas waiting for both ends to snap onto
+/// shapes before becoming valid Mermaid (CR-002).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DraftEdge {
+    /// Synthetic id (`id.0 & DRAFT_EDGE_TAG != 0`).
+    pub id: ElementId,
+    /// Attached source shape, if snapped.
+    pub from: Option<ElementId>,
+    /// Attached target shape, if snapped.
+    pub to: Option<ElementId>,
+    /// Polyline vertices in world coordinates (`len >= 2`), including endpoints and any bends.
+    pub points: Vec<kurbo::Point>,
+    /// Palette item id (e.g. `"arrow"`, `"thick"`, `"dotted"`).
+    pub style_item: String,
+    /// Human-readable style name for Problems diagnostics and tooltips.
+    pub label: String,
+    /// Edge style properties from the palette item (`line`, `arrow`, etc.).
+    pub props: Vec<(PropKey, PropValue)>,
+}

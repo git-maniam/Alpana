@@ -5,7 +5,7 @@ use super::draw::label_anchor;
 use super::{to_egui, CanvasView, Drag, DropHint};
 use crate::quickadd;
 use crate::source::{CanvasAction, CanvasSource, ElementClass, PaletteDragPayload};
-use alp_core::{ElementId, PaletteAction};
+use alp_core::{is_draft_edge_id, ElementId, PaletteAction};
 use egui::{Key, Modifiers, Pos2};
 use kurbo::{Point, Vec2};
 use std::collections::HashSet;
@@ -346,6 +346,45 @@ impl CanvasView {
         self.drop_line = src.drop_indicator(moving, self.world_of(p, rect));
     }
 
+    /// Floating HUD indicator shown when an edge style is armed for freehand/snap drawing (CR-002).
+    pub(super) fn edge_draw_banner(&mut self, ui: &egui::Ui, rect: egui::Rect) {
+        let Some(edge) = self.armed_edge.as_ref() else {
+            return;
+        };
+        let label = format!(
+            "Drawing {} \u{2014} drag anywhere to draw or snap to shapes \u{00b7} Esc to exit",
+            edge.label
+        );
+        let mut exit = false;
+        let v = ui.visuals();
+        egui::Area::new(egui::Id::unique("alp-edge-draw-banner"))
+            .fixed_pos(egui::pos2(rect.center().x, rect.top() + 12.0))
+            .pivot(egui::Align2::CENTER_TOP)
+            .interactable(true)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::NONE
+                    .fill(v.window_fill.gamma_multiply(0.95))
+                    .stroke(egui::Stroke::new(1.0, v.selection.stroke.color))
+                    .corner_radius(999.0)
+                    .inner_margin(egui::Margin::symmetric(12, 5))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (dot, _) =
+                                ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
+                            ui.painter()
+                                .circle_filled(dot.center(), 3.5, v.selection.stroke.color);
+                            ui.label(egui::RichText::new(label).small().color(v.text_color()));
+                            if ui.small_button("Done").clicked() {
+                                exit = true;
+                            }
+                        });
+                    });
+            });
+        if exit {
+            self.armed_edge = None;
+        }
+    }
+
     // --- context menu -----------------------------------------------------------------------
 
     pub(super) fn context_menu(
@@ -379,32 +418,63 @@ impl CanvasView {
                 ui.add_enabled(on, egui::Button::new(text)).clicked()
             };
             if let Some(t) = target {
-                let dup_ids = this.duplicable_selection(src);
-                let del_ids: Vec<ElementId> = this
-                    .selection
-                    .iter()
-                    .copied()
-                    .filter(|id| this.el(src, *id).is_some_and(|e| !e.locked))
-                    .collect();
-                if button(ui, editable, "Edit Label") {
-                    edit = Some(t);
-                    ui.close();
-                }
-                if button(ui, editable && !dup_ids.is_empty(), "Duplicate") {
-                    out.push(CanvasAction::Duplicate {
-                        ids: dup_ids.clone(),
-                        offset: Vec2::new(20.0, 20.0),
-                    });
-                    ui.close();
-                }
-                if button(ui, editable && !del_ids.is_empty(), "Delete") {
-                    deleted = del_ids.clone();
-                    out.push(CanvasAction::Delete(del_ids));
-                    ui.close();
-                }
-                if button(ui, true, "Reveal in Code") {
-                    out.push(CanvasAction::RevealInCode(t));
-                    ui.close();
+                if is_draft_edge_id(t) {
+                    if let Some(d) = this.draft_edge(src, t) {
+                        if button(ui, editable && d.points.len() > 2, "Reset Edge Route") {
+                            let straight = vec![d.points[0], d.points[d.points.len() - 1]];
+                            out.push(CanvasAction::UpdateDraftEdge {
+                                id: t,
+                                from: d.from,
+                                to: d.to,
+                                points: straight,
+                            });
+                            ui.close();
+                        }
+                    }
+                    if button(ui, editable, "Delete") {
+                        deleted = vec![t];
+                        out.push(CanvasAction::Delete(vec![t]));
+                        ui.close();
+                    }
+                } else {
+                    let dup_ids = this.duplicable_selection(src);
+                    let del_ids: Vec<ElementId> = this
+                        .selection
+                        .iter()
+                        .copied()
+                        .filter(|id| this.el(src, *id).is_some_and(|e| !e.locked))
+                        .collect();
+                    let is_bent_edge = this
+                        .el(src, t)
+                        .is_some_and(|e| e.kind == ElementClass::Edge)
+                        && src.route(t).is_some_and(|r| r.len() > 2);
+                    if button(ui, editable, "Edit Label") {
+                        edit = Some(t);
+                        ui.close();
+                    }
+                    if is_bent_edge && button(ui, editable, "Reset Edge Route") {
+                        out.push(CanvasAction::SetEdgeRoute {
+                            edge: t,
+                            route: Vec::new(),
+                        });
+                        ui.close();
+                    }
+                    if button(ui, editable && !dup_ids.is_empty(), "Duplicate") {
+                        out.push(CanvasAction::Duplicate {
+                            ids: dup_ids.clone(),
+                            offset: Vec2::new(20.0, 20.0),
+                        });
+                        ui.close();
+                    }
+                    if button(ui, editable && !del_ids.is_empty(), "Delete") {
+                        deleted = del_ids.clone();
+                        out.push(CanvasAction::Delete(del_ids));
+                        ui.close();
+                    }
+                    if button(ui, true, "Reveal in Code") {
+                        out.push(CanvasAction::RevealInCode(t));
+                        ui.close();
+                    }
                 }
             } else {
                 let items = quickadd::common_items(src.palette(), 3);

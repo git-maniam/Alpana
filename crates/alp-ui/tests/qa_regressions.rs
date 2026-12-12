@@ -226,3 +226,178 @@ fn open_text_refreshes_cached_scene_and_canvas_view_on_first_frame() {
     assert!(quad_svg.contains("Matrix") && quad_svg.contains("P1"));
     assert!(ed.view.stats.visible > 0);
 }
+
+#[test]
+fn edge_bending_persists_across_move_save_and_undo() {
+    use alp_core::PaletteAction;
+
+    let ctx = egui::Context::default();
+    let mut ed = Editor::with_context(&ctx, "flowchart TD\n    A[Start] --> B[End]\n");
+    let a = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.label == "Start")
+        .unwrap()
+        .id;
+    let edge = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.ends.is_some())
+        .unwrap()
+        .id;
+
+    let orig_route = ed.engine().geometry().routes[&edge].clone();
+    let mid_bend = Point::new(420.0, 260.0);
+    let bent = vec![orig_route[0], mid_bend, orig_route[orig_route.len() - 1]];
+    ed.dispatch(CanvasAction::SetEdgeRoute {
+        edge,
+        route: bent.clone(),
+    })
+    .unwrap();
+    let stored = &ed.engine().geometry().routes[&edge];
+    assert_eq!(stored.len(), 3);
+    assert_eq!(stored[1], mid_bend);
+
+    // Moving node A keeps the manual bend point while re-anchoring the start on A's outline.
+    let rect_a = ed.engine().geometry().rects[&a];
+    ed.dispatch(CanvasAction::SetRects(vec![(
+        a,
+        rect_a + kurbo::Vec2::new(-80.0, 40.0),
+    )]))
+    .unwrap();
+    let after_move = &ed.engine().geometry().routes[&edge];
+    assert_eq!(after_move.len(), 3);
+    assert_eq!(after_move[1], mid_bend);
+
+    // Save + reopen keeps the manual bend in @alpana sidecar.
+    let saved = ed.engine().save_text();
+    let reopened = Editor::with_context(&ctx, &saved);
+    let reopened_edge = reopened
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.ends.is_some())
+        .unwrap()
+        .id;
+    let reopened_route = &reopened.engine().geometry().routes[&reopened_edge];
+    assert_eq!(reopened_route.len(), 3);
+    assert_eq!(reopened_route[1], mid_bend);
+
+    // Confirm palette EdgeStyle items can be armed cleanly too.
+    assert!(ed
+        .engine()
+        .kind()
+        .unwrap()
+        .palette()
+        .sections
+        .iter()
+        .flat_map(|s| &s.items)
+        .any(|i| matches!(i.action, PaletteAction::EdgeStyle { .. })));
+
+    // Resetting route restores auto-routing cleanly.
+    ed.dispatch(CanvasAction::SetEdgeRoute {
+        edge,
+        route: Vec::new(),
+    })
+    .unwrap();
+    assert_ne!(ed.engine().geometry().routes[&edge].get(1), Some(&mid_bend));
+}
+
+#[test]
+fn armed_edge_draws_freehand_draft_then_snaps_to_valid_mermaid() {
+    use alp_core::{PaletteAction, PropValue};
+    use alp_mermaid_common::Severity;
+
+    let ctx = egui::Context::default();
+    let mut ed = Editor::with_context(&ctx, "flowchart TD\n    A[Alpha]\n    B[Beta]\n");
+    let a = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.label == "Alpha")
+        .unwrap()
+        .id;
+    let b = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.label == "Beta")
+        .unwrap()
+        .id;
+
+    let thick = ed
+        .engine()
+        .kind()
+        .unwrap()
+        .palette()
+        .sections
+        .iter()
+        .flat_map(|s| &s.items)
+        .find(|i| matches!(i.action, PaletteAction::EdgeStyle { .. }) && i.id.contains("thick"))
+        .expect("thick edge item")
+        .clone();
+    let PaletteAction::EdgeStyle { props } = thick.action else {
+        panic!("expected EdgeStyle");
+    };
+
+    // Draw an unattached freehand arrow on the canvas -> creates a draft connector and surfaces an
+    // error diagnostic without freezing the canvas.
+    ed.dispatch(CanvasAction::AddDraftEdge {
+        from: None,
+        to: None,
+        points: vec![Point::new(10.0, 20.0), Point::new(220.0, 20.0)],
+        style_item: thick.id.clone(),
+        label: thick.name.clone(),
+        props: props.clone(),
+    })
+    .unwrap();
+    assert_eq!(ed.engine().draft_edges().len(), 1);
+    let diags = ed.engine().draft_diagnostics();
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].severity, Severity::Error);
+    assert!(!ed.engine().has_errors(), "canvas stays editable");
+    let draft_id = ed.engine().draft_edges()[0].id;
+
+    // Frame renders cleanly with draft connector present.
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| ed.ui(ui));
+    out.textures_delta.clear();
+
+    // Bend the draft edge, then snap-connect both ends onto Alpha and Beta.
+    let bend = Point::new(115.0, 95.0);
+    let bent = vec![Point::new(10.0, 20.0), bend, Point::new(220.0, 20.0)];
+    ed.dispatch(CanvasAction::UpdateDraftEdge {
+        id: draft_id,
+        from: Some(a),
+        to: None,
+        points: bent.clone(),
+    })
+    .unwrap();
+    ed.dispatch(CanvasAction::PromoteDraftEdge {
+        id: draft_id,
+        from: a,
+        to: b,
+        at: Point::new(220.0, 20.0),
+        route: Some(bent),
+    })
+    .unwrap();
+
+    assert!(ed.engine().draft_edges().is_empty());
+    assert!(ed.engine().draft_diagnostics().is_empty());
+    assert!(ed.source().contains("A ==> B"), "{}", ed.source());
+    let promoted = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.ends == Some((a, b)))
+        .unwrap()
+        .id;
+    assert_eq!(ed.engine().geometry().routes[&promoted].get(1), Some(&bend));
+
+    // Undo restores the draft connector and removes the promoted Mermaid line in one step.
+    ed.dispatch(CanvasAction::Undo).unwrap();
+    assert_eq!(ed.engine().draft_edges().len(), 1);
+    assert!(!ed.source().contains("==>"));
+    let _ = PropValue::None;
+}

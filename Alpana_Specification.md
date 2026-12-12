@@ -54,6 +54,7 @@
 - Appendix E — Layout-metadata comment format (JSON schema)
 - Appendix F — Alpana brand and design language (including the kolam app icon)
 - Appendix G — Implementation notes and deviations from v1.1
+- Change Requests (CR-001, CR-002)
 
 ---
 
@@ -815,7 +816,7 @@ Panning has inertia on trackpads (follow system momentum events). The camera pos
 | Select | V | Default. Click selects; drag on empty canvas = marquee (touch-select; ⌥ = fully-enclosed only); ⇧-click toggles |
 | Hand | H | Pan only |
 | Shape | S | Places the armed palette item (last used if none) |
-| Connector | C | Drag from any element to another to connect with the current edge style |
+| Connector | C | Drag from any element or draw freely on the canvas when an edge style is armed; endpoints snap-connect to shapes (CR-002) |
 | Text | T | Places a text element where the type has one (flowchart `text` shape, notes) |
 
 Esc always returns to Select and cancels any in-progress operation.
@@ -840,7 +841,12 @@ Esc always returns to Select and cancels any in-progress operation.
 - **Quick connect:** with one node selected, ⌥⌘ + arrow key creates a new node of the same kind in that direction (offset by the layout spacing) and connects it. Repeating continues the chain.
 - **Reconnect:** drag either end of a selected edge to another element.
 - **Edge label:** double-click an edge to edit its label; the label sits at the midpoint and can be dragged along the path (canvas-only offset).
-- **Edge routing on canvas:** orthogonal routing with rounded corners (radius 5 pt) by default, avoiding nodes; straight and curved options in Preferences. Users MAY add waypoints by dragging the middle of a segment (canvas-only). The canvas route never changes the Mermaid output, because Mermaid lays out edges itself.
+- **Interactive edge bending (CR-001):** Selecting an edge displays draggable interior bend vertex handles and segment midpoint handles. Dragging a segment midpoint or line inserts a bend waypoint; dragging a bend vertex adjusts it (with grid snapping and undo); double-clicking a bend vertex (or choosing Reset Route) removes it. Stored manual routes persist in `@alpana` `edge_routes` (`route`), re-anchoring endpoints to attached node outlines when connected nodes move, and reset cleanly on **Auto-arrange**.
+- **Armed edge-draw mode & freehand connectors (CR-002):** Selecting any item from the `Edges` / relations palette category (`Arrow`, `Thick line`, `Dotted line`, etc.) visually arms Edge Drawing mode on the canvas (crosshair cursor + subtle canvas mode banner + highlighted palette item) and lets the user freely draw a connector anywhere on the canvas before snap-connecting either end to a shape:
+  - Dragging from a shape or handle to another shape creates a valid Mermaid connection immediately.
+  - Drawing onto empty canvas (one or both ends unattached) creates an editable, bendable **draft connector** on the canvas rather than blocking the user. While any draft connector remains unattached, the bottom status bar clears `"Valid Mermaid"` and surfaces an error chip/Problems entry, and the Code tab displays the Mermaid validity warning while keeping the canvas fully editable so the user can finish connecting both ends.
+  - Snap-dragging the free end(s) onto shapes promotes the draft connector into a real Mermaid statement in the active style, clears the error, restores `"Valid Mermaid"`, and syncs the Code tab immediately.
+- **Edge routing on canvas:** orthogonal routing with rounded corners (radius 5 pt) by default, avoiding nodes; straight and curved options in Preferences. Users **MUST** be able to add, move, and remove waypoints by clicking/dragging on edge segments or bend handles (CR-001). The canvas route never changes the Mermaid output, because Mermaid lays out edges itself.
 - **Type-specific edges:** the edge palette and the inspector only offer edge kinds valid for the diagram (for example class relations, ER cardinalities, architecture port sides). Invalid connections (for example a use case `include` between two actors) are refused with a short tooltip explaining why.
 
 ## 8.6 Snapping, guides and grid
@@ -3088,6 +3094,15 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 - **M3 done.** Flowchart end to end: parser (all 53 Appendix A shapes plus icon/image, all B.1 operators, `&` and chains, edge ids and `@{ }`, subgraphs, styling, click, passthrough; 116 corpus files parse without diagnostics), canonical serializer, `plan_edits`, scene builder (themes default, dark, forest, neutral, redux-color; classic and neo stroke weights), layered layout with incremental placement, palette, schema-driven inspector, connection handles, quick-add, in-place label editing, selection-to-code reveal, and the Canvas, Code and Problems views driven by one `DocumentEngine`. Exit criteria: journeys §2.3 and §2.4 and the error journey run as egui_kittest tests (`alp-ui/tests/journeys.rs`); every canonical serializer output of the 116 flowchart corpus documents renders in `mmdc` (`serializer_output_renders_in_mmdc`, oracle); canvas edits change only the affected lines (`alp-sync/tests/flowchart.rs`, `flowchart/tests.rs`); layout property tests (no overlaps, downstream flow, containment, determinism, 500 nodes in about 22 ms). Polish after M3: the palette and shape picker draw real stroke icons from the kind (`DiagramKind::icon_scene`), edge labels slide along their edge to avoid other edges and nodes (`flowchart/labels.rs`), and the toolbar keeps view toggles in a View menu with zoom and element count in the status bar. Gaps: `look: handDrawn` and per-theme fine detail are not drawn, icon and image nodes draw placeholders, markdown labels draw as plain text, edges between clusters can cross other members, Duplicate copies nodes only, inspector per-type config keys are empty, edge waypoints are stored but not applied to routes, analysis of Code tab edits runs on the UI thread after the 150 ms debounce (the worker is not used by the app yet), and the spec journey's `n1["Receive order"]` ids are not generated (ids are `A`, `B`, …).
 - **M2 done.** Exit criterion met: all 594 corpus files (official Mermaid 12.3 docs examples plus hand-written preamble edge cases) split losslessly, setting a frontmatter value to its own value changes at most one line, and every file in a type's folder is detected as that type. Gaps against §9: auto-completion (§9.4), Format Document (§9.7), per-type lexers (one generic lexer is used; leading arrow decorations such as `o--o` are not recognised), the ⌘. quick-fix menu (fixes apply from the Problems panel), the code buffer's undo is not yet part of the document undo stack (ADR-0008), and the editor was only checked on screen on the latest macOS. Corpus: no examples exist for Grid Layout in the 12.3 docs. The preamble YAML edit helper handles block mappings only (flow mappings, tab indentation and paths into sequences return no edit).
 - **M1 done.** Gaps against §8: equal-spacing indicators (§8.6), two-finger smart zoom (§8.2), resizing a multi-selection (§8.4), containers (§8.7, arrives with the first diagram type with containers), non-convex fills (waits for the `lyon` tessellator). 5,000 shapes cost at most 4.7 ms of CPU per frame (budget 16 ms); GPU time was not measured.
+
+---
+
+# Change Requests (CR)
+
+| ID | Title | Summary & Acceptance Criteria | Target Spec Sections |
+|---|---|---|---|
+| **CR-001** | **Interactive Bendable Arrows & Connectors** | Users must be able to click/drag on any connector segment or midpoint handle to insert a bend waypoint, drag vertex handles to reshape routes with undo and `@alpana` sidecar persistence, and remove bends cleanly (double-click bend handle or **Reset Route**). Connected endpoints re-anchor onto shape outlines when attached shapes move, and **Auto-arrange** resets manual routes. | § 5.7, § 8.5, Appendix E, Appendix G |
+| **CR-002** | **Visual Edge-Draw Mode, Freehand Connectors & Snap-to-Shape** | Clicking any edge item (`Arrow`, `Thick line`, `Dotted line`, or any item in the diagram's `Edges`/relations section) arms Edge Drawing mode with an unmistakable visual cue (crosshair cursor, highlighted palette card, and canvas HUD pill with `Esc` cancel). Users can freely draw a connector anywhere on empty canvas and later snap-drag its endpoints onto shapes. While an unattached connector exists, the canvas stays editable, the status bar replaces `"Valid Mermaid"` with an error badge, and the Code/Problems views report the Mermaid validity violation; once both ends snap onto shapes (or the unattached connector is deleted), `"Valid Mermaid"` returns and valid Mermaid code appears in the Code tab immediately. | § 8.3, § 8.5, § 9, § 10 |
 
 ---
 

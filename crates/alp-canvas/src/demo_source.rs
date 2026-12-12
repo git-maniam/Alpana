@@ -196,7 +196,11 @@ impl DemoSource {
             | CanvasAction::Reparent { .. }
             | CanvasAction::InsertInEdge { .. }
             | CanvasAction::RevealInCode(_)
-            | CanvasAction::SetDefaultEdgeFromPalette(_) => {}
+            | CanvasAction::SetDefaultEdgeFromPalette(_)
+            | CanvasAction::SetEdgeRoute { .. }
+            | CanvasAction::AddDraftEdge { .. }
+            | CanvasAction::UpdateDraftEdge { .. }
+            | CanvasAction::PromoteDraftEdge { .. } => {}
         }
         self.refresh();
         created

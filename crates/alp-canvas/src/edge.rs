@@ -98,6 +98,56 @@ pub fn polyline_midpoint(pts: &[Point]) -> Option<Point> {
     pts.last().copied()
 }
 
+/// Nearest segment index (`0..pts.len()-1`), projection point on that segment, and distance.
+pub fn nearest_segment(p: Point, pts: &[Point]) -> Option<(usize, Point, f64)> {
+    if pts.len() < 2 {
+        return None;
+    }
+    let mut best: Option<(usize, Point, f64)> = None;
+    for (i, w) in pts.windows(2).enumerate() {
+        let ab = w[1] - w[0];
+        let len2 = ab.hypot2();
+        let proj = if len2 <= f64::EPSILON {
+            w[0]
+        } else {
+            let t = ((p - w[0]).dot(ab) / len2).clamp(0.0, 1.0);
+            w[0] + ab * t
+        };
+        let d = p.distance(proj);
+        if best.is_none_or(|(_, _, bd)| d < bd) {
+            best = Some((i, proj, d));
+        }
+    }
+    best
+}
+
+/// Index (`1..pts.len()-1`) of an interior bend vertex within `tol` of `p`, if any.
+pub fn hit_interior_vertex(p: Point, pts: &[Point], tol: f64) -> Option<usize> {
+    if pts.len() < 3 {
+        return None;
+    }
+    pts[1..pts.len() - 1]
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (i + 1, v.distance(p)))
+        .filter(|(_, d)| *d <= tol)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+/// Segment index (`0..pts.len()-1`) whose midpoint is within `tol` of `p`, if any.
+pub fn hit_segment_midpoint(p: Point, pts: &[Point], tol: f64) -> Option<usize> {
+    if pts.len() < 2 {
+        return None;
+    }
+    pts.windows(2)
+        .enumerate()
+        .map(|(i, w)| (i, w[0].midpoint(w[1]).distance(p)))
+        .filter(|(_, d)| *d <= tol)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +205,20 @@ mod tests {
             polyline_bbox(&[p(3.0, 4.0), p(-1.0, 9.0)]),
             Some(Rect::new(-1.0, 4.0, 3.0, 9.0))
         );
+    }
+
+    #[test]
+    fn nearest_segment_and_bend_handle_hits() {
+        let pl = [p(0.0, 0.0), p(100.0, 0.0), p(100.0, 100.0)];
+        let (seg, proj, d) = nearest_segment(p(50.0, 2.0), &pl).unwrap();
+        assert_eq!(seg, 0);
+        assert!((proj.x - 50.0).abs() < 1e-9 && proj.y.abs() < 1e-9);
+        assert!((d - 2.0).abs() < 1e-9);
+
+        assert_eq!(hit_interior_vertex(p(98.0, 2.0), &pl, 5.0), Some(1));
+        assert_eq!(hit_interior_vertex(p(2.0, 0.0), &pl, 5.0), None);
+        assert_eq!(hit_segment_midpoint(p(51.0, 1.0), &pl, 5.0), Some(0));
+        assert_eq!(hit_segment_midpoint(p(99.0, 51.0), &pl, 5.0), Some(1));
     }
 
     proptest! {

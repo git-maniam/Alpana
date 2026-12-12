@@ -4,7 +4,7 @@
 //! gesture with a list of [`CanvasAction`]s; the host turns those into model and layout commands,
 //! then bumps [`CanvasSource::revision`] so the canvas re-reads the source.
 
-use alp_core::{ElementId, Palette};
+use alp_core::{DraftEdge, ElementId, Palette, PropKey, PropValue};
 use alp_render::text::TextMeasurer;
 use alp_render::{Lod, Scene};
 use kurbo::{Point, Rect, Vec2};
@@ -83,6 +83,11 @@ pub trait CanvasSource {
 
     /// The bounds of all content, if any (used for fit-to-view and the minimap).
     fn bounds(&self) -> Option<Rect>;
+
+    /// Temporary unconnected canvas connectors waiting to be snapped to shapes (CR-002).
+    fn draft_edges(&self) -> &[DraftEdge] {
+        &[]
+    }
 
     /// Structured kinds: the line (in world coordinates) where `moving` (a dragged element) or a
     /// new element (`None`: a palette item or connector being held) would land if released at
@@ -174,6 +179,64 @@ pub enum CanvasAction {
     RevealInCode(ElementId),
     /// Use this palette edge item as the default style of new connections.
     SetDefaultEdgeFromPalette(String),
+    /// Replace or clear (`points.len() < 2`) manual bend waypoints on a routed edge (CR-001).
+    SetEdgeRoute {
+        /// The edge.
+        edge: ElementId,
+        /// Full route points (`>= 2`), or empty to reset back to automatic routing.
+        route: Vec<Point>,
+    },
+    /// Create a temporary unconnected/partially-attached connector on the canvas (CR-002).
+    AddDraftEdge {
+        /// Optional snapped source node.
+        from: Option<ElementId>,
+        /// Optional snapped target node.
+        to: Option<ElementId>,
+        /// Polyline points (`len >= 2`).
+        points: Vec<Point>,
+        /// Palette edge style id.
+        style_item: String,
+        /// Human-readable style name.
+        label: String,
+        /// Edge style properties (`line`, `arrow`, etc.).
+        props: Vec<(PropKey, PropValue)>,
+    },
+    /// Update endpoints or bends on a temporary draft connector (CR-001 / CR-002).
+    UpdateDraftEdge {
+        /// Synthetic draft edge id.
+        id: ElementId,
+        /// Optional snapped source node.
+        from: Option<ElementId>,
+        /// Optional snapped target node.
+        to: Option<ElementId>,
+        /// Polyline points (`len >= 2`).
+        points: Vec<Point>,
+    },
+    /// Promote a temporary draft connector into a real Mermaid connection once both ends snap
+    /// onto shapes (CR-002).
+    PromoteDraftEdge {
+        /// Synthetic draft edge id.
+        id: ElementId,
+        /// Source element.
+        from: ElementId,
+        /// Target element.
+        to: ElementId,
+        /// Release point in world coordinates.
+        at: Point,
+        /// Manual bends to preserve if `len > 2`.
+        route: Option<Vec<Point>>,
+    },
+}
+
+/// Edge style armed in Edge Drawing mode (CR-002).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArmedEdge {
+    /// Palette item id (e.g. `"arrow"`, `"thick"`, `"dotted"`).
+    pub item: String,
+    /// Display name shown in the canvas drawing banner.
+    pub label: String,
+    /// Edge properties carried into new freehand/connected edges.
+    pub props: Vec<(PropKey, PropValue)>,
 }
 
 /// The payload of a palette drag, accepted by the canvas as an egui drag-and-drop payload.

@@ -96,12 +96,26 @@ impl Editor {
                 Ok(r)
             }
             CanvasAction::Delete(ids) => {
-                let ids = self.existing(ids);
-                if ids.is_empty() {
-                    return Err(EditorError::NothingToDo);
+                let (draft_ids, model_raw): (Vec<_>, Vec<_>) = ids
+                    .into_iter()
+                    .partition(|id| alp_core::is_draft_edge_id(*id));
+                let mut deleted_draft = false;
+                if !draft_ids.is_empty() {
+                    deleted_draft = self.engine.remove_draft_edges(&draft_ids);
+                }
+                let model_ids = self.existing(model_raw);
+                if model_ids.is_empty() {
+                    return if deleted_draft {
+                        Ok(ChangeReport {
+                            geometry_changed: true,
+                            ..ChangeReport::default()
+                        })
+                    } else {
+                        Err(EditorError::NothingToDo)
+                    };
                 }
                 let cmd = ModelCommand::RemoveElements {
-                    ids,
+                    ids: model_ids,
                     keep_children: false,
                 };
                 self.run(cmd, None, None)
@@ -146,6 +160,58 @@ impl Editor {
             CanvasAction::InsertInEdge { item, edge } => self.insert_in_edge(&item, edge),
             CanvasAction::Undo => self.step_history(true),
             CanvasAction::Redo => self.step_history(false),
+            CanvasAction::SetEdgeRoute { edge, route } => {
+                let r = self.engine.set_edge_waypoints(edge, route, None);
+                self.after_change(&r, false);
+                Ok(r)
+            }
+            CanvasAction::AddDraftEdge {
+                from,
+                to,
+                points,
+                style_item,
+                label,
+                props,
+            } => {
+                let (props, _) = split_styles(props);
+                if let Some(id) = self
+                    .engine
+                    .add_draft_edge(from, to, points, style_item, label, props)
+                {
+                    self.view.set_selection(vec![id]);
+                    Ok(ChangeReport {
+                        geometry_changed: true,
+                        ..ChangeReport::default()
+                    })
+                } else {
+                    Err(EditorError::NothingToDo)
+                }
+            }
+            CanvasAction::UpdateDraftEdge {
+                id,
+                from,
+                to,
+                points,
+            } => {
+                let changed = self.engine.update_draft_edge(id, from, to, points, None);
+                Ok(ChangeReport {
+                    geometry_changed: changed,
+                    ..ChangeReport::default()
+                })
+            }
+            CanvasAction::PromoteDraftEdge {
+                id,
+                from,
+                to,
+                at,
+                route,
+            } => {
+                let r = self
+                    .engine
+                    .promote_draft_edge(id, from, to, at, route, &*self.measurer)?;
+                self.after_change(&r, false);
+                Ok(r)
+            }
             CanvasAction::RevealInCode(_) | CanvasAction::SetDefaultEdgeFromPalette(_) => {
                 unreachable!("handled above")
             }
@@ -449,6 +515,18 @@ impl Editor {
             .ok_or(EditorError::NothingToDo)?;
         self.reveal = Some((id, span));
         Ok(ChangeReport::default())
+    }
+
+    pub(super) fn armed_edge_spec(&self, item: &str) -> Option<alp_canvas::ArmedEdge> {
+        let palette_item = self.palette_item(item).ok()?;
+        let PaletteAction::EdgeStyle { props } = palette_item.action else {
+            return None;
+        };
+        Some(alp_canvas::ArmedEdge {
+            item: item.to_owned(),
+            label: palette_item.name,
+            props,
+        })
     }
 
     fn set_default_edge(&mut self, item: &str) -> Result<ChangeReport, EditorError> {
