@@ -1,12 +1,12 @@
 # ComplexDiag plan: canvas editing for the 12 "Code only" diagram types
 
 **Branch:** `ComplexDiag` (worktree `../Alpana-ComplexDiag`). Parallel branches: `DAC` (Codex, Diagram-as-Code / Python), `main` (bug fixes). Merge to `main` later.
-**Status:** plan only, awaiting approval. No code written yet.
+**Status:** implemented and merged into `main` (see the Resume Work section for the per-kind record).
 **Research basis:** official Mermaid 12.3 pages (fetched), the local `corpus/<kind>/` examples, PyPI metadata and public editor docs. Items marked *(unverified)* were not confirmed against a primary source.
 
-## Resume Work (bookmark: update after every kind, commit and push to `ComplexDiag`)
+## Resume Work (CLOSED: the `ComplexDiag` branch was merged into `main` at 05a4b86 and deleted; its worktree is gone)
 
-**Say "Restart from last point"** and read this section first. Worktree: `/Users/rsmaniam/Projects/Alpana-ComplexDiag` (branch `ComplexDiag`; never edit `/Users/rsmaniam/Projects/Alpana`, which is `main`, or `Alpana-DAC`). Start every shell command with `cd /Users/rsmaniam/Projects/Alpana-ComplexDiag &&`.
+All 12 kinds are on `main`. What is left: the "DAC Only" gallery badge (waits for the `DAC` branch), live mouse-driven verification of the new gestures, and the polish items listed in the report. Work now happens on `main`.
 
 **Scope approved by the user:** everything Mermaid can express, now, for all 12 kinds including C4. "DAC only" badge is deferred until the DAC branch merges. After that merge, continue with the rest.
 
