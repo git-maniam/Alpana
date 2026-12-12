@@ -1,6 +1,7 @@
 //! Alpana application shell: document window with a canvas tab and a code tab, native menu,
 //! Finder open-file handling, preferences and the brand theme.
 
+mod about;
 mod macos;
 mod prefs;
 mod shot;
@@ -61,6 +62,7 @@ struct Ids {
     save: MenuId,
     save_as: MenuId,
     close_tab: MenuId,
+    about: MenuId,
     problems: MenuId,
     canvas: MenuId,
     code: MenuId,
@@ -143,6 +145,7 @@ impl Doc {
 struct App {
     shot: Option<shot::Shot>,
     ctx: egui::Context,
+    about: about::About,
     /// The active document.
     doc: Doc,
     /// Every open document in tab order; the active one's slot is `None` (it is in `doc`).
@@ -170,42 +173,12 @@ fn accel(mods: Modifiers, code: Code) -> Option<Accelerator> {
     Some(Accelerator::new(mods, code))
 }
 
-/// The About panel: the version and the Acknowledgements for the bundled icon packs (spec
-/// `docs/ENTERPRISE_HLD_SPEC.md` §12.2). The text never appears in diagrams or exports.
-fn about_metadata() -> muda::AboutMetadata {
-    muda::AboutMetadata {
-        name: Some("Alpana".to_owned()),
-        version: Some(env!("CARGO_PKG_VERSION").to_owned()),
-        credits: Some(acknowledgements()),
-        ..Default::default()
-    }
-}
-
-/// Acknowledgements of the bundled third-party artwork.
-fn acknowledgements() -> String {
-    let mut t = String::from("Acknowledgements\n\nIcon packs bundled for architecture diagrams:\n");
-    for p in alp_icons::presets() {
-        let owner = match p.id.as_str() {
-            "aws" => "Amazon Web Services, Inc. (AWS Architecture Icons)",
-            "azure" => "Microsoft Corporation (Azure icons)",
-            "gcp" => {
-                "Google LLC (Google Cloud icons, Apache License 2.0, via the Iconify `gcp` set)"
-            }
-            _ => "their owners",
-        };
-        t.push_str(&format!("\n\u{2022} {}: {owner}", p.name));
-    }
-    t.push_str(
-        "\n\u{2022} Built-in icons: Mermaid (MIT License)\n\nThe vendor names and icons are trademarks of their owners and are used only to depict their products. Alpana is not affiliated with or endorsed by them.",
-    );
-    t
-}
-
 fn build_menu() -> (Menu, Ids) {
     let menu = Menu::new();
+    let about = MenuItem::new("About Alpana", true, None);
     let app = Submenu::new("Alpana", true);
     let _ = app.append_items(&[
-        &PredefinedMenuItem::about(Some("About Alpana"), Some(about_metadata())),
+        &about,
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::services(None),
         &PredefinedMenuItem::separator(),
@@ -276,6 +249,7 @@ fn build_menu() -> (Menu, Ids) {
         save: save.id().clone(),
         save_as: save_as.id().clone(),
         close_tab: close_tab.id().clone(),
+        about: about.id().clone(),
         problems: problems.id().clone(),
         canvas: canvas.id().clone(),
         code: code.id().clone(),
@@ -1400,6 +1374,8 @@ impl eframe::App for App {
                 self.save(false);
             } else if ev.id == self.ids.save_as {
                 self.save(true);
+            } else if ev.id == self.ids.about {
+                self.about.open();
             } else if ev.id == self.ids.close_tab {
                 self.close_tab(self.active);
             } else if ev.id == self.ids.problems {
@@ -1446,6 +1422,7 @@ impl eframe::App for App {
         if moved > 0.0 {
             tracing::debug!(moved, "traffic lights moved to the band centre");
         }
+        self.about.show(&ctx, &theme);
         if let Some(gallery) = self.gallery.as_mut() {
             // The gallery owns the whole window: no band of ours, status bar or Problems dock.
             let ev = egui::CentralPanel::default()
@@ -1605,6 +1582,9 @@ fn main() -> eframe::Result<()> {
         .with_fullsize_content_view(true)
         .with_title_shown(false)
         .with_titlebar_shown(false);
+    if let Some(icon) = about::app_icon() {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
     if shot.is_some() {
         viewport = shot::Shot::viewport(viewport);
     }
@@ -1640,6 +1620,7 @@ fn main() -> eframe::Result<()> {
             let mut app = App {
                 shot,
                 ctx: cc.egui_ctx.clone(),
+                about: about::About::default(),
                 doc,
                 tabs: vec![None],
                 active: 0,
@@ -1657,6 +1638,10 @@ fn main() -> eframe::Result<()> {
                 gallery: None,
                 motion_polled: None,
             };
+            // Dev switch for screenshots: open the About window.
+            if std::env::var_os("ALPANA_ABOUT").is_some() {
+                app.about.open();
+            }
             if !initial.is_empty() {
                 for p in initial {
                     app.open_path(p);
@@ -1762,20 +1747,6 @@ mod tests {
             preset_name(ed.engine()).as_deref(),
             Some("Amazon Web Services")
         );
-    }
-
-    #[test]
-    fn acknowledgements_name_every_bundled_pack_owner() {
-        let t = acknowledgements();
-        for owner in [
-            "Amazon Web Services",
-            "Microsoft",
-            "Google",
-            "Apache",
-            "Mermaid",
-        ] {
-            assert!(t.contains(owner), "{owner}");
-        }
     }
 
     fn gallery() -> Gallery {
