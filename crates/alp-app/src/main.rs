@@ -1822,7 +1822,7 @@ impl App {
 
     fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         if let Some(d) = self.doc.diagram.as_mut() {
-            d.view.code_ui(ui);
+            d.view.code_ui(ui, theme);
             return;
         }
         let draft_errors = self.doc.editor.engine().draft_edges().len();

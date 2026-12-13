@@ -31,7 +31,9 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Preview done (dev runtime): `alp_dac::render` runs generated code in a bounded child process (tests: real render with hostile labels, timeout kills grandchildren, failures and bad images reported, environment cleared); Code tab has "Render preview" (off the UI thread, PNG shown beside the code, "canvas changed since this preview" note). Installed on this Mac: Homebrew graphviz 16.1.2 and python@3.14; `tools/setup-preview-runtime.sh` made the default venv. Not bundled in the app.
 
+- Block code box now uses the app's `CodeEditor` (highlighting by the block's own kind, diagnostics in the gutter, completion and hover) instead of a plain text box.
+
 ## Next
 1. Provider icons: map `alp-icons` shapes to Diagrams classes (verify each class exists in the pinned release).
-2. Inspector for shapes/links (label, style, fill colours); highlighting in the block code box (reuse `CodeEditor`).
+2. Inspector for shapes/links (label, style, fill colours).
 3. Decide on bundling Python and Graphviz in the app (size, licences) or keep them as a user-installed option.

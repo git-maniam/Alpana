@@ -877,6 +877,11 @@ fn set_state_selection(
 }
 
 impl CodeEditor {
+    /// The widget id, for focus queries.
+    pub fn id(&self) -> Id {
+        self.id
+    }
+
     /// A new editor. `id` identifies it among others (any hashable value).
     pub fn new(id: impl Hash + std::fmt::Debug) -> Self {
         Self {

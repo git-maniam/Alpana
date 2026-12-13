@@ -277,6 +277,23 @@ impl CompositeDoc {
         Some((b.kind.as_str(), b.id.as_str()))
     }
 
+    /// The block's diagnostics and its diagram type, for the Code tab.
+    pub fn block_analysis(
+        &self,
+        index: usize,
+    ) -> (
+        Vec<alp_mermaid_common::Diagnostic>,
+        Option<&'static dyn alp_core::DiagramKind>,
+    ) {
+        let Some(b) = self.blocks.iter().find(|b| b.item == index) else {
+            return (Vec::new(), None);
+        };
+        (
+            b.editor.engine.analysis().diagnostics.clone(),
+            alp_sync::convert::kind_named(&b.kind),
+        )
+    }
+
     /// One line per problem the block's own analysis reports, errors first.
     pub fn block_problems(&self, index: usize) -> Vec<String> {
         let Some(b) = self.blocks.iter().find(|b| b.item == index) else {
@@ -1430,6 +1447,8 @@ pub struct CompositeView {
     pub show_palette: bool,
     code_block: Option<usize>,
     code_burst: u64,
+    code_typing: bool,
+    code: crate::code_editor::CodeEditor,
     /// Generated Python for the document revision it was made from.
     python: Option<(u64, String)>,
     preview: Preview,
@@ -1488,6 +1507,8 @@ impl CompositeView {
             show_palette: true,
             code_block: None,
             code_burst: 0,
+            code_typing: false,
+            code: crate::code_editor::CodeEditor::new(("alpdiag-block", 0u8)),
             python: None,
             preview: Preview::default(),
         }
@@ -1505,7 +1526,7 @@ impl CompositeView {
 
     /// The Code tab: the Mermaid of the selected block, edited as plain text. Returns whether
     /// the document changed.
-    pub fn code_ui(&mut self, ui: &mut egui::Ui) -> bool {
+    pub fn code_ui(&mut self, ui: &mut egui::Ui, theme: &crate::theme::Theme) -> bool {
         let Some(index) = self.selected_block() else {
             self.python_ui(ui);
             return false;
@@ -1521,32 +1542,40 @@ impl CompositeView {
         }
         let mut text = self.doc.block_source(index).unwrap_or_default().to_owned();
         ui.label(format!("{kind} block \u{201c}{id}\u{201d}"));
-        let problems = self.doc.block_problems(index);
-        egui::Panel::bottom("alp_block_problems")
-            .resizable(false)
-            .show(ui, |ui| {
-                if problems.is_empty() {
-                    ui.label("No problems");
-                } else {
-                    for p in problems.iter().take(6) {
-                        ui.label(p);
-                    }
-                }
-            });
-        let response = egui::ScrollArea::vertical()
-            .show(ui, |ui| {
-                ui.add_sized(
-                    ui.available_size(),
-                    egui::TextEdit::multiline(&mut text)
-                        .code_editor()
-                        .desired_width(f32::INFINITY),
-                )
-            })
-            .inner;
-        if response.lost_focus() {
+        let (diagnostics, kind_impl) = self.doc.block_analysis(index);
+        let keywords: Vec<&'static str> =
+            kind_impl.map_or_else(Vec::new, |k| k.keywords().to_vec());
+        let headers: Vec<&'static str> =
+            kind_impl.map_or_else(Vec::new, |k| k.header_keywords().to_vec());
+        let comment = if kind == "zenuml" {
+            alp_mermaid_common::lex::LineComment::SlashSlash
+        } else {
+            alp_mermaid_common::lex::LineComment::Percent
+        };
+        let highlight = move |t: &str| {
+            alp_mermaid_common::lex::highlight_all(
+                t,
+                &alp_mermaid_common::lex::LexConfig {
+                    keywords: &keywords,
+                    header_keywords: &headers,
+                    line_comment: comment,
+                },
+            )
+        };
+        let color = |c: alp_mermaid_common::TokenClass| theme.syntax_color(c);
+        let complete = |t: &str, at: usize| kind_impl.and_then(|k| k.complete(t, at));
+        let hover = |t: &str, at: usize| kind_impl.and_then(|k| k.hover(t, at));
+        let cx = crate::code_editor::CodeEditorCtx::new(&highlight, &color)
+            .diagnostics(&diagnostics)
+            .assist(Some(&complete), Some(&hover));
+        let out = self.code.show(ui, &mut text, &cx);
+        if out.changed {
+            self.code_typing = true;
+        } else if self.code_typing && !ui.ctx().memory(|m| m.has_focus(self.code.id())) {
+            self.code_typing = false;
             self.code_burst += 1;
         }
-        response.changed() && self.doc.set_block_source(index, &text, self.code_burst)
+        out.changed && self.doc.set_block_source(index, &text, self.code_burst)
     }
 
     /// The preview: a button, and on the right the last rendered image.
@@ -2404,5 +2433,27 @@ mod tests {
             assert_eq!(img.width() * img.height(), 6);
         }
         assert!(decode_png(b"not a png").is_none());
+    }
+
+    #[test]
+    fn code_tab_draws_for_a_selected_block_and_for_the_python_view() {
+        let ctx = egui::Context::default();
+        let mut view = CompositeView::new(&ctx, doc());
+        let theme = crate::theme::Theme::new(crate::theme::Appearance::Light);
+        let frame = |view: &mut CompositeView| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                view.code_ui(ui, &theme);
+            });
+            out.textures_delta.clear();
+        };
+        // Nothing selected: the generated Python.
+        frame(&mut view);
+        assert!(view.python.is_some());
+        // A block selected: its own code, with a kind that has keywords.
+        view.view.selection = vec![composite_id(0, 0)];
+        assert_eq!(view.selected_block(), Some(0));
+        frame(&mut view);
+        frame(&mut view);
+        assert_eq!(view.code_block, Some(0));
     }
 }
