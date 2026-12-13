@@ -68,18 +68,12 @@ fn minos(bin: &Path, arch: &str) -> Result<String, String> {
 }
 
 fn check_minos(bin: &Path) -> Result<(), String> {
-    let mut bad = vec![];
-    for (arch, want) in [("arm64", MIN_ARM)] {
-        let got = minos(bin, arch)?;
-        println!("{arch}: minos {got} (want {want})");
-        if got != want {
-            bad.push(format!("{arch}: {got} != {want}"));
-        }
-    }
-    if bad.is_empty() {
+    let got = minos(bin, "arm64")?;
+    println!("arm64: minos {got} (want {MIN_ARM})");
+    if got == MIN_ARM {
         Ok(())
     } else {
-        Err(bad.join("; "))
+        Err(format!("arm64: {got} != {MIN_ARM}"))
     }
 }
 
