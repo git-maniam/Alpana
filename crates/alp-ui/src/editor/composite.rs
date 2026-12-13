@@ -3290,7 +3290,7 @@ mod tests {
         }
         assert!(view.preview.message.is_none(), "{:?}", view.preview.message);
         let texture = view.preview.texture.as_ref().expect("image decoded");
-        let [w, h] = texture.size();
+        let [w, h] = texture.resolution();
         assert!(w > 50 && h > 50, "{w}x{h}");
         assert_eq!(view.preview.revision, Some(revision));
     }
