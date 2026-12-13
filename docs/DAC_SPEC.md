@@ -73,3 +73,10 @@ Decision: **compose at the `CanvasSource` seam; change no existing engine or kin
 6. App: `.alpdiag` opens through the same `open_path`; the tab holds a `CanvasDocument` where a plain `Doc` holds an `Editor`. Code tab edits the selected block's text. Mermaid export per block uses `save_text`.
 
 Slices, each shippable and tested: (a) `CanvasDocument` + `CompositeSource` read-only render of shapes and one Flowchart block; (b) select/move/resize items; (c) in-place block editing and unified undo; (d) links, then all kinds; (e) app open/save and palette.
+
+## Pending work
+
+- **Manual check of the bundled app:** open `target/bundle/Alpana.app` with `docs/examples/mixed.alpdiag`, go to the Code tab with nothing selected and click "Render preview" with the mouse. The same render was already verified through the `ALPANA_PREVIEW=1` dev switch with an empty `HOME`, but the click itself has not been exercised.
+- **Rebuild notes:** `target/` is not in git. Run `tools/build-runtime.sh` (needs network, about a minute) and then `cargo xtask bundle`. CI does not build the runtime, so release builds must run the script first.
+- **Fonts:** bundled Graphviz draws labels with macOS fonts through CoreText; compare against the Homebrew pango output if label widths look off.
+- **Icons without a Diagrams class:** services newer than `diagrams` 0.25.1 fall back to a generic node and are listed as skipped; the AWS mapping was only spot-checked.
