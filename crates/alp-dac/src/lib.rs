@@ -1,7 +1,8 @@
-//! A bounded, managed architecture graph and JSON envelope.
+//! The `.alpdiag` document: a free canvas of items (embedded Mermaid blocks, native shapes,
+//! groups) joined by links. See `docs/DAC_SPEC.md` and ADR-0018.
 //!
-//! This crate does not execute code or integrate with the editor. Unsupported fields in the
-//! current schema are rejected rather than silently dropped on re-save.
+//! This crate only models, validates and encodes the file. It never executes code and is not
+//! yet connected to the editor. Unknown fields are rejected rather than silently dropped.
 
 pub mod persistence;
 
@@ -9,75 +10,99 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 
-pub const MAGIC: &str = "alpana.managed-diagram";
-pub const ENGINE: &str = "diagrams_python_managed";
+pub const MAGIC: &str = "alpana.diagram";
 pub const SCHEMA_VERSION: u32 = 1;
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
-pub const MAX_NODES: usize = 2_000;
-pub const MAX_EDGES: usize = 5_000;
-pub const MAX_CLUSTERS: usize = 2_000;
-pub const MAX_CLUSTER_DEPTH: usize = 32;
+pub const MAX_ITEMS: usize = 2_000;
+pub const MAX_LINKS: usize = 5_000;
+pub const MAX_DEPTH: usize = 32;
 const MAX_ID_BYTES: usize = 256;
+const MAX_KIND_BYTES: usize = 64;
 const MAX_TEXT_BYTES: usize = 65_536;
+/// Mermaid text of one block; the 10 MiB file cap still bounds the total.
+pub const MAX_BLOCK_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
     pub magic: String,
     pub schema_version: u32,
-    pub engine: String,
-    pub generator_version: String,
-    pub catalog_version: String,
-    pub graph: Graph,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Graph {
     pub id: String,
     pub revision: u64,
-    pub layout_revision: u64,
-    pub nodes: Vec<Node>,
-    pub edges: Vec<Edge>,
-    pub clusters: Vec<Cluster>,
+    pub items: Vec<Item>,
+    pub links: Vec<Link>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Node {
+pub struct Item {
     pub id: String,
-    pub resource: String,
-    pub label: String,
+    /// A `group` item that contains this one.
     pub parent: Option<String>,
-    pub geometry: Option<Geometry>,
+    pub rect: Rect,
+    pub z: i32,
+    pub content: Content,
+}
+
+/// Canvas points at 100% zoom, top-left origin, x right, y down.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Content {
+    /// An embedded Mermaid diagram of any registered kind, stored as its normal text (sidecar
+    /// included). Parsed and edited by that kind's own engine.
+    Block {
+        kind: String,
+        text: String,
+    },
+    Shape {
+        shape: ShapeKind,
+        label: String,
+    },
+    Group {
+        label: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShapeKind {
+    Box,
+    Ellipse,
+    Note,
+    Text,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Edge {
+pub struct Link {
     pub id: String,
-    pub from: String,
-    pub to: String,
+    pub from: Endpoint,
+    pub to: Endpoint,
     pub label: String,
     pub directed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Cluster {
-    pub id: String,
-    pub label: String,
-    pub parent: Option<String>,
-    pub geometry: Option<Geometry>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Geometry {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Endpoint {
+    /// An item, or an element inside a block (`element` is the block's own element id).
+    Item {
+        item: String,
+        element: Option<String>,
+    },
+    Point {
+        x: f64,
+        y: f64,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -98,23 +123,20 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("document is not valid UTF-8")]
     InvalidUtf8,
-    #[error("managed document structures must be JSON objects")]
+    #[error("document structures must be JSON objects")]
     InvalidShape,
-    #[error("not a managed diagram")]
+    #[error("not an Alpana diagram")]
     InvalidMagic,
-    #[error("unknown diagram engine")]
-    UnknownEngine,
     #[error("unsupported schema version")]
     UnsupportedVersion,
-    #[error("invalid graph: {0}")]
-    InvalidGraph(&'static str),
+    #[error("invalid document: {0}")]
+    Invalid(&'static str),
 }
 
 #[derive(Deserialize)]
 struct Header {
     magic: String,
     schema_version: u32,
-    engine: String,
 }
 
 /// Decode the version discriminator before interpreting the body. Unknown future versions retain
@@ -134,9 +156,6 @@ pub fn decode(bytes: &[u8]) -> Result<OpenDocument, Error> {
     if header.magic != MAGIC {
         return Err(Error::InvalidMagic);
     }
-    if header.engine != ENGINE {
-        return Err(Error::UnknownEngine);
-    }
     if header.schema_version > SCHEMA_VERSION {
         return Ok(OpenDocument::ReadOnlyFuture {
             schema_version: header.schema_version,
@@ -146,8 +165,7 @@ pub fn decode(bytes: &[u8]) -> Result<OpenDocument, Error> {
     if header.schema_version != SCHEMA_VERSION {
         return Err(Error::UnsupportedVersion);
     }
-    // Serde's derived structs accept positional arrays as well as objects. Inspect shape before
-    // typed deserialization, then deserialize the original bytes to retain duplicate-field checks.
+    // Serde's derived structs accept positional arrays as well as objects; require objects.
     let value: serde_json::Value = serde_json::from_slice(bytes)?;
     validate_shapes(&value)?;
     let doc: Document = serde_json::from_slice(bytes)?;
@@ -155,25 +173,30 @@ pub fn decode(bytes: &[u8]) -> Result<OpenDocument, Error> {
     Ok(OpenDocument::Editable(doc))
 }
 
+fn object(
+    value: Option<&serde_json::Value>,
+) -> Result<&serde_json::Map<String, serde_json::Value>, Error> {
+    value
+        .and_then(serde_json::Value::as_object)
+        .ok_or(Error::InvalidShape)
+}
+
 fn validate_shapes(value: &serde_json::Value) -> Result<(), Error> {
     let root = value.as_object().ok_or(Error::InvalidShape)?;
-    let graph = root
-        .get("graph")
-        .and_then(serde_json::Value::as_object)
-        .ok_or(Error::InvalidShape)?;
-    for key in ["nodes", "edges", "clusters"] {
-        let elements = graph
-            .get(key)
+    let list = |key: &str| {
+        root.get(key)
             .and_then(serde_json::Value::as_array)
-            .ok_or(Error::InvalidShape)?;
-        for element in elements {
-            let object = element.as_object().ok_or(Error::InvalidShape)?;
-            if let Some(geometry) = object.get("geometry") {
-                if !geometry.is_null() && !geometry.is_object() {
-                    return Err(Error::InvalidShape);
-                }
-            }
-        }
+            .ok_or(Error::InvalidShape)
+    };
+    for item in list("items")? {
+        let item = item.as_object().ok_or(Error::InvalidShape)?;
+        object(item.get("rect"))?;
+        object(item.get("content"))?;
+    }
+    for link in list("links")? {
+        let link = link.as_object().ok_or(Error::InvalidShape)?;
+        object(link.get("from"))?;
+        object(link.get("to"))?;
     }
     Ok(())
 }
@@ -213,107 +236,103 @@ impl Write for BoundedOutput {
     }
 }
 
-fn identifier(value: &str) -> bool {
-    !value.is_empty() && value.len() <= MAX_ID_BYTES && !value.chars().any(char::is_control)
+fn identifier(value: &str, max: usize) -> bool {
+    !value.is_empty() && value.len() <= max && !value.chars().any(char::is_control)
 }
 
-fn valid_text(value: &str) -> bool {
-    value.len() <= MAX_TEXT_BYTES && !value.contains('\0')
+fn valid_text(value: &str, max: usize) -> bool {
+    value.len() <= max && !value.contains('\0')
 }
 
-fn valid_geometry(geometry: Option<Geometry>) -> bool {
-    geometry.is_none_or(|g| {
-        [g.x, g.y, g.width, g.height].iter().all(|v| v.is_finite())
-            && g.width >= 0.0
-            && g.height >= 0.0
-    })
+fn valid_rect(r: Rect) -> bool {
+    [r.x, r.y, r.w, r.h].iter().all(|v| v.is_finite()) && r.w >= 0.0 && r.h >= 0.0
 }
 
-/// Validate all references before consumers use the graph. Counts are enforced before traversal.
+/// Validate every reference before consumers use the document. Counts are checked first.
 pub fn validate(doc: &Document) -> Result<(), Error> {
     if doc.magic != MAGIC {
         return Err(Error::InvalidMagic);
     }
-    if doc.engine != ENGINE {
-        return Err(Error::UnknownEngine);
-    }
     if doc.schema_version != SCHEMA_VERSION {
         return Err(Error::UnsupportedVersion);
     }
-    if !identifier(&doc.generator_version) || !identifier(&doc.catalog_version) {
-        return Err(Error::InvalidGraph("invalid version identifier"));
+    if !identifier(&doc.id, MAX_ID_BYTES) {
+        return Err(Error::Invalid("invalid document identifier"));
     }
-    let graph = &doc.graph;
-    if !identifier(&graph.id) {
-        return Err(Error::InvalidGraph("invalid graph identifier"));
-    }
-    if graph.nodes.len() > MAX_NODES
-        || graph.edges.len() > MAX_EDGES
-        || graph.clusters.len() > MAX_CLUSTERS
-    {
-        return Err(Error::InvalidGraph("element count limit exceeded"));
+    if doc.items.len() > MAX_ITEMS || doc.links.len() > MAX_LINKS {
+        return Err(Error::Invalid("count limit exceeded"));
     }
     let mut ids = HashSet::new();
-    let mut node_ids = HashSet::new();
-    let mut clusters = HashMap::new();
-    for node in &graph.nodes {
-        if !identifier(&node.id) || !ids.insert(node.id.as_str()) {
-            return Err(Error::InvalidGraph(
-                "invalid or duplicate element identifier",
-            ));
+    // item id -> (parent, is_group, is_block)
+    let mut items: HashMap<&str, (Option<&str>, bool, bool)> = HashMap::new();
+    for item in &doc.items {
+        if !identifier(&item.id, MAX_ID_BYTES) || !ids.insert(item.id.as_str()) {
+            return Err(Error::Invalid("invalid or duplicate identifier"));
         }
-        if !identifier(&node.resource) || !valid_text(&node.label) || !valid_geometry(node.geometry)
-        {
-            return Err(Error::InvalidGraph("invalid node"));
+        if !valid_rect(item.rect) {
+            return Err(Error::Invalid("invalid rectangle"));
         }
-        node_ids.insert(node.id.as_str());
+        let ok = match &item.content {
+            Content::Block { kind, text } => {
+                identifier(kind, MAX_KIND_BYTES) && valid_text(text, MAX_BLOCK_BYTES)
+            }
+            Content::Shape { label, .. } | Content::Group { label } => {
+                valid_text(label, MAX_TEXT_BYTES)
+            }
+        };
+        if !ok {
+            return Err(Error::Invalid("invalid item content"));
+        }
+        items.insert(
+            item.id.as_str(),
+            (
+                item.parent.as_deref(),
+                matches!(item.content, Content::Group { .. }),
+                matches!(item.content, Content::Block { .. }),
+            ),
+        );
     }
-    for cluster in &graph.clusters {
-        if !identifier(&cluster.id) || !ids.insert(cluster.id.as_str()) {
-            return Err(Error::InvalidGraph(
-                "invalid or duplicate element identifier",
-            ));
+    for item in &doc.items {
+        if let Some(parent) = item.parent.as_deref() {
+            if !items.get(parent).is_some_and(|p| p.1) {
+                return Err(Error::Invalid("parent is missing or not a group"));
+            }
         }
-        if !valid_text(&cluster.label) || !valid_geometry(cluster.geometry) {
-            return Err(Error::InvalidGraph("invalid cluster"));
-        }
-        clusters.insert(cluster.id.as_str(), cluster.parent.as_deref());
-    }
-    for node in &graph.nodes {
-        if node
-            .parent
-            .as_deref()
-            .is_some_and(|id| !clusters.contains_key(id))
-        {
-            return Err(Error::InvalidGraph("missing node parent"));
-        }
-    }
-    for cluster in &graph.clusters {
-        let mut current = Some(cluster.id.as_str());
-        let mut seen = HashSet::new();
+        let mut current = Some(item.id.as_str());
+        let mut depth = 0;
         while let Some(id) = current {
-            if !seen.insert(id) {
-                return Err(Error::InvalidGraph("cluster cycle"));
+            depth += 1;
+            if depth > MAX_DEPTH {
+                return Err(Error::Invalid("nesting cycle or depth limit exceeded"));
             }
-            if seen.len() > MAX_CLUSTER_DEPTH {
-                return Err(Error::InvalidGraph("cluster depth limit exceeded"));
-            }
-            current = *clusters
-                .get(id)
-                .ok_or(Error::InvalidGraph("missing cluster parent"))?;
+            current = items[id].0;
         }
     }
-    for edge in &graph.edges {
-        if !identifier(&edge.id) || !ids.insert(edge.id.as_str()) {
-            return Err(Error::InvalidGraph(
-                "invalid or duplicate element identifier",
-            ));
+    for link in &doc.links {
+        if !identifier(&link.id, MAX_ID_BYTES) || !ids.insert(link.id.as_str()) {
+            return Err(Error::Invalid("invalid or duplicate identifier"));
         }
-        if !node_ids.contains(edge.from.as_str()) || !node_ids.contains(edge.to.as_str()) {
-            return Err(Error::InvalidGraph("missing edge endpoint"));
+        if !valid_text(&link.label, MAX_TEXT_BYTES) {
+            return Err(Error::Invalid("invalid link label"));
         }
-        if !valid_text(&edge.label) {
-            return Err(Error::InvalidGraph("invalid edge label"));
+        for end in [&link.from, &link.to] {
+            match end {
+                Endpoint::Item { item, element } => {
+                    let Some(info) = items.get(item.as_str()) else {
+                        return Err(Error::Invalid("missing link endpoint"));
+                    };
+                    if let Some(element) = element {
+                        if !info.2 || !identifier(element, MAX_ID_BYTES) {
+                            return Err(Error::Invalid("element endpoint needs a block"));
+                        }
+                    }
+                }
+                Endpoint::Point { x, y } => {
+                    if !x.is_finite() || !y.is_finite() {
+                        return Err(Error::Invalid("non-finite link point"));
+                    }
+                }
+            }
         }
     }
     Ok(())

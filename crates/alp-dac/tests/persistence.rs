@@ -1,5 +1,5 @@
 use alp_dac::persistence::{open, save_new, PersistenceError};
-use alp_dac::{Document, Graph, OpenDocument, ENGINE, MAGIC, MAX_BYTES, SCHEMA_VERSION};
+use alp_dac::{Document, OpenDocument, MAGIC, MAX_BYTES, SCHEMA_VERSION};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,17 +33,10 @@ fn document() -> Document {
     Document {
         magic: MAGIC.into(),
         schema_version: SCHEMA_VERSION,
-        engine: ENGINE.into(),
-        generator_version: "1".into(),
-        catalog_version: "1".into(),
-        graph: Graph {
-            id: "graph".into(),
-            revision: 0,
-            layout_revision: 0,
-            nodes: vec![],
-            edges: vec![],
-            clusters: vec![],
-        },
+        id: "doc".into(),
+        revision: 0,
+        items: vec![],
+        links: vec![],
     }
 }
 
@@ -57,7 +50,7 @@ fn save_new_open_edit_save_and_reopen() {
         open(&path).unwrap().document(),
         &OpenDocument::Editable(doc.clone())
     );
-    doc.graph.revision = 1;
+    doc.revision = 1;
     file.save(&doc).unwrap();
     assert_eq!(
         open(&path).unwrap().document(),
@@ -72,7 +65,7 @@ fn long_valid_filename_can_be_created_and_updated() {
     let path = dir.path(&format!("{}.alpdiag", "x".repeat(240)));
     let mut doc = document();
     let mut stored = save_new(&path, &doc).unwrap();
-    doc.graph.revision = 1;
+    doc.revision = 1;
     stored.save(&doc).unwrap();
     assert_eq!(
         open(&path).unwrap().document(),
@@ -88,7 +81,7 @@ fn external_edit_or_deletion_blocks_save_and_preserves_newer_content() {
     let mut doc = document();
     let mut file = save_new(&path, &doc).unwrap();
     fs::write(&path, b"external change").unwrap();
-    doc.graph.revision = 1;
+    doc.revision = 1;
     assert!(matches!(file.save(&doc), Err(PersistenceError::Conflict)));
     assert_eq!(fs::read(&path).unwrap(), b"external change");
     assert_eq!(dir.entries(), 1);
@@ -110,7 +103,7 @@ fn failed_conflict_save_keeps_session_usable_after_original_is_restored() {
         .unwrap()
         .set_len(MAX_BYTES as u64 + 1)
         .unwrap();
-    doc.graph.revision = 1;
+    doc.revision = 1;
     assert!(matches!(file.save(&doc), Err(PersistenceError::Conflict)));
     assert_eq!(fs::metadata(&path).unwrap().len(), MAX_BYTES as u64 + 1);
     assert_eq!(dir.entries(), 1);
@@ -160,7 +153,7 @@ fn saving_new_does_not_overwrite_existing_file() {
 fn unknown_future_document_stays_exact_and_read_only() {
     let dir = Scratch::new();
     let path = dir.path("future.alpdiag");
-    let bytes = br#"{ "magic":"alpana.managed-diagram", "schema_version":2, "engine":"diagrams_python_managed", "future":true }"#;
+    let bytes = br#"{ "magic":"alpana.diagram", "schema_version":2, "future":true }"#;
     fs::write(&path, bytes).unwrap();
     let mut file = open(&path).unwrap();
     assert!(

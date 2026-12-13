@@ -1,60 +1,101 @@
 use alp_dac::{
-    decode, encode, validate, Cluster, Document, Edge, Error, Geometry, Graph, Node, OpenDocument,
-    ENGINE, MAGIC, MAX_BYTES, MAX_CLUSTERS, MAX_CLUSTER_DEPTH, MAX_EDGES, MAX_NODES,
-    SCHEMA_VERSION,
+    decode, encode, validate, Content, Document, Endpoint, Error, Item, Link, OpenDocument, Rect,
+    ShapeKind, MAGIC, MAX_BLOCK_BYTES, MAX_BYTES, MAX_DEPTH, MAX_ITEMS, MAX_LINKS, SCHEMA_VERSION,
 };
+
+fn rect() -> Rect {
+    Rect {
+        x: -1.0,
+        y: 0.0,
+        w: 100.0,
+        h: 30.0,
+    }
+}
+
+fn item(id: &str, parent: Option<&str>, content: Content) -> Item {
+    Item {
+        id: id.into(),
+        parent: parent.map(Into::into),
+        rect: rect(),
+        z: 0,
+        content,
+    }
+}
+
+fn group(id: &str, parent: Option<&str>) -> Item {
+    item(id, parent, Content::Group { label: id.into() })
+}
+
+fn link(id: &str, from: Endpoint, to: Endpoint) -> Link {
+    Link {
+        id: id.into(),
+        from,
+        to,
+        label: "reads".into(),
+        directed: true,
+    }
+}
+
+fn to_item(id: &str) -> Endpoint {
+    Endpoint::Item {
+        item: id.into(),
+        element: None,
+    }
+}
 
 fn document() -> Document {
     Document {
         magic: MAGIC.into(),
         schema_version: SCHEMA_VERSION,
-        engine: ENGINE.into(),
-        generator_version: "1".into(),
-        catalog_version: "1".into(),
-        graph: Graph {
-            id: "graph".into(),
-            revision: 2,
-            layout_revision: 1,
-            nodes: vec![
-                Node {
-                    id: "a".into(),
-                    resource: "generic.service".into(),
-                    label: "API".into(),
-                    parent: Some("group".into()),
-                    geometry: Some(Geometry {
-                        x: -1.0,
-                        y: 0.0,
-                        width: 100.0,
-                        height: 30.0,
-                    }),
+        id: "doc".into(),
+        revision: 2,
+        items: vec![
+            group("g", None),
+            item(
+                "flow",
+                Some("g"),
+                Content::Block {
+                    kind: "flowchart".into(),
+                    text: "flowchart TD\n    A --> B\n".into(),
                 },
-                Node {
-                    id: "b".into(),
-                    resource: "generic.database".into(),
-                    label: "Store".into(),
-                    parent: None,
-                    geometry: None,
+            ),
+            item(
+                "gantt",
+                None,
+                Content::Block {
+                    kind: "gantt".into(),
+                    text: "gantt\n    title T\n".into(),
                 },
-            ],
-            edges: vec![Edge {
-                id: "e".into(),
-                from: "a".into(),
-                to: "b".into(),
-                label: "reads".into(),
-                directed: true,
-            }],
-            clusters: vec![Cluster {
-                id: "group".into(),
-                label: "Group".into(),
-                parent: None,
-                geometry: None,
-            }],
-        },
+            ),
+            item(
+                "note",
+                None,
+                Content::Shape {
+                    shape: ShapeKind::Note,
+                    label: "hi".into(),
+                },
+            ),
+        ],
+        links: vec![
+            link(
+                "l1",
+                Endpoint::Item {
+                    item: "flow".into(),
+                    element: Some("A".into()),
+                },
+                to_item("gantt"),
+            ),
+            link("l2", to_item("note"), Endpoint::Point { x: 1.0, y: 2.0 }),
+        ],
     }
 }
 
+fn invalid(doc: &Document) -> bool {
+    matches!(validate(doc), Err(Error::Invalid(_)))
+}
+
 #[test]
-fn validated_document_round_trips_deterministically() {
+fn round_trips_deterministically() {
     let doc = document();
     let bytes = encode(&doc).unwrap();
     assert_eq!(encode(&doc).unwrap(), bytes);
@@ -62,35 +103,34 @@ fn validated_document_round_trips_deterministically() {
 }
 
 #[test]
-fn future_version_remains_read_only_with_exact_original_bytes() {
-    let bytes = br#"{ "magic":"alpana.managed-diagram", "schema_version":2, "engine":"diagrams_python_managed", "unknown":{"data":true} }"#;
-    assert_eq!(
-        decode(bytes).unwrap(),
+fn future_version_is_read_only_with_exact_bytes() {
+    let bytes = br#"{"magic":"alpana.diagram","schema_version":99,"anything":[1,2]}"#;
+    match decode(bytes).unwrap() {
         OpenDocument::ReadOnlyFuture {
-            schema_version: 2,
-            original: bytes.to_vec()
+            schema_version,
+            original,
+        } => {
+            assert_eq!(schema_version, 99);
+            assert_eq!(original, bytes);
         }
-    );
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
-fn wrong_discriminators_unknown_fields_and_malformed_input_are_rejected() {
-    let mut doc = document();
-    doc.magic = "other".into();
-    assert!(matches!(encode(&doc), Err(Error::InvalidMagic)));
-    doc = document();
-    doc.engine = "other".into();
-    assert!(matches!(encode(&doc), Err(Error::UnknownEngine)));
-    doc = document();
-    doc.schema_version = 0;
-    assert!(matches!(encode(&doc), Err(Error::UnsupportedVersion)));
-    let mut value = serde_json::to_value(document()).unwrap();
-    value["graph"]["nodes"][0]["unrecognized"] = true.into();
-    assert!(matches!(
-        decode(&serde_json::to_vec(&value).unwrap()),
-        Err(Error::Json(_))
+fn bad_envelopes_are_rejected() {
+    let good = String::from_utf8(encode(&document()).unwrap()).unwrap();
+    let bad = |s: String| decode(s.as_bytes()).is_err();
+    assert!(bad(good.replace("alpana.diagram", "other")));
+    assert!(bad(
+        good.replace("\"schema_version\":1", "\"schema_version\":0")
     ));
-    assert!(matches!(decode(b"{\xff"), Err(Error::InvalidUtf8)));
+    assert!(bad(
+        good.replace("\"revision\":2", "\"revision\":2,\"extra\":1")
+    ));
+    assert!(bad(good.replace("\"z\":0", "\"z\":0,\"extra\":1")));
+    assert!(decode(b"[1]").is_err());
+    assert!(decode(b"\xff").is_err());
     assert!(matches!(
         decode(&vec![b' '; MAX_BYTES + 1]),
         Err(Error::TooLarge)
@@ -98,224 +138,166 @@ fn wrong_discriminators_unknown_fields_and_malformed_input_are_rejected() {
 }
 
 #[test]
-fn invalid_utf8_in_unknown_future_fields_cannot_bypass_validation() {
-    let mut bytes = br#"{"magic":"alpana.managed-diagram","schema_version":2,"engine":"diagrams_python_managed","future":""#.to_vec();
-    bytes.push(0xff);
-    bytes.extend_from_slice(br#""}"#);
-    assert!(matches!(decode(&bytes), Err(Error::InvalidUtf8)));
-}
-
-#[test]
-fn positional_arrays_are_rejected_for_every_document_object() {
-    let future_array = br#"["alpana.managed-diagram",2,"diagrams_python_managed"]"#;
-    assert!(matches!(decode(future_array), Err(Error::InvalidShape)));
-
-    let original = serde_json::to_value(document()).unwrap();
-    for (collection, index) in [("nodes", 0), ("edges", 0), ("clusters", 0)] {
-        let mut value = original.clone();
-        value["graph"][collection][index] = serde_json::json!([]);
+fn positional_arrays_are_rejected() {
+    for text in [
+        r#"{"magic":"alpana.diagram","schema_version":1,"id":"d","revision":0,"items":[["a"]],"links":[]}"#,
+        r#"{"magic":"alpana.diagram","schema_version":1,"id":"d","revision":0,"items":[{"id":"a","parent":null,"rect":[0,0,1,1],"z":0,"content":{"type":"group","label":""}}],"links":[]}"#,
+        r#"{"magic":"alpana.diagram","schema_version":1,"id":"d","revision":0,"items":[],"links":[{"id":"l","from":["x"],"to":{"type":"point","x":0,"y":0},"label":"","directed":true}]}"#,
+    ] {
         assert!(
-            matches!(
-                decode(&serde_json::to_vec(&value).unwrap()),
-                Err(Error::InvalidShape)
-            ),
-            "{collection}"
+            matches!(decode(text.as_bytes()), Err(Error::InvalidShape)),
+            "{text}"
         );
     }
-    let mut value = original.clone();
-    value["graph"] = serde_json::json!([]);
-    assert!(matches!(
-        decode(&serde_json::to_vec(&value).unwrap()),
-        Err(Error::InvalidShape)
-    ));
-    let mut value = original;
-    value["graph"]["nodes"][0]["geometry"] = serde_json::json!([1, 2, 3, 4]);
-    assert!(matches!(
-        decode(&serde_json::to_vec(&value).unwrap()),
-        Err(Error::InvalidShape)
-    ));
 }
 
 #[test]
-fn duplicate_ids_and_missing_references_are_rejected() {
-    let mut doc = document();
-    doc.graph.edges[0].id = "a".into();
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
-    doc = document();
-    doc.graph.edges[0].to = "missing".into();
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
-    doc = document();
-    doc.graph.nodes[0].parent = Some("missing".into());
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
-    doc = document();
-    doc.graph.clusters[0].parent = Some("missing".into());
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
+fn references_and_ids_are_checked() {
+    let mut d = document();
+    d.items[2].id = "flow".into();
+    assert!(invalid(&d), "duplicate item id");
+
+    let mut d = document();
+    d.links[0].id = "note".into();
+    assert!(invalid(&d), "link id collides with item id");
+
+    let mut d = document();
+    d.links[0].to = to_item("missing");
+    assert!(invalid(&d), "missing endpoint");
+
+    let mut d = document();
+    d.links[1].from = Endpoint::Item {
+        item: "note".into(),
+        element: Some("x".into()),
+    };
+    assert!(invalid(&d), "element endpoint on a non-block");
+
+    let mut d = document();
+    d.items[2].parent = Some("note".into());
+    assert!(invalid(&d), "parent that is not a group");
+
+    let mut d = document();
+    d.items[1].parent = Some("missing".into());
+    assert!(invalid(&d), "missing parent");
 }
 
 #[test]
-fn cluster_cycle_and_depth_limit_are_checked() {
-    let mut doc = document();
-    doc.graph.clusters[0].parent = Some("group".into());
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
-    doc = document();
-    doc.graph.clusters.clear();
-    doc.graph.nodes[0].parent = None;
-    for i in 0..MAX_CLUSTER_DEPTH {
-        doc.graph.clusters.push(Cluster {
-            id: format!("c{i}"),
-            label: String::new(),
-            parent: if i == 0 {
-                None
-            } else {
-                Some(format!("c{}", i - 1))
-            },
-            geometry: None,
-        });
+fn nesting_cycle_and_depth_limit() {
+    let mut d = document();
+    d.items = vec![group("a", Some("b")), group("b", Some("a"))];
+    d.links.clear();
+    assert!(invalid(&d), "cycle");
+
+    let chain = |n: usize| {
+        let mut d = document();
+        d.links.clear();
+        d.items = (0..n)
+            .map(|i| {
+                group(
+                    &format!("g{i}"),
+                    (i > 0).then(|| format!("g{}", i - 1)).as_deref(),
+                )
+            })
+            .collect();
+        d
+    };
+    assert!(validate(&chain(MAX_DEPTH)).is_ok());
+    assert!(invalid(&chain(MAX_DEPTH + 1)));
+}
+
+#[test]
+fn geometry_and_text_bounds() {
+    for r in [
+        Rect {
+            x: f64::NAN,
+            ..rect()
+        },
+        Rect { w: -1.0, ..rect() },
+        Rect {
+            h: f64::INFINITY,
+            ..rect()
+        },
+    ] {
+        let mut d = document();
+        d.items[0].rect = r;
+        assert!(invalid(&d));
     }
-    assert!(validate(&doc).is_ok());
-    doc.graph.clusters.push(Cluster {
-        id: "too-deep".into(),
-        label: String::new(),
-        parent: Some(format!("c{}", MAX_CLUSTER_DEPTH - 1)),
-        geometry: None,
-    });
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
+    let mut d = document();
+    d.items[0].rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 0.0,
+        h: 0.0,
+    };
+    assert!(validate(&d).is_ok(), "zero size is allowed");
+
+    let mut d = document();
+    d.links[1].to = Endpoint::Point {
+        x: f64::NAN,
+        y: 0.0,
+    };
+    assert!(invalid(&d));
+
+    let block = |len: usize| Content::Block {
+        kind: "flowchart".into(),
+        text: "a".repeat(len),
+    };
+    let mut d = document();
+    d.items[1].content = block(MAX_BLOCK_BYTES);
+    assert!(validate(&d).is_ok());
+    d.items[1].content = block(MAX_BLOCK_BYTES + 1);
+    assert!(invalid(&d));
+
+    let mut d = document();
+    d.items[3].content = Content::Shape {
+        shape: ShapeKind::Box,
+        label: "a\0b".into(),
+    };
+    assert!(invalid(&d));
+    let mut d = document();
+    d.items[1].content = Content::Block {
+        kind: String::new(),
+        text: String::new(),
+    };
+    assert!(invalid(&d), "empty kind");
 }
 
 #[test]
-fn invalid_geometry_and_element_counts_fail_before_serialization() {
-    let mut doc = document();
-    doc.graph.nodes[0].geometry.as_mut().unwrap().width = f64::NAN;
-    assert!(matches!(encode(&doc), Err(Error::InvalidGraph(_))));
-    doc = document();
-    doc.graph.nodes[0].geometry.as_mut().unwrap().height = -1.0;
-    assert!(matches!(encode(&doc), Err(Error::InvalidGraph(_))));
-    doc = document();
-    doc.graph
-        .nodes
-        .resize(MAX_NODES + 1, doc.graph.nodes[0].clone());
-    assert!(matches!(encode(&doc), Err(Error::InvalidGraph(_))));
-    doc = document();
-    doc.graph
-        .edges
-        .resize(MAX_EDGES + 1, doc.graph.edges[0].clone());
-    assert!(matches!(encode(&doc), Err(Error::InvalidGraph(_))));
+fn count_limits_accept_boundary_and_reject_one_over() {
+    let mut d = document();
+    d.links.clear();
+    d.items = (0..MAX_ITEMS)
+        .map(|i| group(&format!("i{i}"), None))
+        .collect();
+    assert!(validate(&d).is_ok());
+    d.items.push(group("extra", None));
+    assert!(invalid(&d));
+
+    let mut d = document();
+    d.links = (0..MAX_LINKS)
+        .map(|i| link(&format!("l{i}"), to_item("note"), to_item("gantt")))
+        .collect();
+    assert!(validate(&d).is_ok());
+    d.links
+        .push(link("extra", to_item("note"), to_item("gantt")));
+    assert!(invalid(&d));
 }
 
 #[test]
-fn oversized_encoded_document_and_control_characters_are_rejected() {
-    let mut doc = document();
-    doc.graph.nodes[0].id = "\0bad".into();
-    assert!(matches!(encode(&doc), Err(Error::InvalidGraph(_))));
-    doc = document();
-    doc.graph.nodes.clear();
-    doc.graph.edges.clear();
-    for i in 0..200 {
-        doc.graph.nodes.push(Node {
-            id: format!("n{i}"),
-            resource: "generic.service".into(),
-            label: "x".repeat(60_000),
-            parent: None,
-            geometry: None,
-        });
-    }
-    assert!(matches!(encode(&doc), Err(Error::TooLarge)));
-}
-
-#[test]
-fn identifier_and_text_limits_accept_the_boundary_and_reject_one_byte_over() {
-    let mut doc = document();
-    doc.graph.id = "g".repeat(256);
-    doc.generator_version = "v".repeat(256);
-    doc.graph.nodes[0].id = "n".repeat(256);
-    doc.graph.nodes[0].resource = "r".repeat(256);
-    doc.graph.edges[0].from = doc.graph.nodes[0].id.clone();
-    doc.graph.nodes[0].label = "x".repeat(65_536);
-    doc.graph.edges[0].label = "y".repeat(65_536);
-    doc.graph.clusters[0].label = "z".repeat(65_536);
-    assert!(encode(&doc).is_ok());
-
-    doc.graph.nodes[0].id.push('n');
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
-    doc.graph.nodes[0].id.pop();
-    doc.graph.nodes[0].label.push('x');
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
-}
-
-#[test]
-fn geometry_accepts_finite_extremes_and_zero_dimensions() {
-    let mut doc = document();
-    doc.graph.nodes[0].geometry = Some(Geometry {
-        x: f64::MIN,
-        y: f64::MAX,
-        width: 0.0,
-        height: 0.0,
-    });
-    assert!(validate(&doc).is_ok());
-
-    doc.graph.nodes[0].geometry.as_mut().unwrap().width = f64::INFINITY;
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
-    doc.graph.nodes[0].geometry.as_mut().unwrap().width = -f64::MIN_POSITIVE;
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
-}
-
-#[test]
-fn each_element_count_limit_accepts_its_boundary_and_rejects_one_over() {
-    let mut doc = document();
-    doc.graph.nodes.clear();
-    doc.graph.edges.clear();
-    doc.graph.clusters.clear();
-    for i in 0..MAX_NODES {
-        doc.graph.nodes.push(Node {
-            id: format!("n{i}"),
-            resource: "generic.service".into(),
-            label: String::new(),
-            parent: None,
-            geometry: None,
-        });
-    }
-    for i in 0..MAX_EDGES {
-        doc.graph.edges.push(Edge {
-            id: format!("e{i}"),
-            from: "n0".into(),
-            to: "n1".into(),
-            label: String::new(),
-            directed: true,
-        });
-    }
-    for i in 0..MAX_CLUSTERS {
-        doc.graph.clusters.push(Cluster {
-            id: format!("c{i}"),
-            label: String::new(),
-            parent: None,
-            geometry: None,
-        });
-    }
-    assert!(validate(&doc).is_ok());
-
-    doc.graph.nodes.push(Node {
-        id: "n-over".into(),
-        resource: "generic.service".into(),
-        label: String::new(),
-        parent: None,
-        geometry: None,
-    });
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
-    doc.graph.nodes.pop();
-    doc.graph.edges.push(Edge {
-        id: "e-over".into(),
-        from: "n0".into(),
-        to: "n1".into(),
-        label: String::new(),
-        directed: true,
-    });
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
-    doc.graph.edges.pop();
-    doc.graph.clusters.push(Cluster {
-        id: "c-over".into(),
-        label: String::new(),
-        parent: None,
-        geometry: None,
-    });
-    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
+fn oversized_encoded_document_is_refused() {
+    let mut d = document();
+    d.items = (0..11)
+        .map(|i| {
+            item(
+                &format!("b{i}"),
+                None,
+                Content::Block {
+                    kind: "flowchart".into(),
+                    text: "a".repeat(MAX_BLOCK_BYTES),
+                },
+            )
+        })
+        .collect();
+    d.links.clear();
+    assert!(matches!(encode(&d), Err(Error::TooLarge)));
 }
