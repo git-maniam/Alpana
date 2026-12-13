@@ -15,14 +15,11 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Slice (e1) done: the app opens, edits and saves `.alpdiag` (open dialog/Finder path, new tab, conflict-aware save via `alp-dac` persistence, dirty marker, Save As). `Doc.diagram: Option<DiagramDoc>` holds a `CompositeView`; the Code tab shows a placeholder. Verified with a real screenshot of `docs/examples/mixed.alpdiag` (Flowchart + Gantt + note on one canvas): `ALPANA_SCREENSHOT=/tmp/x.png ALPANA_APPEARANCE=light target/debug/Alpana docs/examples/mixed.alpdiag`.
 
-## Known gaps in the app wiring
-- The band's tool/zoom/auto-arrange/export/panel buttons and the status bar still drive the empty plain editor, not the `.alpdiag` canvas (screenshot shows "Unknown diagram type, 0 elements").
-- A gantt's own title sits above its content bounds and overlaps the block frame title.
-- No way yet to create a `.alpdiag` or add a block/shape from the UI (needs the palette).
+## App wiring (done)
+- Band tool/zoom/fit, status bar ("Mixed canvas", item count, minimap/snap toggles), menu zoom, SVG/PNG export of the whole canvas and the pristine-tab replacement all drive the `.alpdiag` canvas (`Doc::view()`). Auto-arrange is a no-op and Mermaid export says it is not available yet. Remaining: panels toggles are inert for a canvas doc; gantt title may still sit close to the frame label.
 
 ## Next
-1. Wire the band and status bar to the diagram canvas (tool, zoom/fit, delete, export SVG/PNG of the whole canvas).
-2. Palette: add free shapes and drag a kind in as a new block; "New Mixed Canvas" in the gallery/menu.
-3. Slice (d): links with endpoints on block elements; check all 33 kinds as blocks.
-4. Code tab for the selected block; per-block Mermaid export; id stability across re-parse.
-5. Python track and dropping Intel (phase 5) untouched.
+1. Palette: add free shapes and drag a kind in as a new block; "New Mixed Canvas" in the gallery/menu.
+2. Slice (d): links with endpoints on block elements; check all 33 kinds as blocks.
+3. Code tab for the selected block; per-block Mermaid export; id stability across re-parse.
+4. Python track and dropping Intel (phase 5) untouched.

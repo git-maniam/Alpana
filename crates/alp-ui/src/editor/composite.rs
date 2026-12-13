@@ -572,6 +572,25 @@ impl CompositeDoc {
         changed
     }
 
+    /// The whole canvas as a scene and its bounds, for SVG and PNG export.
+    pub fn export_scene(&self) -> Option<(Scene, Rect)> {
+        let src = self.source();
+        let ids: Vec<ElementId> = src.elements().iter().map(|e| e.id).collect();
+        let scene = src.scene(&ids, &HashMap::new(), Lod::Full);
+        let bounds = match (src.bounds(), alp_canvas::scene_extent(&scene)) {
+            (Some(a), Some(b)) => a.union(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => return None,
+        };
+        Some((scene, bounds.inflate(16.0, 16.0)))
+    }
+
+    /// How many items the document has.
+    pub fn item_count(&self) -> usize {
+        self.doc.items.len()
+    }
+
     /// The source for the canvas.
     pub fn source(&self) -> CompositeSource<'_> {
         CompositeSource { doc: self }
@@ -749,7 +768,7 @@ impl CompositeDoc {
         });
         if lod == Lod::Full {
             scene.push(Prim::Text {
-                center: Point::new(b.frame.center().x, b.frame.y0 + TITLE / 2.0),
+                center: Point::new(b.frame.x0 + PAD + 20.0, b.frame.y0 + 9.0),
                 text: b.kind.clone(),
                 size: 12.0,
                 color: t.text,
@@ -892,6 +911,18 @@ impl CompositeView {
             doc: CompositeDoc::new(doc, measurer),
             view,
         }
+    }
+
+    /// The canvas as SVG.
+    pub fn export_svg(&self) -> Option<String> {
+        let (scene, bounds) = self.doc.export_scene()?;
+        Some(alp_render::svg::to_svg(&scene, bounds))
+    }
+
+    /// The canvas as an RGBA8 buffer on white, for PNG export.
+    pub fn export_rgba(&self, ctx: &egui::Context, scale: f32) -> Option<(u32, u32, Vec<u8>)> {
+        let (scene, bounds) = self.doc.export_scene()?;
+        alp_canvas::render_scene_rgba(ctx, &scene, bounds, scale)
     }
 
     /// Draw the canvas and apply the gestures it reports. Returns whether the document changed.

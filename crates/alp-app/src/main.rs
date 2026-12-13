@@ -243,6 +243,14 @@ impl Doc {
             || self.diagram.as_ref().is_some_and(DiagramDoc::dirty)
     }
 
+    /// The camera and tool state of the canvas that is shown: the `.alpdiag` canvas or the editor's.
+    fn view(&mut self) -> &mut alp_canvas::CanvasView {
+        match &mut self.diagram {
+            Some(d) => &mut d.view.view,
+            None => &mut self.editor.view,
+        }
+    }
+
     fn sync_buffer(&mut self) {
         self.buffer = self.editor.source().to_owned();
         self.synced_revision = self.editor.engine().revision();
@@ -653,6 +661,7 @@ impl App {
         let view = CompositeView::new(&self.ctx, document.clone());
         let saved_revision = document.revision;
         self.gallery = None;
+        let was_pristine = self.doc.pristine();
         self.flush_code();
         let mut doc = Doc::new(
             Editor::with_context(&self.ctx, ""),
@@ -670,7 +679,11 @@ impl App {
             saved_revision,
         });
         self.serial += 1;
-        self.push_tab(doc);
+        if was_pristine {
+            self.doc = doc;
+        } else {
+            self.push_tab(doc);
+        }
         self.prefs.add_recent(p.clone());
         self.prefs.save();
         self.refresh_recent_menu();
@@ -817,7 +830,11 @@ impl App {
 
     fn export_diagram(&mut self) {
         self.flush_code();
-        if self.doc.editor.engine().elements().is_empty() {
+        let empty = match &self.doc.diagram {
+            Some(d) => d.view.doc.item_count() == 0,
+            None => self.doc.editor.engine().elements().is_empty(),
+        };
+        if empty {
             self.status = "Nothing to export".into();
             return;
         }
@@ -886,12 +903,20 @@ impl App {
         {
             return;
         }
+        if format == ExportFormat::Mermaid && self.doc.diagram.is_some() {
+            self.status = "Mermaid export of a mixed canvas (one file per block) is not available yet. Use SVG or PNG.".into();
+            return;
+        }
         if format == ExportFormat::Mermaid {
             self.export_mermaid_with_packs(&p);
             return;
         }
         if format == ExportFormat::Svg {
-            let Some(svg) = self.doc.editor.export_svg() else {
+            let svg = match &self.doc.diagram {
+                Some(d) => d.view.export_svg(),
+                None => self.doc.editor.export_svg(),
+            };
+            let Some(svg) = svg else {
                 self.status = "Nothing to export".into();
                 return;
             };
@@ -900,7 +925,11 @@ impl App {
                 Err(e) => format!("Export failed: {e}"),
             };
         } else {
-            let Some((w, h, rgba)) = self.doc.editor.export_rgba(ctx, 2.0) else {
+            let image = match &self.doc.diagram {
+                Some(d) => d.view.export_rgba(ctx, 2.0),
+                None => self.doc.editor.export_rgba(ctx, 2.0),
+            };
+            let Some((w, h, rgba)) = image else {
                 self.status = "Nothing to export".into();
                 return;
             };
@@ -1300,7 +1329,7 @@ impl App {
             (Some(ToolIcon::Select), "Select (V)"),
             (Some(ToolIcon::Hand), "Hand (H)"),
         ];
-        let selected = usize::from(self.doc.editor.view.tool == Tool::Hand);
+        let selected = usize::from(self.doc.view().tool == Tool::Hand);
         let hues = [
             theme.band_hue(Hue::Teal.index()),
             theme.band_hue(Hue::Leaf.index()),
@@ -1315,8 +1344,8 @@ impl App {
             true,
             &hues,
         ) {
-            Some(0) => self.doc.editor.view.tool = Tool::Select,
-            Some(_) => self.doc.editor.view.tool = Tool::Hand,
+            Some(0) => self.doc.view().tool = Tool::Select,
+            Some(_) => self.doc.view().tool = Tool::Hand,
             None => {}
         }
     }
@@ -1358,10 +1387,12 @@ impl App {
         }
         if icon_button_on(ui, band, ToolIcon::Arrange, "Auto-arrange", false).clicked() {
             self.flush_code();
-            self.doc.editor.auto_arrange();
+            if self.doc.diagram.is_none() {
+                self.doc.editor.auto_arrange();
+            }
         }
         ui.add_space((group_gap - 4.0).max(4.0));
-        let zoom = format!("{:.0}%", self.doc.editor.view.camera.zoom_percent());
+        let zoom = format!("{:.0}%", self.doc.view().camera.zoom_percent());
         let dark = theme.appearance.is_dark();
         let pill_stroke = if dark {
             egui::Stroke::new(1.0, egui::Color32::from_white_alpha(28))
@@ -1385,12 +1416,12 @@ impl App {
                     )
                     .clicked()
                     {
-                        self.doc.editor.view.request_fit_all();
+                        self.doc.view().request_fit_all();
                     }
                     if icon_only_on(ui, band, ToolIcon::ActualSize, "Actual Size (100%)", false)
                         .clicked()
                     {
-                        self.doc.editor.view.request_zoom_100();
+                        self.doc.view().request_zoom_100();
                     }
                     ui.add(
                         egui::Label::new(
@@ -1423,19 +1454,31 @@ impl App {
     fn status_bar(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let in_gallery = self.gallery.is_some();
         let a = self.analysis();
+        let canvas_items = self.doc.diagram.as_ref().map(|d| d.view.doc.item_count());
         let draft_errors = self.doc.editor.engine().draft_edges().len();
-        let (errors, warnings) = (a.errors() + draft_errors, a.warnings());
-        let kind = a.kind_name.unwrap_or("Unknown diagram type").to_owned();
+        let (errors, warnings) = if canvas_items.is_some() {
+            (0, 0)
+        } else {
+            (a.errors() + draft_errors, a.warnings())
+        };
+        let kind = if canvas_items.is_some() {
+            "Mixed canvas".to_owned()
+        } else {
+            a.kind_name.unwrap_or("Unknown diagram type").to_owned()
+        };
         let direction = a
             .model
             .as_ref()
             .and_then(|m| m.diagram_property("direction"))
             .and_then(|v| v.as_str().map(str::to_owned));
-        let count = plural(
-            self.doc.editor.engine().elements().len(),
-            "element",
-            "elements",
-        );
+        let count = match canvas_items {
+            Some(n) => plural(n, "item", "items"),
+            None => plural(
+                self.doc.editor.engine().elements().len(),
+                "element",
+                "elements",
+            ),
+        };
         let preset = preset_name(self.doc.editor.engine());
         let error_text = self.doc.editor.last_error.clone();
         let status = self.status.clone();
@@ -1480,7 +1523,7 @@ impl App {
                             if !in_gallery && self.doc.tab == Tab::Canvas {
                                 self.status_toggles(ui, theme);
                             }
-                            if !in_gallery {
+                            if !in_gallery && canvas_items.is_none() {
                                 ui.add_space(S5 - 2.0);
                                 let tip = "Toggle Problems (\u{21e7}\u{2318}E)";
                                 // Right to left: Sides::show right closure runs right-to-left.
@@ -1528,7 +1571,7 @@ impl App {
 
     /// Snap to grid and Minimap (Canvas tab). Right to left: Minimap ends up right of Snap.
     fn status_toggles(&mut self, ui: &mut egui::Ui, _theme: &Theme) {
-        let view = &mut self.doc.editor.view;
+        let view = self.doc.view();
         if Self::status_toggle(ui, ToolIcon::Minimap, "Minimap", view.show_minimap).clicked() {
             view.show_minimap = !view.show_minimap;
         }
@@ -1922,16 +1965,18 @@ impl eframe::App for App {
             } else if ev.id == self.ids.code {
                 self.doc.tab = Tab::Code;
             } else if ev.id == self.ids.fit {
-                self.doc.editor.view.request_fit_all();
+                self.doc.view().request_fit_all();
             } else if ev.id == self.ids.zoom_in {
-                self.doc.editor.view.request_zoom_in();
+                self.doc.view().request_zoom_in();
             } else if ev.id == self.ids.zoom_out {
-                self.doc.editor.view.request_zoom_out();
+                self.doc.view().request_zoom_out();
             } else if ev.id == self.ids.zoom_100 {
-                self.doc.editor.view.request_zoom_100();
+                self.doc.view().request_zoom_100();
             } else if ev.id == self.ids.arrange {
                 self.flush_code();
-                self.doc.editor.auto_arrange();
+                if self.doc.diagram.is_none() {
+                    self.doc.editor.auto_arrange();
+                }
             }
         }
         for p in macos::take_pending_files() {
