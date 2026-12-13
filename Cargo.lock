@@ -123,6 +123,7 @@ dependencies = [
 name = "alp-dac"
 version = "0.1.0"
 dependencies = [
+ "alp-testkit",
  "libc",
  "serde",
  "serde_json",

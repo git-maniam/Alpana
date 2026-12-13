@@ -1059,9 +1059,32 @@ impl App {
         let Some(d) = &self.doc.diagram else {
             return;
         };
-        let files = d.view.doc.block_files();
+        let mut files: Vec<(String, String)> = d
+            .view
+            .doc
+            .block_files()
+            .into_iter()
+            .map(|(id, _, text)| (id, text))
+            .collect();
+        // The free shapes, groups and links go into one flowchart of their own.
+        let (shapes, left_out) = match alp_dac::mermaid::flowchart(d.view.doc.document()) {
+            Ok(f) => (
+                f.text,
+                f.left_out
+                    .iter()
+                    .filter(|l| !l.contains("exported as its own file"))
+                    .count(),
+            ),
+            Err(e) => {
+                self.status = format!("Export failed: {e}");
+                return;
+            }
+        };
+        if let Some(text) = shapes {
+            files.push(("shapes".into(), text));
+        }
         if files.is_empty() {
-            self.status = "This canvas has no diagram blocks to export".into();
+            self.status = "Nothing to export".into();
             return;
         }
         let dir = p.parent().unwrap_or(Path::new("."));
@@ -1081,13 +1104,13 @@ impl App {
         };
         let paths: Vec<PathBuf> = files
             .iter()
-            .map(|(id, ..)| dir.join(format!("{stem}-{}.mmd", safe(id))))
+            .map(|(id, _)| dir.join(format!("{stem}-{}.mmd", safe(id))))
             .collect();
         if let Some(existing) = paths.iter().find(|q| q.exists()) {
             self.status = format!("Export cancelled: {} already exists", existing.display());
             return;
         }
-        for ((_, _, text), path) in files.into_iter().zip(&paths) {
+        for ((_, text), path) in files.into_iter().zip(&paths) {
             let file = TextFile {
                 text,
                 bom: false,
@@ -1098,8 +1121,13 @@ impl App {
                 return;
             }
         }
+        let note = if left_out > 0 {
+            format!(" ({left_out} item(s) such as links into blocks cannot be written as Mermaid)")
+        } else {
+            String::new()
+        };
         self.status = format!(
-            "Exported {} Mermaid files to {}",
+            "Exported {} Mermaid files to {}{note}",
             paths.len(),
             dir.display()
         );

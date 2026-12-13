@@ -17,3 +17,6 @@ thiserror = "2.0.21"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
+
+[dev-dependencies]
+alp-testkit = { path = "../alp-testkit" }
