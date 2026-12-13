@@ -53,5 +53,21 @@
    }
   }
  ],
- "links": []
+ "links": [
+  {
+   "id": "l1",
+   "from": {
+    "type": "item",
+    "item": "flow",
+    "element": "C"
+   },
+   "to": {
+    "type": "item",
+    "item": "plan",
+    "element": null
+   },
+   "label": "kick off",
+   "directed": true
+  }
+ ]
 }

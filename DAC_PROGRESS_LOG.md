@@ -20,8 +20,9 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Palette done: left panel on a canvas doc with "Shapes" (box, ellipse, note, text, group) and "Diagram blocks" (every embeddable kind by gallery category, 30+). Click-to-arm/place, double-click to place at the viewport centre; undoable. File > New Mixed Canvas (⌥⌘N) makes an empty `.alpdiag`. Test: every embeddable kind opens as a block, validates, exports and round-trips through the codec.
 
+- Slice (d) links done: connector gestures between two items (or block elements) create links (endpoint = item id + the element's layout key, so a label rename keeps it); straight border-to-border routes, arrow and label drawn, links follow moves (also during drag preview), reconnect/label/delete are undoable, deleting an item takes its links (restored by undo), a link to a vanished element falls back to its block. Example file has one.
+
 ## Next
-1. Slice (d): links (connectors between items and block elements).
-2. Code tab for the selected block; per-block Mermaid export; id stability across re-parse.
-3. Inspector for shapes (label/style), resize handles for shapes already come from the canvas.
-4. Python track and dropping Intel (phase 5) untouched.
+1. Code tab for the selected block (edit its Mermaid), per-block Mermaid export, id stability across re-parse.
+2. Inspector for shapes/links (label, style); shape fill colours.
+3. Python/Graphviz track (generator first), then phase 5: drop Intel from xtask/CI, macOS 12 minimum, update ADR-0002 and CLAUDE.md.

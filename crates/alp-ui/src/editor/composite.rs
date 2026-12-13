@@ -27,6 +27,20 @@ const LOCAL_MASK: u64 = (1 << LOCAL_BITS) - 1;
 const PAD: f64 = 12.0;
 const TITLE: f64 = 28.0;
 const HISTORY_LIMIT: usize = 200;
+/// Links get ids `composite_id(LINK_BASE + i, 0)`, far above any item index.
+const LINK_BASE: usize = 1 << 20;
+
+/// The canvas id of link `index`.
+pub fn link_id(index: usize) -> ElementId {
+    composite_id(LINK_BASE + index, 0)
+}
+
+fn link_index(id: ElementId) -> Option<usize> {
+    match split_id(id) {
+        Some((i, 0)) if i >= LINK_BASE => Some(i - LINK_BASE),
+        _ => None,
+    }
+}
 
 /// The composite id of `local` inside item `index` (`local` 0 is the item itself).
 pub fn composite_id(index: usize, local: u64) -> ElementId {
@@ -73,6 +87,12 @@ enum Step {
     Restore(Removed),
     /// Delete these items again.
     Remove(Vec<String>),
+    /// Reinsert deleted links.
+    LinkRestore(Vec<(usize, Link)>),
+    /// Delete these links again.
+    LinkRemove(Vec<String>),
+    /// Swap in this version of a link (same id): label and endpoint changes.
+    LinkSet(Link),
 }
 
 /// An `.alpdiag` document and the editors of its blocks.
@@ -157,6 +177,34 @@ pub fn composite_palette() -> Palette {
         }
     }
     Palette { sections }
+}
+
+/// A straight route from the border of `a` to the border of `b`, along the line between their
+/// centres.
+fn border_route(a: Rect, b: Rect) -> Vec<Point> {
+    fn border(r: Rect, toward: Point) -> Point {
+        let c = r.center();
+        let d = toward - c;
+        let (hw, hh) = (r.width() / 2.0, r.height() / 2.0);
+        let tx = if d.x.abs() > f64::EPSILON {
+            hw / d.x.abs()
+        } else {
+            f64::INFINITY
+        };
+        let ty = if d.y.abs() > f64::EPSILON {
+            hh / d.y.abs()
+        } else {
+            f64::INFINITY
+        };
+        let t = tx.min(ty);
+        if t.is_finite() && t < 1.0 {
+            c + d * t
+        } else {
+            c
+        }
+    }
+    let (ca, cb) = (a.center(), b.center());
+    vec![border(a, cb), border(b, ca)]
 }
 
 fn to_rect(r: alp_dac::Rect) -> Rect {
@@ -316,7 +364,79 @@ impl CompositeDoc {
                 Step::Remove(ids)
             }
             Step::Remove(ids) => Step::Restore(self.remove_items(&ids.into_iter().collect())),
+            Step::LinkRestore(links) => {
+                let ids = links.iter().map(|(_, l)| l.id.clone()).collect();
+                for (index, link) in links {
+                    self.doc.links.insert(index.min(self.doc.links.len()), link);
+                }
+                Step::LinkRemove(ids)
+            }
+            Step::LinkRemove(ids) => {
+                let set: HashSet<String> = ids.into_iter().collect();
+                Step::LinkRestore(self.take_links(&set))
+            }
+            Step::LinkSet(link) => {
+                let old = match self.doc.links.iter_mut().find(|l| l.id == link.id) {
+                    Some(slot) => std::mem::replace(slot, link),
+                    None => link,
+                };
+                Step::LinkSet(old)
+            }
         }
+    }
+
+    fn take_links(&mut self, ids: &HashSet<String>) -> Vec<(usize, Link)> {
+        let mut taken = Vec::new();
+        let links = std::mem::take(&mut self.doc.links);
+        for (index, link) in links.into_iter().enumerate() {
+            if ids.contains(&link.id) {
+                taken.push((index, link));
+            } else {
+                self.doc.links.push(link);
+            }
+        }
+        taken
+    }
+
+    /// The canvas id an endpoint resolves to: the item, or the element of a block it names.
+    /// A named element that no longer exists falls back to the block itself.
+    fn endpoint_id(&self, end: &alp_dac::Endpoint) -> Option<ElementId> {
+        let alp_dac::Endpoint::Item { item, element } = end else {
+            return None;
+        };
+        let index = self.index_of(item)?;
+        let local = element.as_ref().and_then(|key| {
+            let block = self.blocks.iter().find(|b| b.item == index)?;
+            block
+                .editor
+                .engine
+                .elements()
+                .iter()
+                .find(|e| &e.layout_key == key)
+                .map(|e| e.id.0)
+        });
+        Some(composite_id(index, local.unwrap_or(0)))
+    }
+
+    /// The endpoint that names canvas element `id`.
+    fn endpoint_for(&self, id: ElementId) -> Option<alp_dac::Endpoint> {
+        let (index, local) = split_id(id)?;
+        let item = self.doc.items.get(index)?;
+        let element = if local == 0 {
+            None
+        } else {
+            let block = self.blocks.iter().find(|b| b.item == index)?;
+            let key = block
+                .editor
+                .engine
+                .element(ElementId(local))
+                .map(|e| e.layout_key.clone())?;
+            Some(key)
+        };
+        Some(alp_dac::Endpoint::Item {
+            item: item.id.clone(),
+            element,
+        })
     }
 
     fn reindex(&mut self) {
@@ -426,6 +546,12 @@ impl CompositeDoc {
             CanvasAction::Redo => self.redo_no_rebuild(),
             CanvasAction::SetRects(rects) => self.set_rects(rects),
             CanvasAction::Delete(ids) => self.delete(ids),
+            CanvasAction::EditLabel { id, text } if link_index(*id).is_some() => {
+                self.set_link_label(*id, text)
+            }
+            CanvasAction::Reconnect { edge, end, to } if link_index(*edge).is_some() => {
+                self.reconnect_link(*edge, *end, *to)
+            }
             CanvasAction::EditLabel { id, text } => match split_id(*id) {
                 Some((index, 0)) => self.set_label(index, text),
                 Some((index, local)) => self.block_dispatch(
@@ -451,6 +577,7 @@ impl CompositeDoc {
                 changed
             }
             CanvasAction::Connect { from, to, at } => match (split_id(*from), split_id(*to)) {
+                (Some((a, _)), Some((b, _))) if a != b => self.add_link(*from, *to),
                 (Some((a, la)), Some((b, lb))) if a == b && la != 0 && lb != 0 => {
                     let off = self.offset_of(a);
                     self.block_dispatch(
@@ -604,11 +731,67 @@ impl CompositeDoc {
         changed
     }
 
+    fn add_link(&mut self, from: ElementId, to: ElementId) -> bool {
+        if self.doc.links.len() >= alp_dac::MAX_LINKS {
+            return false;
+        }
+        let (Some(a), Some(b)) = (self.endpoint_for(from), self.endpoint_for(to)) else {
+            return false;
+        };
+        let id = self.fresh_id();
+        self.doc.links.push(Link {
+            id: id.clone(),
+            from: a,
+            to: b,
+            label: String::new(),
+            directed: true,
+        });
+        self.record(Step::LinkRemove(vec![id]));
+        true
+    }
+
+    fn set_link_label(&mut self, edge: ElementId, text: &str) -> bool {
+        let Some(link) = link_index(edge).and_then(|i| self.doc.links.get(i)) else {
+            return false;
+        };
+        if link.label == text {
+            return false;
+        }
+        let old = link.clone();
+        let mut new = old.clone();
+        new.label = text.to_owned();
+        let i = link_index(edge).expect("checked");
+        self.doc.links[i] = new;
+        self.record(Step::LinkSet(old));
+        true
+    }
+
+    fn reconnect_link(&mut self, edge: ElementId, end: alp_canvas::EdgeEnd, to: ElementId) -> bool {
+        let Some(i) = link_index(edge).filter(|i| *i < self.doc.links.len()) else {
+            return false;
+        };
+        let Some(target) = self.endpoint_for(to) else {
+            return false;
+        };
+        let old = self.doc.links[i].clone();
+        let mut new = old.clone();
+        match end {
+            alp_canvas::EdgeEnd::From => new.from = target,
+            alp_canvas::EdgeEnd::To => new.to = target,
+        }
+        if new == old {
+            return false;
+        }
+        self.doc.links[i] = new;
+        self.record(Step::LinkSet(old));
+        true
+    }
+
     fn fresh_id(&mut self) -> String {
         loop {
             let id = format!("n{}", self.next_id);
             self.next_id += 1;
-            if self.index_of(&id).is_none() {
+            if self.index_of(&id).is_none() && self.doc.links.iter().all(|l| l.id != id) {
                 return id;
             }
         }
@@ -734,6 +917,18 @@ impl CompositeDoc {
             })
             .collect();
         let mut changed = false;
+        let links: HashSet<String> = ids
+            .iter()
+            .filter_map(|id| link_index(*id))
+            .filter_map(|i| self.doc.links.get(i).map(|l| l.id.clone()))
+            .collect();
+        if !links.is_empty() {
+            let taken = self.take_links(&links);
+            if !taken.is_empty() {
+                self.record(Step::LinkRestore(taken));
+                changed = true;
+            }
+        }
         let inner = self.inner_ids(ids);
         if !top.is_empty() {
             let removed = self.remove_items(&top);
@@ -860,6 +1055,34 @@ impl CompositeDoc {
                 }
             }
         }
+        let rects: HashMap<ElementId, Rect> = containers
+            .iter()
+            .chain(&edges)
+            .chain(&nodes)
+            .map(|e| (e.id, e.rect))
+            .collect();
+        for (i, link) in self.doc.links.iter().enumerate() {
+            let (Some(a), Some(b)) = (self.endpoint_id(&link.from), self.endpoint_id(&link.to))
+            else {
+                continue;
+            };
+            let (Some(ra), Some(rb)) = (rects.get(&a), rects.get(&b)) else {
+                continue;
+            };
+            let route = border_route(*ra, *rb);
+            let mut el = element(
+                link_id(i),
+                ra.union(*rb),
+                ElementClass::Edge,
+                None,
+                &link.label,
+            );
+            el.rect = Rect::from_points(route[0], route[1]);
+            el.ends = Some((a, b));
+            el.behaviour = ElementBehaviour::EDGE;
+            self.routes.insert(el.id, route);
+            edges.push(el);
+        }
         containers.extend(edges);
         containers.extend(nodes);
         self.elements = containers;
@@ -926,6 +1149,56 @@ impl CompositeDoc {
                 size: 14.0,
                 color: t.text,
                 bold: is_group,
+            });
+        }
+        scene
+    }
+
+    fn link_scene(&self, index: usize, preview: &HashMap<ElementId, Rect>, lod: Lod) -> Scene {
+        use alp_render::edge::{edge_prims, Marker};
+        let mut scene = Scene::new();
+        let Some(link) = self.doc.links.get(index) else {
+            return scene;
+        };
+        let (Some(a), Some(b)) = (self.endpoint_id(&link.from), self.endpoint_id(&link.to)) else {
+            return scene;
+        };
+        let rect_of = |id: ElementId| {
+            preview
+                .get(&id)
+                .copied()
+                .or_else(|| self.elements.iter().find(|e| e.id == id).map(|e| e.rect))
+        };
+        let (Some(ra), Some(rb)) = (rect_of(a), rect_of(b)) else {
+            return scene;
+        };
+        let route = border_route(ra, rb);
+        let t = &self.theme;
+        let stroke = Stroke {
+            color: t.line,
+            width: t.edge_width,
+            dash: None,
+        };
+        let end = if link.directed {
+            Marker::Arrow
+        } else {
+            Marker::None
+        };
+        scene.prims.extend(edge_prims(
+            &route,
+            stroke,
+            Marker::None,
+            end,
+            0.0,
+            t.label_bg,
+        ));
+        if lod == Lod::Full && !link.label.is_empty() {
+            scene.push(Prim::Text {
+                center: route[0].midpoint(route[1]),
+                text: link.label.clone(),
+                size: 12.0,
+                color: t.text,
+                bold: false,
             });
         }
         scene
@@ -1008,6 +1281,12 @@ impl CanvasSource for CompositeSource<'_> {
         by_item.sort_by_key(|(i, _)| *i);
         let mut scene = Scene::new();
         for (item, locals) in by_item {
+            if item >= LINK_BASE {
+                scene
+                    .prims
+                    .extend(doc.link_scene(item - LINK_BASE, preview, lod).prims);
+                continue;
+            }
             if item >= doc.doc.items.len() {
                 continue;
             }
@@ -1624,5 +1903,121 @@ mod tests {
             alp_dac::decode(&bytes).unwrap(),
             alp_dac::OpenDocument::Editable(_)
         ));
+    }
+
+    #[test]
+    fn links_join_items_and_block_elements_and_follow_moves() {
+        use alp_canvas::CanvasAction;
+        use alp_dac::Endpoint;
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let start = inner(&c, "Start");
+        let note = composite_id(1, 0);
+        assert!(c.apply(&[CanvasAction::Connect {
+            from: start,
+            to: note,
+            at: Point::ZERO
+        }]));
+        let link = c.document().links[0].clone();
+        assert_eq!(
+            link.from,
+            Endpoint::Item {
+                item: "flow".into(),
+                element: Some("A".into())
+            }
+        );
+        assert_eq!(
+            link.to,
+            Endpoint::Item {
+                item: "note".into(),
+                element: None
+            }
+        );
+        assert!(alp_dac::validate(c.document()).is_ok());
+        let id = link_id(0);
+        let src = c.source();
+        let el = src.elements().iter().find(|e| e.id == id).unwrap();
+        assert_eq!(el.ends, Some((start, note)));
+        let route = src.route(id).unwrap().to_vec();
+        assert_eq!(route.len(), 2);
+        let note_rect = src.elements().iter().find(|e| e.id == note).unwrap().rect;
+        assert!(note_rect.inflate(1.0, 1.0).contains(route[1]));
+        let scene = src.scene(&[id], &HashMap::new(), Lod::Full);
+        assert!(!scene.is_empty());
+
+        // The link follows the note when it moves.
+        let moved = note_rect + Vec2::new(0.0, 200.0);
+        assert!(c.apply(&[CanvasAction::SetRects(vec![(note, moved)])]));
+        let route2 = c.source().route(id).unwrap().to_vec();
+        assert!(route2[1].y > route[1].y + 100.0);
+
+        // Label edit, undo.
+        assert!(c.apply(&[CanvasAction::EditLabel {
+            id,
+            text: "feeds".into()
+        }]));
+        assert_eq!(c.document().links[0].label, "feeds");
+        let scene = c.source().scene(&[id], &HashMap::new(), Lod::Full);
+        assert!(scene
+            .prims
+            .iter()
+            .any(|p| matches!(p, Prim::Text { text, .. } if text == "feeds")));
+        assert!(c.undo());
+        assert_eq!(c.document().links[0].label, "");
+
+        // Renaming the block element's label does not break the link (the key is its id).
+        assert!(c.apply(&[CanvasAction::EditLabel {
+            id: start,
+            text: "Begin".into()
+        }]));
+        assert_eq!(
+            c.source()
+                .elements()
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .ends
+                .unwrap()
+                .0,
+            start
+        );
+
+        // Delete the link, undo restores it, deleting its target item removes it.
+        assert!(c.apply(&[CanvasAction::Delete(vec![id])]));
+        assert!(c.document().links.is_empty());
+        assert!(c.undo());
+        assert_eq!(c.document().links.len(), 1);
+        assert!(c.apply(&[CanvasAction::Delete(vec![note])]));
+        assert!(c.document().links.is_empty());
+        assert!(c.undo());
+        assert_eq!(c.document().links.len(), 1);
+        assert!(alp_dac::validate(c.document()).is_ok());
+    }
+
+    #[test]
+    fn a_link_to_a_missing_element_falls_back_to_its_block() {
+        use alp_dac::{Endpoint, Link};
+        let mut d = doc();
+        d.links.push(Link {
+            id: "l".into(),
+            from: Endpoint::Item {
+                item: "flow".into(),
+                element: Some("GONE".into()),
+            },
+            to: Endpoint::Item {
+                item: "note".into(),
+                element: None,
+            },
+            label: String::new(),
+            directed: false,
+        });
+        let c = CompositeDoc::new(d, Arc::new(ApproxMeasurer));
+        let el = c
+            .source()
+            .elements()
+            .iter()
+            .find(|e| e.id == link_id(0))
+            .unwrap()
+            .clone();
+        assert_eq!(el.ends.unwrap().0, composite_id(0, 0));
     }
 }
