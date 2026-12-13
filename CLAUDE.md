@@ -14,10 +14,10 @@ Pause after each milestone and wait for the user's review. Commit and push strai
 
 ## Commands
 
-Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/rustup/bin` first on `PATH`; Homebrew's own `rust` has no x86_64 target). `rust-toolchain.toml` pins 1.100.1 and both Darwin targets.
+Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/rustup/bin` first on `PATH`; Homebrew's own `rust` lacks the target rustup pins). `rust-toolchain.toml` pins 1.100.1 and the arm64 Darwin target.
 
-- `cargo xtask ci`: fmt --check, clippy -D warnings, test, cargo-deny (skipped if not installed), oracle, then the Universal build and `minos` check. The same gates run in `.github/workflows/ci.yml`.
-- `cargo xtask bundle`: builds the arm64 (min macOS 11.0) and x86_64 (min 10.12) slices, runs `lipo`, builds `AppIcon.icns` with `iconutil`, writes `Info.plist`, and ad-hoc signs `target/bundle/Alpana.app`. Set `ALPANA_SIGN_IDENTITY` for a Developer ID.
+- `cargo xtask ci`: fmt --check, clippy -D warnings, test, cargo-deny (skipped if not installed), oracle, then the release build and `minos` check. The same gates run in `.github/workflows/ci.yml`.
+- `cargo xtask bundle`: builds the arm64 slice (min macOS 12.0), builds `AppIcon.icns` with `iconutil`, writes `Info.plist`, and ad-hoc signs `target/bundle/Alpana.app`. Set `ALPANA_SIGN_IDENTITY` for a Developer ID.
 - `cargo xtask check-minos`: verifies each slice's minimum macOS.
 - `cargo xtask oracle`: runs the `#[ignore = "oracle"]` tests that render with the pinned `mmdc`. Setup: `cd tools/oracle && npm ci --ignore-scripts && npx puppeteer browsers install chrome-headless-shell`. Without it the tests SKIP; `ALPANA_REQUIRE_ORACLE=1` makes that a failure.
 - `cargo bench -p alp-canvas --bench frame`: CPU cost of one canvas frame with 5,000 shapes (budget 16 ms). `cargo test -p alp-layout --release --test perf` checks 500 nodes in under 500 ms.
@@ -35,7 +35,7 @@ Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/r
 
 - The official Mermaid docs (v12.3, URLs in Appendix D) are the source of truth for syntax. Where the spec and the docs disagree, the docs win; flag the discrepancy and update the spec.
 - Don't change the UI toolkit (egui/eframe on the **glow/OpenGL** backend) or the rendering approach without an ADR in `docs/adr/NNNN-title.md`. ADRs 0001–0006 were required in M0; 0007 records the one-file-per-type rule and 0008 the code editor and analysis pipeline, 0009 the command model, document engine and layered layout, 0010 the M4 contracts and `alp-graphlike`, 0011 Brandes-Köpf and orthogonal routing, 0012 the Structured canvas contracts, 0013 the type-switch command, 0014 vector icons (`alp-icons`, resvg), 0015 canvas-only presentation in the layout block, 0016 gallery variants.
-- **Minimum macOS: 10.12 Sierra (Intel), 11 (Apple Silicon); ship a Universal 2 binary.** Before adding a crate, check its minimum macOS. If a newer release drops 10.12, pin the last compatible version and record it in an ADR. No Metal-only APIs; `wgpu` only behind a feature flag for 10.15+.
+- **Minimum macOS 12 Monterey, Apple Silicon (arm64) only; no Intel slice (ADR-0018, which supersedes ADR-0002).** Before adding a crate, check its minimum macOS. If a newer release drops macOS 12, pin the last compatible version and record it in an ADR. No Metal-only APIs; `wgpu` only behind a feature flag.
 - `unsafe` is allowed only in `alp-app`'s `objc2` integration module, and every block needs a `// SAFETY:` comment.
 - **One file per diagram type**: `crates/alp-diagrams/src/<kind>.rs` holds everything specific to that type (ADR-0007), so a bug in one type is fixed in one file. A kind that outgrows about 1,500 lines keeps `<kind>.rs` as the entry point (with the `//!` header) and moves the rest into a private `<kind>/` folder; all Structured kinds are built that way. The file's `//!` header replaces the README: official docs URL, supported and unsupported features. Kind files never import each other; shared code goes in `alp-mermaid-common`, `alp-layout` or `alp-render`, and never names a concrete kind. A new type is a new file plus one line in the `register_kinds!` list in `alp-diagrams/src/registry.rs`; nothing else changes.
 - Treat all opened and pasted Mermaid as untrusted:

@@ -24,6 +24,9 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Code tab + export done: with a block selected the Code tab edits its Mermaid (plain text box, per-block problems list, one undo step per typing burst, invalid text kept with the last good drawing). Element ids and links survive re-parsing when the Mermaid ids stay (tested). File > Export > Mermaid on a canvas writes one `<name>-<block id>.mmd` per block (with its layout block), refusing to overwrite.
 
+- Platform change done (ADR-0018): `xtask` builds arm64 only with macOS 12.0 (`release_binary`, no `lipo`), `check-minos` verifies 12.0 (checked), bundle plist has `LSMinimumSystemVersion` 12.0, `LSArchitecturePriority` arm64 and the `.alpdiag` document type; CI matrix is `macos-14` only; `rust-toolchain.toml` and `deny.toml` list only `aarch64-apple-darwin`; README, CLAUDE.md and ADR-0002 (marked superseded) updated. `cargo xtask bundle` produces an arm64-only app.
+
 ## Next
-1. Inspector for shapes/links (label, style, fill colours); highlighting in the block code box (reuse `CodeEditor`).
-2. Python/Graphviz track (generator first), then phase 5: drop Intel from xtask/CI, macOS 12 minimum, update ADR-0002 and CLAUDE.md.
+1. Python/Graphviz track: generator from the architecture subset (read-only "Generated Python" view + export), then the bundled runtime/preview. Needs a Diagrams release supporting Python 3.14 (verify before pinning) and an icon-rights review.
+2. Inspector for shapes/links (label, style, fill colours); highlighting in the block code box (reuse `CodeEditor`).
+3. Full `cargo xtask ci` run (not yet run end to end after these changes).

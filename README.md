@@ -21,12 +21,12 @@ The app icon is a **kolam** (Hrudaya Kamalam).
 ## Requirements
 
 - Rust toolchain from rustup. `rust-toolchain.toml` pins 1.100.1 and both Darwin targets.
-- Minimum macOS: 10.12 Sierra on Intel, 11 on Apple Silicon. The release is a Universal 2 binary.
+- Minimum macOS: 12 Monterey, Apple Silicon (arm64) only (ADR-0018).
 
 ## Build, run and test
 
 ```sh
-cargo xtask ci                      # fmt, clippy, tests, cargo-deny, oracle, Universal build, minos check
+cargo xtask ci                      # fmt, clippy, tests, cargo-deny, oracle, release build, minos check
 cargo xtask bundle                  # builds target/bundle/Alpana.app (set ALPANA_SIGN_IDENTITY for Developer ID)
 cargo xtask check-minos             # checks the minimum macOS of each slice
 cargo xtask oracle                  # renders with the pinned mmdc (setup below)

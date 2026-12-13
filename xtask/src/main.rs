@@ -7,9 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const ARM: &str = "aarch64-apple-darwin";
-const X86: &str = "x86_64-apple-darwin";
-const MIN_ARM: &str = "11.0";
-const MIN_X86: &str = "10.12";
+/// Apple Silicon only, macOS 12 Monterey and later (ADR-0018 supersedes ADR-0002).
+const MIN_ARM: &str = "12.0";
 const BUNDLE_ID: &str = "in.alpana.app";
 
 fn root() -> PathBuf {
@@ -70,7 +69,7 @@ fn minos(bin: &Path, arch: &str) -> Result<String, String> {
 
 fn check_minos(bin: &Path) -> Result<(), String> {
     let mut bad = vec![];
-    for (arch, want) in [("arm64", MIN_ARM), ("x86_64", MIN_X86)] {
+    for (arch, want) in [("arm64", MIN_ARM)] {
         let got = minos(bin, arch)?;
         println!("{arch}: minos {got} (want {want})");
         if got != want {
@@ -84,19 +83,9 @@ fn check_minos(bin: &Path) -> Result<(), String> {
     }
 }
 
-fn universal() -> Result<PathBuf, String> {
-    let a = build_release(ARM, MIN_ARM)?;
-    let x = build_release(X86, MIN_X86)?;
-    let dir = root().join("target/universal");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let o = dir.join("Alpana");
-    run(Command::new("lipo")
-        .args(["-create"])
-        .arg(&a)
-        .arg(&x)
-        .arg("-output")
-        .arg(&o))?;
-    Ok(o)
+/// The release binary (arm64 only).
+fn release_binary() -> Result<PathBuf, String> {
+    build_release(ARM, MIN_ARM)
 }
 
 fn version() -> String {
@@ -116,19 +105,27 @@ fn info_plist() -> String {
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>{v}</string>
 <key>CFBundleVersion</key><string>{v}</string>
-<key>LSMinimumSystemVersion</key><string>10.12</string>
+<key>LSMinimumSystemVersion</key><string>12.0</string>
+<key>LSArchitecturePriority</key><array><string>arm64</string></array>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 <key>CFBundleDocumentTypes</key><array>
 <dict><key>CFBundleTypeName</key><string>Mermaid Diagram</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
 <key>LSItemContentTypes</key><array><string>in.alpana.mermaid</string></array></dict>
+<dict><key>CFBundleTypeName</key><string>Alpana Canvas</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSItemContentTypes</key><array><string>in.alpana.diagram</string></array></dict>
 </array>
 <key>UTExportedTypeDeclarations</key><array>
 <dict><key>UTTypeIdentifier</key><string>in.alpana.mermaid</string>
 <key>UTTypeDescription</key><string>Mermaid Diagram</string>
 <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
 <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>mmd</string><string>mermaid</string></array></dict></dict>
+<dict><key>UTTypeIdentifier</key><string>in.alpana.diagram</string>
+<key>UTTypeDescription</key><string>Alpana Canvas</string>
+<key>UTTypeConformsTo</key><array><string>public.json</string></array>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>alpdiag</string></array></dict></dict>
 </array>
 </dict></plist>
 "#,
@@ -137,7 +134,7 @@ fn info_plist() -> String {
 }
 
 fn bundle() -> Result<PathBuf, String> {
-    let bin = universal()?;
+    let bin = release_binary()?;
     check_minos(&bin)?;
     let app = root().join("target/bundle/Alpana.app");
     let _ = std::fs::remove_dir_all(&app);
@@ -210,7 +207,7 @@ fn ci() -> Result<(), String> {
         eprintln!("SKIP: cargo-deny not installed");
     }
     oracle()?;
-    let bin = universal()?;
+    let bin = release_binary()?;
     check_minos(&bin)
 }
 
@@ -218,7 +215,7 @@ fn main() -> ExitCode {
     let cmd = std::env::args().nth(1).unwrap_or_default();
     let res = match cmd.as_str() {
         "bundle" => bundle().map(|_| ()),
-        "check-minos" => universal().and_then(|b| check_minos(&b)),
+        "check-minos" => release_binary().and_then(|b| check_minos(&b)),
         "oracle" => oracle(),
         "corpus" => corpus::run(),
         "icon-packs" => icon_packs::run(&std::env::args().skip(2).collect::<Vec<_>>()),

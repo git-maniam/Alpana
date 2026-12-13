@@ -9,7 +9,7 @@ jobs:
   ci:
     strategy:
       matrix:
-        os: [macos-14, macos-15-intel]   # arm64 and Intel
+        os: [macos-14]   # Apple Silicon only (ADR-0018)
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +17,7 @@ jobs:
         with:
           toolchain: "1.100.1"
           components: clippy, rustfmt
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
