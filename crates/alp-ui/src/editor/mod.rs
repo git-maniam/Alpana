@@ -6,6 +6,7 @@
 //! feeds text in with [`Editor::set_source`] and reads it with [`Editor::source`].
 
 mod actions;
+pub mod composite;
 mod inspect;
 pub mod source;
 pub mod switch;

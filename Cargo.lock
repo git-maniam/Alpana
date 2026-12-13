@@ -256,6 +256,7 @@ version = "0.1.0"
 dependencies = [
  "alp-canvas",
  "alp-core",
+ "alp-dac",
  "alp-diagrams",
  "alp-mermaid-common",
  "alp-render",

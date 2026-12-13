@@ -7,6 +7,10 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 - Owner decisions: mixed-shape canvas is the target with live-editable blocks; `.alpdiag` with Mermaid export; Python+Graphviz in parallel; macOS 12+, Apple Silicon only, Python 3.14.
 - Phase 1 done: `alp-dac` now models the `.alpdiag` canvas (items: block/shape/group, links with optional in-block element endpoints, rect in canvas points, nesting depth 32, 2,000 items, 5,000 links, 1 MiB per block, 10 MiB file). Magic is `alpana.diagram`; the prototype node/edge/cluster schema is gone (never shipped, no migration). Codec and atomic persistence unchanged. 21 tests pass, fmt and clippy clean. Not connected to the app.
 
+- Phase 2 slice (a) done: `alp-ui/src/editor/composite.rs` has `CompositeDoc` (one `DocumentEngine` per block) and a read-only `CompositeSource` (ids `(item+1)<<40 | local`, block scenes moved into canvas space via the new `Scene::translated`, native shapes/groups drawn, a frame per block). Tests: id round trip, remap and containment, scene content, invalid block text. No links yet; not wired to the app. alp-ui, alp-canvas, alp-render tests, fmt and clippy are clean.
+
 ## Next
-1. Phase 2: app integration. Open/save `.alpdiag`, free shapes and groups on the canvas, then one block kind (Flowchart) edited in place through its own `DocumentEngine`; then all kinds. Needs a design pass on how the canvas hosts several engines and one undo stack.
-2. Phase 4 (Python track) can start in parallel as a generator over the same model. Drop Intel from xtask/CI at phase 5.
+1. Slice (b): wire `CompositeSource` into a canvas view (a screenshot via a dev switch), then select/move/resize items.
+2. Slice (c): in-place block editing and unified undo. Slice (d): links, all kinds. Slice (e): app open/save of `.alpdiag` and palette.
+3. Open check: do element ids stay stable across a block re-parse (decides how selection survives edits).
+4. Python track and dropping Intel (phase 5) are still untouched.

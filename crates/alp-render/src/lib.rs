@@ -83,6 +83,76 @@ impl Scene {
     pub fn is_empty(&self) -> bool {
         self.prims.is_empty()
     }
+
+    /// A copy moved by `(dx, dy)` (world units). Used to place one scene inside another.
+    pub fn translated(&self, dx: f64, dy: f64) -> Scene {
+        Scene {
+            prims: self.prims.iter().map(|p| p.translated(dx, dy)).collect(),
+        }
+    }
+}
+
+impl Prim {
+    /// A copy moved by `(dx, dy)`.
+    pub fn translated(&self, dx: f64, dy: f64) -> Prim {
+        let by = kurbo::Vec2::new(dx, dy);
+        match self {
+            Prim::Path { path, fill, stroke } => {
+                let mut path = path.clone();
+                path.apply_affine(kurbo::Affine::translate(by));
+                Prim::Path {
+                    path,
+                    fill: *fill,
+                    stroke: *stroke,
+                }
+            }
+            Prim::Text {
+                center,
+                text,
+                size,
+                color,
+                bold,
+            } => Prim::Text {
+                center: *center + by,
+                text: text.clone(),
+                size: *size,
+                color: *color,
+                bold: *bold,
+            },
+            Prim::RotatedText {
+                center,
+                text,
+                size,
+                color,
+                bold,
+                angle,
+            } => Prim::RotatedText {
+                center: *center + by,
+                text: text.clone(),
+                size: *size,
+                color: *color,
+                bold: *bold,
+                angle: *angle,
+            },
+            Prim::Group { clip, children } => Prim::Group {
+                clip: clip.map(|r| r + by),
+                children: children.iter().map(|c| c.translated(dx, dy)).collect(),
+            },
+            Prim::Icon {
+                code,
+                rect,
+                dark,
+                tint,
+                plate,
+            } => Prim::Icon {
+                code: code.clone(),
+                rect: *rect + by,
+                dark: *dark,
+                tint: *tint,
+                plate: *plate,
+            },
+        }
+    }
 }
 
 /// Level of detail (spec §8.1).
@@ -111,6 +181,32 @@ impl Lod {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translated_moves_every_primitive() {
+        let mut inner = Scene::new();
+        inner.push(Prim::Text {
+            center: Point::new(1.0, 2.0),
+            text: "a".into(),
+            size: 10.0,
+            color: Color(0, 0, 0, 255),
+            bold: false,
+        });
+        let mut s = Scene::new();
+        s.push(Prim::Group {
+            clip: Some(Rect::new(0.0, 0.0, 4.0, 4.0)),
+            children: inner.prims,
+        });
+        let moved = s.translated(10.0, 20.0);
+        let Prim::Group { clip, children } = &moved.prims[0] else {
+            panic!("group expected")
+        };
+        assert_eq!(*clip, Some(Rect::new(10.0, 20.0, 14.0, 24.0)));
+        assert!(
+            matches!(&children[0], Prim::Text { center, .. } if *center == Point::new(11.0, 22.0))
+        );
+        assert_eq!(s.translated(0.0, 0.0), s);
+    }
 
     #[test]
     fn lod_thresholds() {

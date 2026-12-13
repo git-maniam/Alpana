@@ -275,9 +275,9 @@ fn canvas_elements(engine: &DocumentEngine) -> Vec<CanvasElement> {
 
 /// A [`CanvasSource`] reading a [`DocumentEngine`]. Built by [`SourceCache::source`].
 pub struct EngineSource<'a> {
-    engine: &'a DocumentEngine,
-    cache: &'a SourceCache,
-    measurer: &'a dyn TextMeasurer,
+    pub(super) engine: &'a DocumentEngine,
+    pub(super) cache: &'a SourceCache,
+    pub(super) measurer: &'a dyn TextMeasurer,
 }
 
 impl CanvasSource for EngineSource<'_> {
