@@ -54,25 +54,51 @@ pub fn default_venv() -> Option<PathBuf> {
     Some(Path::new(&home).join("Library/Application Support/Alpana/runtime"))
 }
 
-/// Find the interpreter (`ALPANA_PYTHON`, else the default virtual environment) and Graphviz.
+/// A runtime shipped inside the app bundle: `<app>/Contents/Resources/runtime/bin/python`, with an
+/// optional `graphviz/bin/dot` beside it. `exe` is the running executable
+/// (`<app>/Contents/MacOS/Alpana`).
+pub fn bundled_runtime(exe: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
+    let root = exe.parent()?.parent()?.join("Resources/runtime");
+    let python = root.join("bin/python");
+    if !python.is_file() {
+        return None;
+    }
+    let dot_dir = root.join("graphviz/bin");
+    Some((python, dot_dir.join("dot").is_file().then_some(dot_dir)))
+}
+
+/// Find the interpreter and Graphviz: `ALPANA_PYTHON`, else a runtime inside the app, else the
+/// default virtual environment; Graphviz from the bundled runtime, else Homebrew's locations.
 pub fn find_runtime() -> Result<Runtime, RenderError> {
     let venv = default_venv();
+    let bundled = std::env::current_exe()
+        .ok()
+        .and_then(|exe| bundled_runtime(&exe));
     let python = std::env::var_os("ALPANA_PYTHON")
         .map(PathBuf::from)
-        .or_else(|| venv.as_ref().map(|v| v.join("bin/python")))
         .filter(|p| p.is_file())
+        .or_else(|| bundled.as_ref().map(|(p, _)| p.clone()))
+        .or_else(|| {
+            venv.as_ref()
+                .map(|v| v.join("bin/python"))
+                .filter(|p| p.is_file())
+        })
         .ok_or_else(|| {
             RenderError::NoPython(venv.map_or_else(
                 || "~/Library/Application Support/Alpana/runtime".into(),
                 |v| v.display().to_string(),
             ))
         })?;
-    let dot_dir = DOT_DIRS
-        .iter()
-        .map(Path::new)
-        .find(|d| d.join("dot").is_file())
-        .ok_or(RenderError::NoGraphviz)?
-        .to_path_buf();
+    let dot_dir = bundled
+        .and_then(|(_, dot)| dot)
+        .or_else(|| {
+            DOT_DIRS
+                .iter()
+                .map(Path::new)
+                .find(|d| d.join("dot").is_file())
+                .map(Path::to_path_buf)
+        })
+        .ok_or(RenderError::NoGraphviz)?;
     Ok(Runtime { python, dot_dir })
 }
 
@@ -195,6 +221,25 @@ fn read_png(path: &Path) -> Result<Vec<u8>, RenderError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_runtime_inside_the_app_bundle_is_found_from_the_executable() {
+        let app = std::env::temp_dir().join(format!("alpana-bundle-test-{}", std::process::id()));
+        let exe = app.join("Contents/MacOS/Alpana");
+        assert!(bundled_runtime(&exe).is_none());
+        let bin = app.join("Contents/Resources/runtime/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("python"), "").unwrap();
+        assert_eq!(bundled_runtime(&exe), Some((bin.join("python"), None)));
+        let dot = app.join("Contents/Resources/runtime/graphviz/bin");
+        std::fs::create_dir_all(&dot).unwrap();
+        std::fs::write(dot.join("dot"), "").unwrap();
+        assert_eq!(
+            bundled_runtime(&exe),
+            Some((bin.join("python"), Some(dot.clone())))
+        );
+        let _ = std::fs::remove_dir_all(&app);
+    }
 
     fn runtime() -> Option<Runtime> {
         find_runtime().ok()

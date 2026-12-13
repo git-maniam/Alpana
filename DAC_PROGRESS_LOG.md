@@ -35,5 +35,8 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Icons and colours done (one format field): `Item.style` = `{fill, stroke, icon}` (optional, omitted when empty so older files re-save unchanged; colours `#rrggbb[aa]`, icon `prefix:name` only on shapes; validated). Palette has "AWS / Azure / Google Cloud icons" by vendor category (from the bundled packs); an icon shape draws the icon with its caption and no box until colours are set; an inspector panel on the right edits label, fill, outline and removes the icon (a colour drag is one undo step). Python: 639 icons map to real `diagrams` 0.25.1 classes (`resources/icon-packs/diagrams-map.tsv`, made by `tools/diagrams_map.py` from exact, unique name matches; a test imports every class in the real package); unmapped icons fall back to a generic node and are listed as skipped. `docs/examples/mixed.alpdiag` shows both and is tested to be valid and to render.
 
+- Runtime bundling: mechanism only (lookup of a runtime inside the app, `ALPANA_RUNTIME_DIR` copy step in `xtask bundle`, tested path logic). The runtime itself is not bundled; it waits on a licence review, a relocatable Python/Graphviz and a size decision.
+
 ## Next
-1. Bundling Python and Graphviz in the app (see the note in the report; not done).
+1. Owner review of everything above.
+2. Open: licence review and relocatable build for a bundled runtime; Diagrams classes for the 1,000+ icons that have no exact name match; Azure/GCP-specific checks of the mapping (aws spot-checked only).

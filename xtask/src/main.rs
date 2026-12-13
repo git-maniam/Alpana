@@ -145,6 +145,15 @@ fn bundle() -> Result<PathBuf, String> {
         .arg(&iconset)
         .arg("-o")
         .arg(res.join("AppIcon.icns")))?;
+    // Optional preview runtime (docs/DAC_SPEC.md): a prepared, relocatable directory with
+    // `bin/python` (with `diagrams` installed) and `graphviz/bin/dot`. Nothing is bundled by
+    // default: redistribution of Python, Graphviz and the Diagrams artwork needs a licence
+    // review first.
+    if let Some(dir) = std::env::var_os("ALPANA_RUNTIME_DIR") {
+        let dest = res.join("runtime");
+        run(Command::new("cp").arg("-R").arg(&dir).arg(&dest))?;
+        println!("bundled preview runtime from {}", Path::new(&dir).display());
+    }
     // Ad-hoc sign by default; set ALPANA_SIGN_IDENTITY for Developer ID.
     let id = std::env::var("ALPANA_SIGN_IDENTITY").unwrap_or_else(|_| "-".into());
     run(Command::new("codesign")
