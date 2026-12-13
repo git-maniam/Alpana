@@ -1,8 +1,10 @@
 //! Bounded file loading and atomic, conflict-aware managed document saves.
 //!
 //! A content check immediately before rename detects ordinary external edits, but the check and
-//! rename are not atomic together: concurrent writers can still race. Symlinks are rejected when
-//! observed; path replacement can also race these checks. This is not a secure directory API.
+//! rename are not atomic together: concurrent writers can still race. On Unix the final path
+//! component is opened without following symlinks; parent components and replacement can still
+//! race these checks. In particular, an attacker can substitute a device after preflight and
+//! before opening. This is not a secure directory API.
 
 use crate::{decode, encode, Document, Error as CodecError, OpenDocument, MAX_BYTES};
 use sha2::{Digest, Sha256};
@@ -117,21 +119,44 @@ fn digest(bytes: &[u8]) -> [u8; 32] {
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>, PersistenceError> {
-    let meta = fs::symlink_metadata(path)?;
-    if !meta.file_type().is_file() {
+    if !fs::symlink_metadata(path)?.file_type().is_file() {
         return Err(PersistenceError::UnsupportedFile);
     }
+    let file = open_regular(path)?;
+    let meta = file.metadata()?;
     if meta.len() > MAX_BYTES as u64 {
         return Err(PersistenceError::TooLarge);
     }
     let mut bytes = Vec::new();
-    File::open(path)?
-        .take(MAX_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)?;
+    file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > MAX_BYTES {
         return Err(PersistenceError::TooLarge);
     }
     Ok(bytes)
+}
+
+// Separated from preflight so that replacement with a FIFO or symlink can be tested directly.
+fn open_regular(path: &Path) -> Result<File, PersistenceError> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // NONBLOCK prevents a concurrent replacement with a FIFO from hanging this process.
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY);
+    }
+    let file = options.open(path).map_err(|err| {
+        #[cfg(unix)]
+        if err.raw_os_error() == Some(libc::ELOOP) {
+            return PersistenceError::UnsupportedFile;
+        }
+        PersistenceError::Io(err)
+    })?;
+    let meta = file.metadata()?;
+    if !meta.file_type().is_file() {
+        return Err(PersistenceError::UnsupportedFile);
+    }
+    Ok(file)
 }
 
 fn create_temporary(path: &Path) -> Result<(PathBuf, File), io::Error> {
@@ -162,4 +187,43 @@ fn create_temporary(path: &Path) -> Result<(PathBuf, File), io::Error> {
         io::ErrorKind::AlreadyExists,
         "temporary file collision",
     ))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opened_fifo_and_symlink_are_rejected_after_preflight_race() {
+        let directory = std::env::temp_dir().join(format!(
+            "alp-dac-open-race-{}-{}",
+            std::process::id(),
+            TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("document");
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let fifo_path = path.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(matches!(
+                open_regular(&fifo_path),
+                Err(PersistenceError::UnsupportedFile)
+            ));
+        });
+        assert!(receiver
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("opening a substituted FIFO must not block"));
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink("missing", &path).unwrap();
+        assert!(matches!(
+            open_regular(&path),
+            Err(PersistenceError::UnsupportedFile)
+        ));
+        fs::remove_dir_all(directory).unwrap();
+    }
 }

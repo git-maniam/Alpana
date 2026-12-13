@@ -99,6 +99,52 @@ fn external_edit_or_deletion_blocks_save_and_preserves_newer_content() {
 }
 
 #[test]
+fn failed_conflict_save_keeps_session_usable_after_original_is_restored() {
+    let dir = Scratch::new();
+    let path = dir.path("drawing.alpdiag");
+    let mut doc = document();
+    let mut file = save_new(&path, &doc).unwrap();
+    let original = fs::read(&path).unwrap();
+
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(MAX_BYTES as u64 + 1)
+        .unwrap();
+    doc.graph.revision = 1;
+    assert!(matches!(file.save(&doc), Err(PersistenceError::Conflict)));
+    assert_eq!(fs::metadata(&path).unwrap().len(), MAX_BYTES as u64 + 1);
+    assert_eq!(dir.entries(), 1);
+    assert_eq!(file.document(), &OpenDocument::Editable(document()));
+
+    fs::write(&path, original).unwrap();
+    file.save(&doc).unwrap();
+    assert_eq!(
+        open(&path).unwrap().document(),
+        &OpenDocument::Editable(doc)
+    );
+    assert_eq!(dir.entries(), 1);
+}
+
+#[test]
+fn replacing_open_file_with_directory_fails_without_leaving_temporary_file() {
+    let dir = Scratch::new();
+    let path = dir.path("drawing.alpdiag");
+    let backup = dir.path("original.alpdiag");
+    let mut file = save_new(&path, &document()).unwrap();
+    let original = fs::read(&path).unwrap();
+    fs::rename(&path, &backup).unwrap();
+    fs::create_dir(&path).unwrap();
+
+    assert!(matches!(
+        file.save(&document()),
+        Err(PersistenceError::UnsupportedFile)
+    ));
+    assert!(path.is_dir());
+    assert_eq!(fs::read(backup).unwrap(), original);
+    assert_eq!(dir.entries(), 2);
+}
+
+#[test]
 fn saving_new_does_not_overwrite_existing_file() {
     let dir = Scratch::new();
     let path = dir.path("drawing.alpdiag");
@@ -141,6 +187,22 @@ fn corrupt_and_oversized_files_are_rejected_without_modification() {
         .unwrap();
     assert!(matches!(open(&path), Err(PersistenceError::TooLarge)));
     assert_eq!(fs::metadata(&path).unwrap().len(), MAX_BYTES as u64 + 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn named_pipe_is_rejected_without_waiting_for_a_writer() {
+    let dir = Scratch::new();
+    let path = dir.path("pipe.alpdiag");
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&path)
+        .status()
+        .unwrap()
+        .success());
+    assert!(matches!(
+        open(&path),
+        Err(PersistenceError::UnsupportedFile)
+    ));
 }
 
 #[test]

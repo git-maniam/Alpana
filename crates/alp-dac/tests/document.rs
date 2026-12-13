@@ -1,6 +1,7 @@
 use alp_dac::{
     decode, encode, validate, Cluster, Document, Edge, Error, Geometry, Graph, Node, OpenDocument,
-    ENGINE, MAGIC, MAX_BYTES, MAX_CLUSTER_DEPTH, MAX_EDGES, MAX_NODES, SCHEMA_VERSION,
+    ENGINE, MAGIC, MAX_BYTES, MAX_CLUSTERS, MAX_CLUSTER_DEPTH, MAX_EDGES, MAX_NODES,
+    SCHEMA_VERSION,
 };
 
 fn document() -> Document {
@@ -219,4 +220,102 @@ fn oversized_encoded_document_and_control_characters_are_rejected() {
         });
     }
     assert!(matches!(encode(&doc), Err(Error::TooLarge)));
+}
+
+#[test]
+fn identifier_and_text_limits_accept_the_boundary_and_reject_one_byte_over() {
+    let mut doc = document();
+    doc.graph.id = "g".repeat(256);
+    doc.generator_version = "v".repeat(256);
+    doc.graph.nodes[0].id = "n".repeat(256);
+    doc.graph.nodes[0].resource = "r".repeat(256);
+    doc.graph.edges[0].from = doc.graph.nodes[0].id.clone();
+    doc.graph.nodes[0].label = "x".repeat(65_536);
+    doc.graph.edges[0].label = "y".repeat(65_536);
+    doc.graph.clusters[0].label = "z".repeat(65_536);
+    assert!(encode(&doc).is_ok());
+
+    doc.graph.nodes[0].id.push('n');
+    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
+    doc.graph.nodes[0].id.pop();
+    doc.graph.nodes[0].label.push('x');
+    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
+}
+
+#[test]
+fn geometry_accepts_finite_extremes_and_zero_dimensions() {
+    let mut doc = document();
+    doc.graph.nodes[0].geometry = Some(Geometry {
+        x: f64::MIN,
+        y: f64::MAX,
+        width: 0.0,
+        height: 0.0,
+    });
+    assert!(validate(&doc).is_ok());
+
+    doc.graph.nodes[0].geometry.as_mut().unwrap().width = f64::INFINITY;
+    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
+    doc.graph.nodes[0].geometry.as_mut().unwrap().width = -f64::MIN_POSITIVE;
+    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
+}
+
+#[test]
+fn each_element_count_limit_accepts_its_boundary_and_rejects_one_over() {
+    let mut doc = document();
+    doc.graph.nodes.clear();
+    doc.graph.edges.clear();
+    doc.graph.clusters.clear();
+    for i in 0..MAX_NODES {
+        doc.graph.nodes.push(Node {
+            id: format!("n{i}"),
+            resource: "generic.service".into(),
+            label: String::new(),
+            parent: None,
+            geometry: None,
+        });
+    }
+    for i in 0..MAX_EDGES {
+        doc.graph.edges.push(Edge {
+            id: format!("e{i}"),
+            from: "n0".into(),
+            to: "n1".into(),
+            label: String::new(),
+            directed: true,
+        });
+    }
+    for i in 0..MAX_CLUSTERS {
+        doc.graph.clusters.push(Cluster {
+            id: format!("c{i}"),
+            label: String::new(),
+            parent: None,
+            geometry: None,
+        });
+    }
+    assert!(validate(&doc).is_ok());
+
+    doc.graph.nodes.push(Node {
+        id: "n-over".into(),
+        resource: "generic.service".into(),
+        label: String::new(),
+        parent: None,
+        geometry: None,
+    });
+    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
+    doc.graph.nodes.pop();
+    doc.graph.edges.push(Edge {
+        id: "e-over".into(),
+        from: "n0".into(),
+        to: "n1".into(),
+        label: String::new(),
+        directed: true,
+    });
+    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
+    doc.graph.edges.pop();
+    doc.graph.clusters.push(Cluster {
+        id: "c-over".into(),
+        label: String::new(),
+        parent: None,
+        geometry: None,
+    });
+    assert!(matches!(validate(&doc), Err(Error::InvalidGraph(_))));
 }
