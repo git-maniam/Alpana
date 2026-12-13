@@ -13,8 +13,16 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Slice (c) done: each block now holds a full `Editor` (its own engine, commands, sidecar). `CompositeDoc::apply` routes canvas actions on inner ids to that block (SetRects, Delete, Duplicate, Connect, Reconnect, Reparent, EditLabel, SetEdgeRoute), moving a frame moves the block without touching its layout, and block text is written back into the item after each edit. One undo/redo stack (`Step`: rects, label, block undo/redo, delete/restore with the block's own history). 12 composite tests pass (minimal-edit text check, undo/redo, delete+restore).
 
+- Slice (e1) done: the app opens, edits and saves `.alpdiag` (open dialog/Finder path, new tab, conflict-aware save via `alp-dac` persistence, dirty marker, Save As). `Doc.diagram: Option<DiagramDoc>` holds a `CompositeView`; the Code tab shows a placeholder. Verified with a real screenshot of `docs/examples/mixed.alpdiag` (Flowchart + Gantt + note on one canvas): `ALPANA_SCREENSHOT=/tmp/x.png ALPANA_APPEARANCE=light target/debug/Alpana docs/examples/mixed.alpdiag`.
+
+## Known gaps in the app wiring
+- The band's tool/zoom/auto-arrange/export/panel buttons and the status bar still drive the empty plain editor, not the `.alpdiag` canvas (screenshot shows "Unknown diagram type, 0 elements").
+- A gantt's own title sits above its content bounds and overlaps the block frame title.
+- No way yet to create a `.alpdiag` or add a block/shape from the UI (needs the palette).
+
 ## Next
-1. Slice (d): links (with endpoints on block elements), palette/new-block (drag a kind in), then every kind (run the conformance idea over all 33).
-2. Slice (e): app open/save of `.alpdiag` (Doc holds either an Editor or a CompositeView), gallery entry, Code tab for the selected block, Mermaid per-block export.
-3. Open check: do element ids stay stable across a block re-parse (matters once Code-tab edits land).
-4. Python track and dropping Intel (phase 5) untouched.
+1. Wire the band and status bar to the diagram canvas (tool, zoom/fit, delete, export SVG/PNG of the whole canvas).
+2. Palette: add free shapes and drag a kind in as a new block; "New Mixed Canvas" in the gallery/menu.
+3. Slice (d): links with endpoints on block elements; check all 33 kinds as blocks.
+4. Code tab for the selected block; per-block Mermaid export; id stability across re-parse.
+5. Python track and dropping Intel (phase 5) untouched.

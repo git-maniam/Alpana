@@ -65,6 +65,7 @@ version = "0.1.0"
 dependencies = [
  "alp-canvas",
  "alp-core",
+ "alp-dac",
  "alp-diagrams",
  "alp-export",
  "alp-icons",

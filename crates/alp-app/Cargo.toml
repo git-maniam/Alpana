@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 alp-canvas = { version = "0.1.0", path = "../alp-canvas" }
 alp-core = { version = "0.1.0", path = "../alp-core" }
+alp-dac = { version = "0.1.0", path = "../alp-dac" }
 alp-diagrams = { version = "0.1.0", path = "../alp-diagrams" }
 alp-export = { version = "0.1.0", path = "../alp-export" }
 alp-icons = { version = "0.1.0", path = "../alp-icons", default-features = false }

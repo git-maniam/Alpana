@@ -1,0 +1,57 @@
+{
+ "magic": "alpana.diagram",
+ "schema_version": 1,
+ "id": "example-mixed",
+ "revision": 0,
+ "items": [
+  {
+   "id": "flow",
+   "parent": null,
+   "rect": {
+    "x": 40,
+    "y": 40,
+    "w": 0,
+    "h": 0
+   },
+   "z": 0,
+   "content": {
+    "type": "block",
+    "kind": "flowchart",
+    "text": "flowchart TD\n    A[Idea] --> B{Approved?}\n    B -->|yes| C[Build]\n    B -->|no| A\n"
+   }
+  },
+  {
+   "id": "plan",
+   "parent": null,
+   "rect": {
+    "x": 420,
+    "y": 40,
+    "w": 0,
+    "h": 0
+   },
+   "z": 0,
+   "content": {
+    "type": "block",
+    "kind": "gantt",
+    "text": "gantt\n    title Delivery\n    dateFormat YYYY-MM-DD\n    section Build\n    Design :a1, 2026-01-01, 10d\n    Code   :after a1, 15d\n"
+   }
+  },
+  {
+   "id": "note",
+   "parent": null,
+   "rect": {
+    "x": 40,
+    "y": 480,
+    "w": 220,
+    "h": 70
+   },
+   "z": 0,
+   "content": {
+    "type": "shape",
+    "shape": "note",
+    "label": "Shapes from different diagram types, one canvas"
+   }
+  }
+ ],
+ "links": []
+}

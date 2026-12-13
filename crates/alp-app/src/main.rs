@@ -13,6 +13,7 @@ use alp_mermaid_common::{apply_edits, HighlightSpan, Severity, TokenClass};
 use alp_sync::pipeline::Analysis;
 use alp_sync::{Debounce, SourceChange};
 use alp_ui::code_editor::{CodeEditor, CodeEditorCtx};
+use alp_ui::editor::composite::CompositeView;
 use alp_ui::editor::Editor;
 use alp_ui::gallery::{Gallery, GalleryEvent};
 use alp_ui::problems::{paint_severity_icon, ProblemAction, ProblemsPanel};
@@ -169,6 +170,21 @@ enum Tab {
     Code,
 }
 
+/// An open `.alpdiag` canvas (`docs/DAC_SPEC.md`). It lives beside the plain editor of its tab,
+/// which stays empty.
+struct DiagramDoc {
+    view: CompositeView,
+    /// The file it was opened from, for conflict-aware saves. `None` until the first save.
+    stored: Option<alp_dac::persistence::StoredDocument>,
+    saved_revision: u64,
+}
+
+impl DiagramDoc {
+    fn dirty(&self) -> bool {
+        self.view.doc.document().revision != self.saved_revision
+    }
+}
+
 /// One open diagram: its editor, file, Code tab text and the state that goes with them. The
 /// window holds several of these as tabs; the palette, inspector and Code tab always show the
 /// active one.
@@ -181,6 +197,8 @@ struct Doc {
     /// The user moved the caret since the tab was entered.
     caret_moved: bool,
     editor: Editor,
+    /// Set for an `.alpdiag` file: the canvas is drawn from this instead of `editor`.
+    diagram: Option<DiagramDoc>,
     file: FileInfo,
     /// The text of the Code tab. It follows the document except while an edit is waiting for
     /// the debounce.
@@ -206,6 +224,7 @@ impl Doc {
             caret: None,
             caret_moved: false,
             editor,
+            diagram: None,
             file,
             buffer,
             synced_revision,
@@ -219,7 +238,9 @@ impl Doc {
 
     /// Whether the document has unsaved changes (including text still in the debounce).
     fn dirty(&self) -> bool {
-        self.editor.dirty() || self.buffer != self.editor.source()
+        self.editor.dirty()
+            || self.buffer != self.editor.source()
+            || self.diagram.as_ref().is_some_and(DiagramDoc::dirty)
     }
 
     fn sync_buffer(&mut self) {
@@ -583,6 +604,12 @@ impl App {
             self.switch_to(i);
             return;
         }
+        if p.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("alpdiag"))
+        {
+            self.open_diagram(p);
+            return;
+        }
         match alp_io::load(&p) {
             Ok(f) => {
                 self.load(
@@ -603,6 +630,88 @@ impl App {
                 self.status = format!("Cannot open {}: {e}", p.display());
                 eprintln!("{}", self.status);
             }
+        }
+    }
+
+    /// Open an `.alpdiag` file as a new tab.
+    fn open_diagram(&mut self, p: PathBuf) {
+        let stored = match alp_dac::persistence::open(&p) {
+            Ok(s) => s,
+            Err(e) => {
+                self.status = format!("Cannot open {}: {e}", p.display());
+                eprintln!("{}", self.status);
+                return;
+            }
+        };
+        let alp_dac::OpenDocument::Editable(document) = stored.document() else {
+            self.status = format!(
+                "{} was made by a newer version of Alpana and is read-only; it is not opened.",
+                p.display()
+            );
+            return;
+        };
+        let view = CompositeView::new(&self.ctx, document.clone());
+        let saved_revision = document.revision;
+        self.gallery = None;
+        self.flush_code();
+        let mut doc = Doc::new(
+            Editor::with_context(&self.ctx, ""),
+            FileInfo {
+                bom: false,
+                line_ending: alp_io::LineEnding::Lf,
+                path: Some(p.clone()),
+                disk_fingerprint: disk_fingerprint(&p),
+            },
+            self.serial,
+        );
+        doc.diagram = Some(DiagramDoc {
+            view,
+            stored: Some(stored),
+            saved_revision,
+        });
+        self.serial += 1;
+        self.push_tab(doc);
+        self.prefs.add_recent(p.clone());
+        self.prefs.save();
+        self.refresh_recent_menu();
+        self.status = format!("Opened {}", p.display());
+        self.ctx.request_repaint();
+    }
+
+    /// Save the open `.alpdiag` (`as_new` asks for a new file).
+    fn save_diagram(&mut self, as_new: bool) {
+        let Some(d) = self.doc.diagram.as_mut() else {
+            return;
+        };
+        let document = d.view.doc.document().clone();
+        let result = match (&mut d.stored, as_new) {
+            (Some(stored), false) => stored.save(&document),
+            _ => {
+                let stem = self
+                    .doc
+                    .file
+                    .path
+                    .as_ref()
+                    .and_then(|p| p.file_stem())
+                    .map_or("Untitled".into(), |s| s.to_string_lossy().into_owned());
+                let dialog = rfd::FileDialog::new()
+                    .add_filter("Alpana canvas", &["alpdiag"])
+                    .set_file_name(format!("{stem}.alpdiag"));
+                let Some(path) = dialog.save_file() else {
+                    return;
+                };
+                alp_dac::persistence::save_new(&path, &document).map(|s| {
+                    self.doc.file.path = Some(path);
+                    d.stored = Some(s);
+                })
+            }
+        };
+        match result {
+            Ok(()) => {
+                d.saved_revision = document.revision;
+                self.status = "Saved".into();
+            }
+            Err(e) => self.status = format!("Cannot save: {e}"),
         }
     }
 
@@ -648,13 +757,17 @@ impl App {
         let dialog = self.file_dialog();
         // Unknown file type registrations can make .mmd files unselectable on macOS.
         #[cfg(not(target_os = "macos"))]
-        let dialog = dialog.add_filter("Mermaid", &["mmd", "mermaid", "md"]);
+        let dialog = dialog.add_filter("Mermaid", &["mmd", "mermaid", "md", "alpdiag"]);
         if let Some(p) = dialog.pick_file() {
             self.open_path(p);
         }
     }
 
     fn save(&mut self, as_new: bool) {
+        if self.doc.diagram.is_some() {
+            self.save_diagram(as_new);
+            return;
+        }
         self.flush_code();
         let path = match (&self.doc.file.path, as_new) {
             (Some(p), false) => p.clone(),
@@ -1063,7 +1176,7 @@ impl App {
     fn band(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let ctx = ui.ctx().clone();
         let name = self.document_name();
-        let dirty = self.doc.editor.dirty() || self.doc.buffer != self.doc.editor.source();
+        let dirty = self.doc.dirty();
         let out = egui::Panel::top("band")
             .frame(band_frame(theme))
             .show_separator_line(false)
@@ -1533,6 +1646,12 @@ impl App {
     }
 
     fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        if self.doc.diagram.is_some() {
+            ui.centered_and_justified(|ui| {
+                ui.label("Code view for .alpdiag blocks is not available yet.");
+            });
+            return;
+        }
         let draft_errors = self.doc.editor.engine().draft_edges().len();
         if draft_errors > 0 {
             let msg = format!(
@@ -1832,10 +1951,7 @@ impl eframe::App for App {
             alp_canvas::set_reduce_motion(macos::reduce_motion_enabled());
             self.motion_polled = Some(Instant::now());
         }
-        let title = window_title(
-            &self.doc.file,
-            self.doc.editor.dirty() || self.doc.buffer != self.doc.editor.source(),
-        );
+        let title = window_title(&self.doc.file, self.doc.dirty());
         if title != self.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_title = title;
@@ -1880,6 +1996,11 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(central)
             .show(ui, |ui| match self.doc.tab {
+                Tab::Canvas if self.doc.diagram.is_some() => {
+                    if let Some(d) = self.doc.diagram.as_mut() {
+                        d.view.ui(ui, &theme);
+                    }
+                }
                 Tab::Canvas => {
                     self.doc.editor.ui_with_theme(ui, &theme);
                     if let Some((_, span)) = self.doc.editor.take_reveal() {
