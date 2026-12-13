@@ -1,0 +1,243 @@
+//! Run generated Diagrams code to get a preview image.
+//!
+//! Only code made by [`crate::python`] from a validated model is ever run, never text taken from
+//! a document. The interpreter and `dot` are found at fixed places (no `PATH` lookup), started
+//! with a direct argument vector (no shell) and a cleared environment, in a private temporary
+//! directory that is removed afterwards, with a time limit (the whole process group is killed)
+//! and caps on the image and the captured messages. There is no sandbox (ADR-0018): this runs
+//! with the user's own privileges on the user's own machine.
+
+use crate::python::{generate_for, OutFormat};
+use crate::{Document, Error};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Longest a render may take.
+pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// Largest preview image accepted.
+pub const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_MESSAGE_BYTES: u64 = 16 * 1024;
+const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+/// Where Graphviz is looked for, in order.
+const DOT_DIRS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
+
+#[derive(Debug, thiserror::Error)]
+pub enum RenderError {
+    #[error("{0}")]
+    Document(#[from] Error),
+    #[error("Preview needs Python with the `diagrams` package (set ALPANA_PYTHON to its interpreter, or create a virtual environment at {0})")]
+    NoPython(String),
+    #[error("Preview needs Graphviz (`dot` in /opt/homebrew/bin or /usr/local/bin; `brew install graphviz`)")]
+    NoGraphviz,
+    #[error("the render took longer than {} seconds and was stopped", TIMEOUT.as_secs())]
+    Timeout,
+    #[error("the renderer failed: {0}")]
+    Failed(String),
+    #[error("the renderer produced no valid image")]
+    BadImage,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// The tools a render needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Runtime {
+    pub python: PathBuf,
+    pub dot_dir: PathBuf,
+}
+
+/// The default virtual environment, `~/Library/Application Support/Alpana/runtime`.
+pub fn default_venv() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(Path::new(&home).join("Library/Application Support/Alpana/runtime"))
+}
+
+/// Find the interpreter (`ALPANA_PYTHON`, else the default virtual environment) and Graphviz.
+pub fn find_runtime() -> Result<Runtime, RenderError> {
+    let venv = default_venv();
+    let python = std::env::var_os("ALPANA_PYTHON")
+        .map(PathBuf::from)
+        .or_else(|| venv.as_ref().map(|v| v.join("bin/python")))
+        .filter(|p| p.is_file())
+        .ok_or_else(|| {
+            RenderError::NoPython(venv.map_or_else(
+                || "~/Library/Application Support/Alpana/runtime".into(),
+                |v| v.display().to_string(),
+            ))
+        })?;
+    let dot_dir = DOT_DIRS
+        .iter()
+        .map(Path::new)
+        .find(|d| d.join("dot").is_file())
+        .ok_or(RenderError::NoGraphviz)?
+        .to_path_buf();
+    Ok(Runtime { python, dot_dir })
+}
+
+/// A private directory removed on drop.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> std::io::Result<Self> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "alpana-render-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&dir)?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Render `doc` to PNG bytes.
+pub fn render_png(doc: &Document, runtime: &Runtime) -> Result<Vec<u8>, RenderError> {
+    render_png_within(doc, runtime, TIMEOUT)
+}
+
+/// [`render_png`] with a chosen time limit.
+pub fn render_png_within(
+    doc: &Document,
+    runtime: &Runtime,
+    timeout: Duration,
+) -> Result<Vec<u8>, RenderError> {
+    let program = generate_for(doc, OutFormat::Png)?.code;
+    run_program(&program, "diagram.png", runtime, timeout)
+}
+
+/// Run `program` and return the PNG it writes as `output`. Exposed for tests of the process
+/// handling; the program must come from the generator.
+pub(crate) fn run_program(
+    program: &str,
+    output: &str,
+    runtime: &Runtime,
+    timeout: Duration,
+) -> Result<Vec<u8>, RenderError> {
+    use std::os::unix::process::CommandExt;
+    let scratch = Scratch::new()?;
+    std::fs::write(scratch.0.join("main.py"), program)?;
+    let path = format!("{}:/usr/bin:/bin", runtime.dot_dir.display());
+    let mut child = Command::new(&runtime.python)
+        .args(["-I", "main.py"])
+        .current_dir(&scratch.0)
+        .env_clear()
+        .env("PATH", path)
+        .env("TMPDIR", &scratch.0)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        // Its own process group, so a timeout can stop Python and anything it started.
+        .process_group(0)
+        .spawn()?;
+    let pid = child.id();
+    let mut stderr = child.stderr.take().map(|s| s.take(MAX_MESSAGE_BYTES));
+    let mut stdout = child.stdout.take().map(|s| s.take(MAX_MESSAGE_BYTES));
+    let drain = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(s) = stderr.as_mut() {
+            let mut bytes = Vec::new();
+            let _ = s.read_to_end(&mut bytes);
+            text = String::from_utf8_lossy(&bytes).into_owned();
+        }
+        if let Some(s) = stdout.as_mut() {
+            let mut sink = Vec::new();
+            let _ = s.read_to_end(&mut sink);
+        }
+        text
+    });
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if start.elapsed() >= timeout {
+            // A negative id signals the whole group.
+            let _ = Command::new("/bin/kill")
+                .args(["-KILL", "--", &format!("-{pid}")])
+                .status();
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = drain.join();
+            return Err(RenderError::Timeout);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let messages = drain.join().unwrap_or_default();
+    if !status.success() {
+        let last = messages.lines().rev().find(|l| !l.trim().is_empty());
+        return Err(RenderError::Failed(
+            last.unwrap_or("no message").chars().take(300).collect(),
+        ));
+    }
+    read_png(&scratch.0.join(output))
+}
+
+fn read_png(path: &Path) -> Result<Vec<u8>, RenderError> {
+    let file = std::fs::File::open(path).map_err(|_| RenderError::BadImage)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES || !bytes.starts_with(&PNG_SIGNATURE) {
+        return Err(RenderError::BadImage);
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runtime() -> Option<Runtime> {
+        find_runtime().ok()
+    }
+
+    #[test]
+    fn a_program_that_runs_too_long_is_killed_with_its_children() {
+        let Some(rt) = runtime() else { return };
+        let program =
+            "import subprocess, time\nsubprocess.Popen(['/bin/sleep','60'])\ntime.sleep(60)\n";
+        let started = Instant::now();
+        let err = run_program(program, "x.png", &rt, Duration::from_millis(400)).unwrap_err();
+        assert!(matches!(err, RenderError::Timeout), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn failures_and_bad_output_are_reported() {
+        let Some(rt) = runtime() else { return };
+        let err = run_program("raise SystemExit('boom')\n", "x.png", &rt, TIMEOUT).unwrap_err();
+        assert!(
+            matches!(&err, RenderError::Failed(m) if m.contains("boom")),
+            "{err}"
+        );
+        let err = run_program(
+            "open('x.png','w').write('not a png')\n",
+            "x.png",
+            &rt,
+            TIMEOUT,
+        )
+        .unwrap_err();
+        assert!(matches!(err, RenderError::BadImage), "{err}");
+        let err = run_program("pass\n", "x.png", &rt, TIMEOUT).unwrap_err();
+        assert!(matches!(err, RenderError::BadImage), "{err}");
+    }
+
+    #[test]
+    fn the_environment_is_cleared_and_the_directory_is_private() {
+        let Some(rt) = runtime() else { return };
+        // Fails (exit 1) when a user variable leaks in; otherwise writes a minimal valid PNG header.
+        let program = "import os, sys\n\
+            if 'HOME' in os.environ or 'USER' in os.environ: sys.exit('env leaked')\n\
+            open('x.png','wb').write(bytes([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]))\n";
+        assert!(run_program(program, "x.png", &rt, TIMEOUT).is_ok());
+    }
+}

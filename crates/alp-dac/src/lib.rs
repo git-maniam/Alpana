@@ -6,6 +6,7 @@
 
 pub mod persistence;
 pub mod python;
+pub mod render;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};

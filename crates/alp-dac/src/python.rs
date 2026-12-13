@@ -66,9 +66,25 @@ fn label(text: &str) -> String {
     }
 }
 
-/// Generate the program for `doc`. Fails only if the document itself is invalid.
+/// Generate the program for `doc`, drawing an SVG. Fails only if the document itself is invalid.
 pub fn generate(doc: &Document) -> Result<Generated, Error> {
+    generate_for(doc, OutFormat::Svg)
+}
+
+/// The image format the generated program asks Diagrams for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutFormat {
+    Svg,
+    Png,
+}
+
+/// [`generate`] for a chosen output format (a closed set: never text from the document).
+pub fn generate_for(doc: &Document, format: OutFormat) -> Result<Generated, Error> {
     validate(doc)?;
+    let outformat = match format {
+        OutFormat::Svg => "svg",
+        OutFormat::Png => "png",
+    };
     let mut skipped = Vec::new();
     let mut names: HashMap<&str, String> = HashMap::new();
     let mut imports: Vec<(&str, &str)> = Vec::new();
@@ -105,7 +121,7 @@ pub fn generate(doc: &Document) -> Result<Generated, Error> {
     code.push('\n');
     let _ = writeln!(
         code,
-        "with Diagram(\"Diagram\", filename=\"diagram\", outformat=\"svg\", show=False, direction=\"LR\"):"
+        "with Diagram(\"Diagram\", filename=\"diagram\", outformat=\"{outformat}\", show=False, direction=\"LR\"):"
     );
     let before = code.len();
     emit_children(doc, None, 1, &names, &mut code);
