@@ -5,6 +5,7 @@
 //! yet connected to the editor. Unknown fields are rejected rather than silently dropped.
 
 pub mod persistence;
+pub mod python;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};

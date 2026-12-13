@@ -26,7 +26,11 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Platform change done (ADR-0018): `xtask` builds arm64 only with macOS 12.0 (`release_binary`, no `lipo`), `check-minos` verifies 12.0 (checked), bundle plist has `LSMinimumSystemVersion` 12.0, `LSArchitecturePriority` arm64 and the `.alpdiag` document type; CI matrix is `macos-14` only; `rust-toolchain.toml` and `deny.toml` list only `aarch64-apple-darwin`; README, CLAUDE.md and ADR-0002 (marked superseded) updated. `cargo xtask bundle` produces an arm64-only app.
 
+- Python generator (track B, step 1) done: `alp_dac::python::generate` makes deterministic Diagrams code from the architecture subset (box -> `generic.compute.Rack`, ellipse -> `generic.blank.Blank`, groups -> `Cluster`, links -> `>>` / `-` with labels; blocks, notes/text and links to block elements are listed as skipped). Strings are ASCII literals (escaped), identifiers generated, HTML-like labels defused, backslashes doubled; tests cover golden output and hostile text, with `ast.parse`/`literal_eval` round trips when `python3` exists. Verified once against the real `diagrams` 0.25.1 in a scratch venv (Python 3.9; `dot` not installed so rendering was stubbed): the program builds the graph and undirected links become `dir=none`. App: File > Export > "Python (Diagrams)" for a canvas, and the Code tab shows the generated Python read-only when no block is selected.
+- Not done / not verified: no bundled Python 3.14 or Graphviz, so no preview/render yet; Diagrams' own 3.14 support and icon rights are unchecked; the class mapping is minimal (no provider icons).
+
 ## Next
-1. Python/Graphviz track: generator from the architecture subset (read-only "Generated Python" view + export), then the bundled runtime/preview. Needs a Diagrams release supporting Python 3.14 (verify before pinning) and an icon-rights review.
-2. Inspector for shapes/links (label, style, fill colours); highlighting in the block code box (reuse `CodeEditor`).
-3. Full `cargo xtask ci` run (not yet run end to end after these changes).
+1. Runtime for preview: decide how Python 3.14 + Graphviz are obtained and bundled (needs network and a licence review; do not run document text, plain child process with direct argv, timeout, output cap, no shell), then a "Preview" using the generated code.
+2. Provider icons: map `alp-icons` shapes to Diagrams classes (verified per class).
+3. Inspector for shapes/links (label, style, fill colours); highlighting in the block code box (reuse `CodeEditor`).
+4. Read the `cargo xtask ci` result (run started before the Python work).

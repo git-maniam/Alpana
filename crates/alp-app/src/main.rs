@@ -37,6 +37,8 @@ enum ExportFormat {
     Png,
     Svg,
     Mermaid,
+    /// Diagrams (Python) code for the architecture subset of a mixed canvas.
+    Python,
 }
 
 impl ExportFormat {
@@ -45,6 +47,7 @@ impl ExportFormat {
             Self::Png => "png",
             Self::Svg => "svg",
             Self::Mermaid => "mmd",
+            Self::Python => "py",
         }
     }
 }
@@ -911,6 +914,9 @@ impl App {
             if ui.button("Mermaid + icon packs").clicked() {
                 selected = Some(ExportFormat::Mermaid);
             }
+            if self.doc.diagram.is_some() && ui.button("Python (Diagrams)").clicked() {
+                selected = Some(ExportFormat::Python);
+            }
             if ui.button("Cancel").clicked() {
                 cancel = true;
             }
@@ -953,6 +959,29 @@ impl App {
                 .show()
                 != rfd::MessageDialogResult::Yes
         {
+            return;
+        }
+        if format == ExportFormat::Python {
+            let Some(d) = &self.doc.diagram else {
+                return;
+            };
+            let generated = match alp_dac::python::generate(d.view.doc.document()) {
+                Ok(g) => g,
+                Err(e) => {
+                    self.status = format!("Export failed: {e}");
+                    return;
+                }
+            };
+            let skipped = generated.skipped.len();
+            self.status =
+                match write_export_atomic(&p, |file| file.write_all(generated.code.as_bytes())) {
+                    Ok(()) if skipped == 0 => format!("Exported {}", p.display()),
+                    Ok(()) => format!(
+                        "Exported {} ({skipped} item(s) are not part of the Diagrams subset)",
+                        p.display()
+                    ),
+                    Err(e) => format!("Export failed: {e}"),
+                };
             return;
         }
         if format == ExportFormat::Mermaid && self.doc.diagram.is_some() {
@@ -2490,6 +2519,7 @@ mod tests {
             (ExportFormat::Png, "png"),
             (ExportFormat::Svg, "svg"),
             (ExportFormat::Mermaid, "mmd"),
+            (ExportFormat::Python, "py"),
         ] {
             assert_eq!(
                 export_path("diagram".into(), format).unwrap(),

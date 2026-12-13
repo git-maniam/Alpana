@@ -1430,6 +1430,8 @@ pub struct CompositeView {
     pub show_palette: bool,
     code_block: Option<usize>,
     code_burst: u64,
+    /// Generated Python for the document revision it was made from.
+    python: Option<(u64, String)>,
 }
 
 impl CompositeView {
@@ -1445,6 +1447,7 @@ impl CompositeView {
             show_palette: true,
             code_block: None,
             code_burst: 0,
+            python: None,
         }
     }
 
@@ -1462,9 +1465,7 @@ impl CompositeView {
     /// the document changed.
     pub fn code_ui(&mut self, ui: &mut egui::Ui) -> bool {
         let Some(index) = self.selected_block() else {
-            ui.centered_and_justified(|ui| {
-                ui.label("Select a diagram block on the canvas to edit its Mermaid code.");
-            });
+            self.python_ui(ui);
             return false;
         };
         let (kind, id) = self
@@ -1504,6 +1505,44 @@ impl CompositeView {
             self.code_burst += 1;
         }
         response.changed() && self.doc.set_block_source(index, &text, self.code_burst)
+    }
+
+    /// The Code tab with no block selected: the generated Diagrams (Python) code, read-only.
+    fn python_ui(&mut self, ui: &mut egui::Ui) {
+        let revision = self.doc.document().revision;
+        if self.python.as_ref().map(|p| p.0) != Some(revision) {
+            let text = match alp_dac::python::generate(self.doc.document()) {
+                Ok(g) => {
+                    let mut out = g.code;
+                    if !g.skipped.is_empty() {
+                        out.push_str("\n# Not part of the Diagrams subset (left out):\n");
+                        for line in &g.skipped {
+                            // Item ids are model text: keep the comment on one line.
+                            let line: String = line.chars().filter(|c| !c.is_control()).collect();
+                            out.push_str(&format!("#   {line}\n"));
+                        }
+                    }
+                    out
+                }
+                Err(e) => format!("# Cannot generate: {e}\n"),
+            };
+            self.python = Some((revision, text));
+        }
+        ui.label("Generated Python (read-only). Select a diagram block to edit its Mermaid code.");
+        let mut text = self
+            .python
+            .as_ref()
+            .map(|p| p.1.clone())
+            .unwrap_or_default();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.add_sized(
+                ui.available_size(),
+                egui::TextEdit::multiline(&mut text)
+                    .code_editor()
+                    .interactive(true)
+                    .desired_width(f32::INFINITY),
+            );
+        });
     }
 
     /// The canvas as SVG.
