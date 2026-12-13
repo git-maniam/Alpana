@@ -35,16 +35,18 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Icons and colours done (one format field): `Item.style` = `{fill, stroke, icon}` (optional, omitted when empty so older files re-save unchanged; colours `#rrggbb[aa]`, icon `prefix:name` only on shapes; validated). Palette has "AWS / Azure / Google Cloud icons" by vendor category (from the bundled packs); an icon shape draws the icon with its caption and no box until colours are set; an inspector panel on the right edits label, fill, outline and removes the icon (a colour drag is one undo step). Python: 689 icons map to real `diagrams` 0.25.1 classes (`resources/icon-packs/diagrams-map.tsv`, made by `tools/diagrams_map.py` from exact, unique name matches; a test imports every class in the real package); unmapped icons fall back to a generic node and are listed as skipped. `docs/examples/mixed.alpdiag` shows both and is tested to be valid and to render.
 
-- Runtime bundling: mechanism only (lookup of a runtime inside the app, `ALPANA_RUNTIME_DIR` copy step in `xtask bundle`, tested path logic). The runtime itself is not bundled; it waits on a licence review, a relocatable Python/Graphviz and a size decision.
+- Runtime bundling: see the "Bundled runtime" section below.
 
 - Gaps fixed after review: panel toggles drive the canvas palette/inspector; Auto-arrange works (selected block's contents, else items in wrapped rows with groups kept whole, undoable); a selected link has an inspector (label, arrow, reverse, delete); Mermaid export also writes the free shapes/groups/links as a flowchart (`alp_dac::mermaid`, labels quoted/escaped, accepted by real `mmdc` in an oracle test); palette tiles show the real cloud icons; icon-to-Diagrams mapping rose to 689 (same-artwork aliases and a short checked alias list; the rest of the icons are services newer than Diagrams 0.25.1, which has no class for them); the preview is tested end to end in the background-thread path (example rendered, PNG decoded to a texture).
-- Still open: licence review and relocatable build before bundling a runtime; the button click itself is not simulated (the same function runs from it).
+- Still open: the button click itself is not simulated (the same function runs from it).
 
 ## Next
 1. Owner review.
 
-## Bundled runtime (in progress)
+## Bundled runtime (done)
 
 - `tools/build-runtime.sh` builds `target/runtime`: python-build-standalone 3.14.11 (pinned, SHA-256 checked) with `diagrams==0.25.1` installed from binary wheels, plus a Graphviz `dot` built from source for macOS 12 (static, quartz renderer, no Homebrew libraries). Homebrew's Graphviz cannot be copied: its binaries need macOS 27.
 - `cargo xtask bundle` copies `target/runtime` (or `ALPANA_RUNTIME_DIR`) into `Contents/Resources/runtime` and first runs `cargo xtask check-runtime`: every Mach-O must have minos <= 12.0 and link only system libraries or libraries inside the runtime. Checked: the Python half passes (67 files, minos 11.0); Homebrew's `dot` is rejected.
-- Not yet verified: the Graphviz source build (the source download was not permitted in this session, so it is untested) and a render using only the bundle.
+- Graphviz 16.1.2 builds from the pinned tarball (SHA-256 checked) as a static `dot` with the quartz PNG renderer: minos 12.0, system frameworks only. `check-runtime` passes on the whole runtime (68 Mach-O files).
+- Verified: with an empty `HOME`, a clean `PATH` and only the bundled `python` and `dot`, a Diagrams program renders a PNG; `cargo xtask bundle` signs the app (`codesign --verify --deep --strict` passes; 146 MB, runtime 120 MB); the render tests pass against the bundled interpreter.
+- Open: the bundled app was not launched with the Preview button clicked (the lookup path is unit-tested); fonts come from macOS via CoreText.

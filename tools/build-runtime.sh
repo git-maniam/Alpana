@@ -14,8 +14,7 @@ PBS_SHA256="fc033ff8bcac2d58601590d86883d681631f3482132c143672e7fc3179954c47"
 DIAGRAMS_VERSION="0.25.1"
 GRAPHVIZ_VERSION="16.1.2"
 GRAPHVIZ_URL="https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/${GRAPHVIZ_VERSION}/graphviz-${GRAPHVIZ_VERSION}.tar.xz"
-# Fill in after the first verified download (the script refuses to build while it is empty).
-GRAPHVIZ_SHA256="${GRAPHVIZ_SHA256:-}"
+GRAPHVIZ_SHA256="9780938f03659e2effbbfbbaec94940108e794199b73196fa339ca911890e8c9"
 export MACOSX_DEPLOYMENT_TARGET="12.0"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -59,20 +58,20 @@ GV="$OUT/graphviz"
     cd "$SRC"
     # An empty pkg-config and a clean PATH keep Homebrew's libraries out of the link.
     PKG_CONFIG=false PKG_CONFIG_PATH= PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    ./configure --prefix="$GV" --disable-shared --enable-static --disable-ltdl \
+    ./configure --prefix="$GV" --disable-shared --enable-static --disable-ltdl --with-quartz=yes \
         --disable-swig --disable-sharp --disable-go --disable-guile --disable-java \
         --disable-lua --disable-ocaml --disable-perl --disable-php --disable-python \
         --disable-r --disable-ruby --disable-tcl \
         --without-pangocairo --without-gdk --without-gtk --without-gts --without-ghostscript \
         --without-glut --without-qt --without-rsvg --without-webp --without-poppler \
         --without-x --without-expat --without-devil --without-lasi --without-ortho --without-sfdp >/dev/null
-    make -j"$(sysctl -n hw.ncpu)" >/dev/null
-    make install >/dev/null
+    # Only the static `dot` (plugins built in, quartz for PNG); the other tools are not needed.
+    PATH="/usr/bin:/bin:/usr/sbin:/sbin" make -j"$(sysctl -n hw.ncpu)" -C lib >/dev/null
+    PATH="/usr/bin:/bin:/usr/sbin:/sbin" make -j"$(sysctl -n hw.ncpu)" -C plugin >/dev/null
+    PATH="/usr/bin:/bin:/usr/sbin:/sbin" make -C cmd/dot dot_static >/dev/null
+    mkdir -p "$GV/bin"
+    cp cmd/dot/dot_static "$GV/bin/dot"
 )
-# Only `dot` is needed.
-find "$GV" -mindepth 1 -maxdepth 1 ! -name bin -exec rm -rf {} +
-find "$GV/bin" -mindepth 1 ! -name dot -delete
-
 {
     echo "Third-party software in this folder"
     echo
