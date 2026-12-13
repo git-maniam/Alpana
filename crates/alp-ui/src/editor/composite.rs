@@ -2041,6 +2041,11 @@ impl CompositeView {
         out.changed && self.doc.set_block_source(index, &text, self.code_burst)
     }
 
+    /// Whether a preview render is still running (screenshots wait for it).
+    pub fn preview_pending(&self) -> bool {
+        self.preview.pending.is_some()
+    }
+
     /// Start rendering the preview of the current document on a worker thread.
     fn start_preview(&mut self, revision: u64) {
         let document = self.doc.document().clone();
@@ -2092,10 +2097,16 @@ impl CompositeView {
             }
         }
         let running = self.preview.pending.is_some();
+        // Dev switch for screenshots: press the button once, like `ALPANA_TAB`.
+        static AUTO_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let auto = !running
+            && std::env::var_os("ALPANA_PREVIEW").is_some()
+            && !AUTO_DONE.swap(true, std::sync::atomic::Ordering::Relaxed);
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(!running, egui::Button::new("Render preview"))
                 .clicked()
+                || auto
             {
                 self.start_preview(revision);
             }

@@ -721,6 +721,9 @@ impl App {
             stored: Some(stored),
             saved_revision,
         });
+        if std::env::var("ALPANA_TAB").is_ok_and(|v| v == "code") {
+            doc.tab = Tab::Code; // dev switch for screenshots
+        }
         self.serial += 1;
         if was_pristine {
             self.doc = doc;
@@ -2112,7 +2115,12 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         if let Some(shot) = &mut self.shot {
-            let hold = self.gallery.as_ref().is_some_and(|g| g.previews_pending());
+            let hold = self.gallery.as_ref().is_some_and(|g| g.previews_pending())
+                || self
+                    .doc
+                    .diagram
+                    .as_ref()
+                    .is_some_and(|d| d.view.preview_pending());
             shot.tick(ctx, hold);
         }
         while let Ok(ev) = self.menu_rx.try_recv() {
