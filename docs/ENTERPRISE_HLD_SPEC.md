@@ -916,6 +916,8 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 
 **Last updated:** 2026-12-12, after M-HLD step 7 (next: step 8).
 
+**Open at wind-up (2026-12-13):** O5 (AWS icon bundling rights) is still a release blocker, and the sidebar label "Enterprise Diagrams (HLD)" is clipped at narrow widths. Other pending items are in `docs/DAC_SPEC.md` "Pending work".
+
 | Step | Status |
 |---|---|
 | 1 Icon-pack generator | **Done** (`b27f602`, `65fcc95`; test-build fixes for other kinds in `58fdc7d`). `cargo xtask icon-packs [--check]` (`xtask/src/icon_packs.rs`, sanitiser `xtask/src/icon_packs/svg.rs`). It writes `resources/icon-packs/generated/*` and the appendices, and `cargo xtask ci` runs `--check` first. The 12 `shape:` SVGs are in `resources/icon-packs/shape/` and GCP inputs in `resources/icon-packs/vendor/gcp/`. Bundle 1.5 MB (§6.3). The AWS `_Light`/`_Dark` naming fix is in both the prototype and the generator (807 AWS codes; 49 old codes are aliases; short codes confirmed by the user, O12). `--review` builds the icon review page. The sanitiser fails on `#id` selectors in `<style>`. |

@@ -80,3 +80,7 @@ Slices, each shippable and tested: (a) `CanvasDocument` + `CompositeSource` read
 - **Rebuild notes:** `target/` is not in git. Run `tools/build-runtime.sh` (needs network, about a minute) and then `cargo xtask bundle`. CI does not build the runtime, so release builds must run the script first.
 - **Fonts:** bundled Graphviz draws labels with macOS fonts through CoreText; compare against the Homebrew pango output if label widths look off.
 - **Icons without a Diagrams class:** services newer than `diagrams` 0.25.1 fall back to a generic node and are listed as skipped; the AWS mapping was only spot-checked.
+- **Owner review of the DAC work:** all slices (canvas, links, icons and colours, Python export, Render preview, bundled runtime) are done and waiting for review. Per CLAUDE.md, nothing further starts until the owner has reviewed.
+- **Spot-check the icon mapping:** the 689 AWS/Azure/GCP icons mapped to `diagrams` 0.25.1 classes (`resources/icon-packs/diagrams-map.tsv`) were verified by exact-name rules and a test that imports every class, but only spot-checked by eye.
+- **O5, release blocker (Enterprise HLD, `docs/ENTERPRISE_HLD_SPEC.md` §12.2):** AWS terms checked 2026-12-12 do not grant bundling of its icons. Decide before any release.
+- **Stale memory note:** the "ComplexDiag" worktree and branch do not exist; ignore that bookmark.
