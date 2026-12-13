@@ -77,6 +77,96 @@ fn check_minos(bin: &Path) -> Result<(), String> {
     }
 }
 
+/// The runtime to bundle: `ALPANA_RUNTIME_DIR`, else `target/runtime` when it holds a Python.
+fn runtime_source() -> Option<PathBuf> {
+    let dir = std::env::var_os("ALPANA_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root().join("target/runtime"));
+    dir.join("bin/python").exists().then_some(dir)
+}
+
+/// `major.minor` of a version such as `12.0` or `11.0.1`.
+fn version_pair(v: &str) -> (u32, u32) {
+    let mut it = v.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    (it.next().unwrap_or(0), it.next().unwrap_or(0))
+}
+
+/// Every Mach-O file in the runtime must run on macOS 12 and load only system libraries or
+/// libraries inside the runtime (`@rpath`, `@loader_path`, `@executable_path`).
+fn check_runtime(dir: &Path) -> Result<(), String> {
+    let mut files = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in std::fs::read_dir(&d).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            let meta = std::fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+            if meta.is_dir() {
+                stack.push(path);
+            } else if meta.is_file() {
+                let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                let in_bin = path
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .is_some_and(|n| n == "bin");
+                if matches!(ext, "so" | "dylib") || in_bin {
+                    files.push(path);
+                }
+            }
+        }
+    }
+    let (mut checked, mut problems) = (0, Vec::new());
+    for f in files {
+        let build = Command::new("vtool").arg("-show-build").arg(&f).output();
+        let Ok(build) = build else { continue };
+        let text = String::from_utf8_lossy(&build.stdout);
+        let Some(minos) = text.lines().find_map(|l| l.trim().strip_prefix("minos ")) else {
+            continue; // not a Mach-O file (a script in bin/)
+        };
+        checked += 1;
+        if version_pair(minos) > version_pair(MIN_ARM) {
+            problems.push(format!("{}: minos {minos}", f.display()));
+        }
+        let libs = Command::new("otool")
+            .arg("-L")
+            .arg(&f)
+            .output()
+            .map_err(|e| e.to_string())?;
+        for l in String::from_utf8_lossy(&libs.stdout).lines().skip(1) {
+            let name = l.trim().split(" (").next().unwrap_or("");
+            let ok = name.starts_with("/usr/lib/")
+                || name.starts_with("/System/")
+                || name.starts_with('@')
+                || !name.starts_with('/');
+            if !ok {
+                problems.push(format!("{}: links {name}", f.display()));
+            }
+        }
+        let rp = Command::new("otool")
+            .arg("-l")
+            .arg(&f)
+            .output()
+            .map_err(|e| e.to_string())?;
+        let rp = String::from_utf8_lossy(&rp.stdout);
+        for l in rp.lines().filter(|l| l.trim().starts_with("path ")) {
+            let path = l
+                .trim()
+                .trim_start_matches("path ")
+                .split(" (")
+                .next()
+                .unwrap_or("");
+            if path.starts_with('/') {
+                problems.push(format!("{}: rpath {path}", f.display()));
+            }
+        }
+    }
+    println!("runtime: {checked} Mach-O files checked (minos <= {MIN_ARM}, no outside libraries)");
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
+}
+
 /// The release binary (arm64 only).
 fn release_binary() -> Result<PathBuf, String> {
     build_release(ARM, MIN_ARM)
@@ -145,14 +235,16 @@ fn bundle() -> Result<PathBuf, String> {
         .arg(&iconset)
         .arg("-o")
         .arg(res.join("AppIcon.icns")))?;
-    // Optional preview runtime (docs/DAC_SPEC.md): a prepared, relocatable directory with
-    // `bin/python` (with `diagrams` installed) and `graphviz/bin/dot`. Nothing is bundled by
-    // default: redistribution of Python, Graphviz and the Diagrams artwork needs a licence
-    // review first.
-    if let Some(dir) = std::env::var_os("ALPANA_RUNTIME_DIR") {
+    // Preview runtime (docs/DAC_SPEC.md): `tools/build-runtime.sh` output, or the directory in
+    // `ALPANA_RUNTIME_DIR`. Without either, the app still works and finds a runtime on the
+    // machine at run time.
+    if let Some(dir) = runtime_source() {
+        check_runtime(&dir)?;
         let dest = res.join("runtime");
         run(Command::new("cp").arg("-R").arg(&dir).arg(&dest))?;
-        println!("bundled preview runtime from {}", Path::new(&dir).display());
+        println!("bundled preview runtime from {}", dir.display());
+    } else {
+        println!("no preview runtime bundled (run tools/build-runtime.sh to include one)");
     }
     // Ad-hoc sign by default; set ALPANA_SIGN_IDENTITY for Developer ID.
     let id = std::env::var("ALPANA_SIGN_IDENTITY").unwrap_or_else(|_| "-".into());
@@ -218,6 +310,9 @@ fn main() -> ExitCode {
     let cmd = std::env::args().nth(1).unwrap_or_default();
     let res = match cmd.as_str() {
         "bundle" => bundle().map(|_| ()),
+        "check-runtime" => runtime_source()
+            .ok_or_else(|| "no runtime (run tools/build-runtime.sh)".to_string())
+            .and_then(|d| check_runtime(&d)),
         "check-minos" => release_binary().and_then(|b| check_minos(&b)),
         "oracle" => oracle(),
         "corpus" => corpus::run(),

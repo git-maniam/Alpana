@@ -42,3 +42,9 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 ## Next
 1. Owner review.
+
+## Bundled runtime (in progress)
+
+- `tools/build-runtime.sh` builds `target/runtime`: python-build-standalone 3.14.11 (pinned, SHA-256 checked) with `diagrams==0.25.1` installed from binary wheels, plus a Graphviz `dot` built from source for macOS 12 (static, quartz renderer, no Homebrew libraries). Homebrew's Graphviz cannot be copied: its binaries need macOS 27.
+- `cargo xtask bundle` copies `target/runtime` (or `ALPANA_RUNTIME_DIR`) into `Contents/Resources/runtime` and first runs `cargo xtask check-runtime`: every Mach-O must have minos <= 12.0 and link only system libraries or libraries inside the runtime. Checked: the Python half passes (67 files, minos 11.0); Homebrew's `dot` is rejected.
+- Not yet verified: the Graphviz source build (the source download was not permitted in this session, so it is untested) and a render using only the bundle.
