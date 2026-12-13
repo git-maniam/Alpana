@@ -22,7 +22,8 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Slice (d) links done: connector gestures between two items (or block elements) create links (endpoint = item id + the element's layout key, so a label rename keeps it); straight border-to-border routes, arrow and label drawn, links follow moves (also during drag preview), reconnect/label/delete are undoable, deleting an item takes its links (restored by undo), a link to a vanished element falls back to its block. Example file has one.
 
+- Code tab + export done: with a block selected the Code tab edits its Mermaid (plain text box, per-block problems list, one undo step per typing burst, invalid text kept with the last good drawing). Element ids and links survive re-parsing when the Mermaid ids stay (tested). File > Export > Mermaid on a canvas writes one `<name>-<block id>.mmd` per block (with its layout block), refusing to overwrite.
+
 ## Next
-1. Code tab for the selected block (edit its Mermaid), per-block Mermaid export, id stability across re-parse.
-2. Inspector for shapes/links (label, style); shape fill colours.
-3. Python/Graphviz track (generator first), then phase 5: drop Intel from xtask/CI, macOS 12 minimum, update ADR-0002 and CLAUDE.md.
+1. Inspector for shapes/links (label, style, fill colours); highlighting in the block code box (reuse `CodeEditor`).
+2. Python/Graphviz track (generator first), then phase 5: drop Intel from xtask/CI, macOS 12 minimum, update ADR-0002 and CLAUDE.md.

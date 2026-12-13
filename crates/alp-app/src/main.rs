@@ -956,7 +956,7 @@ impl App {
             return;
         }
         if format == ExportFormat::Mermaid && self.doc.diagram.is_some() {
-            self.status = "Mermaid export of a mixed canvas (one file per block) is not available yet. Use SVG or PNG.".into();
+            self.export_blocks(&p);
             return;
         }
         if format == ExportFormat::Mermaid {
@@ -1000,6 +1000,57 @@ impl App {
                 Err(e) => format!("Export failed: {e}"),
             };
         }
+    }
+
+    /// Export a mixed canvas to Mermaid: one `<name>-<block id>.mmd` file per block, next to `p`.
+    fn export_blocks(&mut self, p: &Path) {
+        let Some(d) = &self.doc.diagram else {
+            return;
+        };
+        let files = d.view.doc.block_files();
+        if files.is_empty() {
+            self.status = "This canvas has no diagram blocks to export".into();
+            return;
+        }
+        let dir = p.parent().unwrap_or(Path::new("."));
+        let stem = p
+            .file_stem()
+            .map_or("diagram".into(), |s| s.to_string_lossy().into_owned());
+        let safe = |s: &str| {
+            s.chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect::<String>()
+        };
+        let paths: Vec<PathBuf> = files
+            .iter()
+            .map(|(id, ..)| dir.join(format!("{stem}-{}.mmd", safe(id))))
+            .collect();
+        if let Some(existing) = paths.iter().find(|q| q.exists()) {
+            self.status = format!("Export cancelled: {} already exists", existing.display());
+            return;
+        }
+        for ((_, _, text), path) in files.into_iter().zip(&paths) {
+            let file = TextFile {
+                text,
+                bom: false,
+                line_ending: alp_io::LineEnding::Lf,
+            };
+            if let Err(e) = alp_io::save_atomic(path, &file) {
+                self.status = format!("Export failed: {e}");
+                return;
+            }
+        }
+        self.status = format!(
+            "Exported {} Mermaid files to {}",
+            paths.len(),
+            dir.display()
+        );
     }
 
     /// File ▸ Export ▸ Mermaid + icon packs: the Mermaid text, the icon packs it uses and a
@@ -1741,10 +1792,8 @@ impl App {
     }
 
     fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
-        if self.doc.diagram.is_some() {
-            ui.centered_and_justified(|ui| {
-                ui.label("Code view for .alpdiag blocks is not available yet.");
-            });
+        if let Some(d) = self.doc.diagram.as_mut() {
+            d.view.code_ui(ui);
             return;
         }
         let draft_errors = self.doc.editor.engine().draft_edges().len();

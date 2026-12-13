@@ -109,6 +109,8 @@ pub struct CompositeDoc {
     redo: Vec<Step>,
     palette: Palette,
     next_id: u64,
+    /// The block and typing burst of the last Code-tab edit, so one burst is one undo step.
+    last_typing: Option<(String, u64)>,
 }
 
 /// Default size of a new free shape or group.
@@ -252,6 +254,7 @@ impl CompositeDoc {
             redo: Vec::new(),
             palette: composite_palette(),
             next_id: 1,
+            last_typing: None,
         };
         this.rebuild();
         this
@@ -260,6 +263,73 @@ impl CompositeDoc {
     /// The document as stored, block text included.
     pub fn document(&self) -> &Document {
         &self.doc
+    }
+
+    /// The Mermaid body of the block at item `index` (what the Code tab shows).
+    pub fn block_source(&self, index: usize) -> Option<&str> {
+        let b = self.blocks.iter().find(|b| b.item == index)?;
+        Some(b.editor.source())
+    }
+
+    /// The kind and item id of the block at `index`.
+    pub fn block_label(&self, index: usize) -> Option<(&str, &str)> {
+        let b = self.blocks.iter().find(|b| b.item == index)?;
+        Some((b.kind.as_str(), b.id.as_str()))
+    }
+
+    /// One line per problem the block's own analysis reports, errors first.
+    pub fn block_problems(&self, index: usize) -> Vec<String> {
+        let Some(b) = self.blocks.iter().find(|b| b.item == index) else {
+            return Vec::new();
+        };
+        let mut out: Vec<(bool, String)> = b
+            .editor
+            .engine
+            .analysis()
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let error = d.severity == alp_mermaid_common::Severity::Error;
+                (!error, d.message.clone())
+            })
+            .collect();
+        out.sort_by_key(|(warn, _)| *warn);
+        out.into_iter().map(|(_, m)| m).collect()
+    }
+
+    /// Replace the text of the block at `index` (the Code tab). One typing `burst` is one undo
+    /// step. Returns whether anything changed. Invalid text is kept: the block shows its last
+    /// valid drawing and reports the problem.
+    pub fn set_block_source(&mut self, index: usize, text: &str, burst: u64) -> bool {
+        let Some(bi) = self.block_index(index) else {
+            return false;
+        };
+        let id = self.blocks[bi].id.clone();
+        let editor = &mut self.blocks[bi].editor;
+        if editor.source() == text {
+            return false;
+        }
+        editor.set_source(text, alp_sync::SourceChange::Typing { burst });
+        self.sync_text(&id);
+        if self.last_typing.as_ref() != Some(&(id.clone(), burst)) {
+            self.redo.clear();
+            self.undo.push(Step::Block {
+                id: id.clone(),
+                redo: false,
+            });
+            self.last_typing = Some((id, burst));
+        }
+        self.changed();
+        true
+    }
+
+    /// Every block as `(item id, kind, whole file text with its layout block)`, for exporting
+    /// one Mermaid file per block.
+    pub fn block_files(&self) -> Vec<(String, String, String)> {
+        self.blocks
+            .iter()
+            .map(|b| (b.id.clone(), b.kind.clone(), b.editor.save_text()))
+            .collect()
     }
 
     /// Whether [`CompositeDoc::undo`] has a step.
@@ -296,6 +366,7 @@ impl CompositeDoc {
 
     /// Record `step` (what undoes the change just made) and drop the redo stack.
     fn record(&mut self, step: Step) {
+        self.last_typing = None;
         self.redo.clear();
         self.undo.push(step);
         if self.undo.len() > HISTORY_LIMIT {
@@ -1357,6 +1428,8 @@ pub struct CompositeView {
     palette_panel: crate::palette::PalettePanel,
     /// Show the palette panel (left).
     pub show_palette: bool,
+    code_block: Option<usize>,
+    code_burst: u64,
 }
 
 impl CompositeView {
@@ -1370,7 +1443,67 @@ impl CompositeView {
             view,
             palette_panel: crate::palette::PalettePanel::new(),
             show_palette: true,
+            code_block: None,
+            code_burst: 0,
         }
+    }
+
+    /// The block the selection points into, as an item index.
+    pub fn selected_block(&self) -> Option<usize> {
+        self.view
+            .selection
+            .iter()
+            .filter_map(|id| split_id(*id))
+            .map(|(i, _)| i)
+            .find(|i| self.doc.block_source(*i).is_some())
+    }
+
+    /// The Code tab: the Mermaid of the selected block, edited as plain text. Returns whether
+    /// the document changed.
+    pub fn code_ui(&mut self, ui: &mut egui::Ui) -> bool {
+        let Some(index) = self.selected_block() else {
+            ui.centered_and_justified(|ui| {
+                ui.label("Select a diagram block on the canvas to edit its Mermaid code.");
+            });
+            return false;
+        };
+        let (kind, id) = self
+            .doc
+            .block_label(index)
+            .map(|(k, i)| (k.to_owned(), i.to_owned()))
+            .unwrap_or_default();
+        if self.code_block != Some(index) {
+            self.code_block = Some(index);
+            self.code_burst += 1;
+        }
+        let mut text = self.doc.block_source(index).unwrap_or_default().to_owned();
+        ui.label(format!("{kind} block \u{201c}{id}\u{201d}"));
+        let problems = self.doc.block_problems(index);
+        egui::Panel::bottom("alp_block_problems")
+            .resizable(false)
+            .show(ui, |ui| {
+                if problems.is_empty() {
+                    ui.label("No problems");
+                } else {
+                    for p in problems.iter().take(6) {
+                        ui.label(p);
+                    }
+                }
+            });
+        let response = egui::ScrollArea::vertical()
+            .show(ui, |ui| {
+                ui.add_sized(
+                    ui.available_size(),
+                    egui::TextEdit::multiline(&mut text)
+                        .code_editor()
+                        .desired_width(f32::INFINITY),
+                )
+            })
+            .inner;
+        if response.lost_focus() {
+            self.code_burst += 1;
+        }
+        response.changed() && self.doc.set_block_source(index, &text, self.code_burst)
     }
 
     /// The canvas as SVG.
@@ -2019,5 +2152,73 @@ mod tests {
             .unwrap()
             .clone();
         assert_eq!(el.ends.unwrap().0, composite_id(0, 0));
+    }
+
+    #[test]
+    fn code_edits_replace_block_text_with_one_undo_per_burst() {
+        use alp_dac::{Endpoint, Link};
+        let mut d = doc();
+        d.links.push(Link {
+            id: "l".into(),
+            from: Endpoint::Item {
+                item: "flow".into(),
+                element: Some("A".into()),
+            },
+            to: Endpoint::Item {
+                item: "note".into(),
+                element: None,
+            },
+            label: String::new(),
+            directed: true,
+        });
+        let mut c = CompositeDoc::new(d, Arc::new(ApproxMeasurer));
+        let start = inner(&c, "Start");
+        let before = block_text(&c);
+        assert_eq!(
+            c.block_source(0).unwrap(),
+            "flowchart TD\n    A[Start] --> B[End]\n"
+        );
+
+        // Typing: two edits in one burst, then one in another.
+        assert!(c.set_block_source(
+            0,
+            "flowchart TD\n    A[Start] --> B[End]\n    B --> C[More]\n",
+            1
+        ));
+        assert!(c.set_block_source(
+            0,
+            "flowchart TD\n    A[Start] --> B[End]\n    B --> C[More]\n    C --> D[Done]\n",
+            1
+        ));
+        assert!(c.source().elements().iter().any(|e| e.label == "Done"));
+        // The same element keeps its canvas id and the link still ends on it.
+        assert_eq!(inner(&c, "Start"), start);
+        assert_eq!(
+            c.source()
+                .elements()
+                .iter()
+                .find(|e| e.id == link_id(0))
+                .unwrap()
+                .ends
+                .unwrap()
+                .0,
+            start
+        );
+        assert!(c.set_block_source(0, "flowchart TD\n    A[Start] --> B[End]\n", 2));
+        assert!(alp_dac::validate(c.document()).is_ok());
+
+        assert!(c.undo()); // burst 2
+        assert!(c.source().elements().iter().any(|e| e.label == "Done"));
+        assert!(c.undo()); // burst 1, both edits
+        assert_eq!(block_text(&c), before);
+        assert!(!c.can_undo());
+
+        // Broken text is kept, reported, and leaves the last valid drawing.
+        assert!(c.set_block_source(0, "flowchart TD\n    A[Start] -->\n", 3));
+        assert!(!c.block_problems(0).is_empty());
+        assert!(c.source().elements().iter().any(|e| e.label == "Start"));
+        let files = c.block_files();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].0, "flow");
     }
 }
