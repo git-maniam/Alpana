@@ -1147,6 +1147,114 @@ impl CompositeDoc {
         true
     }
 
+    /// The link at `index`.
+    pub fn link(&self, index: usize) -> Option<&Link> {
+        self.doc.links.get(index)
+    }
+
+    /// Replace link `index` (same id) with `new`: label, arrow or direction. Returns whether
+    /// anything changed.
+    pub fn set_link(&mut self, index: usize, new: Link) -> bool {
+        let Some(old) = self.doc.links.get(index) else {
+            return false;
+        };
+        if *old == new || old.id != new.id {
+            return false;
+        }
+        let old = std::mem::replace(&mut self.doc.links[index], new);
+        if alp_dac::validate(&self.doc).is_err() {
+            self.doc.links[index] = old;
+            return false;
+        }
+        self.record(Step::LinkSet(old));
+        self.changed();
+        true
+    }
+
+    /// Lay the top-level items out in wrapped rows, keeping the contents of groups with their
+    /// group. One undo step.
+    pub fn arrange_items(&mut self) -> bool {
+        const ROW_WIDTH: f64 = 1800.0;
+        const GAP: f64 = 60.0;
+        let size = |i: usize| {
+            let item = &self.doc.items[i];
+            match self.block_of(i) {
+                Some(b) => (b.frame.width(), b.frame.height()),
+                None => (item.rect.w, item.rect.h),
+            }
+        };
+        let mut order: Vec<usize> = (0..self.doc.items.len())
+            .filter(|i| self.doc.items[*i].parent.is_none())
+            .collect();
+        order.sort_by(|a, b| {
+            let (ra, rb) = (&self.doc.items[*a].rect, &self.doc.items[*b].rect);
+            ra.y.total_cmp(&rb.y).then(ra.x.total_cmp(&rb.x))
+        });
+        if order.is_empty() {
+            return false;
+        }
+        let (mut x, mut y, mut row_h) = (0.0_f64, 0.0_f64, 0.0_f64);
+        let mut moves: Vec<(usize, f64, f64)> = Vec::new();
+        for i in order {
+            let (w, h) = size(i);
+            if x > 0.0 && x + w > ROW_WIDTH {
+                x = 0.0;
+                y += row_h + GAP;
+                row_h = 0.0;
+            }
+            let r = &self.doc.items[i].rect;
+            moves.push((i, x - r.x, y - r.y));
+            x += w + GAP;
+            row_h = row_h.max(h);
+        }
+        // Move each item and, recursively, what is inside it.
+        let mut old = Vec::new();
+        for (i, dx, dy) in moves {
+            if dx == 0.0 && dy == 0.0 {
+                continue;
+            }
+            let mut stack = vec![self.doc.items[i].id.clone()];
+            while let Some(id) = stack.pop() {
+                for item in &mut self.doc.items {
+                    if item.id == id {
+                        old.push((item.id.clone(), item.rect));
+                        item.rect.x += dx;
+                        item.rect.y += dy;
+                    } else if item.parent.as_deref() == Some(id.as_str()) {
+                        stack.push(item.id.clone());
+                    }
+                }
+            }
+        }
+        if old.is_empty() {
+            return false;
+        }
+        self.record(Step::Rects(old));
+        self.changed();
+        true
+    }
+
+    /// Re-run the automatic layout of the block at `index` (of the given inner elements, or all
+    /// of them when `only` is empty). One undo step in that block.
+    pub fn arrange_block(&mut self, index: usize, only: &[ElementId]) -> bool {
+        let Some(bi) = self.block_index(index) else {
+            return false;
+        };
+        let id = self.blocks[bi].id.clone();
+        let editor = &mut self.blocks[bi].editor;
+        let before = editor.engine.revision();
+        editor.view.selection = only.to_vec();
+        editor.auto_arrange();
+        editor.view.selection.clear();
+        if editor.engine.revision() == before {
+            return false;
+        }
+        self.sync_text(&id);
+        self.record(Step::Block { id, redo: false });
+        self.changed();
+        true
+    }
+
     /// Set the label of a shape or group. Returns whether anything changed.
     pub fn set_item_label(&mut self, index: usize, text: &str) -> bool {
         if self.set_label(index, text) {
@@ -1587,6 +1695,8 @@ pub struct CompositeView {
     palette_panel: crate::palette::PalettePanel,
     /// Show the palette panel (left).
     pub show_palette: bool,
+    /// Show the inspector panel (right).
+    pub show_inspector: bool,
     code_block: Option<usize>,
     code_burst: u64,
     code_typing: bool,
@@ -1651,6 +1761,7 @@ impl CompositeView {
             view,
             palette_panel: crate::palette::PalettePanel::new(),
             show_palette: true,
+            show_inspector: true,
             code_block: None,
             code_burst: 0,
             code_typing: false,
@@ -1660,6 +1771,48 @@ impl CompositeView {
             python: None,
             preview: Preview::default(),
         }
+    }
+
+    /// Auto-arrange: the selected block's contents, else all items of the canvas.
+    pub fn arrange(&mut self) -> bool {
+        let selected_inner: Vec<ElementId> = self
+            .view
+            .selection
+            .iter()
+            .filter_map(|id| split_id(*id))
+            .filter(|(_, l)| *l != 0)
+            .map(|(_, l)| ElementId(l))
+            .collect();
+        let changed = match self.selected_block() {
+            Some(index) => {
+                // Selecting the frame itself arranges the whole block.
+                let only = if self
+                    .view
+                    .selection
+                    .iter()
+                    .any(|id| split_id(*id) == Some((index, 0)))
+                {
+                    Vec::new()
+                } else {
+                    selected_inner
+                };
+                self.doc.arrange_block(index, &only)
+            }
+            None => {
+                let changed = self.doc.arrange_items();
+                self.view.request_fit_all();
+                changed
+            }
+        };
+        changed
+    }
+
+    /// The single selected link, as an index into the document's links.
+    fn selected_link(&self) -> Option<usize> {
+        let [id] = self.view.selection[..] else {
+            return None;
+        };
+        link_index(id).filter(|i| self.doc.link(*i).is_some())
     }
 
     /// The single selected shape or group, as an item index.
@@ -1674,8 +1827,71 @@ impl CompositeView {
         (!matches!(item.content, Content::Block { .. })).then_some(index)
     }
 
+    /// The panel for a selected link: label, arrow, reverse.
+    fn link_inspector_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: &crate::theme::Theme,
+        index: usize,
+    ) -> bool {
+        let Some(link) = self.doc.link(index).cloned() else {
+            return false;
+        };
+        let mut changed = false;
+        egui::Panel::right("alp_composite_inspector")
+            .frame(crate::theme::chrome::dock_frame(theme))
+            .show_separator_line(true)
+            .resizable(true)
+            .default_size(220.0)
+            .size_range(180.0..=360.0)
+            .show(ui, |ui| {
+                ui.heading("Link");
+                ui.add_space(6.0);
+                if self
+                    .label_edit
+                    .as_ref()
+                    .is_none_or(|(id, _)| *id != link.id)
+                {
+                    self.label_edit = Some((link.id.clone(), link.label.clone()));
+                }
+                ui.label("Label");
+                if let Some((_, text)) = self.label_edit.as_mut() {
+                    let response = ui.text_edit_singleline(text);
+                    if response.lost_focus() && *text != link.label {
+                        let mut new = link.clone();
+                        new.label = text.clone();
+                        changed |= self.doc.set_link(index, new);
+                    }
+                }
+                ui.add_space(8.0);
+                let mut arrow = link.directed;
+                if ui.checkbox(&mut arrow, "Arrow at the end").changed() {
+                    let mut new = link.clone();
+                    new.directed = arrow;
+                    changed |= self.doc.set_link(index, new);
+                }
+                if ui.button("Reverse direction").clicked() {
+                    let mut new = link.clone();
+                    std::mem::swap(&mut new.from, &mut new.to);
+                    changed |= self.doc.set_link(index, new);
+                }
+                if ui.button("Delete link").clicked() {
+                    let id = link_id(index);
+                    changed |= self.doc.apply(&[CanvasAction::Delete(vec![id])]);
+                    self.view.selection.clear();
+                }
+            });
+        changed
+    }
+
     /// The panel on the right for the selected shape or group: label, colours and icon.
     fn inspector_ui(&mut self, ui: &mut egui::Ui, theme: &crate::theme::Theme) -> bool {
+        if !self.show_inspector {
+            return false;
+        }
+        if let Some(link) = self.selected_link() {
+            return self.link_inspector_ui(ui, theme, link);
+        }
         let Some(index) = self.selected_native() else {
             self.label_edit = None;
             return false;
@@ -2823,5 +3039,192 @@ mod tests {
         // A block is not inspected.
         view.view.selection = vec![composite_id(0, 0)];
         assert_eq!(view.selected_native(), None);
+    }
+
+    #[test]
+    fn arrange_lays_items_out_without_overlap_keeps_groups_whole_and_undoes() {
+        let mut d = doc();
+        // Everything piled on the origin, one note inside a group.
+        for it in &mut d.items {
+            it.rect.x = 0.0;
+            it.rect.y = 0.0;
+        }
+        d.items.push(Item {
+            id: "g".into(),
+            parent: None,
+            rect: alp_dac::Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 200.0,
+                h: 120.0,
+            },
+            z: 0,
+            style: None,
+            content: Content::Group { label: "G".into() },
+        });
+        d.items.push(Item {
+            id: "inner".into(),
+            parent: Some("g".into()),
+            rect: alp_dac::Rect {
+                x: 20.0,
+                y: 30.0,
+                w: 50.0,
+                h: 30.0,
+            },
+            z: 0,
+            style: None,
+            content: Content::Shape {
+                shape: ShapeKind::Box,
+                label: "in".into(),
+            },
+        });
+        let mut c = CompositeDoc::new(d, Arc::new(ApproxMeasurer));
+        assert!(c.arrange_items());
+        let top: Vec<Rect> = c
+            .source()
+            .elements()
+            .iter()
+            .filter(|e| {
+                split_id(e.id)
+                    .is_some_and(|(i, l)| l == 0 && c.document().items[i].parent.is_none())
+            })
+            .map(|e| e.rect)
+            .collect();
+        assert_eq!(top.len(), 3);
+        for (i, a) in top.iter().enumerate() {
+            for b in &top[i + 1..] {
+                assert!(a.intersect(*b).area() < 1.0, "{a:?} overlaps {b:?}");
+            }
+        }
+        // The group's content moved with it.
+        let g = &c.document().items[2];
+        let inner = &c.document().items[3];
+        assert_eq!(
+            (inner.rect.x - g.rect.x, inner.rect.y - g.rect.y),
+            (20.0, 30.0)
+        );
+        assert!(alp_dac::validate(c.document()).is_ok());
+        assert!(!c.arrange_items(), "already arranged");
+        assert!(c.undo());
+        assert_eq!(c.document().items[2].rect.x, 0.0);
+    }
+
+    #[test]
+    fn arranging_a_block_relays_out_only_that_block_and_undoes() {
+        use alp_canvas::CanvasAction;
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let start = inner(&c, "Start");
+        let r = c
+            .source()
+            .elements()
+            .iter()
+            .find(|e| e.id == start)
+            .unwrap()
+            .rect;
+        assert!(c.apply(&[CanvasAction::SetRects(vec![(
+            start,
+            r + Vec2::new(300.0, 200.0)
+        )])]));
+        let moved = c
+            .source()
+            .elements()
+            .iter()
+            .find(|e| e.id == start)
+            .unwrap()
+            .rect;
+        assert!(c.arrange_block(0, &[]));
+        let back = c
+            .source()
+            .elements()
+            .iter()
+            .find(|e| e.id == start)
+            .unwrap()
+            .rect;
+        assert!((back.x0 - moved.x0).abs() > 50.0, "{moved:?} -> {back:?}");
+        assert!(c.undo());
+        let again = c
+            .source()
+            .elements()
+            .iter()
+            .find(|e| e.id == start)
+            .unwrap()
+            .rect;
+        assert!((again.x0 - moved.x0).abs() < 1.0);
+    }
+
+    #[test]
+    fn link_inspector_edits_label_arrow_and_direction_with_undo() {
+        use alp_dac::{Endpoint, Link};
+        let mut d = doc();
+        d.links.push(Link {
+            id: "l".into(),
+            from: Endpoint::Item {
+                item: "flow".into(),
+                element: None,
+            },
+            to: Endpoint::Item {
+                item: "note".into(),
+                element: None,
+            },
+            label: String::new(),
+            directed: true,
+        });
+        let mut c = CompositeDoc::new(d, Arc::new(ApproxMeasurer));
+        let mut l = c.link(0).unwrap().clone();
+        l.label = "feeds".into();
+        l.directed = false;
+        std::mem::swap(&mut l.from, &mut l.to);
+        assert!(c.set_link(0, l.clone()));
+        assert_eq!(c.link(0).unwrap(), &l);
+        assert!(!c.set_link(0, l.clone()), "no change");
+        let mut other_id = l.clone();
+        other_id.id = "x".into();
+        assert!(!c.set_link(0, other_id));
+        let mut dangling = l;
+        dangling.to = Endpoint::Item {
+            item: "missing".into(),
+            element: None,
+        };
+        assert!(!c.set_link(0, dangling), "invalid links are refused");
+        assert!(c.undo());
+        assert!(c.link(0).unwrap().directed && c.link(0).unwrap().label.is_empty());
+    }
+
+    #[test]
+    fn the_view_arranges_and_inspects_links_without_panicking() {
+        use alp_dac::{Endpoint, Link};
+        let ctx = egui::Context::default();
+        let mut d = doc();
+        d.links.push(Link {
+            id: "l".into(),
+            from: Endpoint::Item {
+                item: "flow".into(),
+                element: None,
+            },
+            to: Endpoint::Item {
+                item: "note".into(),
+                element: None,
+            },
+            label: String::new(),
+            directed: true,
+        });
+        let mut view = CompositeView::new(&ctx, d);
+        let theme = crate::theme::Theme::new(crate::theme::Appearance::Light);
+        view.view.selection = vec![link_id(0)];
+        assert_eq!(view.selected_link(), Some(0));
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                view.ui(ui, &theme);
+            });
+            out.textures_delta.clear();
+        }
+        view.view.selection.clear();
+        view.arrange();
+        view.show_inspector = false;
+        view.show_palette = false;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            view.ui(ui, &theme);
+        });
+        out.textures_delta.clear();
     }
 }

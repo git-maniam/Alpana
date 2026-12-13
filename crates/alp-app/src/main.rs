@@ -255,6 +255,29 @@ impl Doc {
         }
     }
 
+    /// Auto-arrange the canvas that is shown.
+    fn arrange(&mut self) {
+        match &mut self.diagram {
+            Some(d) => {
+                d.view.arrange();
+            }
+            None => {
+                self.editor.auto_arrange();
+            }
+        }
+    }
+
+    /// The palette and inspector visibility flags of the canvas that is shown.
+    fn panels(&mut self) -> (&mut bool, &mut bool) {
+        match &mut self.diagram {
+            Some(d) => (&mut d.view.show_palette, &mut d.view.show_inspector),
+            None => (
+                &mut self.editor.show_palette,
+                &mut self.editor.show_inspector,
+            ),
+        }
+    }
+
     fn sync_buffer(&mut self) {
         self.buffer = self.editor.source().to_owned();
         self.synced_revision = self.editor.engine().revision();
@@ -1493,22 +1516,24 @@ impl App {
             band,
             ToolIcon::SidebarRight,
             "Inspector",
-            self.doc.editor.show_inspector,
+            *self.doc.panels().1,
         )
         .clicked()
         {
-            self.doc.editor.show_inspector = !self.doc.editor.show_inspector;
+            let flag = self.doc.panels().1;
+            *flag = !*flag;
         }
         if icon_only_on(
             ui,
             band,
             ToolIcon::SidebarLeft,
             "Palette",
-            self.doc.editor.show_palette,
+            *self.doc.panels().0,
         )
         .clicked()
         {
-            self.doc.editor.show_palette = !self.doc.editor.show_palette;
+            let flag = self.doc.panels().0;
+            *flag = !*flag;
         }
         ui.add_space((group_gap - 4.0).max(4.0));
         if primary_button(ui, theme, "Export")
@@ -1519,9 +1544,7 @@ impl App {
         }
         if icon_button_on(ui, band, ToolIcon::Arrange, "Auto-arrange", false).clicked() {
             self.flush_code();
-            if self.doc.diagram.is_none() {
-                self.doc.editor.auto_arrange();
-            }
+            self.doc.arrange();
         }
         ui.add_space((group_gap - 4.0).max(4.0));
         let zoom = format!("{:.0}%", self.doc.view().camera.zoom_percent());
@@ -2106,9 +2129,7 @@ impl eframe::App for App {
                 self.doc.view().request_zoom_100();
             } else if ev.id == self.ids.arrange {
                 self.flush_code();
-                if self.doc.diagram.is_none() {
-                    self.doc.editor.auto_arrange();
-                }
+                self.doc.arrange();
             }
         }
         for p in macos::take_pending_files() {
