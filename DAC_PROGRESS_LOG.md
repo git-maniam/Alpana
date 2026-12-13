@@ -11,9 +11,10 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Slice (b) engine side done: `CompositeDoc::apply` handles canvas SetRects (item move/resize; a block only moves) and Delete (group contents and attached links go with it; block engines survive index shifts); `CompositeView` bundles doc + `CanvasView` with a `ui()` method. Visual check: `ALPANA_COMPOSITE_SVG=/path.svg cargo test -p alp-ui composite_svg`, then `qlmanage -t -s 1000 -o <dir> <svg>`; a flowchart block and a note render correctly. Items are not yet shown in the app; undo of canvas moves is not yet there.
 
+- Slice (c) done: each block now holds a full `Editor` (its own engine, commands, sidecar). `CompositeDoc::apply` routes canvas actions on inner ids to that block (SetRects, Delete, Duplicate, Connect, Reconnect, Reparent, EditLabel, SetEdgeRoute), moving a frame moves the block without touching its layout, and block text is written back into the item after each edit. One undo/redo stack (`Step`: rects, label, block undo/redo, delete/restore with the block's own history). 12 composite tests pass (minimal-edit text check, undo/redo, delete+restore).
+
 ## Next
-1. Slice (c): one undo stack (doc-level moves/deletes plus delegation to block engines), in-place block editing (route canvas actions on inner ids to that block's engine logic, write text back into the item).
-2. Slice (d): links (+ endpoints on block elements), all kinds, drag a kind from a palette to add a block.
-3. Slice (e): app open/save of `.alpdiag` (Doc holds either an Editor or a CompositeView), gallery entry, Mermaid per-block export.
-4. Open check: do element ids stay stable across a block re-parse.
-5. Python track and dropping Intel (phase 5) untouched.
+1. Slice (d): links (with endpoints on block elements), palette/new-block (drag a kind in), then every kind (run the conformance idea over all 33).
+2. Slice (e): app open/save of `.alpdiag` (Doc holds either an Editor or a CompositeView), gallery entry, Code tab for the selected block, Mermaid per-block export.
+3. Open check: do element ids stay stable across a block re-parse (matters once Code-tab edits land).
+4. Python track and dropping Intel (phase 5) untouched.

@@ -1,21 +1,24 @@
 //! A [`CanvasSource`] over an `.alpdiag` document (`docs/DAC_SPEC.md`, "Phase 2 design").
 //!
-//! Every Mermaid block keeps its own [`DocumentEngine`]; this module only composes them. Element
-//! ids are remapped to `(item index + 1) << 40 | local id`, block scenes are moved into canvas
-//! space, and native shapes and groups are drawn here. Slice 1 is read-only and has no links.
+//! Every Mermaid block keeps its own [`Editor`] (so its kind, commands, minimal text edits and
+//! layout block are the ones of a plain Mermaid document); this module only composes them.
+//! Element ids are remapped to `(item index + 1) << 40 | local id`, block scenes are moved into
+//! canvas space, and native shapes and groups are drawn here. One undo stack covers everything:
+//! a step is either a change to the canvas itself or "undo/redo inside this block".
+//! Links are not handled yet.
 
-use super::source::{EngineSource, SourceCache};
-use alp_canvas::{CanvasElement, CanvasSource, ElementClass};
+use super::source::EngineSource;
+use super::Editor;
+use alp_canvas::{CanvasAction, CanvasElement, CanvasSource, ElementClass};
 use alp_core::layout::ElementBehaviour;
 use alp_core::{ElementId, Palette};
-use alp_dac::{Content, Document, ShapeKind};
-use alp_render::basic_shapes::{diamond, ellipse, rounded_rect};
+use alp_dac::{Content, Document, Item, Link, ShapeKind};
+use alp_render::basic_shapes::{ellipse, rounded_rect};
 use alp_render::mermaid_theme::{theme_for, Theme};
 use alp_render::text::TextMeasurer;
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
-use alp_sync::{DocumentEngine, EngineSettings, RegistryResolver};
 use kurbo::{Point, Rect, Vec2};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 const LOCAL_BITS: u32 = 40;
@@ -23,6 +26,7 @@ const LOCAL_MASK: u64 = (1 << LOCAL_BITS) - 1;
 /// Space around a block's content for its frame and title.
 const PAD: f64 = 12.0;
 const TITLE: f64 = 28.0;
+const HISTORY_LIMIT: usize = 200;
 
 /// The composite id of `local` inside item `index` (`local` 0 is the item itself).
 pub fn composite_id(index: usize, local: u64) -> ElementId {
@@ -40,15 +44,38 @@ struct Block {
     id: String,
     item: usize,
     kind: String,
-    engine: DocumentEngine,
-    cache: SourceCache,
-    /// Added to the block engine's coordinates to get canvas coordinates.
+    editor: Editor,
+    /// The block-space point that maps to the item's top-left corner. Fixed when the block is
+    /// opened, so content that grows leftwards does not make the whole block jump.
+    anchor: Point,
+    /// Added to the block's coordinates to get canvas coordinates.
     offset: Vec2,
     /// The frame drawn around the block, in canvas coordinates.
     frame: Rect,
 }
 
-/// An `.alpdiag` document and the engines of its blocks.
+/// Items taken out of the document by a delete, kept for undo.
+struct Removed {
+    items: Vec<(usize, Item)>,
+    links: Vec<(usize, Link)>,
+    blocks: Vec<Block>,
+}
+
+/// One entry of the undo or redo stack: what to do to step in that direction.
+enum Step {
+    /// Put these item rectangles back.
+    Rects(Vec<(String, alp_dac::Rect)>),
+    /// Put this label back on a shape or group.
+    Label(String, String),
+    /// Undo (`redo` false) or redo inside a block.
+    Block { id: String, redo: bool },
+    /// Reinsert deleted items.
+    Restore(Removed),
+    /// Delete these items again.
+    Remove(Vec<String>),
+}
+
+/// An `.alpdiag` document and the editors of its blocks.
 pub struct CompositeDoc {
     doc: Document,
     blocks: Vec<Block>,
@@ -58,6 +85,16 @@ pub struct CompositeDoc {
     routes: HashMap<ElementId, Vec<Point>>,
     bounds: Option<Rect>,
     revision: u64,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+}
+
+fn to_rect(r: alp_dac::Rect) -> Rect {
+    Rect::new(r.x, r.y, r.x + r.w, r.y + r.h)
+}
+
+fn rect_ok(r: alp_dac::Rect) -> bool {
+    [r.x, r.y, r.w, r.h].iter().all(|v| v.is_finite()) && r.w >= 0.0 && r.h >= 0.0
 }
 
 impl CompositeDoc {
@@ -66,18 +103,19 @@ impl CompositeDoc {
         let mut blocks = Vec::new();
         for (index, item) in doc.items.iter().enumerate() {
             if let Content::Block { kind, text } = &item.content {
-                let engine = DocumentEngine::with_measurer(
-                    Arc::new(RegistryResolver),
-                    text,
-                    EngineSettings::default(),
-                    measurer.clone(),
-                );
+                let mut editor = Editor::build(text, measurer.clone(), false);
+                editor.cache.refresh(&editor.engine);
+                let content = editor
+                    .engine
+                    .geometry()
+                    .bounds()
+                    .unwrap_or(Rect::new(0.0, 0.0, 120.0, 40.0));
                 blocks.push(Block {
                     id: item.id.clone(),
                     item: index,
                     kind: kind.clone(),
-                    engine,
-                    cache: SourceCache::new(),
+                    editor,
+                    anchor: Point::new(content.x0 - PAD, content.y0 - TITLE),
                     offset: Vec2::ZERO,
                     frame: Rect::ZERO,
                 });
@@ -92,74 +130,135 @@ impl CompositeDoc {
             routes: HashMap::new(),
             bounds: None,
             revision: 1,
+            undo: Vec::new(),
+            redo: Vec::new(),
         };
         this.rebuild();
         this
     }
 
-    /// The document as stored.
+    /// The document as stored, block text included.
     pub fn document(&self) -> &Document {
         &self.doc
     }
 
-    /// Apply canvas actions. Returns whether the document changed. Only whole items move,
-    /// resize and delete here; editing inside a block is not handled yet.
-    pub fn apply(&mut self, actions: &[alp_canvas::CanvasAction]) -> bool {
-        use alp_canvas::CanvasAction;
-        let mut changed = false;
-        for action in actions {
-            match action {
-                CanvasAction::SetRects(rects) => {
-                    for (id, rect) in rects {
-                        let Some((index, 0)) = split_id(*id) else {
-                            continue;
-                        };
-                        let Some(item) = self.doc.items.get_mut(index) else {
-                            continue;
-                        };
-                        let is_block = matches!(item.content, Content::Block { .. });
-                        let new = alp_dac::Rect {
-                            x: rect.x0,
-                            y: rect.y0,
-                            w: if is_block { item.rect.w } else { rect.width() },
-                            h: if is_block { item.rect.h } else { rect.height() },
-                        };
-                        if new != item.rect && alp_dac_rect_ok(new) {
-                            item.rect = new;
-                            changed = true;
-                        }
-                    }
-                }
-                CanvasAction::Delete(ids) => {
-                    let mut gone: Vec<usize> = ids
-                        .iter()
-                        .filter_map(|id| match split_id(*id) {
-                            Some((i, 0)) if i < self.doc.items.len() => Some(i),
-                            _ => None,
-                        })
-                        .collect();
-                    gone.sort_unstable();
-                    gone.dedup();
-                    if !gone.is_empty() {
-                        self.delete_items(&gone);
-                        changed = true;
-                    }
-                }
-                _ => {}
-            }
-        }
-        if changed {
-            self.doc.revision += 1;
-            self.rebuild();
-        }
-        changed
+    /// Whether [`CompositeDoc::undo`] has a step.
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
     }
 
-    fn delete_items(&mut self, gone: &[usize]) {
-        let ids: std::collections::HashSet<String> =
-            gone.iter().map(|i| self.doc.items[*i].id.clone()).collect();
-        // Contents of a deleted group go too, so no item is left pointing at a missing parent.
-        let mut ids = ids;
+    /// Whether [`CompositeDoc::redo`] has a step.
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Undo the last step. Returns whether anything changed.
+    pub fn undo(&mut self) -> bool {
+        let Some(step) = self.undo.pop() else {
+            return false;
+        };
+        let inverse = self.run(step);
+        self.redo.push(inverse);
+        self.changed();
+        true
+    }
+
+    /// Redo the last undone step. Returns whether anything changed.
+    pub fn redo(&mut self) -> bool {
+        let Some(step) = self.redo.pop() else {
+            return false;
+        };
+        let inverse = self.run(step);
+        self.undo.push(inverse);
+        self.changed();
+        true
+    }
+
+    /// Record `step` (what undoes the change just made) and drop the redo stack.
+    fn record(&mut self, step: Step) {
+        self.redo.clear();
+        self.undo.push(step);
+        if self.undo.len() > HISTORY_LIMIT {
+            self.undo.remove(0);
+        }
+    }
+
+    fn changed(&mut self) {
+        self.doc.revision += 1;
+        self.rebuild();
+    }
+
+    fn index_of(&self, id: &str) -> Option<usize> {
+        self.doc.items.iter().position(|i| i.id == id)
+    }
+
+    fn block_index(&self, item: usize) -> Option<usize> {
+        self.blocks.iter().position(|b| b.item == item)
+    }
+
+    /// Perform `step` and return the step that reverses it.
+    fn run(&mut self, step: Step) -> Step {
+        match step {
+            Step::Rects(rects) => {
+                let mut old = Vec::new();
+                for (id, rect) in rects {
+                    if let Some(i) = self.index_of(&id) {
+                        old.push((id, self.doc.items[i].rect));
+                        self.doc.items[i].rect = rect;
+                    }
+                }
+                Step::Rects(old)
+            }
+            Step::Label(id, text) => {
+                let old = self.index_of(&id).map_or_else(String::new, |i| {
+                    match &mut self.doc.items[i].content {
+                        Content::Shape { label, .. } | Content::Group { label } => {
+                            std::mem::replace(label, text)
+                        }
+                        Content::Block { .. } => String::new(),
+                    }
+                });
+                Step::Label(id, old)
+            }
+            Step::Block { id, redo } => {
+                if let Some(b) = self.blocks.iter_mut().find(|b| b.id == id) {
+                    let _ = b.editor.dispatch(if redo {
+                        CanvasAction::Redo
+                    } else {
+                        CanvasAction::Undo
+                    });
+                }
+                self.sync_text(&id);
+                Step::Block { id, redo: !redo }
+            }
+            Step::Restore(removed) => {
+                let ids = removed.items.iter().map(|(_, i)| i.id.clone()).collect();
+                for (index, item) in removed.items {
+                    self.doc.items.insert(index.min(self.doc.items.len()), item);
+                }
+                for (index, link) in removed.links {
+                    self.doc.links.insert(index.min(self.doc.links.len()), link);
+                }
+                self.blocks.extend(removed.blocks);
+                self.reindex();
+                Step::Remove(ids)
+            }
+            Step::Remove(ids) => Step::Restore(self.remove_items(&ids.into_iter().collect())),
+        }
+    }
+
+    fn reindex(&mut self) {
+        for b in &mut self.blocks {
+            if let Some(i) = self.doc.items.iter().position(|i| i.id == b.id) {
+                b.item = i;
+            }
+        }
+    }
+
+    /// Take `ids` and everything inside them out of the document.
+    fn remove_items(&mut self, ids: &HashSet<String>) -> Removed {
+        let mut ids = ids.clone();
+        // Contents of a deleted group go too, so no item points at a missing parent.
         loop {
             let before = ids.len();
             for item in &self.doc.items {
@@ -171,24 +270,306 @@ impl CompositeDoc {
                 break;
             }
         }
-        self.doc.items.retain(|i| !ids.contains(&i.id));
-        self.doc.links.retain(|l| {
-            [&l.from, &l.to].iter().all(|e| match e {
-                alp_dac::Endpoint::Item { item, .. } => !ids.contains(item),
-                alp_dac::Endpoint::Point { .. } => true,
-            })
-        });
-        // Item indices shifted: rebuild the engines for the blocks that remain.
-        let mut old = std::mem::take(&mut self.blocks);
-        for (index, item) in self.doc.items.iter().enumerate() {
-            if matches!(item.content, Content::Block { .. }) {
-                if let Some(pos) = old.iter().position(|b| b.id == item.id) {
-                    let mut b = old.swap_remove(pos);
-                    b.item = index;
-                    self.blocks.push(b);
+        let mut removed = Removed {
+            items: Vec::new(),
+            links: Vec::new(),
+            blocks: Vec::new(),
+        };
+        let items = std::mem::take(&mut self.doc.items);
+        for (index, item) in items.into_iter().enumerate() {
+            if ids.contains(&item.id) {
+                removed.items.push((index, item));
+            } else {
+                self.doc.items.push(item);
+            }
+        }
+        let links = std::mem::take(&mut self.doc.links);
+        for (index, link) in links.into_iter().enumerate() {
+            let touches = [&link.from, &link.to].iter().any(|e| match e {
+                alp_dac::Endpoint::Item { item, .. } => ids.contains(item),
+                alp_dac::Endpoint::Point { .. } => false,
+            });
+            if touches {
+                removed.links.push((index, link));
+            } else {
+                self.doc.links.push(link);
+            }
+        }
+        let blocks = std::mem::take(&mut self.blocks);
+        for b in blocks {
+            if ids.contains(&b.id) {
+                removed.blocks.push(b);
+            } else {
+                self.blocks.push(b);
+            }
+        }
+        self.reindex();
+        removed
+    }
+
+    /// Write a block's current text back into its item.
+    fn sync_text(&mut self, id: &str) {
+        let (Some(i), Some(b)) = (self.index_of(id), self.blocks.iter().find(|b| b.id == id))
+        else {
+            return;
+        };
+        if let Content::Block { text, .. } = &mut self.doc.items[i].content {
+            *text = b.editor.save_text();
+        }
+    }
+
+    /// Run `action` (ids already local, rects in block space) on the block of `item`.
+    fn block_dispatch(&mut self, item: usize, action: CanvasAction) -> bool {
+        let Some(bi) = self.block_index(item) else {
+            return false;
+        };
+        let id = self.blocks[bi].id.clone();
+        let editor = &mut self.blocks[bi].editor;
+        let before = editor.engine.revision();
+        let _ = editor.dispatch(action);
+        if editor.engine.revision() == before {
+            return false;
+        }
+        self.sync_text(&id);
+        self.record(Step::Block { id, redo: false });
+        true
+    }
+
+    /// Apply canvas actions. Returns whether the document changed.
+    pub fn apply(&mut self, actions: &[CanvasAction]) -> bool {
+        let mut changed = false;
+        for action in actions {
+            changed |= self.apply_one(action);
+        }
+        if changed {
+            self.changed();
+        }
+        changed
+    }
+
+    fn apply_one(&mut self, action: &CanvasAction) -> bool {
+        match action {
+            CanvasAction::Undo => self.undo_no_rebuild(),
+            CanvasAction::Redo => self.redo_no_rebuild(),
+            CanvasAction::SetRects(rects) => self.set_rects(rects),
+            CanvasAction::Delete(ids) => self.delete(ids),
+            CanvasAction::EditLabel { id, text } => match split_id(*id) {
+                Some((index, 0)) => self.set_label(index, text),
+                Some((index, local)) => self.block_dispatch(
+                    index,
+                    CanvasAction::EditLabel {
+                        id: ElementId(local),
+                        text: text.clone(),
+                    },
+                ),
+                None => false,
+            },
+            CanvasAction::Duplicate { ids, offset } => {
+                let mut changed = false;
+                for (index, locals) in self.inner_ids(ids) {
+                    changed |= self.block_dispatch(
+                        index,
+                        CanvasAction::Duplicate {
+                            ids: locals,
+                            offset: *offset,
+                        },
+                    );
+                }
+                changed
+            }
+            CanvasAction::Connect { from, to, at } => match (split_id(*from), split_id(*to)) {
+                (Some((a, la)), Some((b, lb))) if a == b && la != 0 && lb != 0 => {
+                    let off = self.offset_of(a);
+                    self.block_dispatch(
+                        a,
+                        CanvasAction::Connect {
+                            from: ElementId(la),
+                            to: ElementId(lb),
+                            at: *at - off,
+                        },
+                    )
+                }
+                _ => false,
+            },
+            CanvasAction::Reconnect { edge, end, to } => match (split_id(*edge), split_id(*to)) {
+                (Some((a, le)), Some((b, lt))) if a == b && le != 0 && lt != 0 => self
+                    .block_dispatch(
+                        a,
+                        CanvasAction::Reconnect {
+                            edge: ElementId(le),
+                            end: *end,
+                            to: ElementId(lt),
+                        },
+                    ),
+                _ => false,
+            },
+            CanvasAction::Reparent { ids, parent } => {
+                let mut changed = false;
+                for (index, locals) in self.inner_ids(ids) {
+                    let parent = match parent.and_then(split_id) {
+                        Some((i, l)) if i == index && l != 0 => Some(ElementId(l)),
+                        _ => None,
+                    };
+                    changed |= self.block_dispatch(
+                        index,
+                        CanvasAction::Reparent {
+                            ids: locals,
+                            parent,
+                        },
+                    );
+                }
+                changed
+            }
+            CanvasAction::SetEdgeRoute { edge, route } => match split_id(*edge) {
+                Some((index, local)) if local != 0 => {
+                    let off = self.offset_of(index);
+                    self.block_dispatch(
+                        index,
+                        CanvasAction::SetEdgeRoute {
+                            edge: ElementId(local),
+                            route: route.iter().map(|p| *p - off).collect(),
+                        },
+                    )
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    // `apply` rebuilds once at the end, so history steps run from a gesture must not rebuild.
+    fn undo_no_rebuild(&mut self) -> bool {
+        match self.undo.pop() {
+            Some(step) => {
+                let inverse = self.run(step);
+                self.redo.push(inverse);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn redo_no_rebuild(&mut self) -> bool {
+        match self.redo.pop() {
+            Some(step) => {
+                let inverse = self.run(step);
+                self.undo.push(inverse);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn offset_of(&self, item: usize) -> Vec2 {
+        self.block_index(item)
+            .map_or(Vec2::ZERO, |b| self.blocks[b].offset)
+    }
+
+    /// The ids that point inside a block, grouped by item, as local ids.
+    fn inner_ids(&self, ids: &[ElementId]) -> Vec<(usize, Vec<ElementId>)> {
+        let mut out: Vec<(usize, Vec<ElementId>)> = Vec::new();
+        for id in ids {
+            if let Some((index, local)) = split_id(*id) {
+                if local == 0 {
+                    continue;
+                }
+                match out.iter_mut().find(|(i, _)| *i == index) {
+                    Some((_, v)) => v.push(ElementId(local)),
+                    None => out.push((index, vec![ElementId(local)])),
                 }
             }
         }
+        out
+    }
+
+    fn set_rects(&mut self, rects: &[(ElementId, Rect)]) -> bool {
+        let moved_blocks: HashSet<usize> = rects
+            .iter()
+            .filter_map(|(id, _)| match split_id(*id) {
+                Some((i, 0)) if self.block_index(i).is_some() => Some(i),
+                _ => None,
+            })
+            .collect();
+        let mut old = Vec::new();
+        let mut inner: Vec<(usize, Vec<(ElementId, Rect)>)> = Vec::new();
+        for (id, rect) in rects {
+            let Some((index, local)) = split_id(*id) else {
+                continue;
+            };
+            if index >= self.doc.items.len() {
+                continue;
+            }
+            if local == 0 {
+                let item = &mut self.doc.items[index];
+                let is_block = matches!(item.content, Content::Block { .. });
+                let new = alp_dac::Rect {
+                    x: rect.x0,
+                    y: rect.y0,
+                    w: if is_block { item.rect.w } else { rect.width() },
+                    h: if is_block { item.rect.h } else { rect.height() },
+                };
+                if new != item.rect && rect_ok(new) {
+                    old.push((item.id.clone(), item.rect));
+                    item.rect = new;
+                }
+            } else if !moved_blocks.contains(&index) {
+                let off = self.offset_of(index);
+                match inner.iter_mut().find(|(i, _)| *i == index) {
+                    Some((_, v)) => v.push((ElementId(local), *rect - off)),
+                    None => inner.push((index, vec![(ElementId(local), *rect - off)])),
+                }
+            }
+        }
+        let mut changed = false;
+        if !old.is_empty() {
+            self.record(Step::Rects(old));
+            changed = true;
+        }
+        for (index, rects) in inner {
+            changed |= self.block_dispatch(index, CanvasAction::SetRects(rects));
+        }
+        changed
+    }
+
+    fn set_label(&mut self, index: usize, text: &str) -> bool {
+        let Some(item) = self.doc.items.get_mut(index) else {
+            return false;
+        };
+        let id = item.id.clone();
+        let slot = match &mut item.content {
+            Content::Shape { label, .. } | Content::Group { label } => label,
+            Content::Block { .. } => return false,
+        };
+        if slot == text {
+            return false;
+        }
+        let old = std::mem::replace(slot, text.to_owned());
+        self.record(Step::Label(id, old));
+        true
+    }
+
+    fn delete(&mut self, ids: &[ElementId]) -> bool {
+        let top: HashSet<String> = ids
+            .iter()
+            .filter_map(|id| match split_id(*id) {
+                Some((i, 0)) => self.doc.items.get(i).map(|it| it.id.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut changed = false;
+        let inner = self.inner_ids(ids);
+        if !top.is_empty() {
+            let removed = self.remove_items(&top);
+            if !removed.items.is_empty() {
+                self.record(Step::Restore(removed));
+                changed = true;
+            }
+        } else {
+            for (index, locals) in inner {
+                changed |= self.block_dispatch(index, CanvasAction::Delete(locals));
+            }
+        }
+        changed
     }
 
     /// The source for the canvas.
@@ -198,20 +579,20 @@ impl CompositeDoc {
 
     fn rebuild(&mut self) {
         for b in &mut self.blocks {
-            b.cache.refresh(&b.engine);
+            b.editor.cache.refresh(&b.editor.engine);
             let rect = self.doc.items[b.item].rect;
+            b.offset = Vec2::new(rect.x - b.anchor.x, rect.y - b.anchor.y);
             let content = b
+                .editor
                 .engine
                 .geometry()
                 .bounds()
                 .unwrap_or(Rect::new(0.0, 0.0, 120.0, 40.0));
-            let origin = Point::new(rect.x, rect.y);
-            b.offset = Vec2::new(origin.x + PAD - content.x0, origin.y + TITLE - content.y0);
             b.frame = Rect::new(
-                origin.x,
-                origin.y,
-                origin.x + content.width() + 2.0 * PAD,
-                origin.y + content.height() + TITLE + PAD,
+                content.x0 - PAD + b.offset.x,
+                content.y0 - TITLE + b.offset.y,
+                content.x1 + PAD + b.offset.x,
+                content.y1 + PAD + b.offset.y,
             );
         }
         let mut containers = Vec::new();
@@ -229,12 +610,7 @@ impl CompositeDoc {
                     .position(|i| &i.id == p)
                     .map(|i| composite_id(i, 0))
             });
-            let rect = Rect::new(
-                item.rect.x,
-                item.rect.y,
-                item.rect.x + item.rect.w,
-                item.rect.y + item.rect.h,
-            );
+            let rect = to_rect(item.rect);
             match &item.content {
                 Content::Group { label } => containers.push(element(
                     composite_id(index, 0),
@@ -263,16 +639,14 @@ impl CompositeDoc {
                         &item.id,
                     ));
                     let src = EngineSource {
-                        engine: &b.engine,
-                        cache: &b.cache,
+                        engine: &b.editor.engine,
+                        cache: &b.editor.cache,
                         measurer: &*self.measurer,
                     };
                     for e in src.elements() {
                         let mut el = e.clone();
                         el.id = composite_id(index, e.id.0);
                         el.rect = el.rect + b.offset;
-                        // Editing inside a block is slice (c).
-                        el.locked = true;
                         el.parent = Some(e.parent.map_or(frame_id, |p| composite_id(index, p.0)));
                         el.ends = e
                             .ends
@@ -382,13 +756,8 @@ impl CompositeDoc {
                 bold: true,
             });
         }
-        let _ = diamond;
         scene
     }
-}
-
-fn alp_dac_rect_ok(r: alp_dac::Rect) -> bool {
-    [r.x, r.y, r.w, r.h].iter().all(|v| v.is_finite()) && r.w >= 0.0 && r.h >= 0.0
 }
 
 fn element(
@@ -475,8 +844,8 @@ impl CanvasSource for CompositeSource<'_> {
                 })
                 .collect();
             let src = EngineSource {
-                engine: &block.engine,
-                cache: &block.cache,
+                engine: &block.editor.engine,
+                cache: &block.editor.cache,
                 measurer: &*doc.measurer,
             };
             let s = src.scene(&inner, &local_preview, lod);
@@ -773,5 +1142,156 @@ mod tests {
         let scene = src.scene(&all_ids(&c), &HashMap::new(), Lod::Full);
         let bounds = src.bounds().unwrap().inflate(20.0, 20.0);
         std::fs::write(path, alp_render::svg::to_svg(&scene, bounds)).unwrap();
+    }
+
+    fn block_text(c: &CompositeDoc) -> String {
+        match &c.document().items[0].content {
+            Content::Block { text, .. } => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn inner(c: &CompositeDoc, label: &str) -> ElementId {
+        c.source()
+            .elements()
+            .iter()
+            .find(|e| e.label == label && split_id(e.id).is_some_and(|(_, l)| l != 0))
+            .unwrap_or_else(|| panic!("no element {label}"))
+            .id
+    }
+
+    #[test]
+    fn editing_inside_a_block_updates_its_text_and_undoes() {
+        use alp_canvas::CanvasAction;
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let before = block_text(&c);
+        let start = inner(&c, "Start");
+        assert!(c.apply(&[CanvasAction::EditLabel {
+            id: start,
+            text: "Begin".into()
+        }]));
+        let after = block_text(&c);
+        assert!(
+            after.contains("Begin") && !after.contains("Start"),
+            "{after}"
+        );
+        // Only that line changed (minimal edit through the block's own engine).
+        assert_eq!(before.replace("Start", "Begin"), after);
+        assert!(alp_dac::validate(c.document()).is_ok());
+        assert!(c.source().elements().iter().any(|e| e.label == "Begin"));
+
+        assert!(c.undo());
+        assert_eq!(block_text(&c), before);
+        assert!(c.redo());
+        assert_eq!(block_text(&c), after);
+        assert!(c.undo());
+        assert!(!c.can_undo());
+    }
+
+    #[test]
+    fn moving_a_node_inside_a_block_keeps_the_text_and_the_block_in_place() {
+        use alp_canvas::CanvasAction;
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let text = block_text(&c);
+        let item_rect = c.document().items[0].rect;
+        let start = inner(&c, "Start");
+        let r = c
+            .source()
+            .elements()
+            .iter()
+            .find(|e| e.id == start)
+            .unwrap()
+            .rect;
+        assert!(c.apply(&[CanvasAction::SetRects(vec![(
+            start,
+            r + Vec2::new(30.0, 0.0)
+        )])]));
+        let moved = c
+            .source()
+            .elements()
+            .iter()
+            .find(|e| e.id == start)
+            .unwrap()
+            .rect;
+        assert!((moved.x0 - (r.x0 + 30.0)).abs() < 1.0, "{r:?} -> {moved:?}");
+        assert_eq!(c.document().items[0].rect, item_rect);
+        // Moving is layout only: the Mermaid lines are unchanged, the sidecar carries it.
+        let after = block_text(&c);
+        assert!(after.starts_with(text.trim_end().lines().next().unwrap()));
+        assert!(c.undo());
+        let back = c
+            .source()
+            .elements()
+            .iter()
+            .find(|e| e.id == start)
+            .unwrap()
+            .rect;
+        assert!((back.x0 - r.x0).abs() < 1.0);
+    }
+
+    #[test]
+    fn moving_the_frame_moves_the_whole_block_without_touching_its_layout() {
+        use alp_canvas::CanvasAction;
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let text = block_text(&c);
+        let ids: Vec<ElementId> = c
+            .source()
+            .elements()
+            .iter()
+            .filter(|e| split_id(e.id).is_some_and(|(i, _)| i == 0))
+            .map(|e| e.id)
+            .collect();
+        let before: Vec<Rect> = ids
+            .iter()
+            .map(|id| {
+                c.source()
+                    .elements()
+                    .iter()
+                    .find(|e| e.id == *id)
+                    .unwrap()
+                    .rect
+            })
+            .collect();
+        // The canvas reports the frame and every descendant when a container is dragged.
+        let moved: Vec<(ElementId, Rect)> = ids
+            .iter()
+            .zip(&before)
+            .map(|(id, r)| (*id, *r + Vec2::new(100.0, 50.0)))
+            .collect();
+        assert!(c.apply(&[CanvasAction::SetRects(moved)]));
+        assert_eq!(block_text(&c), text, "layout block untouched");
+        for (id, r) in ids.iter().zip(&before) {
+            let now = c
+                .source()
+                .elements()
+                .iter()
+                .find(|e| e.id == *id)
+                .unwrap()
+                .rect;
+            assert!((now.x0 - r.x0 - 100.0).abs() < 1e-6 && (now.y0 - r.y0 - 50.0).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn undo_restores_deleted_items_with_their_block_history() {
+        use alp_canvas::CanvasAction;
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let start = inner(&c, "Start");
+        assert!(c.apply(&[CanvasAction::EditLabel {
+            id: start,
+            text: "Begin".into()
+        }]));
+        assert!(c.apply(&[CanvasAction::Delete(vec![composite_id(0, 0)])]));
+        assert_eq!(c.document().items.len(), 1);
+        assert!(c.undo());
+        assert_eq!(c.document().items.len(), 2);
+        assert_eq!(c.document().items[0].id, "flow");
+        assert!(block_text(&c).contains("Begin"));
+        assert!(alp_dac::validate(c.document()).is_ok());
+        // The restored block still has its own undo step.
+        assert!(c.undo());
+        assert!(block_text(&c).contains("Start"));
+        assert!(c.redo() && c.redo());
+        assert_eq!(c.document().items.len(), 1);
     }
 }
