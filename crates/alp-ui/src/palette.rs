@@ -888,6 +888,31 @@ fn paint_item_icon(
 ) {
     let tint = lit.unwrap_or_else(|| theme.text_primary().gamma_multiply(GLYPH_OPACITY));
     match scene {
+        // A tile that is one bundled icon (cloud icons): drawn as the real artwork.
+        Some(Scene { prims }) if matches!(&prims[..], [Prim::Icon { .. }]) => {
+            if let [Prim::Icon {
+                code,
+                dark,
+                tint,
+                plate,
+                ..
+            }] = &prims[..]
+            {
+                let mut shapes = Vec::new();
+                let side = rect.width().min(rect.height());
+                let square = Rect::from_center_size(rect.center(), egui::vec2(side, side));
+                alp_canvas::paint_icon_rect(
+                    painter.ctx(),
+                    square,
+                    code,
+                    *dark,
+                    *tint,
+                    *plate,
+                    &mut shapes,
+                );
+                painter.extend(shapes);
+            }
+        }
         Some(scene) if !scene.is_empty() => {
             paint_scene_icon(painter, rect, scene, tint);
         }

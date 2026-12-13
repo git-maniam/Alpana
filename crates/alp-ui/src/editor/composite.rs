@@ -1759,7 +1759,14 @@ impl CompositeView {
         Self {
             doc: CompositeDoc::new(doc, measurer),
             view,
-            palette_panel: crate::palette::PalettePanel::new(),
+            palette_panel: {
+                // Dev switch for screenshots, like `ALPANA_TAB`.
+                let mut panel = crate::palette::PalettePanel::new();
+                if let Some(q) = std::env::var_os("ALPANA_PALETTE_SEARCH") {
+                    panel.set_search(q.to_string_lossy().into_owned());
+                }
+                panel
+            },
             show_palette: true,
             show_inspector: true,
             code_block: None,
@@ -2034,6 +2041,20 @@ impl CompositeView {
         out.changed && self.doc.set_block_source(index, &text, self.code_burst)
     }
 
+    /// Start rendering the preview of the current document on a worker thread.
+    fn start_preview(&mut self, revision: u64) {
+        let document = self.doc.document().clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.preview.pending = Some(rx);
+        self.preview.started_revision = revision;
+        std::thread::spawn(move || {
+            let result = alp_dac::render::find_runtime()
+                .and_then(|rt| alp_dac::render::render_png(&document, &rt))
+                .map_err(|e| e.to_string());
+            let _ = tx.send(result);
+        });
+    }
+
     /// The preview: a button, and on the right the last rendered image.
     fn preview_ui(&mut self, ui: &mut egui::Ui, revision: u64) {
         let ctx = ui.ctx().clone();
@@ -2076,16 +2097,7 @@ impl CompositeView {
                 .add_enabled(!running, egui::Button::new("Render preview"))
                 .clicked()
             {
-                let document = self.doc.document().clone();
-                let (tx, rx) = std::sync::mpsc::channel();
-                self.preview.pending = Some(rx);
-                self.preview.started_revision = revision;
-                std::thread::spawn(move || {
-                    let result = alp_dac::render::find_runtime()
-                        .and_then(|rt| alp_dac::render::render_png(&document, &rt))
-                        .map_err(|e| e.to_string());
-                    let _ = tx.send(result);
-                });
+                self.start_preview(revision);
             }
             if running {
                 ui.spinner();
@@ -2184,7 +2196,23 @@ impl CompositeView {
                 .size_range(180.0..=380.0)
                 .show(ui, |ui| {
                     let palette = self.doc.palette.clone();
-                    events = self.palette_panel.show(ui, &palette, theme, &|_| None);
+                    let dark = theme.appearance.is_dark();
+                    let to_render = |c: egui::Color32| Color(c.r(), c.g(), c.b(), c.a());
+                    let (tint, plate) =
+                        (to_render(theme.text_primary()), to_render(theme.panel_bg()));
+                    let thumbnail = move |item: &alp_core::PaletteItem| {
+                        let code = item.id.strip_prefix("icon:")?;
+                        let mut scene = Scene::new();
+                        scene.push(Prim::Icon {
+                            code: code.to_owned(),
+                            rect: Rect::new(0.0, 0.0, 24.0, 24.0),
+                            dark,
+                            tint,
+                            plate,
+                        });
+                        Some(scene)
+                    };
+                    events = self.palette_panel.show(ui, &palette, theme, &thumbnail);
                 });
             for event in events {
                 match event {
@@ -3226,5 +3254,44 @@ mod tests {
             view.ui(ui, &theme);
         });
         out.textures_delta.clear();
+    }
+
+    #[test]
+    fn the_preview_renders_in_the_background_and_shows_an_image() {
+        if alp_dac::render::find_runtime().is_err() {
+            eprintln!("SKIP: no Python with diagrams or no Graphviz");
+            return;
+        }
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/examples/mixed.alpdiag"
+        ))
+        .unwrap();
+        let alp_dac::OpenDocument::Editable(example) = alp_dac::decode(&bytes).unwrap() else {
+            panic!("example");
+        };
+        let ctx = egui::Context::default();
+        let mut view = CompositeView::new(&ctx, example);
+        let theme = crate::theme::Theme::new(crate::theme::Appearance::Light);
+        let revision = view.doc.document().revision;
+        view.start_preview(revision);
+        assert!(view.preview.pending.is_some());
+        let started = std::time::Instant::now();
+        while view.preview.pending.is_some() {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                view.code_ui(ui, &theme);
+            });
+            out.textures_delta.clear();
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(60),
+                "render timed out"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(view.preview.message.is_none(), "{:?}", view.preview.message);
+        let texture = view.preview.texture.as_ref().expect("image decoded");
+        let [w, h] = texture.size();
+        assert!(w > 50 && h > 50, "{w}x{h}");
+        assert_eq!(view.preview.revision, Some(revision));
     }
 }

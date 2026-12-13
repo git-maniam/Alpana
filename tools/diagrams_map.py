@@ -22,6 +22,30 @@ def norm(stem: str) -> str:
     return re.sub(r"[^a-z0-9]", "", s)
 
 
+# Well-known services whose names differ between the icon set and the Diagrams catalogue. Each
+# entry is checked like any other match: it is written only if the Diagrams class exists.
+ALIASES = {
+    "aws": {
+        "simplestorageservice": "simplestorageservices3",
+        "simplequeueservice": "simplequeueservicesqs",
+        "simplenotificationservice": "simplenotificationservicesns",
+        "identityandaccessmanagement": "identityandaccessmanagementiam",
+        "virtualprivatecloud": "vpc",
+        "elasticloadbalancing": "elb",
+        "relationaldatabaseservice": "rds",
+    },
+    "gcp": {
+        "googlekubernetesengine": "kubernetesengine",
+        "cloudspanner": "spanner",
+        "cloudsql": "sql",
+        "cloudrun": "run",
+        "cloudfunctions": "functions",
+        "cloudbuild": "build",
+    },
+    "azure": {},
+}
+
+
 def diagrams_classes(provider: str):
     mod = importlib.import_module(f"diagrams.{provider}")
     for m in pkgutil.iter_modules(mod.__path__):
@@ -29,7 +53,9 @@ def diagrams_classes(provider: str):
         for name, cls in inspect.getmembers(sub, inspect.isclass):
             icon = getattr(cls, "_icon", None)
             if cls.__module__ == sub.__name__ and icon:
-                yield sub.__name__, name, norm(Path(icon).stem)
+                # The artwork file identifies the class: two classes with the same file are
+                # the same picture under two names.
+                yield sub.__name__, name, norm(Path(icon).stem), f"{getattr(cls, '_icon_dir', '')}/{icon}"
 
 
 def main() -> None:
@@ -42,13 +68,17 @@ def main() -> None:
             if stem.startswith("res-"):
                 continue
             by_name.setdefault(norm(stem), []).append(stem)
-        by_class: dict[str, list[tuple[str, str]]] = {}
-        for module, cls, key in diagrams_classes(provider):
-            by_class.setdefault(key, []).append((module, cls))
+        by_class: dict[str, list[tuple[str, str, str]]] = {}
+        for module, cls, key, art in diagrams_classes(provider):
+            by_class.setdefault(key, []).append((module, cls, art))
         for key, stems in by_name.items():
-            classes = by_class.get(key, [])
-            if len(stems) == 1 and len(classes) == 1:
-                module, cls = classes[0]
+            classes = by_class.get(key) or by_class.get(ALIASES[provider].get(key, ""), [])
+            if len(stems) != 1:
+                continue
+            # One artwork: any of its names will do, so take the longest (CloudFront over CF).
+            arts = {art for _, _, art in classes}
+            if len(arts) == 1:
+                module, cls, _ = sorted(classes, key=lambda c: (-len(c[1]), c[0], c[1]))[0]
                 rows.append((f"{provider}:{stems[0]}", module, cls))
     rows.sort()
     out = ROOT / "resources/icon-packs/diagrams-map.tsv"
