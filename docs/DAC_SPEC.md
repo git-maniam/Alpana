@@ -51,3 +51,18 @@ macOS 12 Monterey minimum, Apple Silicon only, no Intel slice.
 ## Non-goals
 
 Arbitrary Python import/execution, Mermaid-to-Python conversion, reverse conversion, a sandbox, a remote service.
+
+## Phase 2 design: hosting several engines on one canvas
+
+Findings: `Editor` owns one `DocumentEngine`; the canvas reads any `CanvasSource` (`alp-canvas/src/source.rs`), implemented today only by `EngineSource`; `Scene` has no nesting or transform; `ElementId` is unique only within one engine.
+
+Decision: **compose at the `CanvasSource` seam; change no existing engine or kind.**
+
+1. New crate-level type `CanvasDocument` (in `alp-sync`, beside `DocumentEngine`) holds the `alp_dac::Document` plus one `DocumentEngine` per block item, keyed by item id. Block text is loaded with `replace_source`; engines are never shared.
+2. New `CompositeSource` implements `CanvasSource`. Its `elements()` flatten each block's elements with ids remapped to `(item_index << 40) | local_id`, positions offset by the block rect, plus native elements for shapes, groups and links. `scene()` translates and scales each block scene's primitives into canvas space (a small `Scene::translated` helper in `alp-render`). Hit-testing then works unchanged.
+3. Edits: a canvas action is decoded from the composite id back to `(item, local id)` and dispatched to that block's `Editor` logic, so every kind keeps its own commands, minimal text edits and validation. Edits to a shape, group, link or rect are commands on the `alp_dac::Document`.
+4. **One undo stack** at document level: each entry is either `Block(item)` (delegates to that engine's `undo`/`redo`) or `Doc(inverse command)`. Block text is written back into the `.alpdiag` on save and whenever a block engine's revision changes.
+5. Invalid block text leaves only that block read-only (its engine already keeps the last valid scene).
+6. App: `.alpdiag` opens through the same `open_path`; the tab holds a `CanvasDocument` where a plain `Doc` holds an `Editor`. Code tab edits the selected block's text. Mermaid export per block uses `save_text`.
+
+Slices, each shippable and tested: (a) `CanvasDocument` + `CompositeSource` read-only render of shapes and one Flowchart block; (b) select/move/resize items; (c) in-place block editing and unified undo; (d) links, then all kinds; (e) app open/save and palette.
