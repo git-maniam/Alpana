@@ -11,7 +11,7 @@ use super::source::EngineSource;
 use super::Editor;
 use alp_canvas::{CanvasAction, CanvasElement, CanvasSource, ElementClass};
 use alp_core::layout::ElementBehaviour;
-use alp_core::{ElementId, Palette};
+use alp_core::{ElementId, ElementKind, Palette, PaletteAction, PaletteItem, PaletteSection};
 use alp_dac::{Content, Document, Item, Link, ShapeKind};
 use alp_render::basic_shapes::{ellipse, rounded_rect};
 use alp_render::mermaid_theme::{theme_for, Theme};
@@ -87,6 +87,76 @@ pub struct CompositeDoc {
     revision: u64,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    palette: Palette,
+    next_id: u64,
+}
+
+/// Default size of a new free shape or group.
+fn default_size(content: &Content) -> (f64, f64) {
+    match content {
+        Content::Shape { shape, .. } => match shape {
+            ShapeKind::Box => (120.0, 60.0),
+            ShapeKind::Ellipse => (130.0, 70.0),
+            ShapeKind::Note => (170.0, 80.0),
+            ShapeKind::Text => (140.0, 30.0),
+        },
+        Content::Group { .. } => (320.0, 220.0),
+        Content::Block { .. } => (0.0, 0.0),
+    }
+}
+
+const SHAPE_ITEMS: [(&str, &str, ShapeKind); 4] = [
+    ("shape:box", "Box", ShapeKind::Box),
+    ("shape:ellipse", "Ellipse", ShapeKind::Ellipse),
+    ("shape:note", "Note", ShapeKind::Note),
+    ("shape:text", "Text", ShapeKind::Text),
+];
+
+fn palette_item(id: String, name: &str, hint: &str) -> PaletteItem {
+    PaletteItem {
+        id,
+        name: name.to_owned(),
+        aliases: Vec::new(),
+        syntax_hint: hint.to_owned(),
+        icon_shape: String::new(),
+        action: PaletteAction::AddElement {
+            kind: ElementKind::new("item"),
+            props: Vec::new(),
+        },
+    }
+}
+
+/// The palette of an `.alpdiag` canvas: free shapes, then one section per diagram category with
+/// every diagram type that can be embedded as a live block.
+pub fn composite_palette() -> Palette {
+    let mut sections = vec![PaletteSection {
+        title: "Shapes".into(),
+        items: SHAPE_ITEMS
+            .iter()
+            .map(|(id, name, _)| palette_item((*id).into(), name, "free shape"))
+            .chain([palette_item("group".into(), "Group", "holds other items")])
+            .collect(),
+    }];
+    for cat in alp_core::GalleryCategory::ALL {
+        let items: Vec<PaletteItem> = alp_sync::convert::switchable_kinds()
+            .iter()
+            .filter(|k| k.category() == cat && !k.templates().is_empty())
+            .map(|k| {
+                palette_item(
+                    format!("block:{}", k.id().as_str()),
+                    k.display_name(),
+                    "live diagram block",
+                )
+            })
+            .collect();
+        if !items.is_empty() {
+            sections.push(PaletteSection {
+                title: format!("Diagram blocks \u{203a} {}", cat.label()),
+                items,
+            });
+        }
+    }
+    Palette { sections }
 }
 
 fn to_rect(r: alp_dac::Rect) -> Rect {
@@ -132,6 +202,8 @@ impl CompositeDoc {
             revision: 1,
             undo: Vec::new(),
             redo: Vec::new(),
+            palette: composite_palette(),
+            next_id: 1,
         };
         this.rebuild();
         this
@@ -349,6 +421,7 @@ impl CompositeDoc {
 
     fn apply_one(&mut self, action: &CanvasAction) -> bool {
         match action {
+            CanvasAction::AddFromPalette { item, at, parent } => self.add_item(item, *at, *parent),
             CanvasAction::Undo => self.undo_no_rebuild(),
             CanvasAction::Redo => self.redo_no_rebuild(),
             CanvasAction::SetRects(rects) => self.set_rects(rects),
@@ -529,6 +602,110 @@ impl CompositeDoc {
             changed |= self.block_dispatch(index, CanvasAction::SetRects(rects));
         }
         changed
+    }
+
+    fn fresh_id(&mut self) -> String {
+        loop {
+            let id = format!("n{}", self.next_id);
+            self.next_id += 1;
+            if self.index_of(&id).is_none() {
+                return id;
+            }
+        }
+    }
+
+    /// Add a free shape, group or block centred on `at`.
+    fn add_item(&mut self, item: &str, at: Point, parent: Option<ElementId>) -> bool {
+        let content = if item == "group" {
+            Content::Group {
+                label: String::new(),
+            }
+        } else if let Some(shape) = SHAPE_ITEMS.iter().find(|(id, ..)| *id == item) {
+            Content::Shape {
+                shape: shape.2,
+                label: if shape.2 == ShapeKind::Text {
+                    "Text".into()
+                } else {
+                    String::new()
+                },
+            }
+        } else if let Some(kind) = item.strip_prefix("block:") {
+            let Some(template) = alp_sync::convert::kind_named(kind)
+                .and_then(|k| k.templates().first().map(|t| t.source))
+            else {
+                return false;
+            };
+            Content::Block {
+                kind: kind.to_owned(),
+                text: template.to_owned(),
+            }
+        } else {
+            return false;
+        };
+        if self.doc.items.len() >= alp_dac::MAX_ITEMS {
+            return false;
+        }
+        let parent = parent
+            .and_then(split_id)
+            .and_then(|(i, _)| self.doc.items.get(i))
+            .filter(|p| matches!(p.content, Content::Group { .. }))
+            .map(|p| p.id.clone());
+        let (w, h) = default_size(&content);
+        let id = self.fresh_id();
+        let rect = alp_dac::Rect {
+            x: at.x - w / 2.0,
+            y: at.y - h / 2.0,
+            w,
+            h,
+        };
+        let is_block = matches!(content, Content::Block { .. });
+        let block_kind = match &content {
+            Content::Block { kind, text } => Some((kind.clone(), text.clone())),
+            _ => None,
+        };
+        self.doc.items.push(Item {
+            id: id.clone(),
+            parent,
+            rect,
+            z: 0,
+            content,
+        });
+        if let (true, Some((kind, text))) = (is_block, block_kind) {
+            let mut b = self.open_block(self.doc.items.len() - 1, &id, kind, &text);
+            // A block has no size of its own: centre its content on the drop point.
+            let content = b
+                .editor
+                .engine
+                .geometry()
+                .bounds()
+                .unwrap_or(Rect::new(0.0, 0.0, 120.0, 40.0));
+            let item = self.doc.items.last_mut().expect("just pushed");
+            item.rect.x = at.x - content.width() / 2.0 - PAD;
+            item.rect.y = at.y - content.height() / 2.0 - TITLE;
+            b.anchor = Point::new(content.x0 - PAD, content.y0 - TITLE);
+            self.blocks.push(b);
+        }
+        self.record(Step::Remove(vec![id]));
+        true
+    }
+
+    fn open_block(&self, item: usize, id: &str, kind: String, text: &str) -> Block {
+        let mut editor = Editor::build(text, self.measurer.clone(), false);
+        editor.cache.refresh(&editor.engine);
+        let content = editor
+            .engine
+            .geometry()
+            .bounds()
+            .unwrap_or(Rect::new(0.0, 0.0, 120.0, 40.0));
+        Block {
+            id: id.to_owned(),
+            item,
+            kind,
+            editor,
+            anchor: Point::new(content.x0 - PAD, content.y0 - TITLE),
+            offset: Vec2::ZERO,
+            frame: Rect::ZERO,
+        }
     }
 
     fn set_label(&mut self, index: usize, text: &str) -> bool {
@@ -876,8 +1053,7 @@ impl CanvasSource for CompositeSource<'_> {
     }
 
     fn palette(&self) -> &Palette {
-        static EMPTY: std::sync::OnceLock<Palette> = std::sync::OnceLock::new();
-        EMPTY.get_or_init(Palette::default)
+        &self.doc.palette
     }
 
     fn editable(&self) -> bool {
@@ -899,6 +1075,9 @@ pub struct CompositeView {
     pub doc: CompositeDoc,
     /// Camera, tool and selection.
     pub view: alp_canvas::CanvasView,
+    palette_panel: crate::palette::PalettePanel,
+    /// Show the palette panel (left).
+    pub show_palette: bool,
 }
 
 impl CompositeView {
@@ -910,6 +1089,8 @@ impl CompositeView {
         Self {
             doc: CompositeDoc::new(doc, measurer),
             view,
+            palette_panel: crate::palette::PalettePanel::new(),
+            show_palette: true,
         }
     }
 
@@ -927,9 +1108,46 @@ impl CompositeView {
 
     /// Draw the canvas and apply the gestures it reports. Returns whether the document changed.
     pub fn ui(&mut self, ui: &mut egui::Ui, theme: &crate::theme::Theme) -> bool {
-        self.view.colors = Some(super::ui::canvas_colors(theme));
-        let actions = self.view.show(ui, &self.doc.source());
-        self.doc.apply(&actions)
+        use crate::palette::PaletteEvent;
+        let mut changed = false;
+        self.palette_panel.set_armed(self.view.armed.clone());
+        if self.show_palette {
+            let mut events = Vec::new();
+            egui::Panel::left("alp_composite_palette")
+                .frame(crate::theme::chrome::dock_frame(theme))
+                .show_separator_line(true)
+                .resizable(true)
+                .default_size(232.0)
+                .size_range(180.0..=380.0)
+                .show(ui, |ui| {
+                    let palette = self.doc.palette.clone();
+                    events = self.palette_panel.show(ui, &palette, theme, &|_| None);
+                });
+            for event in events {
+                match event {
+                    PaletteEvent::Arm(id) => self.view.armed = Some(id),
+                    PaletteEvent::Disarm => self.view.armed = None,
+                    PaletteEvent::PlaceAtCentre(item) => {
+                        self.view.armed = None;
+                        let at = self.view.visible_centre();
+                        changed |= self.doc.apply(&[CanvasAction::AddFromPalette {
+                            item,
+                            at,
+                            parent: None,
+                        }]);
+                    }
+                    PaletteEvent::EdgeStyle(_) => {}
+                }
+            }
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                self.view.colors = Some(super::ui::canvas_colors(theme));
+                let actions = self.view.show(ui, &self.doc.source());
+                changed |= self.doc.apply(&actions);
+            });
+        changed
     }
 }
 
@@ -1324,5 +1542,87 @@ mod tests {
         assert!(block_text(&c).contains("Start"));
         assert!(c.redo() && c.redo());
         assert_eq!(c.document().items.len(), 1);
+    }
+
+    #[test]
+    fn palette_adds_shapes_groups_and_blocks_with_undo() {
+        use alp_canvas::CanvasAction;
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let add = |c: &mut CompositeDoc, item: &str, x: f64, y: f64| {
+            c.apply(&[CanvasAction::AddFromPalette {
+                item: item.into(),
+                at: Point::new(x, y),
+                parent: None,
+            }])
+        };
+        assert!(add(&mut c, "shape:ellipse", 300.0, 500.0));
+        assert!(add(&mut c, "group", 900.0, 500.0));
+        assert!(add(&mut c, "block:gantt", 300.0, 800.0));
+        assert!(!add(&mut c, "nonsense", 0.0, 0.0));
+        assert!(alp_dac::validate(c.document()).is_ok());
+        assert_eq!(c.document().items.len(), 5);
+        let last = c.document().items.last().unwrap().id.clone();
+        let frame = c
+            .source()
+            .elements()
+            .iter()
+            .find(|e| e.id == composite_id(4, 0))
+            .unwrap()
+            .rect;
+        assert!((frame.center().x - 300.0).abs() < 1.0 && (frame.center().y - 800.0).abs() < 40.0);
+        assert!(c.undo() && c.undo() && c.undo());
+        assert_eq!(c.document().items.len(), 2);
+        assert!(c.redo());
+        assert_eq!(c.document().items.len(), 3);
+        // Ids stay unique after undo and redo.
+        assert!(c.document().items.iter().all(|i| i.id != last));
+        assert!(add(&mut c, "shape:box", 0.0, 0.0));
+        assert!(alp_dac::validate(c.document()).is_ok());
+    }
+
+    #[test]
+    fn every_embeddable_kind_opens_as_a_block() {
+        use alp_canvas::CanvasAction;
+        let palette = composite_palette();
+        let blocks: Vec<&str> = palette
+            .sections
+            .iter()
+            .flat_map(|s| &s.items)
+            .filter(|i| i.id.starts_with("block:"))
+            .map(|i| i.id.as_str())
+            .collect();
+        assert!(blocks.len() >= 30, "{}", blocks.len());
+        let mut c = CompositeDoc::new(
+            Document {
+                items: vec![],
+                ..doc()
+            },
+            Arc::new(ApproxMeasurer),
+        );
+        for (n, id) in blocks.iter().enumerate() {
+            let before = c.document().items.len();
+            assert!(
+                c.apply(&[CanvasAction::AddFromPalette {
+                    item: (*id).into(),
+                    at: Point::new(n as f64 * 50.0, 0.0),
+                    parent: None,
+                }]),
+                "{id}"
+            );
+            assert_eq!(c.document().items.len(), before + 1);
+            let frame = composite_id(before, 0);
+            let els = c.source().elements().len();
+            assert!(c.source().elements().iter().any(|e| e.id == frame), "{id}");
+            assert!(els > 0);
+        }
+        assert!(alp_dac::validate(c.document()).is_ok());
+        // The whole canvas draws and exports without panicking.
+        let (scene, bounds) = c.export_scene().unwrap();
+        assert!(!scene.is_empty() && bounds.width() > 0.0);
+        let bytes = alp_dac::encode(c.document()).unwrap();
+        assert!(matches!(
+            alp_dac::decode(&bytes).unwrap(),
+            alp_dac::OpenDocument::Editable(_)
+        ));
     }
 }

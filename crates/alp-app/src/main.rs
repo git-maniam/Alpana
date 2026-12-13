@@ -147,6 +147,7 @@ fn window_title(file: &FileInfo, dirty: bool) -> String {
 
 struct Ids {
     new: MenuId,
+    new_canvas: MenuId,
     open: MenuId,
     save: MenuId,
     save_as: MenuId,
@@ -282,7 +283,16 @@ impl Doc {
             .path
             .as_ref()
             .and_then(|p| p.file_name())
-            .map_or("Untitled.mmd".into(), |n| n.to_string_lossy().into_owned())
+            .map_or_else(
+                || {
+                    if self.diagram.is_some() {
+                        "Untitled.alpdiag".into()
+                    } else {
+                        "Untitled.mmd".into()
+                    }
+                },
+                |n| n.to_string_lossy().into_owned(),
+            )
     }
 }
 
@@ -337,6 +347,11 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         &quit,
     ]);
     let new = MenuItem::new("New Diagram…", true, accel(Modifiers::META, Code::KeyN));
+    let new_canvas = MenuItem::new(
+        "New Mixed Canvas",
+        true,
+        accel(Modifiers::META | Modifiers::ALT, Code::KeyN),
+    );
     let open = MenuItem::new("Open…", true, accel(Modifiers::META, Code::KeyO));
     let recent_menu = Submenu::new("Open Recent", true);
     let save = MenuItem::new("Save", true, accel(Modifiers::META, Code::KeyS));
@@ -350,6 +365,7 @@ fn build_menu() -> (Menu, Ids, Submenu) {
     let file = Submenu::new("File", true);
     let _ = file.append_items(&[
         &new,
+        &new_canvas,
         &open,
         &recent_menu,
         &PredefinedMenuItem::separator(),
@@ -403,6 +419,7 @@ fn build_menu() -> (Menu, Ids, Submenu) {
     window.set_as_windows_menu_for_nsapp();
     let ids = Ids {
         new: new.id().clone(),
+        new_canvas: new_canvas.id().clone(),
         open: open.id().clone(),
         save: save.id().clone(),
         save_as: save_as.id().clone(),
@@ -688,6 +705,41 @@ impl App {
         self.prefs.save();
         self.refresh_recent_menu();
         self.status = format!("Opened {}", p.display());
+        self.ctx.request_repaint();
+    }
+
+    /// File > New Mixed Canvas: an empty `.alpdiag` in a new tab.
+    fn new_canvas(&mut self) {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let document = alp_dac::Document {
+            magic: alp_dac::MAGIC.into(),
+            schema_version: alp_dac::SCHEMA_VERSION,
+            id: format!("canvas-{nanos}"),
+            revision: 0,
+            items: Vec::new(),
+            links: Vec::new(),
+        };
+        self.gallery = None;
+        let was_pristine = self.doc.pristine();
+        self.flush_code();
+        let mut doc = Doc::new(
+            Editor::with_context(&self.ctx, ""),
+            FileInfo::untitled(),
+            self.serial,
+        );
+        doc.diagram = Some(DiagramDoc {
+            view: CompositeView::new(&self.ctx, document),
+            stored: None,
+            saved_revision: 0,
+        });
+        self.serial += 1;
+        if was_pristine {
+            self.doc = doc;
+        } else {
+            self.push_tab(doc);
+        }
         self.ctx.request_repaint();
     }
 
@@ -1944,6 +1996,8 @@ impl eframe::App for App {
                 self.open_path(path);
             } else if ev.id == self.ids.new {
                 self.open_gallery();
+            } else if ev.id == self.ids.new_canvas {
+                self.new_canvas();
             } else if ev.id == self.ids.open {
                 self.open_dialog();
             } else if ev.id == self.ids.save {

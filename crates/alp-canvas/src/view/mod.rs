@@ -798,6 +798,11 @@ impl CanvasView {
 
     // --- frame ---------------------------------------------------------------------------------
 
+    /// The centre of the visible part of the canvas, in world coordinates.
+    pub fn visible_centre(&self) -> Point {
+        self.camera.visible_world(self.viewport, 0.0).center()
+    }
+
     /// Draw the canvas into the remaining space of `ui` and handle input. Returns what the user
     /// asked for this frame; the host applies it to the document and bumps the source's
     /// revision. The canvas never mutates the document itself.

@@ -18,8 +18,10 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 ## App wiring (done)
 - Band tool/zoom/fit, status bar ("Mixed canvas", item count, minimap/snap toggles), menu zoom, SVG/PNG export of the whole canvas and the pristine-tab replacement all drive the `.alpdiag` canvas (`Doc::view()`). Auto-arrange is a no-op and Mermaid export says it is not available yet. Remaining: panels toggles are inert for a canvas doc; gantt title may still sit close to the frame label.
 
+- Palette done: left panel on a canvas doc with "Shapes" (box, ellipse, note, text, group) and "Diagram blocks" (every embeddable kind by gallery category, 30+). Click-to-arm/place, double-click to place at the viewport centre; undoable. File > New Mixed Canvas (⌥⌘N) makes an empty `.alpdiag`. Test: every embeddable kind opens as a block, validates, exports and round-trips through the codec.
+
 ## Next
-1. Palette: add free shapes and drag a kind in as a new block; "New Mixed Canvas" in the gallery/menu.
-2. Slice (d): links with endpoints on block elements; check all 33 kinds as blocks.
-3. Code tab for the selected block; per-block Mermaid export; id stability across re-parse.
+1. Slice (d): links (connectors between items and block elements).
+2. Code tab for the selected block; per-block Mermaid export; id stability across re-parse.
+3. Inspector for shapes (label/style), resize handles for shapes already come from the canvas.
 4. Python track and dropping Intel (phase 5) untouched.
