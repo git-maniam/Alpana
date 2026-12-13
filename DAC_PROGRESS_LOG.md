@@ -29,8 +29,9 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 - Python generator (track B, step 1) done: `alp_dac::python::generate` makes deterministic Diagrams code from the architecture subset (box -> `generic.compute.Rack`, ellipse -> `generic.blank.Blank`, groups -> `Cluster`, links -> `>>` / `-` with labels; blocks, notes/text and links to block elements are listed as skipped). Strings are ASCII literals (escaped), identifiers generated, HTML-like labels defused, backslashes doubled; tests cover golden output and hostile text, with `ast.parse`/`literal_eval` round trips when `python3` exists. Verified once against the real `diagrams` 0.25.1 in a scratch venv (Python 3.9; `dot` not installed so rendering was stubbed): the program builds the graph and undirected links become `dir=none`. App: File > Export > "Python (Diagrams)" for a canvas, and the Code tab shows the generated Python read-only when no block is selected.
 - Not done / not verified: no bundled Python 3.14 or Graphviz, so no preview/render yet; Diagrams' own 3.14 support and icon rights are unchecked; the class mapping is minimal (no provider icons).
 
+- Preview done (dev runtime): `alp_dac::render` runs generated code in a bounded child process (tests: real render with hostile labels, timeout kills grandchildren, failures and bad images reported, environment cleared); Code tab has "Render preview" (off the UI thread, PNG shown beside the code, "canvas changed since this preview" note). Installed on this Mac: Homebrew graphviz 16.1.2 and python@3.14; `tools/setup-preview-runtime.sh` made the default venv. Not bundled in the app.
+
 ## Next
-1. Runtime for preview: decide how Python 3.14 + Graphviz are obtained and bundled (needs network and a licence review; do not run document text, plain child process with direct argv, timeout, output cap, no shell), then a "Preview" using the generated code.
-2. Provider icons: map `alp-icons` shapes to Diagrams classes (verified per class).
-3. Inspector for shapes/links (label, style, fill colours); highlighting in the block code box (reuse `CodeEditor`).
-4. Read the `cargo xtask ci` result (run started before the Python work).
+1. Provider icons: map `alp-icons` shapes to Diagrams classes (verify each class exists in the pinned release).
+2. Inspector for shapes/links (label, style, fill colours); highlighting in the block code box (reuse `CodeEditor`).
+3. Decide on bundling Python and Graphviz in the app (size, licences) or keep them as a user-installed option.

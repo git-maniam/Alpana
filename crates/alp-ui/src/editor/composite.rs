@@ -1432,6 +1432,47 @@ pub struct CompositeView {
     code_burst: u64,
     /// Generated Python for the document revision it was made from.
     python: Option<(u64, String)>,
+    preview: Preview,
+}
+
+/// The Graphviz preview of the generated Python: one render at a time, off the UI thread.
+#[derive(Default)]
+struct Preview {
+    pending: Option<std::sync::mpsc::Receiver<Result<Vec<u8>, String>>>,
+    texture: Option<egui::TextureHandle>,
+    message: Option<String>,
+    /// The document revision the shown image was made from.
+    revision: Option<u64>,
+    started_revision: u64,
+}
+
+/// A PNG as an egui image, or `None` if it is not one we can read.
+fn decode_png(bytes: &[u8]) -> Option<egui::ColorImage> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let (w, h) = (info.width as usize, info.height as usize);
+    let data = &buf[..info.buffer_size()];
+    let rgba: Vec<u8> = match info.color_type {
+        png::ColorType::Rgba => data.to_vec(),
+        png::ColorType::Rgb => data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        png::ColorType::Grayscale => data.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
+        png::ColorType::GrayscaleAlpha => data
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[0], p[0], p[1]])
+            .collect(),
+        png::ColorType::Indexed => return None,
+    };
+    (rgba.len() == w * h * 4).then(|| egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba))
 }
 
 impl CompositeView {
@@ -1448,6 +1489,7 @@ impl CompositeView {
             code_block: None,
             code_burst: 0,
             python: None,
+            preview: Preview::default(),
         }
     }
 
@@ -1507,6 +1549,85 @@ impl CompositeView {
         response.changed() && self.doc.set_block_source(index, &text, self.code_burst)
     }
 
+    /// The preview: a button, and on the right the last rendered image.
+    fn preview_ui(&mut self, ui: &mut egui::Ui, revision: u64) {
+        let ctx = ui.ctx().clone();
+        if let Some(rx) = &self.preview.pending {
+            match rx.try_recv() {
+                Ok(Ok(png)) => {
+                    match decode_png(&png) {
+                        Some(image) => {
+                            self.preview.texture = Some(ctx.load_texture(
+                                "alp_preview",
+                                image,
+                                egui::TextureOptions::LINEAR,
+                            ));
+                            self.preview.revision = Some(self.preview.started_revision);
+                            self.preview.message = None;
+                        }
+                        None => {
+                            self.preview.message =
+                                Some("The preview image could not be read".into());
+                        }
+                    }
+                    self.preview.pending = None;
+                }
+                Ok(Err(message)) => {
+                    self.preview.message = Some(message);
+                    self.preview.pending = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.preview.message = Some("The renderer stopped unexpectedly".into());
+                    self.preview.pending = None;
+                }
+            }
+        }
+        let running = self.preview.pending.is_some();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!running, egui::Button::new("Render preview"))
+                .clicked()
+            {
+                let document = self.doc.document().clone();
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.preview.pending = Some(rx);
+                self.preview.started_revision = revision;
+                std::thread::spawn(move || {
+                    let result = alp_dac::render::find_runtime()
+                        .and_then(|rt| alp_dac::render::render_png(&document, &rt))
+                        .map_err(|e| e.to_string());
+                    let _ = tx.send(result);
+                });
+            }
+            if running {
+                ui.spinner();
+                ui.label("Rendering\u{2026}");
+            } else if self.preview.texture.is_some() && self.preview.revision != Some(revision) {
+                ui.label("The canvas changed since this preview.");
+            }
+        });
+        if let Some(message) = &self.preview.message {
+            ui.colored_label(ui.visuals().warn_fg_color, message);
+        }
+        if let Some(texture) = &self.preview.texture {
+            let texture = texture.clone();
+            egui::Panel::right("alp_preview_image")
+                .resizable(true)
+                .default_size(360.0)
+                .show(ui, |ui| {
+                    egui::ScrollArea::both().show(ui, |ui| {
+                        let width = ui.available_width().max(100.0);
+                        let size = texture.resolution_vec2();
+                        let scale = (width / size.x).min(1.0);
+                        ui.image(egui::load::SizedTexture::new(texture.id(), size * scale));
+                    });
+                });
+        }
+    }
+
     /// The Code tab with no block selected: the generated Diagrams (Python) code, read-only.
     fn python_ui(&mut self, ui: &mut egui::Ui) {
         let revision = self.doc.document().revision;
@@ -1528,6 +1649,7 @@ impl CompositeView {
             };
             self.python = Some((revision, text));
         }
+        self.preview_ui(ui, revision);
         ui.label("Generated Python (read-only). Select a diagram block to edit its Mermaid code.");
         let mut text = self
             .python
@@ -2259,5 +2381,28 @@ mod tests {
         let files = c.block_files();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].0, "flow");
+    }
+
+    #[test]
+    fn png_previews_decode_in_every_colour_type() {
+        for (ct, bytes_per_px) in [
+            (png::ColorType::Rgba, 4usize),
+            (png::ColorType::Rgb, 3),
+            (png::ColorType::Grayscale, 1),
+            (png::ColorType::GrayscaleAlpha, 2),
+        ] {
+            let mut out = Vec::new();
+            {
+                let mut enc = png::Encoder::new(&mut out, 3, 2);
+                enc.set_color(ct);
+                enc.set_depth(png::BitDepth::Eight);
+                let mut w = enc.write_header().unwrap();
+                w.write_image_data(&vec![200u8; 3 * 2 * bytes_per_px])
+                    .unwrap();
+            }
+            let img = decode_png(&out).unwrap_or_else(|| panic!("{ct:?}"));
+            assert_eq!(img.width() * img.height(), 6);
+        }
+        assert!(decode_png(b"not a png").is_none());
     }
 }

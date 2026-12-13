@@ -36,6 +36,12 @@ A free canvas where one diagram can mix parts of different diagram types (a Gant
 - Graphviz layout is a preview only and never replaces the canvas geometry.
 - Needs a Diagrams release that supports Python 3.14 (verify before pinning) and licence/icon-rights review of bundled artwork.
 
+### Python track: what exists (2026-12-13)
+
+- `alp_dac::python::generate` (deterministic code from the model), `alp_dac::render::render_png` (runs it: fixed interpreter and `dot` locations, cleared environment, private temp directory, 30 s limit that kills the process group, capped image and messages), a Code-tab "Render preview" button (background thread), and File > Export > Python.
+- Runtime for now is the user's: `tools/setup-preview-runtime.sh` creates a venv with `diagrams==0.25.1` at `~/Library/Application Support/Alpana/runtime` (or set `ALPANA_PYTHON`), with Homebrew's Python 3.14 and Graphviz. Verified: Diagrams 0.25.1 installs and renders on Python 3.14.11 with Graphviz 16.1.2.
+- Not done: bundling Python and Graphviz inside the app (needs a licence review and a size decision), provider icon classes.
+
 ## Platform
 
 macOS 12 Monterey minimum, Apple Silicon only, no Intel slice.
