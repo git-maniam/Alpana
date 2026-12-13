@@ -33,7 +33,7 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Block code box now uses the app's `CodeEditor` (highlighting by the block's own kind, diagnostics in the gutter, completion and hover) instead of a plain text box.
 
+- Icons and colours done (one format field): `Item.style` = `{fill, stroke, icon}` (optional, omitted when empty so older files re-save unchanged; colours `#rrggbb[aa]`, icon `prefix:name` only on shapes; validated). Palette has "AWS / Azure / Google Cloud icons" by vendor category (from the bundled packs); an icon shape draws the icon with its caption and no box until colours are set; an inspector panel on the right edits label, fill, outline and removes the icon (a colour drag is one undo step). Python: 639 icons map to real `diagrams` 0.25.1 classes (`resources/icon-packs/diagrams-map.tsv`, made by `tools/diagrams_map.py` from exact, unique name matches; a test imports every class in the real package); unmapped icons fall back to a generic node and are listed as skipped. `docs/examples/mixed.alpdiag` shows both and is tested to be valid and to render.
+
 ## Next
-1. Provider icons: map `alp-icons` shapes to Diagrams classes (verify each class exists in the pinned release).
-2. Inspector for shapes/links (label, style, fill colours).
-3. Decide on bundling Python and Graphviz in the app (size, licences) or keep them as a user-installed option.
+1. Bundling Python and Graphviz in the app (see the note in the report; not done).

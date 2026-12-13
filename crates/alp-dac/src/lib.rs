@@ -43,7 +43,54 @@ pub struct Item {
     pub parent: Option<String>,
     pub rect: Rect,
     pub z: i32,
+    /// Colours and icon of a shape or group. Absent: the theme's look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<Style>,
     pub content: Content,
+}
+
+/// Presentation chosen by the user.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Style {
+    /// Fill as `#rrggbb` or `#rrggbbaa`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+    /// Outline as `#rrggbb` or `#rrggbbaa`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<String>,
+    /// A bundled icon code (`aws:arch-amazon-ec2`), drawn on a shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// Parse `#rrggbb` or `#rrggbbaa` into RGBA.
+pub fn parse_colour(text: &str) -> Option<[u8; 4]> {
+    let hex = text.strip_prefix('#')?;
+    if !(hex.len() == 6 || hex.len() == 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some([
+        byte(0)?,
+        byte(2)?,
+        byte(4)?,
+        if hex.len() == 8 { byte(6)? } else { 255 },
+    ])
+}
+
+fn valid_icon_code(code: &str) -> bool {
+    let Some((prefix, name)) = code.split_once(':') else {
+        return false;
+    };
+    let part = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 100
+            && s.bytes().all(|b| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')
+            })
+    };
+    part(prefix) && part(name)
 }
 
 /// Canvas points at 100% zoom, top-left origin, x right, y down.
@@ -250,6 +297,21 @@ fn valid_rect(r: Rect) -> bool {
     [r.x, r.y, r.w, r.h].iter().all(|v| v.is_finite()) && r.w >= 0.0 && r.h >= 0.0
 }
 
+/// Check the colours and icon of one item's style.
+pub fn validate_item_style(item: &Item) -> Result<(), Error> {
+    let Some(style) = &item.style else {
+        return Ok(());
+    };
+    let colour_ok = |c: &Option<String>| c.as_deref().is_none_or(|c| parse_colour(c).is_some());
+    let icon_ok = style.icon.as_deref().is_none_or(valid_icon_code)
+        && (style.icon.is_none() || matches!(item.content, Content::Shape { .. }));
+    if colour_ok(&style.fill) && colour_ok(&style.stroke) && icon_ok {
+        Ok(())
+    } else {
+        Err(Error::Invalid("invalid item style"))
+    }
+}
+
 /// Validate every reference before consumers use the document. Counts are checked first.
 pub fn validate(doc: &Document) -> Result<(), Error> {
     if doc.magic != MAGIC {
@@ -274,6 +336,7 @@ pub fn validate(doc: &Document) -> Result<(), Error> {
         if !valid_rect(item.rect) {
             return Err(Error::Invalid("invalid rectangle"));
         }
+        validate_item_style(item)?;
         let ok = match &item.content {
             Content::Block { kind, text } => {
                 identifier(kind, MAX_KIND_BYTES) && valid_text(text, MAX_BLOCK_BYTES)

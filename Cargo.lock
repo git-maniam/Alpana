@@ -259,6 +259,7 @@ dependencies = [
  "alp-core",
  "alp-dac",
  "alp-diagrams",
+ "alp-icons",
  "alp-mermaid-common",
  "alp-render",
  "alp-sync",

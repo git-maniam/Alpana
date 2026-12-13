@@ -1,5 +1,7 @@
 use alp_dac::python::{generate, literal};
-use alp_dac::{Content, Document, Endpoint, Item, Link, Rect, ShapeKind, MAGIC, SCHEMA_VERSION};
+use alp_dac::{
+    Content, Document, Endpoint, Item, Link, Rect, ShapeKind, Style, MAGIC, SCHEMA_VERSION,
+};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -18,6 +20,7 @@ fn item(id: &str, parent: Option<&str>, content: Content) -> Item {
         parent: parent.map(Into::into),
         rect: rect(),
         z: 0,
+        style: None,
         content,
     }
 }
@@ -234,4 +237,81 @@ fn invalid_documents_are_refused() {
     d.links.clear();
     d.magic = "other".into();
     assert!(generate(&d).is_err());
+}
+
+fn with_icon(mut it: Item, icon: &str) -> Item {
+    it.style = Some(Style {
+        icon: Some(icon.into()),
+        ..Style::default()
+    });
+    it
+}
+
+#[test]
+fn icons_become_provider_classes_and_unknown_ones_fall_back() {
+    let d = doc(
+        vec![
+            with_icon(
+                shape("a", None, ShapeKind::Box, "Web"),
+                "aws:arch-amazon-ec2",
+            ),
+            with_icon(shape("b", None, ShapeKind::Box, "Odd"), "aws:no-such-icon"),
+            with_icon(
+                shape("c", None, ShapeKind::Ellipse, "DB"),
+                "aws:arch-amazon-rds",
+            ),
+        ],
+        vec![link("l", to("a"), to("c"), "", true)],
+    );
+    let g = generate(&d).unwrap();
+    assert!(g
+        .code
+        .contains("from diagrams.aws.compute import EC2 as diagrams_aws_compute_EC2\n"));
+    assert!(
+        g.code.contains("n0 = diagrams_aws_compute_EC2(\"Web\")"),
+        "{}",
+        g.code
+    );
+    assert!(g.code.contains("n1 = Rack(\"Odd\")"));
+    assert!(g.code.contains("n2 = diagrams_aws_database_RDS(\"DB\")"));
+    assert_eq!(g.skipped.len(), 1, "{:?}", g.skipped);
+    assert!(g.skipped[0].starts_with("b:"));
+}
+
+/// Every row of the icon table is a real class of the installed `diagrams` package.
+#[test]
+fn every_mapped_icon_class_exists_in_the_pinned_package() {
+    let Ok(rt) = alp_dac::render::find_runtime() else {
+        eprintln!("SKIP: no Python with diagrams");
+        return;
+    };
+    let table = include_str!("../../../resources/icon-packs/diagrams-map.tsv");
+    let script = r##"
+import sys, importlib
+bad = []
+for line in sys.stdin.read().splitlines():
+    if line.startswith("#") or not line:
+        continue
+    code, module, cls = line.split("\t")
+    try:
+        getattr(importlib.import_module(module), cls)
+    except Exception:
+        bad.append(code)
+print(len(bad), *bad[:5])
+"##;
+    let mut child = Command::new(&rt.python)
+        .args(["-I", "-c", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(table.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.starts_with("0"), "unmapped classes: {text}");
 }

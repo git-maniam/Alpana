@@ -93,6 +93,8 @@ enum Step {
     LinkRemove(Vec<String>),
     /// Swap in this version of a link (same id): label and endpoint changes.
     LinkSet(Link),
+    /// Swap in this version of an item (same id): style changes.
+    ItemSet(Item),
 }
 
 /// An `.alpdiag` document and the editors of its blocks.
@@ -109,8 +111,11 @@ pub struct CompositeDoc {
     redo: Vec<Step>,
     palette: Palette,
     next_id: u64,
+    dark: bool,
     /// The block and typing burst of the last Code-tab edit, so one burst is one undo step.
     last_typing: Option<(String, u64)>,
+    /// The item and gesture of the last style edit, so dragging a colour is one undo step.
+    last_style: Option<(String, u64)>,
 }
 
 /// Default size of a new free shape or group.
@@ -176,6 +181,32 @@ pub fn composite_palette() -> Palette {
                 title: format!("Diagram blocks \u{203a} {}", cat.label()),
                 items,
             });
+        }
+    }
+    // Cloud icons, one nested section per vendor category.
+    let registry = alp_icons::registry();
+    for (prefix, vendor) in [("aws", "AWS"), ("azure", "Azure"), ("gcp", "Google Cloud")] {
+        for (category, codes) in registry.categories(prefix) {
+            let category = if category.is_empty() {
+                "General".to_owned()
+            } else {
+                category
+            };
+            let items: Vec<PaletteItem> = codes
+                .into_iter()
+                .map(|code| {
+                    let name = registry
+                        .meta(&code)
+                        .map_or_else(|| code.clone(), |m| m.name.clone());
+                    palette_item(format!("icon:{code}"), &name, &code)
+                })
+                .collect();
+            if !items.is_empty() {
+                sections.push(PaletteSection {
+                    title: format!("{vendor} icons{}{category}", alp_core::PARENT_SEP),
+                    items,
+                });
+            }
         }
     }
     Palette { sections }
@@ -254,10 +285,20 @@ impl CompositeDoc {
             redo: Vec::new(),
             palette: composite_palette(),
             next_id: 1,
+            dark: false,
             last_typing: None,
+            last_style: None,
         };
         this.rebuild();
         this
+    }
+
+    /// Use the dark artwork of icons. Redraws when it changes.
+    pub fn set_dark(&mut self, dark: bool) {
+        if self.dark != dark {
+            self.dark = dark;
+            self.revision = self.revision.wrapping_add(1);
+        }
     }
 
     /// The document as stored, block text included.
@@ -384,6 +425,7 @@ impl CompositeDoc {
     /// Record `step` (what undoes the change just made) and drop the redo stack.
     fn record(&mut self, step: Step) {
         self.last_typing = None;
+        self.last_style = None;
         self.redo.clear();
         self.undo.push(step);
         if self.undo.len() > HISTORY_LIMIT {
@@ -462,6 +504,13 @@ impl CompositeDoc {
             Step::LinkRemove(ids) => {
                 let set: HashSet<String> = ids.into_iter().collect();
                 Step::LinkRestore(self.take_links(&set))
+            }
+            Step::ItemSet(item) => {
+                let old = match self.doc.items.iter_mut().find(|i| i.id == item.id) {
+                    Some(slot) => std::mem::replace(slot, item),
+                    None => item,
+                };
+                Step::ItemSet(old)
             }
             Step::LinkSet(link) => {
                 let old = match self.doc.links.iter_mut().find(|l| l.id == link.id) {
@@ -887,6 +936,7 @@ impl CompositeDoc {
 
     /// Add a free shape, group or block centred on `at`.
     fn add_item(&mut self, item: &str, at: Point, parent: Option<ElementId>) -> bool {
+        let mut style = None;
         let content = if item == "group" {
             Content::Group {
                 label: String::new(),
@@ -899,6 +949,17 @@ impl CompositeDoc {
                 } else {
                     String::new()
                 },
+            }
+        } else if let Some(code) = item.strip_prefix("icon:") {
+            style = Some(alp_dac::Style {
+                icon: Some(code.to_owned()),
+                ..alp_dac::Style::default()
+            });
+            Content::Shape {
+                shape: ShapeKind::Box,
+                label: alp_icons::registry()
+                    .meta(code)
+                    .map_or_else(String::new, |m| m.name.clone()),
             }
         } else if let Some(kind) = item.strip_prefix("block:") {
             let Some(template) = alp_sync::convert::kind_named(kind)
@@ -921,7 +982,11 @@ impl CompositeDoc {
             .and_then(|(i, _)| self.doc.items.get(i))
             .filter(|p| matches!(p.content, Content::Group { .. }))
             .map(|p| p.id.clone());
-        let (w, h) = default_size(&content);
+        let (w, h) = if style.is_some() {
+            (110.0, 100.0)
+        } else {
+            default_size(&content)
+        };
         let id = self.fresh_id();
         let rect = alp_dac::Rect {
             x: at.x - w / 2.0,
@@ -939,6 +1004,7 @@ impl CompositeDoc {
             parent,
             rect,
             z: 0,
+            style,
             content,
         });
         if let (true, Some((kind, text))) = (is_block, block_kind) {
@@ -1049,6 +1115,46 @@ impl CompositeDoc {
     /// How many items the document has.
     pub fn item_count(&self) -> usize {
         self.doc.items.len()
+    }
+
+    /// The item at `index`.
+    pub fn item(&self, index: usize) -> Option<&Item> {
+        self.doc.items.get(index)
+    }
+
+    /// Set the colours and icon of a shape or group (`None` clears the style). Returns whether
+    /// anything changed.
+    pub fn set_style(&mut self, index: usize, style: Option<alp_dac::Style>, gesture: u64) -> bool {
+        let Some(item) = self.doc.items.get(index) else {
+            return false;
+        };
+        if matches!(item.content, Content::Block { .. }) {
+            return false;
+        }
+        let mut new = item.clone();
+        new.style = style.filter(|s| *s != alp_dac::Style::default());
+        if new.style == item.style || alp_dac::validate_item_style(&new).is_err() {
+            return false;
+        }
+        let id = new.id.clone();
+        let old = std::mem::replace(&mut self.doc.items[index], new);
+        // Steps of one gesture (dragging a colour) share a single undo step.
+        if self.last_style.as_ref() != Some(&(id.clone(), gesture)) {
+            self.record(Step::ItemSet(old));
+            self.last_style = Some((id, gesture));
+        }
+        self.changed();
+        true
+    }
+
+    /// Set the label of a shape or group. Returns whether anything changed.
+    pub fn set_item_label(&mut self, index: usize, text: &str) -> bool {
+        if self.set_label(index, text) {
+            self.changed();
+            true
+        } else {
+            false
+        }
     }
 
     /// The source for the canvas.
@@ -1188,13 +1294,18 @@ impl CompositeDoc {
 
     fn native_scene(&self, item: usize, rect: Rect, lod: Lod) -> Scene {
         let t = &self.theme;
-        let stroke = Stroke {
-            color: t.node_stroke,
-            width: t.stroke_width,
-            dash: None,
+        let it = &self.doc.items[item];
+        let custom = |c: &Option<String>| {
+            c.as_deref()
+                .and_then(alp_dac::parse_colour)
+                .map(|[r, g, b, a]| Color(r, g, b, a))
         };
+        let (custom_fill, custom_stroke, icon) =
+            it.style.as_ref().map_or((None, None, None), |s| {
+                (custom(&s.fill), custom(&s.stroke), s.icon.clone())
+            });
         let mut scene = Scene::new();
-        let (path, fill, label) = match &self.doc.items[item].content {
+        let (path, fill, label) = match &it.content {
             Content::Shape { shape, label } => {
                 let path = match shape {
                     ShapeKind::Ellipse => ellipse(rect),
@@ -1212,29 +1323,60 @@ impl CompositeDoc {
             Content::Group { label } => (rounded_rect(rect, 5.0), t.cluster_fill, label),
             Content::Block { .. } => return scene,
         };
-        let outline = !matches!(
-            self.doc.items[item].content,
+        let is_group = matches!(it.content, Content::Group { .. });
+        let is_text = matches!(
+            it.content,
             Content::Shape {
                 shape: ShapeKind::Text,
                 ..
             }
         );
-        scene.push(Prim::Path {
-            path,
-            fill: Some(fill),
-            stroke: outline.then_some(stroke),
-        });
-        if lod == Lod::Full && !label.is_empty() {
-            let is_group = matches!(self.doc.items[item].content, Content::Group { .. });
-            let center = if is_group {
-                Point::new(rect.center().x, rect.y0 + 12.0)
-            } else {
-                rect.center()
+        // An icon shape is the icon and its caption, with no box unless the user gave it colours.
+        let bare_icon = icon.is_some() && custom_fill.is_none() && custom_stroke.is_none();
+        if !bare_icon {
+            let stroke = Stroke {
+                color: custom_stroke.unwrap_or(t.node_stroke),
+                width: t.stroke_width,
+                dash: None,
             };
+            scene.push(Prim::Path {
+                path,
+                fill: Some(custom_fill.unwrap_or(fill)),
+                stroke: (!is_text || custom_stroke.is_some()).then_some(stroke),
+            });
+        }
+        let mut label_at = rect.center();
+        if let Some(code) = icon {
+            let caption = if label.is_empty() { 4.0 } else { 22.0 };
+            let side = (rect.height() - caption - 4.0)
+                .min(rect.width() - 8.0)
+                .max(16.0);
+            let top = rect.y0 + 4.0;
+            scene.push(Prim::Icon {
+                code,
+                rect: Rect::new(
+                    rect.center().x - side / 2.0,
+                    top,
+                    rect.center().x + side / 2.0,
+                    top + side,
+                ),
+                dark: self.dark,
+                tint: t.text,
+                plate: t.node_fill,
+            });
+            label_at = Point::new(rect.center().x, rect.y1 - 10.0);
+        } else if is_group {
+            label_at = Point::new(rect.center().x, rect.y0 + 12.0);
+        }
+        if lod == Lod::Full && !label.is_empty() {
             scene.push(Prim::Text {
-                center,
+                center: label_at,
                 text: label.clone(),
-                size: 14.0,
+                size: if label_at.y == rect.center().y {
+                    14.0
+                } else {
+                    12.0
+                },
                 color: t.text,
                 bold: is_group,
             });
@@ -1449,6 +1591,10 @@ pub struct CompositeView {
     code_burst: u64,
     code_typing: bool,
     code: crate::code_editor::CodeEditor,
+    /// A new value each time the pointer is up, so a drag is one gesture.
+    gesture: u64,
+    /// Label being typed in the inspector: item id and text.
+    label_edit: Option<(String, String)>,
     /// Generated Python for the document revision it was made from.
     python: Option<(u64, String)>,
     preview: Preview,
@@ -1508,10 +1654,104 @@ impl CompositeView {
             code_block: None,
             code_burst: 0,
             code_typing: false,
+            gesture: 0,
+            label_edit: None,
             code: crate::code_editor::CodeEditor::new(("alpdiag-block", 0u8)),
             python: None,
             preview: Preview::default(),
         }
+    }
+
+    /// The single selected shape or group, as an item index.
+    fn selected_native(&self) -> Option<usize> {
+        let [id] = self.view.selection[..] else {
+            return None;
+        };
+        let (index, 0) = split_id(id)? else {
+            return None;
+        };
+        let item = self.doc.item(index)?;
+        (!matches!(item.content, Content::Block { .. })).then_some(index)
+    }
+
+    /// The panel on the right for the selected shape or group: label, colours and icon.
+    fn inspector_ui(&mut self, ui: &mut egui::Ui, theme: &crate::theme::Theme) -> bool {
+        let Some(index) = self.selected_native() else {
+            self.label_edit = None;
+            return false;
+        };
+        let Some(item) = self.doc.item(index).cloned() else {
+            return false;
+        };
+        let mut changed = false;
+        egui::Panel::right("alp_composite_inspector")
+            .frame(crate::theme::chrome::dock_frame(theme))
+            .show_separator_line(true)
+            .resizable(true)
+            .default_size(220.0)
+            .size_range(180.0..=360.0)
+            .show(ui, |ui| {
+                let is_group = matches!(item.content, Content::Group { .. });
+                ui.heading(if is_group { "Group" } else { "Shape" });
+                ui.add_space(6.0);
+                // Label: committed when the field loses focus, so typing is one undo step.
+                let current = match &item.content {
+                    Content::Shape { label, .. } | Content::Group { label } => label.clone(),
+                    Content::Block { .. } => String::new(),
+                };
+                if self
+                    .label_edit
+                    .as_ref()
+                    .is_none_or(|(id, _)| *id != item.id)
+                {
+                    self.label_edit = Some((item.id.clone(), current.clone()));
+                }
+                ui.label("Label");
+                if let Some((_, text)) = self.label_edit.as_mut() {
+                    let response = ui.text_edit_singleline(text);
+                    if response.lost_focus() && *text != current {
+                        let text = text.clone();
+                        changed |= self.doc.set_item_label(index, &text);
+                    }
+                }
+                ui.add_space(8.0);
+                let mut style = item.style.clone().unwrap_or_default();
+                let before = style.clone();
+                for (name, slot) in [("Fill", &mut style.fill), ("Outline", &mut style.stroke)] {
+                    ui.horizontal(|ui| {
+                        let mut on = slot.is_some();
+                        if ui.checkbox(&mut on, name).changed() {
+                            *slot = on.then(|| "#ffd966".to_owned());
+                        }
+                        if let Some(text) = slot.as_mut() {
+                            let [r, g, b, a] = alp_dac::parse_colour(text).unwrap_or([255; 4]);
+                            let mut rgba = [r, g, b, a];
+                            if ui.color_edit_button_srgba_unmultiplied(&mut rgba).changed() {
+                                *text = if rgba[3] == 255 {
+                                    format!("#{:02x}{:02x}{:02x}", rgba[0], rgba[1], rgba[2])
+                                } else {
+                                    format!(
+                                        "#{:02x}{:02x}{:02x}{:02x}",
+                                        rgba[0], rgba[1], rgba[2], rgba[3]
+                                    )
+                                };
+                            }
+                        }
+                    });
+                }
+                if let Some(code) = style.icon.clone() {
+                    ui.add_space(8.0);
+                    ui.label("Icon");
+                    ui.small(&code);
+                    if ui.button("Remove icon").clicked() {
+                        style.icon = None;
+                    }
+                }
+                if style != before {
+                    changed |= self.doc.set_style(index, Some(style), self.gesture);
+                }
+            });
+        changed
     }
 
     /// The block the selection points into, as an item index.
@@ -1712,7 +1952,12 @@ impl CompositeView {
     pub fn ui(&mut self, ui: &mut egui::Ui, theme: &crate::theme::Theme) -> bool {
         use crate::palette::PaletteEvent;
         let mut changed = false;
+        self.doc.set_dark(theme.appearance.is_dark());
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.gesture += 1;
+        }
         self.palette_panel.set_armed(self.view.armed.clone());
+        changed |= self.inspector_ui(ui, theme);
         if self.show_palette {
             let mut events = Vec::new();
             egui::Panel::left("alp_composite_palette")
@@ -1770,6 +2015,7 @@ mod tests {
                 h: 40.0,
             },
             z: 0,
+            style: None,
             content,
         }
     }
@@ -1943,6 +2189,7 @@ mod tests {
                     h: 50.0,
                 },
                 z: 0,
+                style: None,
                 content: Content::Group { label: "G".into() },
             },
         );
@@ -2455,5 +2702,126 @@ mod tests {
         frame(&mut view);
         frame(&mut view);
         assert_eq!(view.code_block, Some(0));
+    }
+
+    #[test]
+    fn icons_and_colours_draw_edit_and_undo() {
+        use alp_canvas::CanvasAction;
+        use alp_dac::Style;
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        // The palette lists vendor icons by category.
+        let palette = composite_palette();
+        assert!(palette
+            .sections
+            .iter()
+            .any(|s| s.title.starts_with("AWS icons")
+                && s.items.iter().any(|i| i.id == "icon:aws:arch-amazon-ec2")));
+        // Dropping one makes an icon shape named after the service.
+        assert!(c.apply(&[CanvasAction::AddFromPalette {
+            item: "icon:aws:arch-amazon-ec2".into(),
+            at: Point::new(300.0, 600.0),
+            parent: None,
+        }]));
+        let index = c.document().items.len() - 1;
+        let item = &c.document().items[index];
+        assert_eq!(
+            item.style.as_ref().unwrap().icon.as_deref(),
+            Some("aws:arch-amazon-ec2")
+        );
+        assert!(matches!(&item.content, Content::Shape { label, .. } if label.contains("EC2")));
+        assert!(alp_dac::validate(c.document()).is_ok());
+        let id = composite_id(index, 0);
+        let drawn = |c: &CompositeDoc| c.source().scene(&[id], &HashMap::new(), Lod::Full);
+        let scene = drawn(&c);
+        assert!(scene
+            .prims
+            .iter()
+            .any(|p| matches!(p, Prim::Icon { code, .. } if code == "aws:arch-amazon-ec2")));
+        assert!(
+            !scene.prims.iter().any(|p| matches!(p, Prim::Path { .. })),
+            "bare icon has no box"
+        );
+
+        // Colours bring the box back and are used as given.
+        let style = Style {
+            fill: Some("#102030".into()),
+            stroke: Some("#a0b0c0".into()),
+            icon: Some("aws:arch-amazon-ec2".into()),
+        };
+        assert!(c.set_style(index, Some(style.clone()), 1));
+        let scene = drawn(&c);
+        assert!(scene.prims.iter().any(|p| matches!(
+            p,
+            Prim::Path { fill: Some(Color(0x10, 0x20, 0x30, 255)), stroke: Some(st), .. } if st.color == Color(0xa0, 0xb0, 0xc0, 255)
+        )));
+        // A drag of the colour is one undo step; a new gesture is another.
+        let mut s2 = style.clone();
+        s2.fill = Some("#102031".into());
+        assert!(c.set_style(index, Some(s2.clone()), 1));
+        s2.fill = Some("#102032".into());
+        assert!(c.set_style(index, Some(s2), 2));
+        assert!(c.undo());
+        assert_eq!(
+            c.document().items[index]
+                .style
+                .as_ref()
+                .unwrap()
+                .fill
+                .as_deref(),
+            Some("#102031")
+        );
+        assert!(c.undo());
+        // Both edits of gesture 1 undo together, back to the bare icon.
+        assert_eq!(
+            c.document().items[index].style,
+            Some(Style {
+                icon: Some("aws:arch-amazon-ec2".into()),
+                ..Style::default()
+            })
+        );
+        // Invalid styles and blocks are refused.
+        assert!(!c.set_style(
+            index,
+            Some(Style {
+                fill: Some("red".into()),
+                ..Style::default()
+            }),
+            9
+        ));
+        assert!(!c.set_style(
+            0,
+            Some(Style {
+                fill: Some("#ffffff".into()),
+                ..Style::default()
+            }),
+            9
+        ));
+        // The Python for it uses the provider class.
+        let py = alp_dac::python::generate(c.document()).unwrap().code;
+        assert!(py.contains("diagrams_aws_compute_EC2("), "{py}");
+        // Dark appearance asks for dark artwork.
+        c.set_dark(true);
+        assert!(drawn(&c)
+            .prims
+            .iter()
+            .any(|p| matches!(p, Prim::Icon { dark: true, .. })));
+    }
+
+    #[test]
+    fn the_inspector_draws_for_a_selected_shape() {
+        let ctx = egui::Context::default();
+        let mut view = CompositeView::new(&ctx, doc());
+        let theme = crate::theme::Theme::new(crate::theme::Appearance::Light);
+        view.view.selection = vec![composite_id(1, 0)];
+        assert_eq!(view.selected_native(), Some(1));
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                view.ui(ui, &theme);
+            });
+            out.textures_delta.clear();
+        }
+        // A block is not inspected.
+        view.view.selection = vec![composite_id(0, 0)];
+        assert_eq!(view.selected_native(), None);
     }
 }

@@ -50,6 +50,67 @@
     "type": "shape",
     "shape": "note",
     "label": "Shapes from different diagram types, one canvas"
+   },
+   "style": {
+    "fill": "#ffe9a8"
+   }
+  },
+  {
+   "id": "ec2",
+   "parent": null,
+   "rect": {
+    "x": 420,
+    "y": 260,
+    "w": 110,
+    "h": 100
+   },
+   "z": 0,
+   "style": {
+    "icon": "aws:arch-amazon-ec2"
+   },
+   "content": {
+    "type": "shape",
+    "shape": "box",
+    "label": "Amazon EC2"
+   }
+  },
+  {
+   "id": "rds",
+   "parent": null,
+   "rect": {
+    "x": 620,
+    "y": 260,
+    "w": 110,
+    "h": 100
+   },
+   "z": 0,
+   "style": {
+    "icon": "aws:arch-amazon-rds"
+   },
+   "content": {
+    "type": "shape",
+    "shape": "box",
+    "label": "Amazon RDS"
+   }
+  },
+  {
+   "id": "svc",
+   "parent": null,
+   "rect": {
+    "x": 820,
+    "y": 270,
+    "w": 130,
+    "h": 70
+   },
+   "z": 0,
+   "style": {
+    "fill": "#d5e8d4",
+    "stroke": "#2e7d32"
+   },
+   "content": {
+    "type": "shape",
+    "shape": "box",
+    "label": "Custom service"
    }
   }
  ],
@@ -68,6 +129,36 @@
    },
    "label": "kick off",
    "directed": true
+  },
+  {
+   "id": "l2",
+   "from": {
+    "type": "item",
+    "item": "ec2",
+    "element": null
+   },
+   "to": {
+    "type": "item",
+    "item": "rds",
+    "element": null
+   },
+   "label": "SQL",
+   "directed": true
+  },
+  {
+   "id": "l3",
+   "from": {
+    "type": "item",
+    "item": "rds",
+    "element": null
+   },
+   "to": {
+    "type": "item",
+    "item": "svc",
+    "element": null
+   },
+   "label": "",
+   "directed": false
   }
  ]
 }

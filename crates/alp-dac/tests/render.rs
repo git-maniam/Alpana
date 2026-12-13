@@ -13,6 +13,7 @@ fn item(id: &str, parent: Option<&str>, content: Content) -> Item {
             h: 10.0,
         },
         z: 0,
+        style: None,
         content,
     }
 }
@@ -73,4 +74,31 @@ fn a_canvas_renders_to_a_png() {
     };
     let png = render_png(&doc, &runtime).expect("render");
     assert!(png.len() > 1000 && png.starts_with(&[0x89, b'P', b'N', b'G']));
+}
+
+fn example() -> Document {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/examples/mixed.alpdiag"
+    ))
+    .expect("example file");
+    match alp_dac::decode(&bytes).expect("example decodes") {
+        alp_dac::OpenDocument::Editable(d) => d,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_shipped_example_is_valid_and_its_architecture_part_renders() {
+    let doc = example();
+    alp_dac::validate(&doc).unwrap();
+    let generated = alp_dac::python::generate(&doc).unwrap();
+    assert!(generated.code.contains("diagrams_aws_compute_EC2"));
+    assert!(generated.code.contains("diagrams_aws_database_RDS"));
+    let Ok(runtime) = find_runtime() else {
+        eprintln!("SKIP: no Python with diagrams or no Graphviz");
+        return;
+    };
+    let png = render_png(&doc, &runtime).expect("render");
+    assert!(png.len() > 1000);
 }

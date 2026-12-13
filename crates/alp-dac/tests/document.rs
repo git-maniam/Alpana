@@ -1,6 +1,7 @@
 use alp_dac::{
     decode, encode, validate, Content, Document, Endpoint, Error, Item, Link, OpenDocument, Rect,
-    ShapeKind, MAGIC, MAX_BLOCK_BYTES, MAX_BYTES, MAX_DEPTH, MAX_ITEMS, MAX_LINKS, SCHEMA_VERSION,
+    ShapeKind, Style, MAGIC, MAX_BLOCK_BYTES, MAX_BYTES, MAX_DEPTH, MAX_ITEMS, MAX_LINKS,
+    SCHEMA_VERSION,
 };
 
 fn rect() -> Rect {
@@ -18,6 +19,7 @@ fn item(id: &str, parent: Option<&str>, content: Content) -> Item {
         parent: parent.map(Into::into),
         rect: rect(),
         z: 0,
+        style: None,
         content,
     }
 }
@@ -300,4 +302,101 @@ fn oversized_encoded_document_is_refused() {
         .collect();
     d.links.clear();
     assert!(matches!(encode(&d), Err(Error::TooLarge)));
+}
+
+fn styled(style: Style, content: Content) -> Document {
+    let mut d = document();
+    d.items.push(Item {
+        id: "styled".into(),
+        parent: None,
+        rect: rect(),
+        z: 0,
+        style: Some(style),
+        content,
+    });
+    d
+}
+
+fn shape_content() -> Content {
+    Content::Shape {
+        shape: ShapeKind::Box,
+        label: String::new(),
+    }
+}
+
+#[test]
+fn styles_round_trip_and_old_files_without_them_still_open() {
+    let d = styled(
+        Style {
+            fill: Some("#ff8800".into()),
+            stroke: Some("#11223344".into()),
+            icon: Some("aws:arch-amazon-ec2".into()),
+        },
+        shape_content(),
+    );
+    let bytes = encode(&d).unwrap();
+    assert_eq!(decode(&bytes).unwrap(), OpenDocument::Editable(d));
+    // A document written before styles existed has no `style` keys and is unchanged on save.
+    let plain = document();
+    let text = String::from_utf8(encode(&plain).unwrap()).unwrap();
+    assert!(!text.contains("style"));
+    assert_eq!(
+        decode(text.as_bytes()).unwrap(),
+        OpenDocument::Editable(plain)
+    );
+}
+
+#[test]
+fn bad_colours_icons_and_misplaced_icons_are_rejected() {
+    let bad_fill = |f: &str| {
+        styled(
+            Style {
+                fill: Some(f.into()),
+                ..Style::default()
+            },
+            shape_content(),
+        )
+    };
+    for f in [
+        "red",
+        "#fff",
+        "#12345",
+        "#gggggg",
+        "ff8800",
+        "#ff8800ff00",
+        "",
+    ] {
+        assert!(invalid(&bad_fill(f)), "{f}");
+    }
+    for f in ["#ff8800", "#FF8800", "#ff880080"] {
+        assert!(validate(&bad_fill(f)).is_ok(), "{f}");
+    }
+    let icon = |i: &str, c: Content| {
+        styled(
+            Style {
+                icon: Some(i.into()),
+                ..Style::default()
+            },
+            c,
+        )
+    };
+    for i in ["ec2", "aws:", ":x", "AWS:ec2", "aws:a b", "aws:ec2\n"] {
+        assert!(invalid(&icon(i, shape_content())), "{i:?}");
+    }
+    assert!(validate(&icon("aws:arch-amazon-ec2", shape_content())).is_ok());
+    // Icons belong on shapes.
+    assert!(invalid(&icon(
+        "aws:arch-amazon-ec2",
+        Content::Group {
+            label: String::new()
+        }
+    )));
+    // Unknown style keys are refused like any unknown field.
+    let text =
+        String::from_utf8(encode(&styled(Style::default(), shape_content())).unwrap()).unwrap();
+    assert!(decode(
+        text.replace("\"style\":{}", "\"style\":{\"glow\":1}")
+            .as_bytes()
+    )
+    .is_err());
 }
