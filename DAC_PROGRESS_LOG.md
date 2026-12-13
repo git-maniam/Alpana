@@ -9,8 +9,11 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - Phase 2 slice (a) done: `alp-ui/src/editor/composite.rs` has `CompositeDoc` (one `DocumentEngine` per block) and a read-only `CompositeSource` (ids `(item+1)<<40 | local`, block scenes moved into canvas space via the new `Scene::translated`, native shapes/groups drawn, a frame per block). Tests: id round trip, remap and containment, scene content, invalid block text. No links yet; not wired to the app. alp-ui, alp-canvas, alp-render tests, fmt and clippy are clean.
 
+- Slice (b) engine side done: `CompositeDoc::apply` handles canvas SetRects (item move/resize; a block only moves) and Delete (group contents and attached links go with it; block engines survive index shifts); `CompositeView` bundles doc + `CanvasView` with a `ui()` method. Visual check: `ALPANA_COMPOSITE_SVG=/path.svg cargo test -p alp-ui composite_svg`, then `qlmanage -t -s 1000 -o <dir> <svg>`; a flowchart block and a note render correctly. Items are not yet shown in the app; undo of canvas moves is not yet there.
+
 ## Next
-1. Slice (b): wire `CompositeSource` into a canvas view (a screenshot via a dev switch), then select/move/resize items.
-2. Slice (c): in-place block editing and unified undo. Slice (d): links, all kinds. Slice (e): app open/save of `.alpdiag` and palette.
-3. Open check: do element ids stay stable across a block re-parse (decides how selection survives edits).
-4. Python track and dropping Intel (phase 5) are still untouched.
+1. Slice (c): one undo stack (doc-level moves/deletes plus delegation to block engines), in-place block editing (route canvas actions on inner ids to that block's engine logic, write text back into the item).
+2. Slice (d): links (+ endpoints on block elements), all kinds, drag a kind from a palette to add a block.
+3. Slice (e): app open/save of `.alpdiag` (Doc holds either an Editor or a CompositeView), gallery entry, Mermaid per-block export.
+4. Open check: do element ids stay stable across a block re-parse.
+5. Python track and dropping Intel (phase 5) untouched.

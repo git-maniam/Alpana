@@ -36,6 +36,8 @@ pub fn split_id(id: ElementId) -> Option<(usize, u64)> {
 }
 
 struct Block {
+    /// The item's id, which survives deletions that shift indices.
+    id: String,
     item: usize,
     kind: String,
     engine: DocumentEngine,
@@ -71,6 +73,7 @@ impl CompositeDoc {
                     measurer.clone(),
                 );
                 blocks.push(Block {
+                    id: item.id.clone(),
                     item: index,
                     kind: kind.clone(),
                     engine,
@@ -97,6 +100,95 @@ impl CompositeDoc {
     /// The document as stored.
     pub fn document(&self) -> &Document {
         &self.doc
+    }
+
+    /// Apply canvas actions. Returns whether the document changed. Only whole items move,
+    /// resize and delete here; editing inside a block is not handled yet.
+    pub fn apply(&mut self, actions: &[alp_canvas::CanvasAction]) -> bool {
+        use alp_canvas::CanvasAction;
+        let mut changed = false;
+        for action in actions {
+            match action {
+                CanvasAction::SetRects(rects) => {
+                    for (id, rect) in rects {
+                        let Some((index, 0)) = split_id(*id) else {
+                            continue;
+                        };
+                        let Some(item) = self.doc.items.get_mut(index) else {
+                            continue;
+                        };
+                        let is_block = matches!(item.content, Content::Block { .. });
+                        let new = alp_dac::Rect {
+                            x: rect.x0,
+                            y: rect.y0,
+                            w: if is_block { item.rect.w } else { rect.width() },
+                            h: if is_block { item.rect.h } else { rect.height() },
+                        };
+                        if new != item.rect && alp_dac_rect_ok(new) {
+                            item.rect = new;
+                            changed = true;
+                        }
+                    }
+                }
+                CanvasAction::Delete(ids) => {
+                    let mut gone: Vec<usize> = ids
+                        .iter()
+                        .filter_map(|id| match split_id(*id) {
+                            Some((i, 0)) if i < self.doc.items.len() => Some(i),
+                            _ => None,
+                        })
+                        .collect();
+                    gone.sort_unstable();
+                    gone.dedup();
+                    if !gone.is_empty() {
+                        self.delete_items(&gone);
+                        changed = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if changed {
+            self.doc.revision += 1;
+            self.rebuild();
+        }
+        changed
+    }
+
+    fn delete_items(&mut self, gone: &[usize]) {
+        let ids: std::collections::HashSet<String> =
+            gone.iter().map(|i| self.doc.items[*i].id.clone()).collect();
+        // Contents of a deleted group go too, so no item is left pointing at a missing parent.
+        let mut ids = ids;
+        loop {
+            let before = ids.len();
+            for item in &self.doc.items {
+                if item.parent.as_ref().is_some_and(|p| ids.contains(p)) {
+                    ids.insert(item.id.clone());
+                }
+            }
+            if ids.len() == before {
+                break;
+            }
+        }
+        self.doc.items.retain(|i| !ids.contains(&i.id));
+        self.doc.links.retain(|l| {
+            [&l.from, &l.to].iter().all(|e| match e {
+                alp_dac::Endpoint::Item { item, .. } => !ids.contains(item),
+                alp_dac::Endpoint::Point { .. } => true,
+            })
+        });
+        // Item indices shifted: rebuild the engines for the blocks that remain.
+        let mut old = std::mem::take(&mut self.blocks);
+        for (index, item) in self.doc.items.iter().enumerate() {
+            if matches!(item.content, Content::Block { .. }) {
+                if let Some(pos) = old.iter().position(|b| b.id == item.id) {
+                    let mut b = old.swap_remove(pos);
+                    b.item = index;
+                    self.blocks.push(b);
+                }
+            }
+        }
     }
 
     /// The source for the canvas.
@@ -179,6 +271,8 @@ impl CompositeDoc {
                         let mut el = e.clone();
                         el.id = composite_id(index, e.id.0);
                         el.rect = el.rect + b.offset;
+                        // Editing inside a block is slice (c).
+                        el.locked = true;
                         el.parent = Some(e.parent.map_or(frame_id, |p| composite_id(index, p.0)));
                         el.ends = e
                             .ends
@@ -293,6 +387,10 @@ impl CompositeDoc {
     }
 }
 
+fn alp_dac_rect_ok(r: alp_dac::Rect) -> bool {
+    [r.x, r.y, r.w, r.h].iter().all(|v| v.is_finite()) && r.w >= 0.0 && r.h >= 0.0
+}
+
 fn element(
     id: ElementId,
     rect: Rect,
@@ -304,7 +402,7 @@ fn element(
         id,
         rect,
         kind,
-        locked: true,
+        locked: false,
         parent,
         label: label.to_owned(),
         ends: None,
@@ -312,7 +410,7 @@ fn element(
     }
 }
 
-/// The adapter handed to the canvas. Read-only in this slice.
+/// The adapter handed to the canvas. Items move, resize and delete; their contents do not yet.
 pub struct CompositeSource<'a> {
     doc: &'a CompositeDoc,
 }
@@ -395,7 +493,7 @@ impl CanvasSource for CompositeSource<'_> {
     }
 
     fn editable(&self) -> bool {
-        false
+        true
     }
 
     fn measurer(&self) -> &dyn TextMeasurer {
@@ -404,6 +502,34 @@ impl CanvasSource for CompositeSource<'_> {
 
     fn bounds(&self) -> Option<Rect> {
         self.doc.bounds
+    }
+}
+
+/// The `.alpdiag` canvas: a [`CompositeDoc`] with its own camera and selection.
+pub struct CompositeView {
+    /// The document.
+    pub doc: CompositeDoc,
+    /// Camera, tool and selection.
+    pub view: alp_canvas::CanvasView,
+}
+
+impl CompositeView {
+    /// Open `doc`, text measured with the fonts of `ctx`.
+    pub fn new(ctx: &egui::Context, doc: Document) -> Self {
+        let measurer = Arc::new(alp_canvas::EguiMeasurer::new(ctx));
+        let mut view = alp_canvas::CanvasView::default();
+        view.request_fit_all();
+        Self {
+            doc: CompositeDoc::new(doc, measurer),
+            view,
+        }
+    }
+
+    /// Draw the canvas and apply the gestures it reports. Returns whether the document changed.
+    pub fn ui(&mut self, ui: &mut egui::Ui, theme: &crate::theme::Theme) -> bool {
+        self.view.colors = Some(super::ui::canvas_colors(theme));
+        let actions = self.view.show(ui, &self.doc.source());
+        self.doc.apply(&actions)
     }
 }
 
@@ -491,7 +617,7 @@ mod tests {
         // The note sits where the document says.
         let note = els.iter().find(|e| e.id == composite_id(1, 0)).unwrap();
         assert_eq!(note.rect.x0, 600.0);
-        assert!(!src.editable());
+        assert!(src.editable());
         assert!(src.bounds().unwrap().x1 >= 680.0);
     }
 
@@ -542,5 +668,110 @@ mod tests {
             .elements()
             .iter()
             .any(|e| e.id == composite_id(1, 0)));
+    }
+
+    #[test]
+    fn moving_and_resizing_items_changes_only_their_rects() {
+        use alp_canvas::CanvasAction;
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let rev = c.source().revision();
+        let changed = c.apply(&[CanvasAction::SetRects(vec![
+            (composite_id(1, 0), Rect::new(10.0, 20.0, 110.0, 80.0)),
+            // A block moves but keeps its own size; elements inside a block are ignored.
+            (composite_id(0, 0), Rect::new(5.0, 6.0, 9999.0, 9999.0)),
+            (composite_id(0, 3), Rect::new(0.0, 0.0, 1.0, 1.0)),
+        ])]);
+        assert!(changed);
+        assert_ne!(c.source().revision(), rev);
+        let items = &c.document().items;
+        assert_eq!((items[1].rect.x, items[1].rect.y), (10.0, 20.0));
+        assert_eq!((items[1].rect.w, items[1].rect.h), (100.0, 60.0));
+        assert_eq!((items[0].rect.x, items[0].rect.y), (5.0, 6.0));
+        assert_eq!((items[0].rect.w, items[0].rect.h), (80.0, 40.0));
+        let frame = c
+            .source()
+            .elements()
+            .iter()
+            .find(|e| e.id == composite_id(0, 0))
+            .unwrap()
+            .rect;
+        assert_eq!((frame.x0, frame.y0), (5.0, 6.0));
+        assert!(alp_dac::validate(c.document()).is_ok());
+        // Nothing to do: no change, no new revision.
+        let rev = c.source().revision();
+        assert!(!c.apply(&[CanvasAction::SetRects(vec![(
+            composite_id(1, 0),
+            Rect::new(10.0, 20.0, 110.0, 80.0)
+        )])]));
+        assert_eq!(c.source().revision(), rev);
+    }
+
+    #[test]
+    fn deleting_a_group_removes_contents_and_links_and_keeps_other_blocks() {
+        use alp_canvas::CanvasAction;
+        use alp_dac::{Endpoint, Link};
+        let mut d = doc();
+        d.items.insert(
+            0,
+            Item {
+                id: "g".into(),
+                parent: None,
+                rect: DRect {
+                    x: 0.0,
+                    y: 300.0,
+                    w: 50.0,
+                    h: 50.0,
+                },
+                z: 0,
+                content: Content::Group { label: "G".into() },
+            },
+        );
+        d.items[2].parent = Some("g".into()); // the note is in the group
+        d.links.push(Link {
+            id: "l".into(),
+            from: Endpoint::Item {
+                item: "note".into(),
+                element: None,
+            },
+            to: Endpoint::Item {
+                item: "flow".into(),
+                element: None,
+            },
+            label: String::new(),
+            directed: true,
+        });
+        assert!(alp_dac::validate(&d).is_ok());
+        let mut c = CompositeDoc::new(d, Arc::new(ApproxMeasurer));
+        assert!(c.apply(&[CanvasAction::Delete(vec![composite_id(0, 0)])]));
+        let doc = c.document();
+        assert_eq!(doc.items.len(), 1, "only the flowchart block is left");
+        assert!(doc.links.is_empty());
+        assert!(alp_dac::validate(doc).is_ok());
+        // The block's engine followed it to its new index.
+        let src = c.source();
+        assert!(src.elements().iter().any(|e| e.id == composite_id(0, 0)));
+        let scene = src.scene(
+            &src.elements().iter().map(|e| e.id).collect::<Vec<_>>(),
+            &HashMap::new(),
+            Lod::Full,
+        );
+        assert!(scene
+            .prims
+            .iter()
+            .any(|p| matches!(p, Prim::Text { text, .. } if text == "Start")));
+    }
+
+    /// `ALPANA_COMPOSITE_SVG=/path.svg cargo test -p alp-ui composite_svg` writes the scene for
+    /// a visual check.
+    #[test]
+    fn composite_svg_for_eyes() {
+        let Some(path) = std::env::var_os("ALPANA_COMPOSITE_SVG") else {
+            return;
+        };
+        let c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let src = c.source();
+        let scene = src.scene(&all_ids(&c), &HashMap::new(), Lod::Full);
+        let bounds = src.bounds().unwrap().inflate(20.0, 20.0);
+        std::fs::write(path, alp_render::svg::to_svg(&scene, bounds)).unwrap();
     }
 }

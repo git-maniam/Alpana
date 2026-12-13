@@ -251,7 +251,7 @@ impl Editor {
     }
 }
 
-fn canvas_colors(theme: &Theme) -> CanvasColors {
+pub(super) fn canvas_colors(theme: &Theme) -> CanvasColors {
     CanvasColors {
         bg: theme.canvas_bg(),
         grid_dot: theme.grid_dot(),
