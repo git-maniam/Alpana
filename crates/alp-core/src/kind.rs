@@ -370,6 +370,19 @@ pub trait DiagramKind: Send + Sync + 'static {
         None
     }
 
+    /// The palette item a click at `at` presses, when the diagram draws a button that is no
+    /// element (Kanban's "+ Add task" slot). The canvas turns the click into
+    /// `AddFromPalette { item, at }` instead of selecting what is under it. Default: none.
+    fn slot_button(
+        &self,
+        model: &dyn DiagramModel,
+        geometry: &Geometry,
+        at: Point,
+    ) -> Option<&'static str> {
+        let _ = (model, geometry, at);
+        None
+    }
+
     /// How the canvas lets the user drag and resize `id`. Default: nodes and containers move
     /// freely and have all eight handles; edges are locked. A kind whose edge has a body to drag
     /// (a message row, a bar) overrides this and puts the edge's rectangle in

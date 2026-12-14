@@ -35,17 +35,23 @@ pub struct HitIndex<Id: Copy + Eq> {
 impl<Id: Copy + Eq> HitIndex<Id> {
     /// Build an index from `(id, bounds)` pairs; later items are drawn above earlier ones.
     pub fn build(items: impl IntoIterator<Item = (Id, Rect)>) -> Self {
+        Self::build_parts(items.into_iter().map(|(id, rect)| (id, rect, &[][..])))
+    }
+
+    /// Like [`HitIndex::build`], for elements drawn in several pieces: each `(id, bounds, parts)`
+    /// is found through its bounds and through every part, and counts once in every query.
+    pub fn build_parts<'a>(items: impl IntoIterator<Item = (Id, Rect, &'a [Rect])>) -> Self {
         let mut bounds: Option<Rect> = None;
-        let entries: Vec<Entry<Id>> = items
-            .into_iter()
-            .enumerate()
-            .map(|(z, (id, rect))| {
+        let mut entries: Vec<Entry<Id>> = Vec::new();
+        let mut len = 0;
+        for (z, (id, rect, parts)) in items.into_iter().enumerate() {
+            len += 1;
+            for rect in std::iter::once(rect).chain(parts.iter().copied()) {
                 let rect = rect.abs();
                 bounds = Some(bounds.map_or(rect, |b| b.union(rect)));
-                Entry { id, z, rect }
-            })
-            .collect();
-        let len = entries.len();
+                entries.push(Entry { id, z, rect });
+            }
+        }
         Self {
             tree: RTree::bulk_load(entries),
             len,
@@ -70,6 +76,7 @@ impl<Id: Copy + Eq> HitIndex<Id> {
 
     fn sorted(mut v: Vec<&Entry<Id>>) -> Vec<Id> {
         v.sort_by_key(|e| e.z);
+        v.dedup_by_key(|e| e.z);
         v.into_iter().map(|e| e.id).collect()
     }
 
@@ -136,6 +143,26 @@ mod tests {
             h.query_contained(Rect::new(40.0, 40.0, 160.0, 160.0)),
             vec!['b', 'c']
         );
+    }
+
+    #[test]
+    fn an_element_with_parts_is_found_at_each_part_once() {
+        let parts = [
+            Rect::new(0.0, 0.0, 10.0, 10.0),
+            Rect::new(0.0, 20.0, 10.0, 30.0),
+        ];
+        let h = HitIndex::build_parts([
+            ('a', parts[1], &parts[..]),
+            ('b', Rect::new(50.0, 0.0, 60.0, 10.0), &[][..]),
+        ]);
+        assert_eq!(h.len(), 2);
+        assert_eq!(h.hit_point(Point::new(5.0, 5.0), 0.0), Some('a'));
+        assert_eq!(h.hit_point(Point::new(5.0, 15.0), 0.0), None);
+        assert_eq!(
+            h.query_rect(Rect::new(-1.0, -1.0, 70.0, 40.0)),
+            vec!['a', 'b']
+        );
+        assert_eq!(h.bounds(), Some(Rect::new(0.0, 0.0, 60.0, 30.0)));
     }
 
     #[test]

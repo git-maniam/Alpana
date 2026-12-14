@@ -343,6 +343,19 @@ impl CanvasSource for EngineSource<'_> {
     fn drop_indicator(&self, moving: Option<ElementId>, at: Point) -> Option<(Point, Point)> {
         self.engine.slot_indicator(moving, at)
     }
+
+    fn parts(&self, id: ElementId) -> &[Rect] {
+        self.engine
+            .geometry()
+            .parts
+            .get(&id)
+            .map_or(&[][..], Vec::as_slice)
+    }
+
+    fn slot_button(&self, at: Point) -> Option<&'static str> {
+        let (model, kind) = (self.engine.model()?, self.engine.kind()?);
+        kind.slot_button(&**model, self.engine.geometry(), at)
+    }
 }
 
 /// The palettes of every kind that can be switched to except `current`, ordered by gallery

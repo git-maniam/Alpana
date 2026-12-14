@@ -524,7 +524,11 @@ impl CanvasView {
         let els = src.elements();
         // A host bug must not crash the canvas: non-finite rects are indexed as empty.
         let finite = |r: Rect| if r.is_finite() { r } else { Rect::ZERO };
-        self.index = HitIndex::build(els.iter().map(|e| (e.id, finite(e.rect))));
+        self.index = HitIndex::build_parts(els.iter().map(|e| {
+            let parts = src.parts(e.id);
+            let ok = parts.iter().all(|r| r.is_finite());
+            (e.id, finite(e.rect), if ok { parts } else { &[][..] })
+        }));
         self.pos = els.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
         self.children.clear();
         self.edges_of.clear();
@@ -643,10 +647,10 @@ impl CanvasView {
             .rev()
             .filter_map(|id| self.el(src, *id))
             .collect();
-        if let Some(e) = els
-            .iter()
-            .find(|e| e.kind == ElementClass::Node && rect_has(e.rect, w))
-        {
+        if let Some(e) = els.iter().find(|e| {
+            e.kind == ElementClass::Node
+                && (rect_has(e.rect, w) || src.parts(e.id).iter().any(|r| rect_has(*r, w)))
+        }) {
             return Some(e.id);
         }
         if let Some(d) = src
@@ -721,10 +725,10 @@ impl CanvasView {
             .rev()
             .filter_map(|id| self.el(src, *id))
             .collect();
-        if let Some(e) = els
-            .iter()
-            .find(|e| e.kind == ElementClass::Node && rect_has(e.rect, w))
-        {
+        if let Some(e) = els.iter().find(|e| {
+            e.kind == ElementClass::Node
+                && (rect_has(e.rect, w) || src.parts(e.id).iter().any(|r| rect_has(*r, w)))
+        }) {
             return Some(e.id);
         }
         els.iter()
@@ -1803,6 +1807,9 @@ impl CanvasView {
                         }
                     }
                 }
+                if src.slot_button(w).is_some() {
+                    return;
+                }
                 match self.hit_at(src, w) {
                     Some(id)
                         if is_draft_edge_id(id)
@@ -1852,6 +1859,18 @@ impl CanvasView {
                         });
                         self.last_placed = now;
                     }
+                } else if let Some(item) = src
+                    .slot_button(w)
+                    .filter(|_| editable && self.tool == Tool::Select)
+                {
+                    // A button the kind draws (Kanban's "+ Add task"): it adds, it selects nothing.
+                    self.bend_editing = None;
+                    out.push(CanvasAction::AddFromPalette {
+                        item: item.to_owned(),
+                        at: w,
+                        parent: None,
+                    });
+                    self.last_placed = now;
                 } else if self.tool == Tool::Select {
                     match self.hit_at(src, w) {
                         Some(h) if mods.shift => {

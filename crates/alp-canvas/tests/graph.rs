@@ -32,6 +32,10 @@ struct GraphSource {
     palette: Palette,
     editable: bool,
     rev: u64,
+    /// Extra pieces of an element (a wrapped field).
+    parts: HashMap<ElementId, Vec<Rect>>,
+    /// Buttons that are no element: a click inside a rectangle presses the item.
+    buttons: Vec<(Rect, &'static str)>,
     /// Every `drop_indicator` query, in order.
     indicator_calls: std::cell::RefCell<Vec<(Option<ElementId>, Point)>>,
 }
@@ -108,6 +112,8 @@ impl GraphSource {
             palette,
             editable: true,
             rev: 1,
+            parts: HashMap::new(),
+            buttons: Vec::new(),
             indicator_calls: std::cell::RefCell::new(Vec::new()),
         }
     }
@@ -166,6 +172,15 @@ impl CanvasSource for GraphSource {
     }
     fn bounds(&self) -> Option<Rect> {
         self.els.iter().map(|e| e.rect).reduce(|a, b| a.union(b))
+    }
+    fn parts(&self, id: ElementId) -> &[Rect] {
+        self.parts.get(&id).map_or(&[][..], Vec::as_slice)
+    }
+    fn slot_button(&self, at: Point) -> Option<&'static str> {
+        self.buttons
+            .iter()
+            .find(|(r, _)| r.contains(at))
+            .map(|b| b.1)
     }
     fn drop_indicator(&self, moving: Option<ElementId>, at: Point) -> Option<(Point, Point)> {
         self.indicator_calls.borrow_mut().push((moving, at));
@@ -1256,4 +1271,70 @@ fn the_source_is_asked_for_a_drop_indicator_while_dragging() {
     h.hover_at(screen(&h, 400.0, 400.0));
     h.run();
     assert!(h.state().src.indicator_calls.borrow().is_empty());
+}
+
+// --- parts and slot buttons ------------------------------------------------------------------
+
+#[test]
+fn a_click_on_any_part_of_an_element_selects_it() {
+    let mut h = setup();
+    {
+        let st = h.state_mut();
+        // C is drawn in two pieces: its rectangle is the lower one, the other is far above it.
+        st.src.parts.insert(
+            C,
+            vec![
+                Rect::new(0.0, 400.0, 160.0, 440.0),
+                Rect::new(0.0, 200.0, 160.0, 280.0),
+            ],
+        );
+        st.src.rev += 1;
+        st.src.els.iter_mut().find(|e| e.id == C).unwrap().rect =
+            Rect::new(0.0, 200.0, 160.0, 280.0);
+    }
+    h.run();
+    click(&mut h, (80.0, 420.0));
+    assert_eq!(h.state().view.selection, vec![C], "the second piece hits");
+    click(&mut h, (80.0, 340.0));
+    assert!(
+        h.state().view.selection.is_empty(),
+        "between the pieces misses"
+    );
+    click(&mut h, (80.0, 240.0));
+    assert_eq!(h.state().view.selection, vec![C]);
+}
+
+#[test]
+fn a_click_on_a_slot_button_adds_from_the_palette_and_selects_nothing() {
+    let mut h = setup();
+    h.state_mut()
+        .src
+        .buttons
+        .push((Rect::new(500.0, 300.0, 600.0, 330.0), "process"));
+    h.run();
+    click(&mut h, (550.0, 315.0));
+    let log = take_log(&mut h);
+    let [CanvasAction::AddFromPalette {
+        item,
+        at,
+        parent: None,
+    }] = &log[..]
+    else {
+        panic!("one AddFromPalette, got {log:?}");
+    };
+    assert_eq!(item, "process");
+    assert!(at.distance(Point::new(550.0, 315.0)) < 1.5, "{at:?}");
+    assert!(h.state().view.selection.is_empty());
+    click(&mut h, (550.0, 400.0));
+    assert!(
+        take_log(&mut h).is_empty(),
+        "outside the button nothing is added"
+    );
+    h.state_mut().src.editable = false;
+    h.run();
+    click(&mut h, (550.0, 315.0));
+    assert!(
+        take_log(&mut h).is_empty(),
+        "a read-only canvas adds nothing"
+    );
 }

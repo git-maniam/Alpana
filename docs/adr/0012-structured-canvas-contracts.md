@@ -111,3 +111,27 @@ position travels in props defined by the kind.
   task whose start is `after X` is refused with a reason and the user changes it in the
   inspector.
 - Spec §5.3, §5.4 and §5.7 need the matching edits (the parent makes them).
+
+## M6 prep: parts, extent and slot buttons
+
+Three additive contracts close the canvas gaps left by M5. Every default leaves the other kinds
+unchanged.
+
+- **`Geometry::parts: HashMap<ElementId, Vec<Rect>>`** (default empty). An element drawn in
+  several pieces lists them all; `rects` keeps the one bounding rectangle used for selection and
+  resizing. A Packet field that wraps over rows has one part per row (single-row fields have
+  none). The canvas asks `CanvasSource::parts(id)` (default empty; the editor source reads
+  `Geometry::parts`) and indexes and hit-tests every part, so a click on any row selects the
+  field. `Geometry::contains(id, p)` answers the same question for a kind or test.
+- **`Geometry::extent: Option<Rect>`** (default `None`). Content that is no element, such as the
+  Event Modeling lane headers and bands, is unioned into `Geometry::bounds()`, so fit-to-view,
+  the minimap and export include it.
+- **`DiagramKind::slot_button(model, geometry, at) -> Option<&'static str>`** (default `None`)
+  and the matching `CanvasSource::slot_button(at)`. A kind that draws a button which is no
+  element names the palette item it stands for. A plain click (Select tool, editable canvas, no
+  armed palette item) on it emits `AddFromPalette { item, at, parent: None }` and selects
+  nothing; a double click on it does nothing. The existing `slot_command` then places the new
+  element, so Kanban's "+ Add task" slot adds `task:plain` to the column the click is in, at
+  the end.
+
+The Packet resize handle still belongs to the last row's segment, as before.

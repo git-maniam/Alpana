@@ -84,6 +84,22 @@ pub trait CanvasSource {
     /// The bounds of all content, if any (used for fit-to-view and the minimap).
     fn bounds(&self) -> Option<Rect>;
 
+    /// The pieces of an element drawn in several parts (a Packet field wrapped over rows), in
+    /// world coordinates. The canvas hit-tests every piece besides [`CanvasElement::rect`].
+    /// Default: none.
+    fn parts(&self, id: ElementId) -> &[Rect] {
+        let _ = id;
+        &[]
+    }
+
+    /// The palette item a click at `at` presses when the diagram draws a button that is no
+    /// element (Kanban's "+ Add task"). The canvas turns the click into
+    /// [`CanvasAction::AddFromPalette`] and selects nothing. Default: none.
+    fn slot_button(&self, at: Point) -> Option<&'static str> {
+        let _ = at;
+        None
+    }
+
     /// Temporary unconnected canvas connectors waiting to be snapped to shapes (CR-002).
     fn draft_edges(&self) -> &[DraftEdge] {
         &[]

@@ -282,6 +282,7 @@ pub fn auto_layout(m: &QuadrantChart, _opts: &LayoutOptions<'_>) -> Geometry {
         rects,
         routes: HashMap::new(),
         label_pos: HashMap::new(),
+        ..Geometry::default()
     }
 }
 

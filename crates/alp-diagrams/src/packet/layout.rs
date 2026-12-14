@@ -4,7 +4,8 @@
 //! the bit numbers (Mermaid's numbers). A field is drawn as one segment per row it covers.
 //! `Geometry::rects` holds one rectangle per element, so a field's rectangle is its **last**
 //! segment: that is where its end bit is, and where the resize handle belongs (east for
-//! ascending bit order, west for descending). Other segments are drawn but not hit-testable.
+//! ascending bit order, west for descending). `Geometry::parts` holds every segment of a wrapped
+//! field, so a click on any of them finds the field.
 
 use super::model::{Field, Packet};
 use alp_core::layout::{
@@ -167,6 +168,11 @@ pub fn auto_layout(m: &Packet, _opts: &LayoutOptions<'_>) -> Geometry {
     let mut geo = Geometry::default();
     for f in &m.fields {
         geo.rects.insert(f.eid, g.field_rect(f));
+        let segs = g.segments(f.start, f.width);
+        if segs.len() > 1 {
+            geo.parts
+                .insert(f.eid, segs.iter().map(|s| g.seg_rect(s)).collect());
+        }
     }
     geo
 }

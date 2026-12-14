@@ -372,3 +372,14 @@ fn explicit_relations_are_elements_with_routes() {
     assert_eq!(rels[0].layout_key, "02\u{2192}01#0");
     assert_eq!(g.routes[&rels[0].id].len(), 2);
 }
+
+#[test]
+fn bounds_include_the_lane_headers() {
+    let m = parse("eventmodeling\ntf 01 cmd A\ntf 02 evt B\n").m;
+    let g = layout::auto_layout(&m, &ApproxMeasurer);
+    let content = g.rects.values().copied().reduce(|a, b| a.union(b)).unwrap();
+    let b = g.bounds().unwrap();
+    assert_eq!(b.x0, 0.0, "the header strip starts at x 0");
+    assert!(b.x0 < content.x0 && b.y0 <= content.y0 && b.y1 >= content.y1);
+    assert_eq!(g.extent.map(|e| e.x0), Some(0.0));
+}

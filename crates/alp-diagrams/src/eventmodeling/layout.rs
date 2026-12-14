@@ -293,6 +293,10 @@ pub fn auto_layout(m: &EventModeling, me: &dyn TextMeasurer) -> Geometry {
     for (d, r) in m.data.iter().zip(&l.data) {
         g.rects.insert(d.eid, *r);
     }
+    // The lane bands and their headers belong to no element: keep them in fit and export.
+    if let (Some(&top), Some(&bottom)) = (l.tops.first(), l.tops.last()) {
+        g.extent = Some(Rect::new(0.0, top, l.right, bottom));
+    }
     reroute(m, &mut g);
     g
 }

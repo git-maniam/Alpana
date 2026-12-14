@@ -168,6 +168,14 @@ impl DiagramKind for Kanban {
         let b = model.as_any().downcast_ref::<model::Board>()?;
         place::indicator(b, geometry, moving, at)
     }
+    fn slot_button(
+        &self,
+        model: &dyn DiagramModel,
+        geometry: &Geometry,
+        at: Point,
+    ) -> Option<&'static str> {
+        place::slot_button(model.as_any().downcast_ref::<model::Board>()?, geometry, at)
+    }
     fn element_behaviour(&self, model: &dyn DiagramModel, id: ElementId) -> ElementBehaviour {
         match model.as_any().downcast_ref::<model::Board>() {
             Some(b) => place::behaviour(b, id),

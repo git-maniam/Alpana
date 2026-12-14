@@ -279,3 +279,31 @@ fn corpus_model_snapshot() {
     let want = std::fs::read_to_string(&path).expect("snapshot file (run with ALPANA_UPDATE_SNAPSHOTS=1)");
     assert_eq!(out, want, "snapshot changed; review and rerun with ALPANA_UPDATE_SNAPSHOTS=1");
 }
+
+#[test]
+fn a_wrapped_field_has_one_part_per_row() {
+    use super::layout::auto_layout;
+    let p = parse("packet\n0-7: \"a\"\n8-39: \"wide\"\n40-47: \"b\"\n");
+    let geo = auto_layout(&p.m, &opts());
+    let wide = p.m.fields[1].eid;
+    let parts = &geo.parts[&wide];
+    assert_eq!(parts.len(), 2, "bits 8-39 cover two rows of 32");
+    assert_eq!(geo.rects[&wide], parts[1], "the rectangle is the last row");
+    assert!(parts[0].y1 <= parts[1].y0);
+    assert!(geo.contains(wide, parts[0].center()), "a click on the first row hits");
+    assert!(geo.contains(wide, parts[1].center()));
+    assert!(!geo.parts.contains_key(&p.m.fields[0].eid), "one-row fields have no parts");
+    assert!(!geo.contains(p.m.fields[0].eid, parts[0].center()));
+}
+
+fn opts() -> alp_core::layout::LayoutOptions<'static> {
+    static G: std::sync::OnceLock<alp_core::Geometry> = std::sync::OnceLock::new();
+    static M: alp_render::text::ApproxMeasurer = alp_render::text::ApproxMeasurer;
+    alp_core::layout::LayoutOptions {
+        measurer: &M,
+        node_spacing: 50.0,
+        rank_spacing: 50.0,
+        fixed: G.get_or_init(alp_core::Geometry::default),
+        place: &[],
+    }
+}

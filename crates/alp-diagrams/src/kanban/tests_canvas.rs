@@ -229,3 +229,28 @@ fn scene_draws_stripes_text_and_the_add_slot() {
     }
     assert!(scene_of("kanban\n", Lod::Full).is_empty());
 }
+
+#[test]
+fn the_add_slot_is_a_button_for_a_plain_task() {
+    let (b, g) = board();
+    let col = g.rects[&id(&b, "a")];
+    let last = g.rects[&id(&b, "t2")];
+    let slot = super::layout::add_slot(col, Some(last.y1), 0.0);
+    assert_eq!(place::slot_button(&b, &g, slot.center()), Some("task:plain"));
+    assert_eq!(place::slot_button(&b, &g, last.center()), None, "a card is no button");
+    assert_eq!(place::slot_button(&b, &g, Point::new(col.x0 + 1.0, slot.center().y)), None, "the inset");
+    // The slot of the second column is below its own last card.
+    let slot_b = super::layout::add_slot(g.rects[&id(&b, "b")], Some(g.rects[&id(&b, "t3")].y1), 0.0);
+    assert_eq!(place::slot_button(&b, &g, slot_b.center()), Some("task:plain"));
+    // An empty column keeps its slot under the header.
+    let c = g.rects[&id(&b, "c")];
+    let head = super::layout::header_height(&b, &ApproxMeasurer);
+    let slot_c = super::layout::add_slot(c, None, c.y0 + head);
+    assert_eq!(place::slot_button(&b, &g, slot_c.center()), Some("task:plain"));
+    // A click there adds to that column, at the end.
+    let cmd = place::slot(&b, &g, &add("task"), slot_c.center()).unwrap();
+    assert_eq!(index_of(&cmd).0, Some(0));
+    // Through the kind.
+    let hit = super::KIND.slot_button(&b, &g, slot.center());
+    assert_eq!(hit, Some("task:plain"));
+}

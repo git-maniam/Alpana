@@ -21,12 +21,32 @@ pub struct Geometry {
     pub routes: HashMap<ElementId, Vec<Point>>,
     /// Centre of each edge label, if it has a label.
     pub label_pos: HashMap<ElementId, Point>,
+    /// Extra rectangles of an element that is drawn in several pieces (a Packet field wrapped
+    /// over rows: one rectangle per row). `rects` keeps the element's bounding rectangle for
+    /// selection and resizing; hit testing also accepts a point inside any part, so a click on
+    /// a row other than the last still finds the element. Empty for every other element.
+    pub parts: HashMap<ElementId, Vec<Rect>>,
+    /// Content that belongs to no element rectangle (Event Modeling lane headers). Included in
+    /// [`Geometry::bounds`] so fit-to-view and export do not cut it off.
+    pub extent: Option<Rect>,
 }
 
 impl Geometry {
-    /// The union of all rectangles.
+    /// The union of all rectangles and of [`Geometry::extent`].
     pub fn bounds(&self) -> Option<Rect> {
-        self.rects.values().copied().reduce(|a, b| a.union(b))
+        self.rects
+            .values()
+            .copied()
+            .chain(self.extent)
+            .reduce(|a, b| a.union(b))
+    }
+
+    /// True when `p` is inside the element's rectangle or, when it has parts, inside any part.
+    pub fn contains(&self, id: ElementId, p: Point) -> bool {
+        match self.parts.get(&id) {
+            Some(parts) if !parts.is_empty() => parts.iter().any(|r| r.abs().contains(p)),
+            _ => self.rects.get(&id).is_some_and(|r| r.abs().contains(p)),
+        }
     }
 }
 
@@ -192,4 +212,32 @@ pub struct SceneContext<'a> {
     pub measurer: TextMeasurerRef<'a>,
     /// Effective configuration: theme, look and the type's own keys.
     pub config: &'a alp_mermaid_common::config::EffectiveConfig,
+}
+
+#[cfg(test)]
+mod geometry_tests {
+    use super::*;
+
+    #[test]
+    fn bounds_include_the_extent_and_contains_honours_parts() {
+        let mut g = Geometry::default();
+        assert_eq!(g.bounds(), None);
+        let id = ElementId(1);
+        g.rects.insert(id, Rect::new(0.0, 100.0, 10.0, 110.0));
+        assert_eq!(g.bounds(), Some(Rect::new(0.0, 100.0, 10.0, 110.0)));
+        g.extent = Some(Rect::new(-50.0, 0.0, 10.0, 200.0));
+        assert_eq!(g.bounds(), Some(Rect::new(-50.0, 0.0, 10.0, 200.0)));
+        g.extent = None;
+        assert!(g.contains(id, Point::new(5.0, 105.0)));
+        assert!(!g.contains(id, Point::new(5.0, 5.0)));
+        g.parts.insert(
+            id,
+            vec![
+                Rect::new(0.0, 0.0, 10.0, 10.0),
+                Rect::new(0.0, 100.0, 10.0, 110.0),
+            ],
+        );
+        assert!(g.contains(id, Point::new(5.0, 5.0)));
+        assert!(!g.contains(id, Point::new(5.0, 50.0)));
+    }
 }

@@ -6,7 +6,7 @@
 //! under the pointer (nearest when between columns); the position within it is read from the
 //! card rectangles of the geometry the user saw.
 
-use super::layout::{CARD_GAP, GAP, HEADER_MIN, INSET};
+use super::layout::{add_slot, header_height, CARD_GAP, GAP, HEADER_MIN, INSET};
 use super::model::{Board, Loc};
 use alp_core::layout::{DragAxis, ElementBehaviour, Geometry, ResizeEdges};
 use alp_core::model::{ElementKind, ModelCommand, PropValue};
@@ -186,6 +186,20 @@ pub fn slot(b: &Board, g: &Geometry, cmd: &ModelCommand, at: Point) -> Option<Mo
         }
         _ => None,
     }
+}
+
+/// The palette item the "+ Add task" slot at `at` stands for. The slot sits below the last card
+/// of each column; an empty column's slot sits under a header whose height is estimated (the
+/// geometry does not keep it), which is close enough for a click target.
+pub fn slot_button(b: &Board, g: &Geometry, at: Point) -> Option<&'static str> {
+    let head = header_height(b, &alp_render::text::ApproxMeasurer);
+    b.columns.iter().find_map(|c| {
+        let col = *g.rects.get(&c.node.eid)?;
+        let bottom = c.tasks.last().and_then(|t| g.rects.get(&t.eid)).map(|r| r.y1);
+        add_slot(col, bottom, col.y0 + head)
+            .contains(at)
+            .then_some("task:plain")
+    })
 }
 
 /// The line where `moving` (or a new card) would land if released at `at`.
