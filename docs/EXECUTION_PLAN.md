@@ -178,6 +178,6 @@ M8 polish is partly done (status in the roadmap above); nothing started past it.
 5. ~~**Bengali wordmark:**~~ dropped by the owner (2026-12-14): the wordmark stays Latin only. Spec F.10 updated.
 6. **Not yet checked on a real bundle:** document icon, `.md` file association ("Open with"), welcome animation timing, exported PDF in Preview.app, native menus. Run `cargo xtask bundle`, then `open -a target/bundle/Alpana.app file.mmd`.
 7. **Carry-over gaps:** the Agentflow "Global block" palette item (needs a region-creating command in `alp-graphlike`), multi-selection resize, smart zoom, `lifeline` activation endpoints, auto-completion and the quick-fix menu in the Code tab. Hardware-bound items: the 10.12 run is obsolete (minimum is now macOS 12, arm64 only); hosted-runner CI and GPU frame time still need a real session.
-8. **Open decisions for the owner:** O5 (AWS icon bundling rights, release blocker), the DAC review items in `docs/DAC_SPEC.md` "Pending work".
+8. **Owner decisions:** O5 decided 2026-12-14 (keep bundling the AWS icons; no written AWS permission on file). WKWebView Preview deferred to M9 (ADR-0022 records the design). Still open: the DAC review items in `docs/DAC_SPEC.md` "Pending work".
 
 Rules that bit this session: `resources/about/ABOUT.md` is the owner's file and is never edited. Always `git pull` before planning (a stale checkout hid 100 commits). Parallel workers branch from `origin/main`, so push first.

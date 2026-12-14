@@ -82,5 +82,5 @@ Slices, each shippable and tested: (a) `CanvasDocument` + `CompositeSource` read
 - **Icons without a Diagrams class:** services newer than `diagrams` 0.25.1 fall back to a generic node and are listed as skipped; the AWS mapping was only spot-checked.
 - **Owner review of the DAC work:** all slices (canvas, links, icons and colours, Python export, Render preview, bundled runtime) are done and waiting for review. Per CLAUDE.md, nothing further starts until the owner has reviewed.
 - **Spot-check the icon mapping:** the 689 AWS/Azure/GCP icons mapped to `diagrams` 0.25.1 classes (`resources/icon-packs/diagrams-map.tsv`) were verified by exact-name rules and a test that imports every class, but only spot-checked by eye.
-- **O5, release blocker (Enterprise HLD, `docs/ENTERPRISE_HLD_SPEC.md` §12.2):** AWS terms checked 2026-12-12 do not grant bundling of its icons. Decide before any release.
+- **O5 (Enterprise HLD, `docs/ENTERPRISE_HLD_SPEC.md` §12.2), decided:** AWS terms checked 2026-12-12 do not grant bundling of its icons. Owner decision 2026-12-14: keep bundling the AWS icons. No written AWS permission is on file (checked 2026-12-12, §12.2), so the legal risk is the owner's; the import-on-first-use fallback stays available.
 - **Stale memory note:** the "ComplexDiag" worktree and branch do not exist; ignore that bookmark.
