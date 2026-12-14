@@ -307,6 +307,8 @@ struct Doc {
     python: Option<PythonPane>,
     /// The Render preview of the Python side (spec §9.8): only ever the generated program.
     python_preview: alp_ui::python_preview::PythonPreview,
+    /// Colours the Python side.
+    py_layouter: alp_ui::python_highlight::PythonLayouter,
     /// Pasted code waiting for the answer to the redraw dialog.
     pending_paste: Option<PendingPaste>,
 }
@@ -335,6 +337,7 @@ impl Doc {
             code_lang: CodeLang::Mermaid,
             python: None,
             python_preview: alp_ui::python_preview::PythonPreview::default(),
+            py_layouter: alp_ui::python_highlight::PythonLayouter::default(),
             pending_paste: None,
         }
     }
@@ -2376,11 +2379,11 @@ impl App {
                     .input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
                 let before = pasted.then(|| pane.text.clone());
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    let r = ui.add_sized(
-                        ui.available_size(),
-                        egui::TextEdit::multiline(&mut pane.text)
-                            .code_editor()
-                            .desired_width(f32::INFINITY),
+                    let r = alp_ui::python_highlight::text_edit(
+                        ui,
+                        &mut pane.text,
+                        &mut self.doc.py_layouter,
+                        theme,
                     );
                     if r.changed() {
                         if let Some(prev) = before {

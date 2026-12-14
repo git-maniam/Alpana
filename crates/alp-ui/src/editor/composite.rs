@@ -1936,6 +1936,7 @@ pub struct CompositeView {
     pub view: alp_canvas::CanvasView,
     palette_panel: crate::palette::PalettePanel,
     thumbs: super::composite_thumbs::Thumbs,
+    py_layouter: crate::python_highlight::PythonLayouter,
     /// Show the palette panel (left).
     pub show_palette: bool,
     /// Show the inspector panel (right).
@@ -1996,6 +1997,7 @@ impl CompositeView {
             doc: CompositeDoc::new(doc, measurer),
             view,
             thumbs: super::composite_thumbs::Thumbs::default(),
+            py_layouter: crate::python_highlight::PythonLayouter::default(),
             palette_panel: {
                 // Dev switch for screenshots, like `ALPANA_TAB`.
                 let mut panel = crate::palette::PalettePanel::new();
@@ -2243,7 +2245,7 @@ impl CompositeView {
     pub fn code_ui(&mut self, ui: &mut egui::Ui, theme: &crate::theme::Theme) -> bool {
         let mut changed = self.paste_dialog(ui.ctx());
         let Some(index) = self.selected_block() else {
-            self.python_ui(ui);
+            self.python_ui(ui, theme);
             return changed;
         };
         let (kind, id) = self
@@ -2399,7 +2401,7 @@ impl CompositeView {
 
     /// The Code tab with no block selected: the generated Diagrams (Python) code. It can be
     /// edited or pasted over; Python goes to the canvas only through the redraw dialog.
-    fn python_ui(&mut self, ui: &mut egui::Ui) {
+    fn python_ui(&mut self, ui: &mut egui::Ui, theme: &crate::theme::Theme) {
         let revision = self.doc.document().revision;
         let stale = self
             .python
@@ -2446,11 +2448,11 @@ impl CompositeView {
         let before = pasted.then(|| pane.text.clone());
         let mut asked: Option<String> = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
-            let r = ui.add_sized(
-                ui.available_size(),
-                egui::TextEdit::multiline(&mut pane.text)
-                    .code_editor()
-                    .desired_width(f32::INFINITY),
+            let r = crate::python_highlight::text_edit(
+                ui,
+                &mut pane.text,
+                &mut self.py_layouter,
+                theme,
             );
             if let Some(prev) = before.filter(|p| r.changed() && significant_paste(p, &pane.text)) {
                 asked = Some(prev);

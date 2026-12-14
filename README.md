@@ -8,9 +8,13 @@ The app icon is a **kolam** (Hrudaya Kamalam).
 
 ## Status
 
-- **Done:** milestones M0 to M8. All 33 Mermaid diagram types have a parser, canonical serializer, edit planner, scene and layout; the editor (palette, canvas, inspector), the Code tab with Problems, the New Diagram gallery, themes (including handDrawn), PNG, SVG and PDF export, Markdown files with several diagram blocks, the `.alpdiag` mixed canvas, Enterprise HLD icon packs, VoiceOver support and the Fluent string scaffold. Deferred to M9: the WKWebView Preview tab ([ADR-0022](docs/adr/0022-wkwebview-preview.md)).
-- **Next:** M9, the release: signing, notarization and the DMG. See [docs/RELEASING.md](docs/RELEASING.md) and [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md).
+- **Done:** milestones M0 to M8. All 33 Mermaid diagram types have a parser, canonical serializer, edit planner, scene and layout; the editor (palette, canvas, inspector), the Code tab with Problems, the New Diagram gallery, themes (including handDrawn), PNG, SVG and PDF export, Markdown files with several diagram blocks, the Free Hand canvas (`.alpdiag`, a mixed canvas of Mermaid blocks, free shapes and cloud icons), generated and editable Python for 22 diagram types (syntax highlighted, with a Render preview), paste-and-redraw from Mermaid or Python, Enterprise HLD icon packs, VoiceOver support and the Fluent string scaffold. Deferred to M9: the WKWebView Preview tab ([ADR-0022](docs/adr/0022-wkwebview-preview.md)).
+- **Next:** the owner's review of the Free Hand and Python work, then M9, the release: signing, notarization and the DMG. See [docs/RELEASING.md](docs/RELEASING.md) and [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md).
 - Release notes: [docs/RELEASE_NOTES_0.1.0.md](docs/RELEASE_NOTES_0.1.0.md).
+
+## Python and Render preview
+
+The Code tab of every document has a Mermaid / Python toggle. The Python side shows a program generated from the diagram (Graphviz or Diagrams); you can edit it or paste Python over it, and a dialog asks before the canvas is redrawn. Pasted Python is parsed with a safe subset and never executed, and it is drawn as the type of the document (Flowchart, Class, State, ER, Architecture, Mindmap and Tree View write it themselves; any other type gets a Flowchart). The **Render preview** button runs only the program regenerated from the diagram, never the edited text (ADR-0027). It needs the preview runtime: `tools/setup-preview-runtime.sh` and `brew install graphviz`. `docs/examples/payment_gateway.py` is the standing test file for pasted Python.
 
 ## Known issues
 
