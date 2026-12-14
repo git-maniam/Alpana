@@ -1935,6 +1935,7 @@ pub struct CompositeView {
     /// Camera, tool and selection.
     pub view: alp_canvas::CanvasView,
     palette_panel: crate::palette::PalettePanel,
+    thumbs: super::composite_thumbs::Thumbs,
     /// Show the palette panel (left).
     pub show_palette: bool,
     /// Show the inspector panel (right).
@@ -1994,6 +1995,7 @@ impl CompositeView {
         Self {
             doc: CompositeDoc::new(doc, measurer),
             view,
+            thumbs: super::composite_thumbs::Thumbs::default(),
             palette_panel: {
                 // Dev switch for screenshots, like `ALPANA_TAB`.
                 let mut panel = crate::palette::PalettePanel::new();
@@ -2524,8 +2526,12 @@ impl CompositeView {
                     let to_render = |c: egui::Color32| Color(c.r(), c.g(), c.b(), c.a());
                     let (tint, plate) =
                         (to_render(theme.text_primary()), to_render(theme.panel_bg()));
-                    let thumbnail = move |item: &alp_core::PaletteItem| {
-                        let code = item.id.strip_prefix("icon:")?;
+                    let thumbs = &self.thumbs;
+                    let ctx = ui.ctx().clone();
+                    let thumbnail = |item: &alp_core::PaletteItem| {
+                        let Some(code) = item.id.strip_prefix("icon:") else {
+                            return thumbs.scene(&ctx, item, dark);
+                        };
                         let mut scene = Scene::new();
                         scene.push(Prim::Icon {
                             code: code.to_owned(),

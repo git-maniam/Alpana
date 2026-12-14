@@ -75,3 +75,7 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 - Class members and ER attributes are drawn as Graphviz record nodes; the Python parser reads a record label back as title plus lines.
 - Python for Mindmap, Tree View (tree of edges, left to right) and C4 (boundaries become clusters, title not drawn). `Grammar::python_target` added to the linedoc engine.
 - Render preview button on the Python side of every Mermaid document with Python (ADR-0027): `alp_dac::graph` (GraphSpec, GeneratedProgram, graph_program), `render_generated_python`, `alp_ui::python_preview::PythonPreview` shared with the Free Hand canvas. Only the program regenerated from the model runs, never pane text. Checked by eye without a runtime (the no-runtime message); a real render needs `tools/setup-preview-runtime.sh` and `brew install graphviz`, not installed on this machine.
+
+## Free Hand palette pictures (2026-12-14)
+
+- Every Free Hand palette tile had the same placeholder rectangle except cloud icons. Now Box, Ellipse, Note, Text and Group have their own outline pictures, and each Diagram block is drawn from its type's starter diagram (`editor/composite_thumbs.rs`; built on first use, two per frame, text left out).

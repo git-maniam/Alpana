@@ -7,6 +7,7 @@
 
 mod actions;
 pub mod composite;
+mod composite_thumbs;
 mod inspect;
 pub mod source;
 pub mod switch;
