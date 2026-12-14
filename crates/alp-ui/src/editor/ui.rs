@@ -7,6 +7,7 @@ use crate::theme::chrome::dock_frame;
 use crate::theme::{Appearance, Theme, BODY_SIZE, RADIUS_POPUP, S3, S4, S5};
 use alp_canvas::{CanvasAction, CanvasColors, EguiMeasurer, ElementClass};
 use alp_core::{ElementId, PropValue};
+use alp_i18n::tr;
 use kurbo::Point;
 use std::sync::Arc;
 
@@ -113,12 +114,12 @@ impl Editor {
                 let mut top = canvas_rect.top() + NOTICE_TOP;
                 if self.engine.has_errors() && !super::source::is_blank(&self.engine) {
                     top += paint_notice(
-                    ui,
-                    theme,
-                    canvas_rect.center().x,
-                    top,
-                    "The code has errors. The canvas is read-only until they are fixed (Code tab).",
-                ) + NOTICE_GAP;
+                        ui,
+                        theme,
+                        canvas_rect.center().x,
+                        top,
+                        &tr("editor-notice-code-errors"),
+                    ) + NOTICE_GAP;
                 }
                 if let Some(e) = &self.last_error {
                     paint_notice(ui, theme, canvas_rect.center().x, top, e);

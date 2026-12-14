@@ -105,7 +105,21 @@ const MERMAID_WORDS: &[&str] = &[
 #[test]
 fn ftl_files_keep_mermaid_words_and_the_brand_name_verbatim() {
     for (name, text) in EN_US_SOURCES {
-        for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        for raw in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+            // schema.ftl copies the English schema text, where words such as "Timeline" are
+            // display labels; only the code spans in backticks are Mermaid syntax there.
+            let owned;
+            let line = if *name == "schema.ftl" {
+                owned = raw
+                    .split('`')
+                    .enumerate()
+                    .map(|(i, part)| if i % 2 == 1 { part } else { "" })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                owned.as_str()
+            } else {
+                raw
+            };
             let lower = line.to_lowercase();
             for word in MERMAID_WORDS {
                 let w = word.to_lowercase();
@@ -121,9 +135,10 @@ fn ftl_files_keep_mermaid_words_and_the_brand_name_verbatim() {
                     from = start + w.len();
                 }
             }
-            if let Some(at) = lower.find("alpana") {
+            let raw_lower = raw.to_lowercase();
+            if let Some(at) = raw_lower.find("alpana") {
                 assert_eq!(
-                    &line[at..at + 6],
+                    &raw[at..at + 6],
                     "Alpana",
                     "{name}: write Alpana as `Alpana`"
                 );

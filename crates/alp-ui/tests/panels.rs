@@ -119,6 +119,17 @@ fn matching_by_name_alias_hint_and_id() {
 }
 
 #[test]
+fn the_palette_search_has_an_accessible_name() {
+    let mut h = palette_harness(PalettePanel::new());
+    h.run();
+    let field = h.get_by_role(egui::accesskit::Role::TextInput);
+    assert_eq!(
+        field.accesskit_node().label().as_deref(),
+        Some("Search shapes")
+    );
+}
+
+#[test]
 fn search_filters_and_cyl_finds_database() {
     let mut h = palette_harness(PalettePanel::new());
     h.run();

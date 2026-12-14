@@ -228,6 +228,18 @@ fn search_matches_name_synonym_keyword_and_category() {
 }
 
 #[test]
+fn the_search_box_has_an_accessible_name() {
+    use egui_kittest::kittest::NodeT;
+    let mut h = harness();
+    h.run();
+    let field = h.get_by_role(egui::accesskit::Role::TextInput);
+    assert_eq!(
+        field.accesskit_node().label().as_deref(),
+        Some("Search diagrams…")
+    );
+}
+
+#[test]
 fn typing_in_the_search_box_filters_the_cards() {
     let mut h = harness();
     h.run();

@@ -50,3 +50,33 @@ fn the_code_editor_has_a_name() {
         Some("Mermaid code")
     );
 }
+
+#[test]
+fn the_folded_layout_data_is_named_once_opened() {
+    let lex = |_: &str| Vec::new();
+    let colour = |_| Color32::WHITE;
+    let mut h = Harness::builder()
+        .with_size(vec2(640.0, 320.0))
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, (editor, text): &mut (CodeEditor, String)| {
+                let cx =
+                    CodeEditorCtx::new(&lex, &colour).folded_tail(Some("%% @alpana v1\n%% @end\n"));
+                editor.show(ui, text, &cx);
+            },
+            (CodeEditor::new("a11y-tail"), "flowchart TD\n".to_owned()),
+        );
+    h.run();
+    assert_eq!(h.query_all_by_role(Role::MultilineTextInput).count(), 1);
+    h.get_by_label("canvas layout data").click();
+    h.run();
+    h.run();
+    let names: Vec<Option<String>> = h
+        .query_all_by_role(Role::MultilineTextInput)
+        .map(|n| n.accesskit_node().label().map(|l| l.to_string()))
+        .collect();
+    assert!(
+        names.contains(&Some("Alpana layout data, read-only".to_owned())),
+        "{names:?}"
+    );
+}

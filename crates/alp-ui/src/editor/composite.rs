@@ -13,6 +13,7 @@ use alp_canvas::{CanvasAction, CanvasElement, CanvasSource, ElementClass};
 use alp_core::layout::ElementBehaviour;
 use alp_core::{ElementId, ElementKind, Palette, PaletteAction, PaletteItem, PaletteSection};
 use alp_dac::{Content, Document, Item, Link, ShapeKind};
+use alp_i18n::{tr, tr_args};
 use alp_render::basic_shapes::{ellipse, rounded_rect};
 use alp_render::mermaid_theme::{theme_for, Theme};
 use alp_render::text::TextMeasurer;
@@ -132,11 +133,16 @@ fn default_size(content: &Content) -> (f64, f64) {
     }
 }
 
+/// `(item id, name message key, shape)`.
 const SHAPE_ITEMS: [(&str, &str, ShapeKind); 4] = [
-    ("shape:box", "Box", ShapeKind::Box),
-    ("shape:ellipse", "Ellipse", ShapeKind::Ellipse),
-    ("shape:note", "Note", ShapeKind::Note),
-    ("shape:text", "Text", ShapeKind::Text),
+    ("shape:box", "composite-item-box", ShapeKind::Box),
+    (
+        "shape:ellipse",
+        "composite-item-ellipse",
+        ShapeKind::Ellipse,
+    ),
+    ("shape:note", "composite-item-note", ShapeKind::Note),
+    ("shape:text", "composite-item-text", ShapeKind::Text),
 ];
 
 fn palette_item(id: String, name: &str, hint: &str) -> PaletteItem {
@@ -157,11 +163,17 @@ fn palette_item(id: String, name: &str, hint: &str) -> PaletteItem {
 /// every diagram type that can be embedded as a live block.
 pub fn composite_palette() -> Palette {
     let mut sections = vec![PaletteSection {
-        title: "Shapes".into(),
+        title: tr("composite-palette-shapes"),
         items: SHAPE_ITEMS
             .iter()
-            .map(|(id, name, _)| palette_item((*id).into(), name, "free shape"))
-            .chain([palette_item("group".into(), "Group", "holds other items")])
+            .map(|(id, key, _)| {
+                palette_item((*id).into(), &tr(key), &tr("composite-hint-free-shape"))
+            })
+            .chain([palette_item(
+                "group".into(),
+                &tr("composite-item-group"),
+                &tr("composite-hint-group"),
+            )])
             .collect(),
     }];
     for cat in alp_core::GalleryCategory::ALL {
@@ -172,13 +184,13 @@ pub fn composite_palette() -> Palette {
                 palette_item(
                     format!("block:{}", k.id().as_str()),
                     k.display_name(),
-                    "live diagram block",
+                    &tr("composite-hint-block"),
                 )
             })
             .collect();
         if !items.is_empty() {
             sections.push(PaletteSection {
-                title: format!("Diagram blocks \u{203a} {}", cat.label()),
+                title: tr_args("composite-palette-blocks", &[("category", cat.label())]),
                 items,
             });
         }
@@ -188,7 +200,7 @@ pub fn composite_palette() -> Palette {
     for (prefix, vendor) in [("aws", "AWS"), ("azure", "Azure"), ("gcp", "Google Cloud")] {
         for (category, codes) in registry.categories(prefix) {
             let category = if category.is_empty() {
-                "General".to_owned()
+                tr("composite-palette-general")
             } else {
                 category
             };
@@ -203,7 +215,11 @@ pub fn composite_palette() -> Palette {
                 .collect();
             if !items.is_empty() {
                 sections.push(PaletteSection {
-                    title: format!("{vendor} icons{}{category}", alp_core::PARENT_SEP),
+                    title: format!(
+                        "{}{}{category}",
+                        tr_args("composite-palette-icons", &[("vendor", vendor)]),
+                        alp_core::PARENT_SEP
+                    ),
                     items,
                 });
             }
@@ -945,7 +961,7 @@ impl CompositeDoc {
             Content::Shape {
                 shape: shape.2,
                 label: if shape.2 == ShapeKind::Text {
-                    "Text".into()
+                    tr("composite-item-text")
                 } else {
                     String::new()
                 },
@@ -1852,7 +1868,7 @@ impl CompositeView {
             .default_size(220.0)
             .size_range(180.0..=360.0)
             .show(ui, |ui| {
-                ui.heading("Link");
+                ui.heading(tr("composite-link"));
                 ui.add_space(6.0);
                 if self
                     .label_edit
@@ -1861,7 +1877,7 @@ impl CompositeView {
                 {
                     self.label_edit = Some((link.id.clone(), link.label.clone()));
                 }
-                let caption = ui.label("Label");
+                let caption = ui.label(tr("composite-label"));
                 if let Some((_, text)) = self.label_edit.as_mut() {
                     let response = ui.text_edit_singleline(text).labelled_by(caption.id);
                     if response.lost_focus() && *text != link.label {
@@ -1872,17 +1888,17 @@ impl CompositeView {
                 }
                 ui.add_space(8.0);
                 let mut arrow = link.directed;
-                if ui.checkbox(&mut arrow, "Arrow at the end").changed() {
+                if ui.checkbox(&mut arrow, tr("composite-arrow-end")).changed() {
                     let mut new = link.clone();
                     new.directed = arrow;
                     changed |= self.doc.set_link(index, new);
                 }
-                if ui.button("Reverse direction").clicked() {
+                if ui.button(tr("composite-reverse")).clicked() {
                     let mut new = link.clone();
                     std::mem::swap(&mut new.from, &mut new.to);
                     changed |= self.doc.set_link(index, new);
                 }
-                if ui.button("Delete link").clicked() {
+                if ui.button(tr("composite-delete-link")).clicked() {
                     let id = link_id(index);
                     changed |= self.doc.apply(&[CanvasAction::Delete(vec![id])]);
                     self.view.selection.clear();
@@ -1915,7 +1931,11 @@ impl CompositeView {
             .size_range(180.0..=360.0)
             .show(ui, |ui| {
                 let is_group = matches!(item.content, Content::Group { .. });
-                ui.heading(if is_group { "Group" } else { "Shape" });
+                ui.heading(if is_group {
+                    tr("composite-item-group")
+                } else {
+                    tr("composite-shape")
+                });
                 ui.add_space(6.0);
                 // Label: committed when the field loses focus, so typing is one undo step.
                 let current = match &item.content {
@@ -1929,7 +1949,7 @@ impl CompositeView {
                 {
                     self.label_edit = Some((item.id.clone(), current.clone()));
                 }
-                let caption = ui.label("Label");
+                let caption = ui.label(tr("composite-label"));
                 if let Some((_, text)) = self.label_edit.as_mut() {
                     let response = ui.text_edit_singleline(text).labelled_by(caption.id);
                     if response.lost_focus() && *text != current {
@@ -1940,7 +1960,10 @@ impl CompositeView {
                 ui.add_space(8.0);
                 let mut style = item.style.clone().unwrap_or_default();
                 let before = style.clone();
-                for (name, slot) in [("Fill", &mut style.fill), ("Outline", &mut style.stroke)] {
+                for (name, slot) in [
+                    (tr("composite-fill"), &mut style.fill),
+                    (tr("composite-outline"), &mut style.stroke),
+                ] {
                     ui.horizontal(|ui| {
                         let mut on = slot.is_some();
                         if ui.checkbox(&mut on, name).changed() {
@@ -1964,9 +1987,9 @@ impl CompositeView {
                 }
                 if let Some(code) = style.icon.clone() {
                     ui.add_space(8.0);
-                    ui.label("Icon");
+                    ui.label(tr("composite-icon"));
                     ui.small(&code);
-                    if ui.button("Remove icon").clicked() {
+                    if ui.button(tr("composite-remove-icon")).clicked() {
                         style.icon = None;
                     }
                 }
@@ -2004,7 +2027,10 @@ impl CompositeView {
             self.code_burst += 1;
         }
         let mut text = self.doc.block_source(index).unwrap_or_default().to_owned();
-        ui.label(format!("{kind} block \u{201c}{id}\u{201d}"));
+        ui.label(tr_args(
+            "composite-block-title",
+            &[("kind", &kind.to_string()), ("id", &id.to_string())],
+        ));
         let (diagnostics, kind_impl) = self.doc.block_analysis(index);
         let keywords: Vec<&'static str> =
             kind_impl.map_or_else(Vec::new, |k| k.keywords().to_vec());
@@ -2077,8 +2103,7 @@ impl CompositeView {
                             self.preview.message = None;
                         }
                         None => {
-                            self.preview.message =
-                                Some("The preview image could not be read".into());
+                            self.preview.message = Some(tr("composite-preview-unreadable"));
                         }
                     }
                     self.preview.pending = None;
@@ -2091,7 +2116,7 @@ impl CompositeView {
                     ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.preview.message = Some("The renderer stopped unexpectedly".into());
+                    self.preview.message = Some(tr("composite-preview-stopped"));
                     self.preview.pending = None;
                 }
             }
@@ -2104,7 +2129,7 @@ impl CompositeView {
             && !AUTO_DONE.swap(true, std::sync::atomic::Ordering::Relaxed);
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!running, egui::Button::new("Render preview"))
+                .add_enabled(!running, egui::Button::new(tr("composite-preview-render")))
                 .clicked()
                 || auto
             {
@@ -2112,9 +2137,9 @@ impl CompositeView {
             }
             if running {
                 ui.spinner();
-                ui.label("Rendering\u{2026}");
+                ui.label(tr("composite-preview-rendering"));
             } else if self.preview.texture.is_some() && self.preview.revision != Some(revision) {
-                ui.label("The canvas changed since this preview.");
+                ui.label(tr("composite-preview-stale"));
             }
         });
         if let Some(message) = &self.preview.message {
@@ -2158,7 +2183,7 @@ impl CompositeView {
             self.python = Some((revision, text));
         }
         self.preview_ui(ui, revision);
-        ui.label("Generated Python (read-only). Select a diagram block to edit its Mermaid code.");
+        ui.label(tr("composite-python-readonly"));
         let mut text = self
             .python
             .as_ref()
@@ -3227,6 +3252,92 @@ mod tests {
         assert!(!c.set_link(0, dangling), "invalid links are refused");
         assert!(c.undo());
         assert!(c.link(0).unwrap().directed && c.link(0).unwrap().label.is_empty());
+    }
+
+    /// `(role, label, value, values of the nodes that label it)`.
+    type A11yNode = (
+        egui::accesskit::Role,
+        Option<String>,
+        Option<String>,
+        Vec<String>,
+    );
+
+    /// The accessibility nodes of one frame: `(role, label, value, labelled_by values)`.
+    fn a11y_frame(
+        ctx: &egui::Context,
+        view: &mut CompositeView,
+        theme: &crate::theme::Theme,
+    ) -> Vec<A11yNode> {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            view.ui(ui, theme);
+        });
+        out.textures_delta.clear();
+        let update = out
+            .platform_output
+            .accesskit_update
+            .take()
+            .expect("accesskit is on");
+        let nodes: std::collections::HashMap<_, _> = update.nodes.into_iter().collect();
+        nodes
+            .values()
+            .map(|n| {
+                let by = n
+                    .labelled_by()
+                    .iter()
+                    .filter_map(|id| nodes.get(id))
+                    .filter_map(|l| l.value().map(str::to_owned))
+                    .collect();
+                (
+                    n.role(),
+                    n.label().map(str::to_owned),
+                    n.value().map(str::to_owned),
+                    by,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_label_fields_of_the_side_panels_are_named_by_their_captions() {
+        use alp_dac::{Endpoint, Link};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let theme = crate::theme::Theme::new(crate::theme::Appearance::Light);
+        let mut d = doc();
+        d.links.push(Link {
+            id: "l".into(),
+            from: Endpoint::Item {
+                item: "flow".into(),
+                element: None,
+            },
+            to: Endpoint::Item {
+                item: "note".into(),
+                element: None,
+            },
+            label: String::new(),
+            directed: true,
+        });
+        let mut view = CompositeView::new(&ctx, d);
+        let named = |nodes: &[A11yNode]| {
+            nodes.iter().any(|(role, _, _, by)| {
+                matches!(
+                    role,
+                    egui::accesskit::Role::TextInput | egui::accesskit::Role::MultilineTextInput
+                ) && by.iter().any(|v| v == "Label")
+            })
+        };
+        // A link, then a shape: each side panel has a text field named by its "Label" caption.
+        view.view.selection = vec![link_id(0)];
+        let mut nodes = Vec::new();
+        for _ in 0..3 {
+            nodes = a11y_frame(&ctx, &mut view, &theme);
+        }
+        assert!(named(&nodes), "link panel: {nodes:?}");
+        view.view.selection = vec![composite_id(1, 0)];
+        for _ in 0..3 {
+            nodes = a11y_frame(&ctx, &mut view, &theme);
+        }
+        assert!(named(&nodes), "shape panel: {nodes:?}");
     }
 
     #[test]

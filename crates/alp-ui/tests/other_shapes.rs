@@ -209,15 +209,15 @@ fn cancel_leaves_the_document_untouched() {
     let p = h.state().pending_type_switch().expect("asks first").clone();
     assert_eq!(p.from, Some("Flowchart"));
     assert_eq!(p.to, "Class");
-    assert!(h.query_by_label(strings::TITLE).is_some());
+    assert!(h.query_by_label(&strings::title()).is_some());
     assert!(h.query_by_label(&p.message()).is_some());
     assert!(p
         .message()
-        .starts_with("This diagram is a Flowchart. Adding a Class shape"));
-    h.get_by_label(strings::CANCEL).click();
+        .starts_with("This diagram is of type Flowchart. Adding Class shapes"));
+    h.get_by_label(&strings::cancel()).click();
     h.run();
     assert!(h.state().pending_type_switch().is_none());
-    assert!(h.query_by_label(strings::TITLE).is_none());
+    assert!(h.query_by_label(&strings::title()).is_none());
     assert_eq!(h.state().source(), FLOW);
     assert!(!h.state().dirty());
 }
@@ -237,7 +237,7 @@ fn escape_cancels() {
 fn confirm_switches_keeps_the_body_as_comments_and_one_undo_restores_it() {
     let mut h = editor_harness(FLOW);
     drop_class(&mut h);
-    h.get_by_label(strings::CONFIRM).click();
+    h.get_by_label(&strings::confirm()).click();
     h.run();
     let ed = h.state();
     assert!(ed.pending_type_switch().is_none());

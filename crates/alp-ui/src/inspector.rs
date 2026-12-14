@@ -19,7 +19,7 @@ use std::sync::Arc;
 use alp_core::model::{ElementKind, PropValue};
 use alp_core::schema::{Field, FieldType, InspectorSchema, InspectorSection};
 use alp_core::ElementId;
-use alp_i18n::{tr, tr_args};
+use alp_i18n::{tr, tr_args, tr_schema};
 use alp_mermaid_common::config::{
     deep_get, v12_defaults, ConfigType, LAYOUTS, LOOKS, THEMES, TOP_LEVEL_KEYS,
 };
@@ -497,7 +497,7 @@ fn title_row(ui: &mut Ui, theme: &Theme, title: &str, kind: Option<&str>) {
         |ui| {
             ui.add(
                 egui::Label::new(
-                    RichText::new(title)
+                    RichText::new(tr_schema(title))
                         .font(font(ui.ctx(), Role::Title))
                         .color(theme.text_primary()),
                 )
@@ -720,9 +720,12 @@ fn diagram_tab(
                         }
                         ConfigType::Map => {
                             ui.label(
-                                RichText::new(format!("{}: object (edit in the code)", k.key))
-                                    .small()
-                                    .color(theme.text_secondary()),
+                                RichText::new(tr_args(
+                                    "inspector-config-object",
+                                    &[("key", k.key.as_str())],
+                                ))
+                                .small()
+                                .color(theme.text_secondary()),
                             );
                         }
                         ty => config_text(ui, env, &k.key, ty, cur, k.default.clone(), path),
@@ -824,16 +827,18 @@ fn field_row<R>(
     stacked: bool,
     add: impl FnOnce(&mut Ui, Id) -> R,
 ) -> R {
+    let label = tr_schema(label);
+    let help = help.map(tr_schema);
     let make_label = |ui: &mut Ui| {
         let l = ui.add(
             egui::Label::new(
-                RichText::new(label)
+                RichText::new(label.as_str())
                     .font(font(ui.ctx(), Role::Label))
                     .color(theme.text_secondary()),
             )
             .truncate(),
         );
-        match help {
+        match &help {
             Some(h) => l.on_hover_text(h),
             None => l,
         }
@@ -1138,11 +1143,12 @@ fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
             } else {
                 cur.as_deref()
                     .map(|v| {
-                        options
-                            .iter()
-                            .find(|(val, _)| val == v)
-                            .map_or(v, |(_, label)| label.as_str())
-                            .to_owned()
+                        tr_schema(
+                            options
+                                .iter()
+                                .find(|(val, _)| val == v)
+                                .map_or(v, |(_, label)| label.as_str()),
+                        )
                     })
                     .unwrap_or_default()
             };
@@ -1211,8 +1217,11 @@ fn prop_text_finish(pc: &PropCtx, current: String, identifier: bool) -> Finish {
 fn bool_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
     if pc.mixed {
         let r = ui
-            .add(egui::Button::new(format!("{MIXED} {}", field.label)))
-            .on_hover_text("Values differ; click to switch on for all");
+            .add(egui::Button::new(format!(
+                "{MIXED} {}",
+                tr_schema(&field.label)
+            )))
+            .on_hover_text(tr("inspector-values-differ"));
         if r.clicked() {
             env.edits
                 .push(pc.target.edit(&pc.key, PropValue::Bool(true)));
@@ -1224,11 +1233,11 @@ fn bool_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
     let r = ui
         .scope(|ui| {
             style_checkbox(ui, &theme);
-            ui.checkbox(&mut on, &field.label)
+            ui.checkbox(&mut on, tr_schema(&field.label))
         })
         .inner;
     let r = match &field.help {
-        Some(h) => r.on_hover_text(h),
+        Some(h) => r.on_hover_text(tr_schema(h)),
         None => r,
     };
     if r.changed() {
@@ -1326,7 +1335,7 @@ fn combo(
                 .show_ui(ui, |ui| {
                     for (value, label) in options {
                         let is_sel = selected == Some(value.as_str());
-                        if ui.selectable_label(is_sel, label).clicked() && !is_sel {
+                        if ui.selectable_label(is_sel, tr_schema(label)).clicked() && !is_sel {
                             chosen = Some(value.clone());
                         }
                     }
@@ -1778,10 +1787,10 @@ fn theme_field(
     options.extend(
         presets::all()
             .iter()
-            .map(|(v, l)| ((*v).to_owned(), (*l).to_owned())),
+            .map(|(v, l)| ((*v).to_owned(), l.clone())),
     );
     if current == presets::CUSTOM_BASE {
-        options.push((current.clone(), "Custom (base)".to_owned()));
+        options.push((current.clone(), tr("inspector-theme-custom-base")));
     }
     let shown = options
         .iter()
@@ -1920,7 +1929,7 @@ fn config_text(
             match ty {
                 ConfigType::Number => match t.parse::<f64>().ok().and_then(json_number) {
                     Some(n) => Some(n),
-                    None => return Err("Enter a number".into()),
+                    None => return Err(tr("inspector-number-required")),
                 },
                 ConfigType::NumberOrString => Some(
                     t.parse::<f64>()

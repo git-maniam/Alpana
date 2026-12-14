@@ -243,6 +243,25 @@ fn return_on_a_focused_node_starts_editing_its_label() {
 }
 
 #[test]
+fn the_label_editor_has_an_accessible_name() {
+    let mut h = harness(Src::new(), 1.0);
+    for _ in 0..3 {
+        tab(&mut h);
+        if h.state().view.selection == [A] {
+            break;
+        }
+    }
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    let editor = h.get_by_role(Role::MultilineTextInput);
+    assert_eq!(
+        editor.accesskit_node().label().as_deref(),
+        Some("Label. Return saves, Escape cancels.")
+    );
+}
+
+#[test]
 fn only_visible_elements_are_exposed() {
     // At zoom 1 the viewport holds x in -100..900, y in -100..600: move away from everything.
     let mut h = harness(Src::new(), 1.0);

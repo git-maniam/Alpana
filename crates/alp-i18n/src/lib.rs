@@ -50,6 +50,14 @@ pub const EN_US_SOURCES: &[(&str, &str)] = &[
         "problems.ftl",
         include_str!("../../../resources/locales/en-US/problems.ftl"),
     ),
+    (
+        "schema.ftl",
+        include_str!("../../../resources/locales/en-US/schema.ftl"),
+    ),
+    (
+        "editor.ftl",
+        include_str!("../../../resources/locales/en-US/editor.ftl"),
+    ),
 ];
 
 /// One locale's messages.
@@ -150,6 +158,31 @@ fn tr_with(key: &str, args: &[(&str, FluentValue<'_>)]) -> String {
         report(&format!("missing message `{key}`"));
         key.to_string()
     })
+}
+
+/// The message key of a schema string (ADR-0023): `schema-` and 12 hex digits of the FNV-1a hash
+/// of the English text. Schema strings (inspector sections, field labels, help, option labels)
+/// are written in English by the diagram-type crates, which do not depend on this crate; the
+/// UI looks them up by this key and shows the English text when no translation exists.
+pub fn schema_key(text: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in text.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("schema-{:012x}", h & 0xffff_ffff_ffff)
+}
+
+/// The localised form of a schema string, or `text` itself when there is none. Never logs.
+pub fn tr_schema(text: &str) -> String {
+    en_us()
+        .get(&schema_key(text), &[])
+        .unwrap_or_else(|| text.to_owned())
+}
+
+/// Whether the en-US bundle has a message `key`.
+pub fn has_message(key: &str) -> bool {
+    en_us().has(key)
 }
 
 #[cfg(test)]

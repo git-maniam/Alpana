@@ -14,7 +14,7 @@ use alp_core::{ElementId, ElementKind, Palette, PaletteAction, PaletteItem, Pale
 use alp_render::text::{ApproxMeasurer, TextMeasurer};
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use egui::{Event, Key, Modifiers, Pos2};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 use kurbo::{BezPath, Point, Rect, Shape as _, Vec2};
 use std::collections::HashMap;
@@ -365,6 +365,24 @@ fn releasing_on_the_source_makes_a_self_loop() {
             [CanvasAction::Connect { from: A, to: A, .. }]
         ),
         "one self-loop Connect"
+    );
+}
+
+#[test]
+fn the_quick_add_search_field_has_an_accessible_name() {
+    let mut h = setup();
+    drag(
+        &mut h,
+        handle(A_RECT, Side::S),
+        (330.0, 330.0),
+        Modifiers::NONE,
+    );
+    h.run();
+    assert!(h.state().view.quick_add_open());
+    let field = h.get_by_role(egui::accesskit::Role::TextInput);
+    assert_eq!(
+        field.accesskit_node().label().as_deref(),
+        Some("Search shapes")
     );
 }
 

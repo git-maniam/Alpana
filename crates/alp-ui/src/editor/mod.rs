@@ -14,6 +14,7 @@ mod ui;
 
 use alp_canvas::CanvasView;
 use alp_core::{ElementId, PropKey, PropValue};
+use alp_i18n::{tr, tr_args};
 use alp_render::text::{ApproxMeasurer, TextMeasurer};
 use alp_sync::{
     ChangeReport, DocumentEngine, EngineError, EngineSettings, RegistryResolver, SourceChange,
@@ -41,8 +42,14 @@ impl std::fmt::Display for EditorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             EditorError::Engine(e) => write!(f, "{e}"),
-            EditorError::UnknownItem(i) => write!(f, "unknown palette item {i:?}"),
-            EditorError::NothingToDo => write!(f, "nothing to do"),
+            EditorError::UnknownItem(i) => {
+                write!(
+                    f,
+                    "{}",
+                    tr_args("editor-error-unknown-item", &[("item", i.as_str())])
+                )
+            }
+            EditorError::NothingToDo => write!(f, "{}", tr("editor-error-nothing-to-do")),
         }
     }
 }
@@ -279,7 +286,7 @@ impl Editor {
             .and_then(|f| f.title)
             .filter(|t| !t.trim().is_empty())
             .or_else(|| self.engine.analysis().kind_name.map(str::to_owned))
-            .unwrap_or_else(|| "Untitled".to_owned())
+            .unwrap_or_else(|| tr("editor-untitled"))
     }
 
     /// Whether the layout block is written into saved files.

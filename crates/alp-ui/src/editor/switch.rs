@@ -15,35 +15,38 @@ use alp_core::{DiagramKind, ModelCommand, PaletteAction};
 use alp_sync::{convert, ChangeReport, EngineError};
 use kurbo::Point;
 
-/// UI strings of the type-switch dialog. Type names are never translated.
+/// UI strings of the type-switch dialog (`editor.ftl`). Type names are never translated.
 pub mod strings {
-    /// Dialog title.
-    pub const TITLE: &str = "Change diagram type?";
-    /// The button that switches.
-    pub const CONFIRM: &str = "Change type";
-    /// The button that leaves everything as it is (the default).
-    pub const CANCEL: &str = "Cancel";
+    use alp_i18n::{tr, tr_args};
 
-    /// "a" or "an" before `word`.
-    fn article(word: &str) -> &'static str {
-        match word.chars().next().map(|c| c.to_ascii_lowercase()) {
-            Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
-            _ => "a",
-        }
+    /// Dialog title.
+    #[must_use]
+    pub fn title() -> String {
+        tr("editor-switch-title")
+    }
+
+    /// The button that switches.
+    #[must_use]
+    pub fn confirm() -> String {
+        tr("editor-switch-confirm")
+    }
+
+    /// The button that leaves everything as it is (the default).
+    #[must_use]
+    pub fn cancel() -> String {
+        tr("editor-switch-cancel")
     }
 
     /// The dialog's message for a switch from type `from` to type `to`.
     #[must_use]
     pub fn message(from: Option<&str>, to: &str) -> String {
         let current = match from {
-            Some(f) => format!("This diagram is {} {f}.", article(f)),
-            None => "This diagram has no type yet.".to_owned(),
+            Some(f) => tr_args("editor-switch-from", &[("from", f)]),
+            None => tr("editor-switch-from-none"),
         };
-        format!(
-            "{current} Adding {} {to} shape changes it to {} {to} diagram. Your current content \
-             is kept as comments below the new header.",
-            article(to),
-            article(to)
+        tr_args(
+            "editor-switch-message",
+            &[("current", &current), ("to", to)],
         )
     }
 }
@@ -242,7 +245,7 @@ impl Editor {
         let modal = egui::Modal::new(egui::Id::unique("alp_type_switch")).show(ui.ctx(), |ui| {
             ui.set_max_width(380.0);
             ui.label(
-                egui::RichText::new(strings::TITLE)
+                egui::RichText::new(strings::title())
                     .font(font(ui.ctx(), Role::Title))
                     .color(theme.text_primary()),
             );
@@ -250,10 +253,10 @@ impl Editor {
             ui.label(egui::RichText::new(message).color(theme.text_primary()));
             ui.add_space(S5);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if primary_button(ui, theme, strings::CONFIRM).clicked() {
+                if primary_button(ui, theme, &strings::confirm()).clicked() {
                     answer = Some(true);
                 }
-                let cancel = secondary_button(ui, theme, strings::CANCEL);
+                let cancel = secondary_button(ui, theme, &strings::cancel());
                 if focus_cancel {
                     cancel.request_focus();
                 }

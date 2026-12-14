@@ -82,10 +82,13 @@ pub fn variables(preset: &str) -> Option<Map<String, Value>> {
 }
 
 /// Every preset as `(menu value, label)`.
-pub fn all() -> [(&'static str, &'static str); 2] {
+pub fn all() -> [(&'static str, String); 2] {
     [
-        (RICE_ON_EARTH, "Alpana: Rice on Earth (base)"),
-        (FESTIVAL, "Alpana: Festival (base)"),
+        (
+            RICE_ON_EARTH,
+            alp_i18n::tr("inspector-theme-preset-rice-on-earth"),
+        ),
+        (FESTIVAL, alp_i18n::tr("inspector-theme-preset-festival")),
     ]
 }
 
