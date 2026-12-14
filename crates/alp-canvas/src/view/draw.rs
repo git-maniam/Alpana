@@ -2,7 +2,7 @@
 
 use super::{handle_sides, to_egui, CanvasColors, CanvasView, Drag, DropHint};
 use crate::handles::{self, Side};
-use crate::resize::Handle;
+use crate::resize::{scale_all, Handle};
 use crate::snap::{Axis, GuideKind};
 use crate::source::{CanvasSource, EdgeEnd, ElementClass};
 use crate::{edge, paint};
@@ -25,6 +25,14 @@ impl CanvasView {
                 ..
             } => orig.iter().map(|(id, r)| (*id, *r + *delta)).collect(),
             Drag::Resize { id, cur, .. } => HashMap::from([(*id, *cur)]),
+            Drag::ResizeGroup {
+                orig_bounds,
+                cur_bounds,
+                orig,
+                ..
+            } => scale_all(*orig_bounds, *cur_bounds, orig, super::MIN_SIZE)
+                .into_iter()
+                .collect(),
             _ => HashMap::new(),
         }
     }
@@ -249,6 +257,26 @@ impl CanvasView {
                             egui::StrokeKind::Inside,
                         );
                     }
+                }
+            }
+        }
+        // Eight handles on the union bounds of a multi-selection of plain nodes.
+        if editable {
+            let bounds = match &self.drag {
+                Drag::ResizeGroup { cur_bounds, .. } => Some(*cur_bounds),
+                _ => self.group_resize(src).map(|(b, _)| b),
+            };
+            if let Some(b) = bounds {
+                painter.rect_stroke(
+                    Self::screen_rect(b, cam, origin).expand(3.0),
+                    4.0,
+                    Stroke::new(1.0, sel),
+                    egui::StrokeKind::Outside,
+                );
+                for h in Handle::ALL {
+                    let hr = egui::Rect::from_center_size(sc(h.position(b)), egui::vec2(8.0, 8.0));
+                    painter.rect_filled(hr, 1.5, col.handle_fill);
+                    painter.rect_stroke(hr, 1.5, Stroke::new(1.5, sel), egui::StrokeKind::Inside);
                 }
             }
         }

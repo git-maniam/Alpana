@@ -1,5 +1,8 @@
 //! Eight-handle resize logic (spec §8.4).
 
+use crate::source::{CanvasElement, ElementClass};
+use alp_core::layout::ResizeEdges;
+use alp_core::ElementId;
 use kurbo::{Point, Rect, Size};
 
 /// One of the eight resize handles around a rect.
@@ -145,6 +148,65 @@ pub fn resize_rect(
     out
 }
 
+/// Map `rect` affinely from `orig_bounds` into `new_bounds` (the group resize of a multi-selection).
+///
+/// Positions and sizes scale with the bounds. A rect never ends smaller than `min` on an axis
+/// unless it already was smaller (it then keeps its size); a clamped rect keeps its scaled centre.
+/// A zero-extent axis of `orig_bounds` translates instead of scaling.
+pub fn scale_into(orig_bounds: Rect, new_bounds: Rect, rect: Rect, min: Size) -> Rect {
+    let (ob, nb, r) = (orig_bounds.abs(), new_bounds.abs(), rect.abs());
+    let ax = |o0: f64, o1: f64, n0: f64, n1: f64, a: f64, b: f64, min: f64| {
+        let s = if o1 - o0 > 0.0 {
+            (n1 - n0) / (o1 - o0)
+        } else {
+            1.0
+        };
+        let (lo, hi) = (n0 + (a - o0) * s, n0 + (b - o0) * s);
+        let want = (hi - lo).max(min.min(b - a));
+        let c = (lo + hi) / 2.0;
+        (c - want / 2.0, c + want / 2.0)
+    };
+    let (x0, x1) = ax(ob.x0, ob.x1, nb.x0, nb.x1, r.x0, r.x1, min.width);
+    let (y0, y1) = ax(ob.y0, ob.y1, nb.y0, nb.y1, r.y0, r.y1, min.height);
+    Rect::new(x0, y0, x1, y1)
+}
+
+/// Every `(id, rect)` of `orig` mapped from `orig_bounds` into `new_bounds` with [`scale_into`].
+pub fn scale_all(
+    orig_bounds: Rect,
+    new_bounds: Rect,
+    orig: &[(ElementId, Rect)],
+    min: Size,
+) -> Vec<(ElementId, Rect)> {
+    orig.iter()
+        .map(|(id, r)| (*id, scale_into(orig_bounds, new_bounds, *r, min)))
+        .collect()
+}
+
+/// The union bounds and original rects of a multi-selection that can be resized as a group: two
+/// or more plain, unlocked nodes that all allow every resize side. Anything else (an edge, a
+/// container, a structured element, an unknown id) returns `None`.
+pub fn group_selection<'a>(
+    ids: &[ElementId],
+    el: impl Fn(ElementId) -> Option<&'a CanvasElement>,
+) -> Option<(Rect, Vec<(ElementId, Rect)>)> {
+    if ids.len() < 2 {
+        return None;
+    }
+    let mut bounds: Option<Rect> = None;
+    let mut orig = Vec::with_capacity(ids.len());
+    for id in ids {
+        let e = el(*id)?;
+        if e.kind != ElementClass::Node || e.locked || e.behaviour.resize != ResizeEdges::ALL {
+            return None;
+        }
+        let r = e.rect.abs();
+        bounds = Some(bounds.map_or(r, |b| b.union(r)));
+        orig.push((*id, r));
+    }
+    bounds.map(|b| (b, orig))
+}
+
 /// The handle of `r` nearest to `p` within `handle_radius_world` (Euclidean), if any.
 pub fn hit_handle(r: Rect, p: Point, handle_radius_world: f64) -> Option<Handle> {
     let mut best: Option<(Handle, f64)> = None;
@@ -281,5 +343,67 @@ mod tests {
                 prop_assert!((fx - gx).abs() < 1e-9 && (fy - gy).abs() < 1e-9);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+    use kurbo::Vec2;
+
+    const MIN: Size = Size::new(24.0, 16.0);
+
+    #[test]
+    fn scale_is_affine() {
+        let ob = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let nb = Rect::new(0.0, 0.0, 400.0, 150.0);
+        let r = scale_into(ob, nb, Rect::new(100.0, 50.0, 200.0, 100.0), MIN);
+        assert_eq!(r, Rect::new(200.0, 75.0, 400.0, 150.0));
+        // Identity and pure translation.
+        let a = Rect::new(10.0, 10.0, 60.0, 40.0);
+        assert_eq!(scale_into(ob, ob, a, MIN), a);
+        let moved = ob + Vec2::new(30.0, -5.0);
+        assert_eq!(scale_into(ob, moved, a, MIN), a + Vec2::new(30.0, -5.0));
+    }
+
+    #[test]
+    fn min_size_is_kept_per_rect_around_the_centre() {
+        let ob = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let nb = Rect::new(0.0, 0.0, 20.0, 10.0);
+        let r = scale_into(ob, nb, Rect::new(100.0, 50.0, 200.0, 100.0), MIN);
+        assert_eq!((r.width(), r.height()), (24.0, 16.0));
+        assert_eq!(r.center(), Point::new(15.0, 7.5));
+        // A rect already below the minimum keeps its size when unscaled.
+        let tiny = Rect::new(0.0, 0.0, 10.0, 5.0);
+        assert_eq!(scale_into(ob, ob, tiny, MIN), tiny);
+    }
+
+    #[test]
+    fn degenerate_axis_translates() {
+        let ob = Rect::new(0.0, 0.0, 100.0, 0.0);
+        let nb = Rect::new(10.0, 0.0, 300.0, 0.0);
+        let r = scale_into(ob, nb, Rect::new(0.0, 0.0, 50.0, 0.0), MIN);
+        assert_eq!((r.y0, r.y1), (0.0, 0.0));
+        assert_eq!((r.x0, r.x1), (10.0, 155.0));
+    }
+
+    #[test]
+    fn shift_and_alt_drive_the_bounds() {
+        let ob = Rect::new(0.0, 0.0, 200.0, 100.0);
+        let rect = Rect::new(0.0, 0.0, 100.0, 50.0);
+        // Shift keeps the bounds' aspect, so every member scales by the same factor.
+        let nb = resize_rect(ob, Handle::SE, Point::new(400.0, 120.0), true, false, MIN);
+        assert_eq!(nb, Rect::new(0.0, 0.0, 400.0, 200.0));
+        assert_eq!(
+            scale_into(ob, nb, rect, MIN),
+            Rect::new(0.0, 0.0, 200.0, 100.0)
+        );
+        // Alt grows around the centre: members move outward symmetrically.
+        let nb = resize_rect(ob, Handle::E, Point::new(300.0, 0.0), false, true, MIN);
+        assert_eq!(nb, Rect::new(-100.0, 0.0, 300.0, 100.0));
+        assert_eq!(
+            scale_into(ob, nb, rect, MIN),
+            Rect::new(-100.0, 0.0, 100.0, 50.0)
+        );
     }
 }

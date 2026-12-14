@@ -14,7 +14,7 @@ use crate::edge;
 use crate::handles::{self, Side};
 use crate::hit::HitIndex;
 use crate::quickadd;
-use crate::resize::{hit_handle, resize_rect, Handle};
+use crate::resize::{group_selection, hit_handle, resize_rect, scale_all, Handle};
 use crate::snap::{snap_move, snap_to_grid, Axis, Guide};
 use crate::source::{
     ArmedEdge, CanvasAction, CanvasElement, CanvasSource, DragAxis, EdgeEnd, ElementClass,
@@ -35,6 +35,8 @@ const EDGE_END_PX: f64 = 8.0;
 const SNAP_CONNECT_PX: f64 = 18.0;
 const BORDER_BAND_PX: f64 = 12.0;
 const MIN_SIZE: Size = Size::new(24.0, 16.0);
+/// How far from 100 % the zoom may be for smart zoom to count it as 100 %.
+const SMART_ZOOM_TOLERANCE: f64 = 0.02;
 /// Containers nest at most this deep when collecting descendants (cycle and stack guard).
 const MAX_DEPTH: usize = 1000;
 
@@ -190,6 +192,13 @@ enum Drag {
         orig: Rect,
         cur: Rect,
     },
+    /// Resizing a multi-selection of plain nodes by the handles of its union bounds.
+    ResizeGroup {
+        handle: Handle,
+        orig_bounds: Rect,
+        cur_bounds: Rect,
+        orig: Vec<(ElementId, Rect)>,
+    },
     Connect {
         from: ElementId,
         from_pt: Point,
@@ -234,6 +243,8 @@ enum PendingFit {
     All,
     Selection,
     Zoom100,
+    /// Smart zoom: fit all when at 100 %, else 100 % about the point (view centre if `None`).
+    Smart(Option<Point>),
     ZoomIn,
     ZoomOut,
 }
@@ -321,6 +332,8 @@ pub struct CanvasView {
     minimap_drag_rect: Option<egui::Rect>,
     guides: Vec<Guide>,
     viewport: (f32, f32),
+    /// Top-left of the canvas on screen, as of the last frame (anchors smart zoom).
+    canvas_min: Pos2,
     pending_fit: Option<PendingFit>,
     pending_focus: Option<ElementId>,
     hover: Option<ElementId>,
@@ -361,6 +374,7 @@ impl Default for CanvasView {
             minimap_drag_rect: None,
             guides: Vec::new(),
             viewport: (800.0, 600.0),
+            canvas_min: Pos2::ZERO,
             pending_fit: Some(PendingFit::All),
             pending_focus: None,
             hover: None,
@@ -467,6 +481,15 @@ impl CanvasView {
     /// Frame the selection on the next paint (⇧⌘2).
     pub fn request_fit_selection(&mut self) {
         self.pending_fit = Some(PendingFit::Selection);
+    }
+
+    /// Smart zoom (two-finger double tap): at about 100 % frame all content, otherwise go to
+    /// 100 % keeping the content under `screen_pos` (screen coordinates; the view centre when
+    /// `None`) fixed. Takes effect on the next paint.
+    pub fn request_smart_zoom(&mut self, screen_pos: Option<egui::Pos2>) {
+        self.pending_fit = Some(PendingFit::Smart(
+            screen_pos.map(|p| Point::new(f64::from(p.x), f64::from(p.y))),
+        ));
     }
 
     /// Zoom in to the next step on the next paint (⌘+).
@@ -577,6 +600,14 @@ impl CanvasView {
             .iter()
             .filter_map(|id| self.el(src, *id).map(|e| e.rect))
             .reduce(|a, b| a.union(b))
+    }
+
+    /// The union bounds and original rects when the selection can be resized as a group.
+    pub(super) fn group_resize(
+        &self,
+        src: &dyn CanvasSource,
+    ) -> Option<(Rect, Vec<(ElementId, Rect)>)> {
+        group_selection(&self.selection, |id| self.el(src, id))
     }
 
     fn content_bounds(&self, src: &dyn CanvasSource) -> Option<Rect> {
@@ -819,6 +850,7 @@ impl CanvasView {
         let avail = ui.available_rect_before_wrap();
         let (rect, resp) = ui.allocate_exact_size(avail.size(), Sense::click_and_drag());
         self.viewport = (rect.width(), rect.height());
+        self.canvas_min = rect.min;
         if self.index_rev != Some(src.revision()) {
             self.rebuild(src);
         }
@@ -891,6 +923,19 @@ impl CanvasView {
                 }
             }
             PendingFit::Zoom100 => self.camera.set_zoom_about(centre, 1.0),
+            PendingFit::Smart(at) => {
+                if (self.camera.zoom - 1.0).abs() <= SMART_ZOOM_TOLERANCE {
+                    if let Some(b) = self.content_bounds(src) {
+                        self.camera.fit(b, self.viewport, 48.0);
+                    }
+                } else {
+                    let at = at.map_or(centre, |p| {
+                        let o = self.canvas_min;
+                        (p.x as f32 - o.x, p.y as f32 - o.y)
+                    });
+                    self.camera.set_zoom_about(at, 1.0);
+                }
+            }
             PendingFit::ZoomIn => self.camera.step_zoom(centre, true),
             PendingFit::ZoomOut => self.camera.step_zoom(centre, false),
         }
@@ -1263,6 +1308,17 @@ impl CanvasView {
                     };
                 }
             }
+            // A handle of the union bounds of a multi-selection of plain nodes.
+            if let Some((bounds, orig)) = self.group_resize(src) {
+                if let Some(handle) = hit_handle(bounds, w, HANDLE_PX / zoom) {
+                    return Drag::ResizeGroup {
+                        handle,
+                        orig_bounds: bounds,
+                        cur_bounds: bounds,
+                        orig,
+                    };
+                }
+            }
             // Armed Edge-Draw mode (CR-002): drag anywhere to draw a freehand or snapped connector.
             if let Some(edge) = self.armed_edge.clone() {
                 if let Some((id, side)) = self.handle_at(src, w) {
@@ -1491,6 +1547,20 @@ impl CanvasView {
                     *cur_rect = resize_rect(*orig, *handle, p, mods.shift, mods.alt, MIN_SIZE);
                 }
             }
+            Drag::ResizeGroup {
+                handle,
+                orig_bounds,
+                cur_bounds,
+                ..
+            } => {
+                if let Some(mut p) = cur {
+                    if self.snapping(mods) {
+                        p = Point::new(snap_to_grid(p.x, GRID), snap_to_grid(p.y, GRID));
+                    }
+                    *cur_bounds =
+                        resize_rect(*orig_bounds, *handle, p, mods.shift, mods.alt, MIN_SIZE);
+                }
+            }
             Drag::Connect { cur: c, .. }
             | Drag::EdgeEnd { cur: c, .. }
             | Drag::DrawConnector { cur: c, .. }
@@ -1557,6 +1627,19 @@ impl CanvasView {
             }
             Drag::Resize { id, orig, cur, .. } if cur != orig => {
                 out.push(CanvasAction::SetRects(vec![(id, cur)]));
+            }
+            Drag::ResizeGroup {
+                orig_bounds,
+                cur_bounds,
+                orig,
+                ..
+            } if cur_bounds != orig_bounds => {
+                out.push(CanvasAction::SetRects(scale_all(
+                    orig_bounds,
+                    cur_bounds,
+                    &orig,
+                    MIN_SIZE,
+                )));
             }
             Drag::Connect { from, cur, .. } => {
                 if let Some(to) = self.connect_target(src, cur) {
@@ -1923,6 +2006,15 @@ impl CanvasView {
                 egui::CursorIcon::Crosshair
             }
             _ => match (resp.hover_pos(), self.selection.len()) {
+                (Some(h), n) if editable && n >= 2 => self
+                    .group_resize(src)
+                    .and_then(|(b, _)| hit_handle(b, world(h), HANDLE_PX / zoom))
+                    .map_or(egui::CursorIcon::Default, |h| match h {
+                        Handle::N | Handle::S => egui::CursorIcon::ResizeVertical,
+                        Handle::E | Handle::W => egui::CursorIcon::ResizeHorizontal,
+                        Handle::NW | Handle::SE => egui::CursorIcon::ResizeNwSe,
+                        Handle::NE | Handle::SW => egui::CursorIcon::ResizeNeSw,
+                    }),
                 (Some(h), 1) if editable => self
                     .el(src, self.selection[0])
                     .and_then(|e| hit_allowed_handle(e, world(h), HANDLE_PX / zoom))
