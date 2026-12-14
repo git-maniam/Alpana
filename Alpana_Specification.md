@@ -3114,7 +3114,7 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 ## G.3 CR#1-3 deviations
 
 - The Python generator lives in `alp-sync` (`python::for_model`), not in a new `alp-pygen` crate (ADR-0025).
-- The Mermaid and Python format icons are drawn as stroke glyphs in `alp-ui` `toolbar.rs` (`ToolIcon::Mermaid`, `ToolIcon::Python`), not as SVG assets.
+- the Mermaid and Python icons are the owner's sketches (resources/ui/*.png, alp-ui format_icons.rs), greyed by desaturating and fading to 30 % alpha.
 - Render preview for Graphviz output is not done yet.
 
 ---

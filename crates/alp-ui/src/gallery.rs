@@ -171,9 +171,9 @@ const CAPTION_H: f32 = 22.0;
 /// Gap between the well and its caption row.
 const CAPTION_GAP: f32 = 4.0;
 /// Height of the row of format icons (Mermaid, Python) under a card's name.
-const FORMAT_H: f32 = 22.0;
+const FORMAT_H: f32 = 44.0;
 /// Side of one format icon.
-const FORMAT_ICON: f32 = 16.0;
+const FORMAT_ICON: f32 = 36.0;
 /// Horizontal gap between tiles.
 const TILE_GAP_X: f32 = 16.0;
 /// Vertical gap between tile rows.
@@ -1109,15 +1109,15 @@ impl Gallery {
 
         // The format icons under the name: Mermaid and Python, greyed out when not available.
         let compat = entry.compat();
-        for (n, (icon, on, tip_on, tip_off)) in [
+        for (n, (format, on, tip_on, tip_off)) in [
             (
-                ToolIcon::Mermaid,
+                crate::format_icons::Format::Mermaid,
                 compat.mermaid,
                 strings::mermaid_on(),
                 strings::mermaid_off(),
             ),
             (
-                ToolIcon::Python,
+                crate::format_icons::Format::Python,
                 compat.python,
                 strings::python_on(),
                 strings::python_off(),
@@ -1133,12 +1133,9 @@ impl Gallery {
                 ),
                 vec2(FORMAT_ICON, FORMAT_ICON),
             );
-            let colour = if on {
-                theme.text_primary()
-            } else {
-                theme.text_secondary().gamma_multiply(0.4)
-            };
-            paint_icon(ui.painter(), icon, r, Stroke::new(1.25, colour));
+            if let Some(tex) = crate::format_icons::texture(ui.ctx(), format, on) {
+                egui::Image::new((tex.id(), r.size())).paint_at(ui, r);
+            }
             let tip = if on { tip_on } else { tip_off };
             ui.interact(
                 r.expand(2.0),
