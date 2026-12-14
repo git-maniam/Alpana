@@ -1,13 +1,13 @@
 # Native menu titles. The name "Alpana" and Mermaid keywords are never translated.
 
-menu-app = Alpana
-menu-about = About Alpana
-menu-quit = Quit Alpana
+menu-about = About { $name }
+menu-quit = Quit { $name }
 menu-file = File
 menu-new = New Diagram…
 menu-new-canvas = New Mixed Canvas
 menu-open = Open…
 menu-open-recent = Open Recent
+menu-no-recent = No Recent Files
 menu-save = Save
 menu-save-as = Save As…
 menu-export = Export…
@@ -25,4 +25,4 @@ menu-problems = Show Problems
 menu-format = Format Document
 menu-window = Window
 menu-help = Help
-menu-welcome = Welcome to Alpana
+menu-welcome = Welcome to { $name }

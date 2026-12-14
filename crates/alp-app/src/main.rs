@@ -454,8 +454,16 @@ fn accel(mods: Modifiers, code: Code) -> Option<Accelerator> {
 
 fn build_menu() -> (Menu, Ids, Submenu) {
     let menu = Menu::new();
-    let about = MenuItem::new("About Alpana", true, None);
-    let quit = MenuItem::new("Quit Alpana", true, accel(Modifiers::META, Code::KeyQ));
+    let about = MenuItem::new(
+        alp_i18n::tr_args("menu-about", &[("name", "Alpana")]),
+        true,
+        None,
+    );
+    let quit = MenuItem::new(
+        alp_i18n::tr_args("menu-quit", &[("name", "Alpana")]),
+        true,
+        accel(Modifiers::META, Code::KeyQ),
+    );
     let app = Submenu::new("Alpana", true);
     let _ = app.append_items(&[
         &about,
@@ -468,24 +476,40 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         &PredefinedMenuItem::separator(),
         &quit,
     ]);
-    let new = MenuItem::new("New Diagram…", true, accel(Modifiers::META, Code::KeyN));
+    let new = MenuItem::new(
+        alp_i18n::tr("menu-new"),
+        true,
+        accel(Modifiers::META, Code::KeyN),
+    );
     let new_canvas = MenuItem::new(
-        "New Mixed Canvas",
+        alp_i18n::tr("menu-new-canvas"),
         true,
         accel(Modifiers::META | Modifiers::ALT, Code::KeyN),
     );
-    let open = MenuItem::new("Open…", true, accel(Modifiers::META, Code::KeyO));
-    let recent_menu = Submenu::new("Open Recent", true);
-    let save = MenuItem::new("Save", true, accel(Modifiers::META, Code::KeyS));
+    let open = MenuItem::new(
+        alp_i18n::tr("menu-open"),
+        true,
+        accel(Modifiers::META, Code::KeyO),
+    );
+    let recent_menu = Submenu::new(alp_i18n::tr("menu-open-recent"), true);
+    let save = MenuItem::new(
+        alp_i18n::tr("menu-save"),
+        true,
+        accel(Modifiers::META, Code::KeyS),
+    );
     let save_as = MenuItem::new(
-        "Save As…",
+        alp_i18n::tr("menu-save-as"),
         true,
         accel(Modifiers::META | Modifiers::SHIFT, Code::KeyS),
     );
-    let close_tab = MenuItem::new("Close Tab", true, accel(Modifiers::META, Code::KeyW));
-    let export = MenuItem::new("Export…", true, None);
+    let close_tab = MenuItem::new(
+        alp_i18n::tr("menu-close-tab"),
+        true,
+        accel(Modifiers::META, Code::KeyW),
+    );
+    let export = MenuItem::new(alp_i18n::tr("menu-export"), true, None);
     let copy_markdown = MenuItem::new(alp_i18n::tr("menu-copy-markdown"), true, None);
-    let file = Submenu::new("File", true);
+    let file = Submenu::new(alp_i18n::tr("menu-file"), true);
     let _ = file.append_items(&[
         &new,
         &new_canvas,
@@ -499,34 +523,54 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         &PredefinedMenuItem::separator(),
         &close_tab,
     ]);
-    let canvas = MenuItem::new("Canvas", true, accel(Modifiers::META, Code::Digit1));
-    let code = MenuItem::new("Code", true, accel(Modifiers::META, Code::Digit2));
+    let canvas = MenuItem::new(
+        alp_i18n::tr("menu-canvas"),
+        true,
+        accel(Modifiers::META, Code::Digit1),
+    );
+    let code = MenuItem::new(
+        alp_i18n::tr("menu-code"),
+        true,
+        accel(Modifiers::META, Code::Digit2),
+    );
     let problems = MenuItem::new(
-        "Show Problems",
+        alp_i18n::tr("menu-problems"),
         true,
         accel(Modifiers::META | Modifiers::SHIFT, Code::KeyE),
     );
     let fit = MenuItem::new(
-        "Zoom to Fit",
+        alp_i18n::tr("menu-zoom-fit"),
         true,
         accel(Modifiers::META | Modifiers::SHIFT, Code::Digit1),
     );
-    let zoom_in = MenuItem::new("Zoom In", true, accel(Modifiers::META, Code::Equal));
-    let zoom_out = MenuItem::new("Zoom Out", true, accel(Modifiers::META, Code::Minus));
-    let zoom_100 = MenuItem::new("Actual Size", true, accel(Modifiers::META, Code::Digit0));
+    let zoom_in = MenuItem::new(
+        alp_i18n::tr("menu-zoom-in"),
+        true,
+        accel(Modifiers::META, Code::Equal),
+    );
+    let zoom_out = MenuItem::new(
+        alp_i18n::tr("menu-zoom-out"),
+        true,
+        accel(Modifiers::META, Code::Minus),
+    );
+    let zoom_100 = MenuItem::new(
+        alp_i18n::tr("menu-zoom-100"),
+        true,
+        accel(Modifiers::META, Code::Digit0),
+    );
     let arrange = MenuItem::new(
-        "Auto-arrange Diagram",
+        alp_i18n::tr("menu-arrange"),
         true,
         accel(Modifiers::META | Modifiers::SHIFT, Code::KeyL),
     );
     let format = MenuItem::new(
-        "Format Document",
+        alp_i18n::tr("menu-format"),
         true,
         accel(Modifiers::ALT | Modifiers::SHIFT, Code::KeyF),
     );
-    let code_menu = Submenu::new("Code", true);
+    let code_menu = Submenu::new(alp_i18n::tr("menu-code"), true);
     let _ = code_menu.append_items(&[&format]);
-    let view = Submenu::new("View", true);
+    let view = Submenu::new(alp_i18n::tr("menu-view"), true);
     let _ = view.append_items(&[
         &canvas,
         &code,
@@ -540,12 +584,16 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         &problems,
     ]);
     // No Cut/Copy/Paste/Undo menu items: they would swallow ⌘C/⌘V/⌘Z before egui sees them.
-    let window = Submenu::new("Window", true);
+    let window = Submenu::new(alp_i18n::tr("menu-window"), true);
     let _ = window.append_items(&[
         &PredefinedMenuItem::minimize(None),
         &PredefinedMenuItem::maximize(None),
     ]);
-    let welcome = MenuItem::new(alp_i18n::tr("menu-welcome"), true, None);
+    let welcome = MenuItem::new(
+        alp_i18n::tr_args("menu-welcome", &[("name", "Alpana")]),
+        true,
+        None,
+    );
     let help = Submenu::new(alp_i18n::tr("menu-help"), true);
     let _ = help.append_items(&[&welcome]);
     let _ = menu.append_items(&[&app, &file, &view, &code_menu, &window, &help]);
@@ -602,9 +650,11 @@ impl App {
             }
         }
         if self.recent_items.is_empty() {
-            let _ = self
-                .recent_menu
-                .append(&MenuItem::new("No Recent Files", false, None));
+            let _ = self.recent_menu.append(&MenuItem::new(
+                alp_i18n::tr("menu-no-recent"),
+                false,
+                None,
+            ));
         }
     }
     fn analysis(&self) -> &Analysis {
