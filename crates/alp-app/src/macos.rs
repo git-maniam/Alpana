@@ -8,6 +8,9 @@ use std::ffi::{c_char, CStr};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+mod gestures;
+pub use gestures::{install_smart_zoom, take_smart_zoom};
+
 static PENDING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static REPAINT: std::sync::OnceLock<egui::Context> = std::sync::OnceLock::new();
 

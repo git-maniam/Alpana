@@ -2430,6 +2430,12 @@ impl eframe::App for App {
         for p in macos::take_pending_files() {
             self.open_path(p);
         }
+        // Smart zoom (two-finger double-tap): fit all, or 100 % at the pointer.
+        macos::install_smart_zoom();
+        if macos::take_smart_zoom() && self.doc.tab == Tab::Canvas {
+            let at = ctx.input(|i| i.pointer.hover_pos());
+            self.doc.view().request_smart_zoom(at);
+        }
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         for file in dropped {
             self.open_path(file.path().to_owned());
