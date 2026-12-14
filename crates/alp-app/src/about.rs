@@ -49,6 +49,7 @@ pub fn app_icon() -> Option<egui::IconData> {
 pub struct About {
     open: bool,
     kolam: Option<TextureHandle>,
+    wordmark: crate::brand_art::Wordmark,
 }
 
 impl About {
@@ -99,18 +100,24 @@ impl About {
     }
 
     /// The kolam, the name and the version.
-    fn header(&self, ui: &mut Ui, theme: &Theme) {
+    fn header(&mut self, ui: &mut Ui, theme: &Theme) {
         ui.vertical_centered(|ui| {
             if let Some(tex) = &self.kolam {
                 ui.image((tex.id(), egui::vec2(128.0, 128.0)));
             }
             ui.add_space(6.0);
-            ui.label(
-                RichText::new("Alpana")
-                    .font(font(ui.ctx(), Role::Title))
-                    .size(22.0)
-                    .color(theme.text_primary()),
-            );
+            let width = 200.0;
+            if let Some(tex) = self.wordmark.texture(ui.ctx(), theme.appearance.is_dark()) {
+                let size = egui::vec2(width, crate::brand_art::Wordmark::height_for(width));
+                ui.add(egui::Image::new((tex.id(), size)).alt_text("Alpana"));
+            } else {
+                ui.label(
+                    RichText::new("Alpana")
+                        .font(font(ui.ctx(), Role::Title))
+                        .size(22.0)
+                        .color(theme.text_primary()),
+                );
+            }
             ui.label(
                 RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
                     .font(font(ui.ctx(), Role::Label))
@@ -242,6 +249,30 @@ mod tests {
         let icon = app_icon().expect("the artwork decodes");
         assert_eq!((icon.width, icon.height), (512, 512));
         assert_eq!(icon.rgba.len(), 512 * 512 * 4);
+    }
+
+    #[test]
+    fn the_wordmark_sits_above_the_unchanged_about_text() {
+        use egui_kittest::kittest::Queryable;
+        let mut about = About::default();
+        about.open();
+        let mut h = egui_kittest::Harness::new_ui_state(
+            |ui, about: &mut About| {
+                about.show(ui.ctx(), &Theme::new(alp_ui::theme::Appearance::Light))
+            },
+            about,
+        );
+        h.run();
+        // The wordmark's alt text, the version, the first About heading and the Close button.
+        h.get_by_label("The Inspiration Behind the Name");
+        h.get_by_label("Close");
+        let heading = h.get_by_label("The Inspiration Behind the Name").rect();
+        let mark = h
+            .get_all_by_label("Alpana")
+            .next()
+            .expect("the wordmark")
+            .rect();
+        assert!(mark.bottom() < heading.top(), "{mark:?} {heading:?}");
     }
 
     #[test]
