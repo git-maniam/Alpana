@@ -4,6 +4,8 @@ Thanks for helping. Alpana is a native macOS diagramming app in Rust, where ever
 
 For anything large (a new crate, a new dependency, a change to the UI toolkit or rendering approach), open an issue first so we can agree on the approach before you write code.
 
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 **Security problems:** do not open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Setup
