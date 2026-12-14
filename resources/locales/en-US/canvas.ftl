@@ -15,3 +15,5 @@ canvas-a11y-extra = { $base }, { $extra }
 canvas-a11y-selected = Selected: { $label }
 canvas-a11y-selected-many = { $count } elements selected
 canvas-a11y-none = Nothing selected
+canvas-a11y-label-editor = Label. Return saves, Escape cancels.
+canvas-a11y-shape-search = Search shapes

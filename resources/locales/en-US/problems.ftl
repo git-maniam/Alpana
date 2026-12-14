@@ -16,3 +16,5 @@ problems-warnings =
 problems-infos = { $count } info
 # Separator between the counts in the summary, e.g. "2 errors, 1 warning".
 problems-separator = {", "}
+code-a11y-editor = Mermaid code
+code-a11y-layout-data = Alpana layout data, read-only

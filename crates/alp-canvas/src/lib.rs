@@ -9,6 +9,7 @@ pub mod edge;
 pub mod handles;
 pub mod hit;
 pub mod minimap;
+mod names;
 pub mod quickadd;
 pub mod resize;
 pub mod snap;
@@ -23,6 +24,7 @@ mod view;
 pub use demo_source::DemoSource;
 pub use icons::paint_icon_rect;
 pub use measure::EguiMeasurer;
+pub use names::name_widget;
 pub use paint::{fit_camera, paint_scene, paint_scene_min_text, render_scene_rgba, scene_extent};
 pub use source::{
     ArmedEdge, CanvasAction, CanvasElement, CanvasSource, EdgeEnd, ElementClass, PaletteDragPayload,

@@ -1861,9 +1861,9 @@ impl CompositeView {
                 {
                     self.label_edit = Some((link.id.clone(), link.label.clone()));
                 }
-                ui.label("Label");
+                let caption = ui.label("Label");
                 if let Some((_, text)) = self.label_edit.as_mut() {
-                    let response = ui.text_edit_singleline(text);
+                    let response = ui.text_edit_singleline(text).labelled_by(caption.id);
                     if response.lost_focus() && *text != link.label {
                         let mut new = link.clone();
                         new.label = text.clone();
@@ -1929,9 +1929,9 @@ impl CompositeView {
                 {
                     self.label_edit = Some((item.id.clone(), current.clone()));
                 }
-                ui.label("Label");
+                let caption = ui.label("Label");
                 if let Some((_, text)) = self.label_edit.as_mut() {
-                    let response = ui.text_edit_singleline(text);
+                    let response = ui.text_edit_singleline(text).labelled_by(caption.id);
                     if response.lost_focus() && *text != current {
                         let text = text.clone();
                         changed |= self.doc.set_item_label(index, &text);

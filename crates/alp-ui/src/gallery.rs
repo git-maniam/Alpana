@@ -643,6 +643,7 @@ impl Gallery {
                 .min_size(SEARCH_SIZE)
                 .desired_width(SEARCH_SIZE.x)
                 .show(ui);
+            alp_canvas::name_widget(ui.ctx(), out.response.id, &strings::search_hint());
             if out.response.changed() {
                 self.reconcile_selection();
             }

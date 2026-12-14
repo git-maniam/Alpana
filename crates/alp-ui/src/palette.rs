@@ -497,8 +497,9 @@ impl PalettePanel {
                         wv.bg_stroke = Stroke::new(1.0, stroke);
                         wv.corner_radius = egui::CornerRadius::same(CORNER_RADIUS);
                     }
-                    TextEdit::singleline(&mut self.search)
-                        .id(ui.scope_id().with("alp_palette_search"))
+                    let search_id = ui.scope_id().with("alp_palette_search");
+                    let out = TextEdit::singleline(&mut self.search)
+                        .id(search_id)
                         .hint_text(strings::search_hint())
                         .margin(Margin {
                             left: SEARCH_GLYPH_INSET as i8,
@@ -508,7 +509,9 @@ impl PalettePanel {
                         })
                         .min_size(egui::vec2(0.0, SEARCH_H))
                         .desired_width(w)
-                        .show(ui)
+                        .show(ui);
+                    alp_canvas::name_widget(ui.ctx(), search_id, &strings::search_hint());
+                    out
                 })
                 .inner;
             // The glyph is painted over the field's left margin; it adds no widget.

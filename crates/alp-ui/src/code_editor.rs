@@ -1198,6 +1198,7 @@ impl CodeEditor {
                     })
                     .inner;
 
+                alp_canvas::name_widget(&ctx, id, &alp_i18n::tr("code-a11y-editor"));
                 let text_now: &str = text.as_str();
                 // A read-only buffer cannot change, even though egui flags the key presses it ignored.
                 let edited = te.response.changed() && !cx.read_only;
@@ -1793,14 +1794,16 @@ fn show_folded_tail(
         ui.horizontal(|ui| {
             ui.add_space(gutter_w + TEXT_INSET);
             let mut ro: &str = tail;
+            let tail_id = id.with("tail_text");
             ui.add(
                 TextEdit::multiline(&mut ro)
-                    .id(id.with("tail_text"))
+                    .id(tail_id)
                     .font(egui::TextStyle::Monospace)
                     .text_color(weak)
                     .frame(Frame::NONE)
                     .desired_width(wrap_width),
             );
+            alp_canvas::name_widget(ui.ctx(), tail_id, &alp_i18n::tr("code-a11y-layout-data"));
         });
     }
     (row.response.rect, open)

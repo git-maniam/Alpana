@@ -127,7 +127,7 @@ impl CanvasView {
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(&ctx, |ui| {
-                ui.add(
+                let r = ui.add(
                     egui::TextEdit::multiline(&mut buf)
                         .id(edit_id)
                         .desired_width(size.x)
@@ -136,7 +136,9 @@ impl CanvasView {
                         .align(egui::Align2::CENTER_CENTER)
                         // Plain Return commits (consumed above); Shift+Return is a line break.
                         .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
-                )
+                );
+                crate::name_widget(ui.ctx(), edit_id, &alp_i18n::tr("canvas-a11y-label-editor"));
+                r
             });
         self.edit_buf = buf;
         if self.edit_age == 0 {
@@ -193,6 +195,11 @@ impl CanvasView {
                             .id(search_id)
                             .hint_text("Search shapes")
                             .desired_width(180.0),
+                    );
+                    crate::name_widget(
+                        ui.ctx(),
+                        search_id,
+                        &alp_i18n::tr("canvas-a11y-shape-search"),
                     );
                     if q.fresh {
                         search.request_focus();
