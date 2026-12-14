@@ -2148,6 +2148,7 @@ impl App {
         }
         let ctx = ui.ctx().clone();
         let (keywords, headers, comment) = lex_config(self.analysis());
+        let word_keywords = keywords.clone();
         let highlight = move |t: &str| -> Vec<HighlightSpan> {
             highlight_all(
                 t,
@@ -2169,8 +2170,12 @@ impl App {
         let cx = CodeEditorCtx::new(&highlight, &color)
             .diagnostics(&diagnostics)
             .folded_tail(tail)
+            .keywords(&word_keywords)
             .assist(Some(&complete), Some(&hover));
         let out = self.doc.code.show(ui, &mut self.doc.buffer, &cx);
+        if let Some((diag, fix)) = out.fix_chosen {
+            self.apply_fix(diag, fix);
+        }
         self.doc.caret_moved |= self.doc.caret.is_some_and(|c| c != out.cursor_byte);
         self.doc.caret = Some(out.cursor_byte);
         if out.changed {

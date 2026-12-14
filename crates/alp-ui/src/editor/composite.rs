@@ -2034,6 +2034,7 @@ impl CompositeView {
         let (diagnostics, kind_impl) = self.doc.block_analysis(index);
         let keywords: Vec<&'static str> =
             kind_impl.map_or_else(Vec::new, |k| k.keywords().to_vec());
+        let word_keywords = keywords.clone();
         let headers: Vec<&'static str> =
             kind_impl.map_or_else(Vec::new, |k| k.header_keywords().to_vec());
         let comment = if kind == "zenuml" {
@@ -2056,8 +2057,18 @@ impl CompositeView {
         let hover = |t: &str, at: usize| kind_impl.and_then(|k| k.hover(t, at));
         let cx = crate::code_editor::CodeEditorCtx::new(&highlight, &color)
             .diagnostics(&diagnostics)
+            .keywords(&word_keywords)
             .assist(Some(&complete), Some(&hover));
         let out = self.code.show(ui, &mut text, &cx);
+        // A fix chosen from the ⌘. menu rewrites the block's source like typing does.
+        let fixed = out.fix_chosen.and_then(|(d, f)| {
+            let edits = &diagnostics.get(d)?.fixes.get(f)?.edits;
+            alp_mermaid_common::apply_edits(&text, edits)
+        });
+        if let Some(new_text) = fixed {
+            self.code_burst += 1;
+            return self.doc.set_block_source(index, &new_text, self.code_burst);
+        }
         if out.changed {
             self.code_typing = true;
         } else if self.code_typing && !ui.ctx().memory(|m| m.has_focus(self.code.id())) {

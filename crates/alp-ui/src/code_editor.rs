@@ -33,9 +33,12 @@ use egui::{
     Stroke, TextBuffer, TextEdit, Ui, Vec2,
 };
 
+mod quickfix_menu;
+
 pub use crate::problems::{byte_of, line_col};
 use crate::problems::{paint_severity_icon, severity_color};
 use crate::theme::{Appearance, Theme};
+use quickfix_menu::FixMenu;
 
 /// Smallest font size reachable with ⌘−.
 pub const MIN_FONT_SIZE: f32 = 6.0;
@@ -63,6 +66,8 @@ pub struct CodeEditorCtx<'a> {
     pub complete: Option<&'a CompleteFn<'a>>,
     /// What the pointer rests on (the diagram type's `hover`).
     pub hover: Option<&'a HoverFn<'a>>,
+    /// The diagram type's keywords, offered by word completion (Option+Esc, Ctrl+Space).
+    pub keywords: &'a [&'a str],
 }
 
 /// Host callback: completions at a byte offset of the buffer.
@@ -84,7 +89,15 @@ impl<'a> CodeEditorCtx<'a> {
             read_only: false,
             complete: None,
             hover: None,
+            keywords: &[],
         }
+    }
+
+    /// Set the keywords that word completion offers.
+    #[must_use]
+    pub fn keywords(mut self, keywords: &'a [&'a str]) -> Self {
+        self.keywords = keywords;
+        self
     }
 
     /// Set the completion and hover providers.
@@ -132,8 +145,9 @@ pub struct CodeEditorOutput {
     pub selection: Option<Range<usize>>,
     /// Index into `diagnostics` of the diagnostic whose gutter icon was clicked.
     pub clicked_diagnostic: Option<usize>,
-    /// ⌘. was pressed with the caret on a diagnostic that has quick fixes: its index.
-    pub quickfix_requested: Option<usize>,
+    /// A quick fix was chosen from the ⌘. menu: `(diagnostic index, fix index)`, both into
+    /// `CodeEditorCtx::diagnostics`. The host applies the fix.
+    pub fix_chosen: Option<(usize, usize)>,
     /// ⌘Z was pressed. The editor's own undo is off: the host flushes pending typing and steps
     /// the document history, so code and canvas share one undo stack.
     pub undo_requested: bool,
@@ -768,12 +782,18 @@ pub struct CodeEditor {
     dismissed: Option<u64>,
     /// The last completion query and its answer, so an idle frame asks nothing.
     last_query: Option<(u64, Option<Completion>)>,
+    /// The last word-completion query and its answer.
+    last_words: Option<(u64, Option<Completion>)>,
+    /// The ⌘. quick-fix menu, when open.
+    fix_menu: Option<FixMenu>,
 }
 
 /// An open completion popup.
 struct Popup {
     completion: Completion,
     sel: usize,
+    /// Opened by an explicit request (Option+Esc, Ctrl+Space) rather than by the diagram type.
+    explicit: bool,
 }
 
 fn query_key(text: &str, cursor: usize) -> u64 {
@@ -829,6 +849,7 @@ enum Special {
     FontUp,
     FontDown,
     QuickFix,
+    Complete,
     Undo,
     Redo,
 }
@@ -850,6 +871,8 @@ fn special_of(ev: &Event, read_only: bool) -> Option<Special> {
         Key::Equals | Key::Plus if m.command && !m.alt => Some(Special::FontUp),
         Key::Minus if m.command && !m.alt => Some(Special::FontDown),
         Key::Period if m.command && !m.alt && !m.shift => Some(Special::QuickFix),
+        Key::Escape if m.alt && !m.command && !m.ctrl && !read_only => Some(Special::Complete),
+        Key::Space if m.ctrl && !m.command && !m.alt && !read_only => Some(Special::Complete),
         Key::Z if m.command && !m.alt && !read_only => Some(if m.shift {
             Special::Redo
         } else {
@@ -910,6 +933,8 @@ impl CodeEditor {
             popup: None,
             dismissed: None,
             last_query: None,
+            last_words: None,
+            fix_menu: None,
         }
     }
 
@@ -1006,16 +1031,38 @@ impl CodeEditor {
         // 1. Keys we own. They are removed from the input before the TextEdit sees them.
         let focused = ctx.memory(|m| m.has_focus(id));
         let mut quickfix = false;
+        let mut explicit = false;
         let pending_key = id.with("deferred_events");
         // Events held back from the previous frame are replayed only if we still have focus.
         let deferred = ctx.data_mut(|d| d.remove_temp::<Vec<Event>>(pending_key));
         // The completion popup takes Up, Down, Esc, Enter and Tab while it is open.
-        while self.popup.is_some() && !cx.read_only {
+        while (self.popup.is_some() || self.fix_menu.is_some()) && !cx.read_only {
             let Some(pos) = ctx.input(|i| i.events.iter().position(|e| popup_key(e).is_some()))
             else {
                 break;
             };
             let ev = ctx.input_mut(|i| i.events.remove(pos));
+            if let Some(menu) = self.fix_menu.as_mut() {
+                let n = menu.len(cx.diagnostics);
+                match popup_key(&ev) {
+                    Some(PopupKey::Up) if n > 0 => menu.sel = (menu.sel + n - 1) % n,
+                    Some(PopupKey::Down) if n > 0 => menu.sel = (menu.sel + 1) % n,
+                    Some(PopupKey::Accept) => {
+                        if let (Some(d), true) = (menu.diag, menu.sel < n) {
+                            out.fix_chosen = Some((d, menu.sel));
+                        }
+                        self.fix_menu = None;
+                    }
+                    Some(PopupKey::Close) => {
+                        self.fix_menu = None;
+                        // egui drops focus on Esc; the editor keeps it.
+                        ctx.memory_mut(|m| m.request_focus(id));
+                    }
+                    _ => {}
+                }
+                ctx.request_repaint();
+                continue;
+            }
             let n = self.popup.as_ref().map_or(0, |p| p.completion.items.len());
             match popup_key(&ev) {
                 Some(PopupKey::Up) => {
@@ -1070,6 +1117,7 @@ impl CodeEditor {
                                 font_size = (font_size - 1.0).max(MIN_FONT_SIZE)
                             }
                             Some(Special::QuickFix) => quickfix = true,
+                            Some(Special::Complete) => explicit = true,
                             Some(Special::Undo) => out.undo_requested = true,
                             Some(Special::Redo) => out.redo_requested = true,
                             Some(Special::Tab { shift }) => {
@@ -1105,10 +1153,21 @@ impl CodeEditor {
             ctx.memory_mut(|m| m.request_focus(id));
         }
 
-        if quickfix {
+        if quickfix && !cx.read_only {
             let st = TextEdit::load_state(&ctx, id).unwrap_or_default();
             let (_, cur) = state_selection(text, &st);
-            out.quickfix_requested = diagnostic_at(cx.diagnostics, cur, true, true);
+            self.fix_menu = Some(FixMenu {
+                diag: diagnostic_at(cx.diagnostics, cur, true, true),
+                sel: 0,
+                key: None,
+            });
+            self.popup = None;
+            ctx.request_repaint();
+        }
+        if explicit {
+            // An explicit request overrides an earlier Esc at this caret.
+            self.dismissed = None;
+            self.fix_menu = None;
         }
 
         // 3. Layout.
@@ -1551,11 +1610,43 @@ impl CodeEditor {
             ui.scroll_to_rect(r.expand2(Vec2::new(40.0, row_h * 2.0)), Some(Align::Center));
         }
 
+        // The ⌘. menu: drawn at the caret, closed when the text or the caret changes.
+        if self.fix_menu.is_some() {
+            let key = query_key(text_now, primary_b);
+            // Clicking a fix takes focus from the editor first; that must not close the menu.
+            let over_menu = ctx
+                .pointer_interact_pos()
+                .and_then(|p| ctx.layer_id_at(p))
+                .is_some_and(|l| l.id == id.with("quickfix"));
+            let stale = !(over_menu || ctx.memory(|m| m.has_focus(id)))
+                || self
+                    .fix_menu
+                    .as_ref()
+                    .is_some_and(|m| m.key.is_some_and(|k| k != key));
+            if stale {
+                self.fix_menu = None;
+            } else if let Some(menu) = self.fix_menu.as_mut() {
+                menu.key = Some(key);
+                let ch = index.char_of(text_now, primary_b);
+                let at = galley.pos_from_cursor(CCursor::new(ch)).translate(origin);
+                let pos = at.left_bottom() + Vec2::new(0.0, 2.0);
+                if let (Some(i), Some(d)) = (
+                    quickfix_menu::show(&ctx, id, pos, menu, cx.diagnostics, font_size),
+                    menu.diag,
+                ) {
+                    out.fix_chosen = Some((d, i));
+                    self.fix_menu = None;
+                    ctx.request_repaint();
+                }
+            }
+        }
+
         // Completion popup: asked for when the caret rests without a selection, drawn under the
         // token being completed. Keys are handled at the top of the next frame.
         let focused_now = ctx.memory(|m| m.has_focus(id));
-        let want = focused_now && !cx.read_only && out.selection.is_none();
-        let found = match cx.complete {
+        let want =
+            focused_now && !cx.read_only && out.selection.is_none() && self.fix_menu.is_none();
+        let auto = match cx.complete {
             Some(f) if want => {
                 let key = query_key(text_now, primary_b);
                 if self.dismissed == Some(key) {
@@ -1574,6 +1665,25 @@ impl CodeEditor {
             }
             _ => None,
         };
+        // Word completion, only when asked for (and while its popup stays open).
+        let explicit_open = self.popup.as_ref().is_some_and(|p| p.explicit);
+        let (found, is_explicit) = if auto.is_some() {
+            (auto, false)
+        } else if want && (explicit || explicit_open) {
+            let key = query_key(text_now, primary_b);
+            let c = match &self.last_words {
+                Some((k, c)) if *k == key => c.clone(),
+                _ => {
+                    let c =
+                        crate::code_complete::word_completions(text_now, primary_b, cx.keywords);
+                    self.last_words = Some((key, c.clone()));
+                    c
+                }
+            };
+            (c, true)
+        } else {
+            (None, false)
+        };
         let anchor_now = found.as_ref().map(|c| {
             let ch = index.char_of(text_now, c.replace.start.min(text_now.len()));
             galley.pos_from_cursor(CCursor::new(ch)).translate(origin)
@@ -1583,7 +1693,11 @@ impl CodeEditor {
                 Some(p) if p.completion.items == completion.items => p.sel,
                 _ => 0,
             };
-            Popup { completion, sel }
+            Popup {
+                completion,
+                sel,
+                explicit: is_explicit,
+            }
         });
         let dark = theme.appearance.is_dark();
         if let (Some(p), Some(at)) = (&self.popup, anchor_now) {
@@ -1591,7 +1705,7 @@ impl CodeEditor {
             let items = &p.completion.items;
             let (win, row) = (8usize, row_h + 6.0);
             let first = if p.sel >= win { p.sel + 1 - win } else { 0 };
-            egui::Area::new(id.with("completion"))
+            let area = egui::Area::new(id.with("completion"))
                 .order(egui::Order::Tooltip)
                 .fixed_pos(at.left_bottom() + Vec2::new(0.0, 2.0))
                 .show(&ctx, |ui| {
@@ -1631,6 +1745,13 @@ impl CodeEditor {
                                 );
                                 ui.painter().extend(shapes);
                             }
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::ListBoxOption,
+                                    true,
+                                    it.label.as_str(),
+                                )
+                            });
                             x += row_h + 6.0;
                             let label = ui.painter().text(
                                 Pos2::new(x, rect.center().y),
@@ -1658,6 +1779,7 @@ impl CodeEditor {
                         }
                     });
                 });
+            alp_canvas::name_widget(&ctx, area.response.id, &alp_i18n::tr("code-a11y-complete"));
             if let Some(i) = clicked {
                 if let Some(p) = self.popup.take() {
                     if self.accept_completion(&ctx, text, &p.completion, i) {

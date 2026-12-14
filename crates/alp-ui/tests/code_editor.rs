@@ -15,7 +15,8 @@ struct App {
     read_only: bool,
     out: CodeEditorOutput,
     clicked: Option<usize>,
-    quickfix: Option<usize>,
+    fix_chosen: Option<(usize, usize)>,
+    keywords: Vec<&'static str>,
     ever_changed: bool,
     font: Option<f32>,
     assist: bool,
@@ -33,7 +34,8 @@ impl App {
             read_only: false,
             out: CodeEditorOutput::default(),
             clicked: None,
-            quickfix: None,
+            fix_chosen: None,
+            keywords: Vec::new(),
             ever_changed: false,
             font: None,
             assist: false,
@@ -100,7 +102,8 @@ fn harness(app: App) -> Harness<'static, App> {
                 let cx = CodeEditorCtx::new(&lex, &color)
                     .diagnostics(&app.diags)
                     .folded_tail(tail.as_deref())
-                    .read_only(app.read_only);
+                    .read_only(app.read_only)
+                    .keywords(&app.keywords);
                 let cx = if app.assist {
                     cx.assist(Some(&stub_complete), None)
                 } else {
@@ -111,8 +114,8 @@ fn harness(app: App) -> Harness<'static, App> {
                 if out.clicked_diagnostic.is_some() {
                     app.clicked = out.clicked_diagnostic;
                 }
-                if out.quickfix_requested.is_some() {
-                    app.quickfix = out.quickfix_requested;
+                if out.fix_chosen.is_some() {
+                    app.fix_chosen = out.fix_chosen;
                 }
                 app.undos += u32::from(out.undo_requested);
                 app.redos += u32::from(out.redo_requested);
@@ -299,23 +302,6 @@ fn clicking_a_gutter_icon_reports_the_diagnostic_and_moves_the_caret() {
     h.run();
     assert_eq!(h.state().clicked, Some(1));
     assert_eq!(h.state().out.cursor_byte, 21);
-}
-
-#[test]
-fn command_period_requests_the_quick_fix_at_the_caret() {
-    let mut app = with_diags();
-    app.editor.set_cursor(16);
-    let mut h = harness(app);
-    h.run();
-    assert_eq!(h.state().quickfix, None);
-    press_mod(&mut h, Modifiers::COMMAND, Key::Period);
-    assert_eq!(h.state().quickfix, Some(0));
-    // no fix at a warning without fixes
-    h.state_mut().quickfix = None;
-    h.state_mut().editor.set_cursor(21);
-    h.run();
-    press_mod(&mut h, Modifiers::COMMAND, Key::Period);
-    assert_eq!(h.state().quickfix, None);
 }
 
 #[test]
@@ -506,4 +492,165 @@ fn undo_keys_are_ignored_without_focus_and_in_read_only_mode() {
     focus(&mut h);
     press_mod(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(h.state().undos, 0);
+}
+
+// ---- quick-fix menu (⌘.) ----
+
+#[test]
+fn command_period_opens_the_menu_and_enter_chooses_the_fix() {
+    let mut app = with_diags();
+    app.editor.set_cursor(16);
+    let mut h = harness(app);
+    focus(&mut h);
+    h.state_mut().editor.set_cursor(16);
+    h.run();
+    assert!(h.query_by_label("Replace with -->").is_none());
+    press_mod(&mut h, Modifiers::COMMAND, Key::Period);
+    h.run();
+    // One fix still shows the menu.
+    assert!(h.query_by_label("Replace with -->").is_some());
+    assert!(h.query_by_label("Quick fixes").is_some());
+    assert_eq!(h.state().fix_chosen, None);
+    let before = h.state().text.clone();
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().fix_chosen, Some((0, 0)));
+    assert_eq!(
+        h.state().text,
+        before,
+        "Enter chooses; it does not insert a newline"
+    );
+    h.run();
+    assert!(h.query_by_label("Replace with -->").is_none());
+}
+
+#[test]
+fn quick_fix_menu_escape_closes_and_changes_nothing() {
+    let mut app = with_diags();
+    app.editor.set_cursor(16);
+    let mut h = harness(app);
+    focus(&mut h);
+    h.state_mut().editor.set_cursor(16);
+    h.run();
+    let before = h.state().text.clone();
+    press_mod(&mut h, Modifiers::COMMAND, Key::Period);
+    h.run();
+    assert!(h.query_by_label("Replace with -->").is_some());
+    press(&mut h, Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Replace with -->").is_none());
+    assert_eq!(h.state().fix_chosen, None);
+    assert_eq!(h.state().text, before);
+    // The editor kept focus: typing still works.
+    type_text(&mut h, "Z");
+    assert!(h.state().text.contains('Z'));
+}
+
+#[test]
+fn quick_fix_menu_picks_with_arrows_and_a_click() {
+    let mut app = with_diags();
+    app.diags[0].fixes.push(QuickFix {
+        title: "Delete the arrow".into(),
+        edits: vec![],
+    });
+    app.editor.set_cursor(16);
+    let mut h = harness(app);
+    focus(&mut h);
+    h.state_mut().editor.set_cursor(16);
+    h.run();
+    press_mod(&mut h, Modifiers::COMMAND, Key::Period);
+    h.run();
+    press(&mut h, Key::ArrowDown);
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().fix_chosen, Some((0, 1)));
+    h.state_mut().fix_chosen = None;
+    press_mod(&mut h, Modifiers::COMMAND, Key::Period);
+    h.run();
+    h.get_by_label("Replace with -->").click();
+    h.run();
+    assert_eq!(h.state().fix_chosen, Some((0, 0)));
+}
+
+#[test]
+fn quick_fix_menu_without_a_fix_says_so() {
+    let mut app = with_diags();
+    app.editor.set_cursor(21);
+    let mut h = harness(app);
+    focus(&mut h);
+    h.state_mut().editor.set_cursor(21);
+    h.run();
+    press_mod(&mut h, Modifiers::COMMAND, Key::Period);
+    h.run();
+    assert!(h.query_by_label("No fixes available").is_some());
+    press(&mut h, Key::Enter);
+    h.run();
+    assert_eq!(h.state().fix_chosen, None);
+    assert!(h.query_by_label("No fixes available").is_none());
+}
+
+// ---- word completion on request ----
+
+fn word_app() -> App {
+    let mut a = App::new("");
+    a.keywords = vec!["subgraph", "style"];
+    a
+}
+
+#[test]
+fn option_escape_opens_word_completion_and_enter_inserts_the_entry() {
+    let mut h = harness(word_app());
+    focus(&mut h);
+    type_text(&mut h, "sub");
+    h.run();
+    assert!(
+        h.query_by_label("subgraph").is_none(),
+        "nothing opens by itself"
+    );
+    press_mod(&mut h, Modifiers::ALT, Key::Escape);
+    h.run();
+    assert!(h.query_by_label("subgraph").is_some());
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().text, "subgraph");
+    assert_eq!(h.state().out.cursor_byte, 8);
+    h.run();
+    assert!(h.query_by_label("subgraph").is_none());
+}
+
+#[test]
+fn ctrl_space_opens_it_too_and_escape_closes_it() {
+    let mut h = harness(word_app());
+    focus(&mut h);
+    type_text(&mut h, "x\nst");
+    press_mod(&mut h, Modifiers::CTRL, Key::Space);
+    h.run();
+    assert!(h.query_by_label("style").is_some());
+    press(&mut h, Key::Escape);
+    h.run();
+    assert!(h.query_by_label("style").is_none());
+    assert_eq!(h.state().text, "x\nst");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().text, "x\nst\n");
+}
+
+#[test]
+fn without_a_request_enter_after_a_keyword_prefix_is_a_newline() {
+    let mut h = harness(word_app());
+    focus(&mut h);
+    type_text(&mut h, "end");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().text, "end\n");
+    type_text(&mut h, "sub");
+    press(&mut h, Key::Tab);
+    assert_eq!(h.state().text, "end\nsub    ", "Tab is a soft tab");
+}
+
+#[test]
+fn word_completion_offers_buffer_identifiers_and_tab_accepts() {
+    let mut h = harness(word_app());
+    focus(&mut h);
+    type_text(&mut h, "Server --> Db\nSe");
+    press_mod(&mut h, Modifiers::ALT, Key::Escape);
+    h.run();
+    assert!(h.query_by_label("Server").is_some());
+    press(&mut h, Key::Tab);
+    assert_eq!(h.state().text, "Server --> Db\nServer");
 }
