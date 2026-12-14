@@ -4,6 +4,8 @@
 //! the file renders in mermaid-cli and web pages (spec `docs/ENTERPRISE_HLD_SPEC.md` §11.2). The
 //! packs hold only the icons the diagram uses, in Iconify JSON, under the codes the text uses.
 
+pub mod pdf;
+
 use alp_icons::registry;
 
 /// Packs Mermaid is told about, in the order the README lists them.
