@@ -2,6 +2,8 @@
 
 use kurbo::{Rect, Vec2};
 
+mod spacing;
+
 /// Direction of a guide line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Axis {
@@ -11,10 +13,25 @@ pub enum Axis {
     Horizontal,
 }
 
-/// An alignment guide to draw while dragging.
+/// What a [`Guide`] marks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GuideKind {
+    /// An edge or centre line shared by two rects.
+    #[default]
+    Align,
+    /// One of several equal gaps between rects; drawn as a small gap marker.
+    Gap,
+}
+
+/// A guide to draw while dragging.
+///
+/// For [`GuideKind::Align`], `axis` says whether the line is vertical (fixed x) or horizontal
+/// (fixed y). For [`GuideKind::Gap`], `axis` is the axis the move snapped on: `Vertical` means
+/// the gap is measured along x, so the marker runs horizontally at `y = pos` from `x = from`
+/// to `x = to`; `Horizontal` is the same turned a quarter.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Guide {
-    /// Whether the line is vertical (fixed x) or horizontal (fixed y).
+    /// Snapped axis (see above).
     pub axis: Axis,
     /// The fixed coordinate of the line.
     pub pos: f64,
@@ -22,6 +39,8 @@ pub struct Guide {
     pub from: f64,
     /// End of the line along its length (union extent of both rects).
     pub to: f64,
+    /// What the guide marks.
+    pub kind: GuideKind,
 }
 
 /// Outcome of [`snap_move`].
@@ -87,6 +106,7 @@ fn guides_for(moved: Rect, others: &[Rect], axis: Axis, out: &mut Vec<Guide>) {
                     pos: ol,
                     from,
                     to,
+                    kind: GuideKind::Align,
                 });
             }
         }
@@ -96,35 +116,68 @@ fn guides_for(moved: Rect, others: &[Rect], axis: Axis, out: &mut Vec<Guide>) {
 /// Snap a moving rect to nearby elements' edges/centres, falling back to the grid.
 ///
 /// Per axis: if any of the moving rect's three lines is within `threshold_world` of one of the
-/// same-axis lines of `others`, the nearest alignment wins and guides are emitted. Otherwise,
-/// when `grid` is `Some`, the rect's top-left corner snaps to the grid. `others` should already
-/// be culled to elements near the moving rect.
+/// same-axis lines of `others`, the nearest alignment wins and guides are emitted. An equal-gap
+/// snap (centred between two neighbours, or repeating an existing gap) competes with alignment
+/// and wins when it is strictly nearer; it emits [`GuideKind::Gap`] guides. Otherwise, when
+/// `grid` is `Some`, the rect's top-left corner snaps to the grid. `others` should already be
+/// culled to elements near the moving rect.
 ///
 /// Snapping is idempotent when only one mechanism applies (guides only, or grid only); a grid
-/// move can legitimately bring a guide into range on the next call.
+/// or alignment move can legitimately bring a gap snap into range on the next call.
 pub fn snap_move(
     moving: Rect,
     others: &[Rect],
     grid: Option<f64>,
     threshold_world: f64,
 ) -> SnapResult {
+    snap_move_impl(moving, others, grid, threshold_world, true)
+}
+
+fn snap_move_impl(
+    moving: Rect,
+    others: &[Rect],
+    grid: Option<f64>,
+    threshold_world: f64,
+    equal_spacing: bool,
+) -> SnapResult {
     let moving = moving.abs();
-    let dx = best_delta(moving, others, Axis::Vertical, threshold_world)
-        .or_else(|| grid.map(|g| snap_to_grid(moving.x0, g) - moving.x0))
-        .unwrap_or(0.0);
-    let dy = best_delta(moving, others, Axis::Horizontal, threshold_world)
-        .or_else(|| grid.map(|g| snap_to_grid(moving.y0, g) - moving.y0))
-        .unwrap_or(0.0);
-    let delta = Vec2::new(dx, dy);
-    let moved = moving + delta;
+    let mut delta = [0.0; 2];
     let mut guides = Vec::new();
-    if best_delta(moving, others, Axis::Vertical, threshold_world).is_some() {
-        guides_for(moved, others, Axis::Vertical, &mut guides);
+    for axis in [Axis::Vertical, Axis::Horizontal] {
+        let align = best_delta(moving, others, axis, threshold_world);
+        let gap = equal_spacing
+            .then(|| spacing::best_spacing_delta(moving, others, axis, threshold_world))
+            .flatten()
+            .filter(|g| align.is_none_or(|a| g.abs() < a.abs()));
+        let d = gap.or(align).unwrap_or_else(|| match (grid, axis) {
+            (Some(g), Axis::Vertical) => snap_to_grid(moving.x0, g) - moving.x0,
+            (Some(g), Axis::Horizontal) => snap_to_grid(moving.y0, g) - moving.y0,
+            (None, _) => 0.0,
+        });
+        delta[usize::from(axis == Axis::Horizontal)] = d;
     }
-    if best_delta(moving, others, Axis::Horizontal, threshold_world).is_some() {
-        guides_for(moved, others, Axis::Horizontal, &mut guides);
+    let moved = moving + Vec2::new(delta[0], delta[1]);
+    for axis in [Axis::Vertical, Axis::Horizontal] {
+        if best_delta(moving, others, axis, threshold_world).is_some() {
+            guides_for(moved, others, axis, &mut guides);
+        }
     }
-    SnapResult { delta, guides }
+    if equal_spacing {
+        for axis in [Axis::Vertical, Axis::Horizontal] {
+            let d = match axis {
+                Axis::Vertical => delta[0],
+                Axis::Horizontal => delta[1],
+            };
+            let s = spacing::best_spacing_delta(moving, others, axis, threshold_world);
+            if s.is_some_and(|s| (s - d).abs() < 1e-9) {
+                spacing::gap_guides(moved, others, axis, &mut guides);
+            }
+        }
+    }
+    SnapResult {
+        delta: Vec2::new(delta[0], delta[1]),
+        guides,
+    }
 }
 
 #[cfg(test)]
@@ -162,7 +215,11 @@ mod tests {
         assert!((r.delta.x + 2.0).abs() < 1e-12);
         // horizontal: moving bottom 250 vs others' lines {0,50,100,300,350,400}: nearest 300? |50| too far.
         assert_eq!(r.delta.y, 0.0);
-        assert!(r.guides.iter().all(|g| g.axis == Axis::Vertical));
+        assert!(r
+            .guides
+            .iter()
+            .filter(|g| g.kind == GuideKind::Align)
+            .all(|g| g.axis == Axis::Vertical));
     }
 
     #[test]
@@ -219,7 +276,8 @@ mod tests {
         ) {
             let r = snap_move(moving, &others, None, t);
             prop_assert!(r.delta.x.abs() <= t && r.delta.y.abs() <= t);
-            let again = snap_move(moving + r.delta, &others, None, t);
+            let r = snap_move_impl(moving, &others, None, t, false);
+            let again = snap_move_impl(moving + r.delta, &others, None, t, false);
             prop_assert!(again.delta.x.abs() < 1e-9 && again.delta.y.abs() < 1e-9, "{:?}", again.delta);
         }
 
@@ -237,10 +295,120 @@ mod tests {
         ) {
             let r = snap_move(moving, &others, None, 6.0);
             let moved = moving + r.delta;
-            for g in &r.guides {
+            for g in r.guides.iter().filter(|g| g.kind == GuideKind::Align) {
                 let m = lines(moved, g.axis);
                 prop_assert!(m.iter().any(|l| (l - g.pos).abs() < 1e-9));
                 prop_assert!(g.from <= g.to);
+            }
+        }
+    }
+
+    fn gaps(r: &SnapResult) -> Vec<&Guide> {
+        r.guides
+            .iter()
+            .filter(|g| g.kind == GuideKind::Gap)
+            .collect()
+    }
+
+    #[test]
+    fn centres_between_two_neighbours() {
+        // A 0..100, B 300..400, moving width 50: centred at x0 = 175 (gaps of 75).
+        let others = [
+            Rect::new(0.0, 0.0, 100.0, 50.0),
+            Rect::new(300.0, 0.0, 400.0, 50.0),
+        ];
+        let r = snap_move(Rect::new(172.0, 10.0, 222.0, 40.0), &others, None, 6.0);
+        assert!((r.delta.x - 3.0).abs() < 1e-9, "{:?}", r.delta);
+        let g = gaps(&r);
+        let xs: Vec<(f64, f64)> = g
+            .iter()
+            .filter(|g| g.axis == Axis::Vertical)
+            .map(|g| (g.from, g.to))
+            .collect();
+        assert_eq!(xs, vec![(100.0, 175.0), (225.0, 300.0)]);
+        assert!(g.iter().all(|g| (g.pos - 25.0).abs() < 25.0));
+    }
+
+    #[test]
+    fn repeats_an_existing_gap_beyond_the_last_neighbour() {
+        // Gap A..B is 40; moving should land at B.x1 + 40 = 200.
+        let others = [
+            Rect::new(0.0, 0.0, 60.0, 50.0),
+            Rect::new(100.0, 0.0, 160.0, 50.0),
+        ];
+        let r = snap_move(Rect::new(197.0, 0.0, 257.0, 50.0), &others, None, 6.0);
+        assert!((r.delta.x - 3.0).abs() < 1e-9, "{:?}", r.delta);
+        assert_eq!(gaps(&r).len(), 2);
+        // And before the first one: moving right edge at A.x0 - 40 = -40.
+        let r = snap_move(Rect::new(-103.0, 0.0, -43.0, 50.0), &others, None, 6.0);
+        assert!((r.delta.x - 3.0).abs() < 1e-9, "{:?}", r.delta);
+    }
+
+    #[test]
+    fn vertical_spacing_snaps_on_y() {
+        let others = [
+            Rect::new(0.0, 0.0, 50.0, 100.0),
+            Rect::new(0.0, 300.0, 50.0, 400.0),
+        ];
+        let r = snap_move(Rect::new(0.0, 172.0, 50.0, 222.0), &others, None, 6.0);
+        assert!((r.delta.y - 3.0).abs() < 1e-9, "{:?}", r.delta);
+        assert!(gaps(&r).iter().all(|g| g.axis == Axis::Horizontal));
+        assert_eq!(gaps(&r).len(), 2);
+    }
+
+    #[test]
+    fn no_spacing_snap_without_cross_axis_overlap_or_when_far() {
+        let others = [
+            Rect::new(0.0, 0.0, 100.0, 50.0),
+            Rect::new(300.0, 0.0, 400.0, 50.0),
+        ];
+        // Far below both neighbours: no shared rows.
+        let r = snap_move(Rect::new(172.0, 200.0, 222.0, 240.0), &others, None, 6.0);
+        assert_eq!(r, SnapResult::default());
+        // Beyond threshold.
+        let r = snap_move(Rect::new(160.0, 10.0, 210.0, 40.0), &others, None, 6.0);
+        assert!(gaps(&r).is_empty());
+    }
+
+    #[test]
+    fn blocked_gap_is_ignored() {
+        let others = [
+            Rect::new(0.0, 0.0, 100.0, 50.0),
+            Rect::new(300.0, 0.0, 400.0, 50.0),
+            Rect::new(190.0, 0.0, 210.0, 50.0),
+        ];
+        let r = snap_move(Rect::new(172.0, 10.0, 222.0, 40.0), &others, None, 6.0);
+        assert!(gaps(&r).iter().all(|g| g.from >= 100.0));
+    }
+
+    #[test]
+    fn spacing_only_beats_alignment_when_strictly_nearer() {
+        let others = [
+            Rect::new(0.0, 0.0, 100.0, 50.0),
+            Rect::new(300.0, 0.0, 400.0, 50.0),
+        ];
+        // Left edge already 1 off from x=175's... alignment: centre 197 vs others' lines; spacing d=3.
+        // Moving 1 unit left of the centre line of B? Use left edge at 301 -> aligns with 300 (d=-1)
+        // but x0=301 is not between; spacing target 175 is out of threshold, alignment wins.
+        let r = snap_move(Rect::new(301.0, 10.0, 351.0, 40.0), &others, None, 6.0);
+        assert!((r.delta.x + 1.0).abs() < 1e-9);
+        assert!(gaps(&r).is_empty());
+    }
+
+    proptest! {
+        #[test]
+        fn gap_guides_have_equal_sizes(
+            moving in rect_strategy(), others in proptest::collection::vec(rect_strategy(), 2..6),
+        ) {
+            let r = snap_move(moving, &others, None, 8.0);
+            for axis in [Axis::Vertical, Axis::Horizontal] {
+                let sizes: Vec<f64> = r.guides.iter()
+                    .filter(|g| g.kind == GuideKind::Gap && g.axis == axis)
+                    .map(|g| g.to - g.from).collect();
+                for s in &sizes {
+                    prop_assert!(*s > 0.0);
+                    prop_assert!(sizes.iter().filter(|o| (**o - s).abs() < 1e-6).count() >= 2);
+                }
             }
         }
     }

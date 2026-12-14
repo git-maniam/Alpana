@@ -3,7 +3,7 @@
 use super::{handle_sides, to_egui, CanvasColors, CanvasView, Drag, DropHint};
 use crate::handles::{self, Side};
 use crate::resize::Handle;
-use crate::snap::Axis;
+use crate::snap::{Axis, GuideKind};
 use crate::source::{CanvasSource, EdgeEnd, ElementClass};
 use crate::{edge, paint};
 use alp_core::{is_draft_edge_id, ElementId, PropKey, PropValue};
@@ -406,11 +406,28 @@ impl CanvasView {
         }
 
         for g in &self.guides {
+            let stroke = Stroke::new(1.0, col.guide);
+            if g.kind == GuideKind::Gap {
+                // Equal-spacing marker: a segment across the gap with an end tick on each side.
+                let (a, b) = match g.axis {
+                    Axis::Vertical => (Point::new(g.from, g.pos), Point::new(g.to, g.pos)),
+                    Axis::Horizontal => (Point::new(g.pos, g.from), Point::new(g.pos, g.to)),
+                };
+                let (pa, pb) = (sc(a), sc(b));
+                let tick = match g.axis {
+                    Axis::Vertical => egui::vec2(0.0, 4.0),
+                    Axis::Horizontal => egui::vec2(4.0, 0.0),
+                };
+                painter.line_segment([pa, pb], stroke);
+                painter.line_segment([pa - tick, pa + tick], stroke);
+                painter.line_segment([pb - tick, pb + tick], stroke);
+                continue;
+            }
             let (a, b) = match g.axis {
                 Axis::Vertical => (Point::new(g.pos, g.from), Point::new(g.pos, g.to)),
                 Axis::Horizontal => (Point::new(g.from, g.pos), Point::new(g.to, g.pos)),
             };
-            painter.line_segment([sc(a), sc(b)], Stroke::new(1.0, col.guide));
+            painter.line_segment([sc(a), sc(b)], stroke);
         }
         if let Drag::Marquee { start, .. } = &self.drag {
             if let Some(c) = ui.input(|i| i.pointer.interact_pos()) {
