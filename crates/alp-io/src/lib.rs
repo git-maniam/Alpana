@@ -1,6 +1,7 @@
 //! File I/O: text loading that remembers BOM and line endings, and atomic saves.
 
 pub mod layout_block;
+pub mod markdown;
 
 use std::fs::{self, File};
 use std::io::Write;

@@ -200,6 +200,10 @@ fn info_plist() -> String {
 <dict><key>CFBundleTypeName</key><string>Alpana Canvas</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
 <key>LSItemContentTypes</key><array><string>in.alpana.diagram</string></array></dict>
+<dict><key>CFBundleTypeName</key><string>Markdown Document</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>net.daringfireball.markdown</string></array></dict>
 </array>
 <key>UTExportedTypeDeclarations</key><array>
 <dict><key>UTTypeIdentifier</key><string>in.alpana.mermaid</string>
@@ -328,5 +332,44 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::info_plist;
+
+    #[test]
+    fn plist_registers_markdown_as_alternate_editor() {
+        let p = info_plist();
+        let at = p
+            .find("net.daringfireball.markdown")
+            .expect("markdown type");
+        let start = p[..at].rfind("<dict>").unwrap();
+        let end = at + p[at..].find("</dict>").unwrap();
+        let entry = &p[start..end];
+        assert!(entry.contains("<key>CFBundleTypeRole</key><string>Editor</string>"));
+        assert!(entry.contains("<key>LSHandlerRank</key><string>Alternate</string>"));
+        assert_eq!(p.matches("<dict>").count(), p.matches("</dict>").count());
+    }
+
+    #[test]
+    fn plist_is_valid() {
+        let dir = std::env::temp_dir().join(format!("xtask-plist-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("Info.plist");
+        std::fs::write(&f, info_plist()).unwrap();
+        if let Ok(out) = std::process::Command::new("plutil")
+            .arg("-lint")
+            .arg(&f)
+            .output()
+        {
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stdout)
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
