@@ -89,3 +89,24 @@ fn hostile_labels_stay_inside_their_quotes() {
     let model = alp_sync::pipeline::analyze(&text).model.expect("parses");
     assert_eq!(model.elements().len(), 3, "{text}");
 }
+
+/// The payment-gateway program (`docs/examples/payment_gateway.py`) is the
+/// standing regression file for pasted Python: 38 nodes in 17 nested clusters,
+/// list fan-out, labelled edges and `-` links, none of it left out.
+#[test]
+fn the_payment_gateway_example_reads_whole_and_becomes_a_valid_flowchart() {
+    let src = include_str!("../../../docs/examples/payment_gateway.py");
+    let p = parse(src).expect("parses");
+    assert_eq!(p.ignored_total, 0, "{:?}", p.ignored);
+    assert_eq!(p.graph.nodes.len(), 38);
+    assert_eq!(p.graph.groups.len(), 17);
+    assert_eq!(p.graph.edges.len(), 58); // counted by hand from the file
+    let text = replace_from_graph("flowchart TD\n", &p.graph).expect("valid");
+    let kind = alp_diagrams::registry()
+        .all()
+        .iter()
+        .find(|k| k.id().as_str() == "flowchart")
+        .unwrap()
+        .id();
+    assert!(is_valid_as(&text, kind), "{text}");
+}
