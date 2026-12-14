@@ -1,0 +1,70 @@
+name: Bug report
+description: Something in Alpana is broken or renders wrongly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. For a security problem, do not file it here; use the private link on the issue chooser instead.
+        Please do not paste diagrams that contain private or confidential data.
+  - type: input
+    id: version
+    attributes:
+      label: Alpana version
+      description: From the About window, or the commit hash if you built from source.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "macOS 14.5, Apple Silicon"
+    validations:
+      required: true
+  - type: input
+    id: kind
+    attributes:
+      label: Diagram type
+      description: For example flowchart, sequence, gantt, or a .alpdiag canvas.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest Mermaid text (or .alpdiag) that shows the problem.
+      render: markdown
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it go wrong?
+      options:
+        - Parsing or Problems panel
+        - Canvas editing (code or layout changed wrongly)
+        - Layout or rendering
+        - Code tab
+        - Export
+        - Crash or hang
+        - Other
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, logs or crash report
+      description: Drag images in here. Crash reports are in Console.app under Crash Reports.

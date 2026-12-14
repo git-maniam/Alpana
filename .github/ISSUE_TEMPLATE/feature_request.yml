@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest an improvement or a missing Mermaid feature
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Mermaid docs link
+      description: If this is about Mermaid syntax, link the v12.3 docs section. The docs are the source of truth.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
