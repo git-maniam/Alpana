@@ -11,7 +11,7 @@ use alp_core::layout::{Geometry, SceneContext};
 use alp_mermaid_common::text::display_text;
 use alp_render::bands::{axis_prims, Axis, AxisDir, AxisStyle, Tick};
 use alp_render::basic_shapes::{bar, diamond, rounded_rect};
-use alp_render::mermaid_theme::{self as mt, GanttColors, Theme};
+use alp_render::mermaid_theme::{GanttColors, Theme};
 use alp_render::text::TextMeasurer;
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{BezPath, Point, Rect};
@@ -107,7 +107,7 @@ fn readable_on(ink: Color, bg: Color) -> Color {
 }
 
 pub fn build_scene(g: &Gantt, geometry: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let th: Theme = mt::theme_for(cx.config.theme(), cx.config.look());
+    let th: Theme = cx.theme();
     let gc = th.gantt;
     let lay = layout(g);
     let full = cx.lod == Lod::Full;
@@ -283,7 +283,7 @@ mod contrast_tests {
         let g = super::super::tests::parse_ok("gantt\n dateFormat YYYY-MM-DD\n Task: 2024-01-01, 10d\n Active: active, 2024-01-01, 10d\n Done: done, 2024-01-01, 10d\n Critical: crit, 2024-01-01, 10d\n");
         let lay = layout(&g);
         for theme in ["default", "dark", "forest", "neutral"] {
-            let th = mt::theme_for(theme, "classic");
+            let th = alp_render::mermaid_theme::theme_for(theme, "classic");
             let draw = Draw { g: &g, lay: &lay, th: &th, full: true, m: &ApproxMeasurer };
             for task in g.items.iter().filter_map(|item| match item { Item::Task(t) => Some(t), _ => None }) {
                 let mut scene = Scene::new();

@@ -6,7 +6,6 @@ use crate::linedoc::{LineItem, LineModel};
 use alp_core::layout::{Geometry, LayoutOptions, SceneContext};
 use alp_core::model::ModelCommand;
 use alp_core::ElementId;
-use alp_render::mermaid_theme::theme_for;
 use alp_render::{Prim, Scene};
 use kurbo::{Point, Rect};
 use std::f64::consts::TAU;
@@ -67,7 +66,7 @@ pub(super) fn layout(doc: &LineModel<Pie>, _opts: &LayoutOptions<'_>) -> Geometr
 }
 
 pub(super) fn build_scene(doc: &LineModel<Pie>, _geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let th = theme_for(cx.config.theme(), cx.config.look());
+    let th = cx.theme();
     let mut sc = Scene::new();
     let s = slices(doc);
     let total: f64 = s.iter().map(|x| x.2).sum();

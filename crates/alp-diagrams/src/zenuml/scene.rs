@@ -13,7 +13,7 @@ use alp_render::lifeline::{
     activation_prims, fragment_prims, lifeline_prims, message_prims, participant_prims,
     self_message_prims, Divider, MessageStyle,
 };
-use alp_render::mermaid_theme::{theme_for, Theme};
+use alp_render::mermaid_theme::Theme;
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{Point, Rect, Shape, Vec2};
 
@@ -79,7 +79,7 @@ fn bars(m: &Zenuml, g: &Geometry, shift: &dyn Fn(ElementId) -> Vec2) -> Vec<Bar>
 
 /// Build the scene.
 pub fn build_scene(m: &Zenuml, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let theme = theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let mut scene = Scene::new();
     if m.participants.is_empty() {
         return scene;

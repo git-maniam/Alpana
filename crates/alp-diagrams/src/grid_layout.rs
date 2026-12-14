@@ -51,7 +51,6 @@ use alp_layout as lay;
 use alp_mermaid_common::config::EffectiveConfig;
 use alp_mermaid_common::cst::Cst;
 use alp_mermaid_common::{Diagnostic, KindDefaults, Severity, TextEdit};
-use alp_render::mermaid_theme;
 use alp_render::text::TextMeasurer;
 use alp_render::{Color, Prim, Scene, Stroke};
 use kurbo::{BezPath, Point, Rect, Size};
@@ -784,7 +783,7 @@ fn guides(g: &GridModel, geo: &Geometry, cx: &SceneContext<'_>) -> Vec<Prim> {
         &|e| geo.rects.get(&e.id).map_or(FALLBACK_SIZE, Rect::size),
         cx.measurer,
     );
-    let theme = mermaid_theme::theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let c = theme.cluster_stroke;
     let stroke = Stroke {
         color: Color(c.0, c.1, c.2, c.3 / 3),

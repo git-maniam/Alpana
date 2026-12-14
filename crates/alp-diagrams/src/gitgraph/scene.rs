@@ -8,7 +8,6 @@ use super::model::{Dir, GitGraph};
 use super::replay::CommitKind;
 use alp_core::layout::{Geometry, SceneContext};
 use alp_core::ElementId;
-use alp_render::mermaid_theme as mt;
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, Point, Rect, Shape};
 
@@ -79,7 +78,7 @@ fn link(fr: &Frame, a: Point, b: Point, across_first: bool) -> Vec<Point> {
 
 /// Build the scene of `m` at `g` (rectangles in `cx.preview` override `g`).
 pub fn build_scene(m: &GitGraph, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let theme = mt::theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let git = theme.git;
     let fr = Frame::new(m);
     let visible = |id: ElementId| cx.visible.is_none_or(|v| v.contains(&id));

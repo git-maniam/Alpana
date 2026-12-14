@@ -4,7 +4,6 @@ use super::grammar::{Ishikawa, IshikawaItem};
 use crate::linedoc::ui::{filled, text};
 use crate::linedoc::{LineItem, LineModel};
 use alp_core::layout::{Geometry, LayoutOptions, SceneContext};
-use alp_render::mermaid_theme::theme_for;
 use alp_render::{Prim, Scene, Stroke};
 use kurbo::{BezPath, Point, Rect, Shape};
 
@@ -130,7 +129,7 @@ pub(super) fn layout(doc: &LineModel<Ishikawa>, opts: &LayoutOptions<'_>) -> Geo
 }
 
 pub(super) fn build_scene(doc: &LineModel<Ishikawa>, geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let th = theme_for(cx.config.theme(), cx.config.look());
+    let th = cx.theme();
     let mut sc = Scene::new();
     let (placed, cats, effect, spine_end) = layout_all(doc, cx.measurer);
     let rect_of = |i: usize, fallback: Rect| {

@@ -14,7 +14,7 @@ use super::model::{Group, Journey};
 use alp_core::layout::{Geometry, SceneContext};
 use alp_core::ElementId;
 use alp_render::basic_shapes::{circle, rounded_rect};
-use alp_render::mermaid_theme::{theme_for, Theme};
+use alp_render::mermaid_theme::Theme;
 use alp_render::text::TextMeasurer;
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{BezPath, Point, Rect, Shape, Vec2};
@@ -105,7 +105,7 @@ fn wrap(t: &str, max_w: f64, size: f64, max_lines: usize, m: &dyn TextMeasurer) 
 
 /// Build the scene of `j` at `g` (rectangles in `cx.preview` override `g`).
 pub fn build_scene(j: &Journey, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let theme = theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let f = Frame::of(j);
     let mut scene = Scene::new();
     let cols = columns(j);

@@ -6,7 +6,6 @@ use crate::linedoc::{LineItem, LineModel};
 use alp_core::layout::{Geometry, LayoutOptions, SceneContext};
 use alp_core::model::{ModelCommand, PropValue};
 use alp_core::ElementId;
-use alp_render::mermaid_theme::theme_for;
 use alp_render::{Prim, Scene, Stroke};
 use kurbo::{BezPath, Point, Rect, RoundedRect, Shape as _};
 use std::collections::HashMap;
@@ -167,7 +166,7 @@ fn shape_path(shape: Shape, r: Rect) -> BezPath {
 }
 
 pub(super) fn build_scene(doc: &LineModel<Mindmap>, geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let th = theme_for(cx.config.theme(), cx.config.look());
+    let th = cx.theme();
     let mut sc = Scene::new();
     let nodes = tree(doc);
     let rect = |i: usize| {

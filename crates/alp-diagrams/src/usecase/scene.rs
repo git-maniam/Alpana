@@ -11,7 +11,7 @@ use alp_core::layout::{Geometry, SceneContext};
 use alp_core::ElementId;
 use alp_render::basic_shapes::{ellipse, note, package, stick_figure};
 use alp_render::edge::{edge_prims, Marker};
-use alp_render::mermaid_theme::{theme_for, Theme};
+use alp_render::mermaid_theme::Theme;
 use alp_render::text::TextMeasurer;
 use alp_render::uml::{BoxLine, Table};
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
@@ -125,7 +125,7 @@ struct Ctx<'a> {
 /// Build the scene of `u` at `g` (rectangles in `cx.preview` override `g`).
 pub fn build_scene(u: &Usecase, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
     let c = Ctx {
-        t: theme_for(cx.config.theme(), cx.config.look()),
+        t: cx.theme(),
         cx,
     };
     let visible = |id: ElementId| cx.visible.is_none_or(|v| v.contains(&id));

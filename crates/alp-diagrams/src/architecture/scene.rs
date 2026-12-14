@@ -154,7 +154,7 @@ fn along(route: &[Point], t: f64) -> Option<Point> {
 
 /// Build the scene of `m` at `g` (rectangles in `cx.preview` override `g`).
 pub fn build_scene(m: &Architecture, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let theme = mt::theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let p = pal(&theme);
     let visible = |id: ElementId| cx.visible.is_none_or(|v| v.contains(&id));
     let rect_of = |id: ElementId| cx.preview.get(&id).or_else(|| g.rects.get(&id)).copied();

@@ -4,7 +4,6 @@ use super::grammar::{nk, TreeItem, Treeview};
 use crate::linedoc::ui::filled;
 use crate::linedoc::{LineItem, LineModel};
 use alp_core::layout::{Geometry, LayoutOptions, SceneContext};
-use alp_render::mermaid_theme::theme_for;
 use alp_render::{Prim, Scene, Stroke};
 use kurbo::{BezPath, Point, Rect, Shape};
 
@@ -39,7 +38,7 @@ impl Desc for crate::linedoc::Entry<TreeItem> {
 }
 
 pub(super) fn build_scene(doc: &LineModel<Treeview>, geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let th = theme_for(cx.config.theme(), cx.config.look());
+    let th = cx.theme();
     let mut sc = Scene::new();
     let guide = Stroke {
         color: th.line,

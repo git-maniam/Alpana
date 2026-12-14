@@ -6,7 +6,6 @@ use crate::linedoc::ui::{filled, text, unquote};
 use crate::linedoc::{LineItem, LineModel};
 use alp_core::layout::{Geometry, LayoutOptions, SceneContext};
 use alp_core::ElementId;
-use alp_render::mermaid_theme::theme_for;
 use alp_render::{Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, Point, Rect, RoundedRect, Shape, Vec2};
 use std::collections::HashMap;
@@ -105,7 +104,7 @@ fn palette_for(func: &str) -> usize {
 }
 
 pub(super) fn build_scene(doc: &LineModel<C4>, geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let th = theme_for(cx.config.theme(), cx.config.look());
+    let th = cx.theme();
     let mut sc = Scene::new();
     let rect_of = |id: ElementId| cx.preview.get(&id).or_else(|| geo.rects.get(&id)).copied();
     // Boundaries first (back), then relationships, then shapes.

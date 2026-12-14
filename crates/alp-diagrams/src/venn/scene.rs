@@ -6,7 +6,6 @@ use crate::linedoc::{LineItem, LineModel};
 use alp_core::layout::{Geometry, LayoutOptions, SceneContext};
 use alp_core::model::{ModelCommand, PropValue};
 use alp_core::ElementId;
-use alp_render::mermaid_theme::theme_for;
 use alp_render::{Color, Prim, Scene, Stroke};
 use kurbo::{Circle, Point, Rect, Shape, Vec2};
 use std::f64::consts::{FRAC_PI_2, TAU};
@@ -112,7 +111,7 @@ fn alpha(c: Color, a: u8) -> Color {
 }
 
 pub(super) fn build_scene(doc: &LineModel<Venn>, geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let th = theme_for(cx.config.theme(), cx.config.look());
+    let th = cx.theme();
     let mut sc = Scene::new();
     let placed = sets(doc);
     let rect_of = |id: ElementId| cx.preview.get(&id).or_else(|| geo.rects.get(&id)).copied();

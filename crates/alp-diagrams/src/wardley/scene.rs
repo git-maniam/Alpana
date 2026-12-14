@@ -6,7 +6,6 @@ use crate::linedoc::LineModel;
 use alp_core::layout::{Geometry, LayoutOptions, SceneContext};
 use alp_core::model::{ModelCommand, PropValue};
 use alp_core::ElementId;
-use alp_render::mermaid_theme::theme_for;
 use alp_render::{Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, Point, Rect, RoundedRect, Shape, Vec2};
 
@@ -166,7 +165,7 @@ fn stages(doc: &LineModel<Wardley>) -> Vec<(String, f64)> {
 }
 
 pub(super) fn build_scene(doc: &LineModel<Wardley>, geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let th = theme_for(cx.config.theme(), cx.config.look());
+    let th = cx.theme();
     let mut sc = Scene::new();
     let (w, h) = frame(doc);
     let frame_stroke = Stroke { color: th.line, width: 1.5, dash: None };

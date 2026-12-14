@@ -6,7 +6,6 @@ use crate::linedoc::{LineItem, LineModel};
 use alp_core::layout::{Geometry, LayoutOptions, SceneContext};
 use alp_core::model::{ModelCommand, PropValue};
 use alp_core::ElementId;
-use alp_render::mermaid_theme::theme_for;
 use alp_render::{Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, Point, Rect, Shape};
 
@@ -159,7 +158,7 @@ fn path2(a: (f64, f64), b: (f64, f64)) -> BezPath {
 }
 
 pub(super) fn build_scene(doc: &LineModel<Xychart>, geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let th = theme_for(cx.config.theme(), cx.config.look());
+    let th = cx.theme();
     let mut sc = Scene::new();
     let p = plot(doc);
     let axis = Stroke { color: th.line, width: 1.5, dash: None };

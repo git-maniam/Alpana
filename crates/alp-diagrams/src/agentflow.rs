@@ -794,7 +794,7 @@ impl DiagramKind for Agentflow {
         let Some(g) = model.as_any().downcast_ref::<GraphModel>() else {
             return Scene::new();
         };
-        let theme = alp_render::mermaid_theme::theme_for(cx.config.theme(), cx.config.look());
+        let theme = cx.theme();
         let (mut v, _) = view(g, false);
         paint_kinds(&mut v, &theme);
         alp_graphlike::build_scene(&v, geometry, cx, &HOOKS)

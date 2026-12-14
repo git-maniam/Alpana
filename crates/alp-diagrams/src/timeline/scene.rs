@@ -10,7 +10,7 @@ use super::model::{Period, Timeline};
 use super::syntax::Dir;
 use alp_core::layout::{Geometry, SceneContext};
 use alp_render::basic_shapes::rounded_rect;
-use alp_render::mermaid_theme::{lighten, theme_for, Theme};
+use alp_render::mermaid_theme::{lighten, Theme};
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{BezPath, Point, Rect, Vec2};
 
@@ -153,7 +153,7 @@ fn hidden_paint(theme: &Theme) -> Paint {
 
 /// Build the scene of `t` at `g` (rectangles in `cx.preview` override `g`).
 pub fn build_scene(t: &Timeline, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let theme = theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let mut scene = Scene::new();
     let td = t.dir() == Dir::Td;
     let show = |id| cx.visible.is_none_or(|v| v.contains(&id));

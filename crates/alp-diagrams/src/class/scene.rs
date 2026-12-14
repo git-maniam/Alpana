@@ -13,7 +13,7 @@ use alp_core::ElementId;
 use alp_mermaid_common::text::display_text;
 use alp_render::basic_shapes;
 use alp_render::edge::{edge_prims, end_label_pos, Marker};
-use alp_render::mermaid_theme::{parse_css, theme_for, Css, Theme};
+use alp_render::mermaid_theme::{parse_css, Css, Theme};
 use alp_render::text::TextMeasurer;
 use alp_render::uml::{BoxLine, Compartments};
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
@@ -183,7 +183,7 @@ impl Cx<'_> {
 
 /// Build the scene of `d` at `g` (rectangles in `cx.preview` override `g`).
 pub fn build_scene(d: &ClassDiagram, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let c = Cx { d, g, cx, t: theme_for(cx.config.theme(), cx.config.look()) };
+    let c = Cx { d, g, cx, t: cx.theme() };
     let mut scene = Scene::new();
     let depth: HashMap<&str, usize> = d
         .namespaces

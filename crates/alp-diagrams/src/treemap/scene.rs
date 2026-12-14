@@ -4,7 +4,6 @@ use super::grammar::{nk, TreemapItem, Treemap};
 use crate::linedoc::ui::{filled, num_text, text};
 use crate::linedoc::{LineItem, LineModel};
 use alp_core::layout::{Geometry, LayoutOptions, SceneContext};
-use alp_render::mermaid_theme::theme_for;
 use alp_render::Scene;
 use kurbo::{Point, Rect, Shape};
 
@@ -122,7 +121,7 @@ pub(super) fn layout(doc: &LineModel<Treemap>, _opts: &LayoutOptions<'_>) -> Geo
 }
 
 pub(super) fn build_scene(doc: &LineModel<Treemap>, geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let th = theme_for(cx.config.theme(), cx.config.look());
+    let th = cx.theme();
     let mut sc = Scene::new();
     let show_values = cx
         .config

@@ -205,7 +205,7 @@ pub fn build_scene(
     cx: &SceneContext<'_>,
     hooks: &SceneHooks,
 ) -> Scene {
-    let theme = style::theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let visible = |id: ElementId| cx.visible.is_none_or(|v| v.contains(&id));
     let rect_of = |id: ElementId| cx.preview.get(&id).or_else(|| g.rects.get(&id)).copied();
     let mut scene = Scene::new();

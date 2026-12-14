@@ -13,7 +13,7 @@ use alp_render::lifeline::{
     lifeline_prims, message_prims, note_prims, number_badge_prims, participant_prims,
     self_message_prims, Divider, MessageStyle,
 };
-use alp_render::mermaid_theme::{parse_color, theme_for};
+use alp_render::mermaid_theme::parse_color;
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{Point, Rect, Shape, Vec2};
 use std::collections::HashMap;
@@ -49,7 +49,7 @@ fn parse_num(s: &str) -> f64 {
 
 /// Build the scene.
 pub fn build_scene(m: &Sequence, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let theme = theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let mut scene = Scene::new();
     if m.order.is_empty() {
         return scene;

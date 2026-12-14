@@ -10,7 +10,7 @@ use super::model::{Board, Node};
 use super::syntax::{META_ASSIGNED, META_PRIORITY, META_TICKET};
 use alp_core::layout::{Geometry, SceneContext};
 use alp_render::basic_shapes::rounded_rect;
-use alp_render::mermaid_theme::{darken, lighten, theme_for, Theme};
+use alp_render::mermaid_theme::{darken, lighten, Theme};
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{BezPath, Point, Rect, Shape, Vec2};
 
@@ -66,7 +66,7 @@ fn tint(theme: &Theme, i: usize) -> Color {
 
 /// Build the scene of `b` at `g` (rectangles in `cx.preview` override `g`).
 pub fn build_scene(b: &Board, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let theme = theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let linked = cx
         .config
         .get_scoped(&["ticketBaseUrl"])

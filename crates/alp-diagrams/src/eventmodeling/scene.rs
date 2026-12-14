@@ -12,7 +12,7 @@ use alp_core::layout::{Geometry, SceneContext};
 use alp_core::ElementId;
 use alp_render::bands::{band_prims, BandFlow, BandStyle};
 use alp_render::edge::{self, Marker};
-use alp_render::mermaid_theme::{self as mt, Theme};
+use alp_render::mermaid_theme::Theme;
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{Point, Rect, RoundedRect, Shape, Size};
 use std::collections::HashMap;
@@ -110,7 +110,7 @@ fn arrow(scene: &mut Scene, route: &[Point], theme: &Theme, dashed: bool) {
 
 /// Build the scene of `m` at `g` (rectangles in `cx.preview` override `g`).
 pub fn build_scene(m: &EventModeling, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let theme = mt::theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let layout = compute(m, cx.measurer);
     let visible = |id: ElementId| cx.visible.is_none_or(|v| v.contains(&id));
     let rect_of = |id: ElementId| cx.preview.get(&id).or_else(|| g.rects.get(&id)).copied();

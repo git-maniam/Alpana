@@ -7,7 +7,7 @@ use super::layout::{Grid, BIT_W, ROW_H};
 use super::model::Packet;
 use alp_core::layout::{Geometry, SceneContext};
 use alp_mermaid_common::text::display_text;
-use alp_render::mermaid_theme::{self as mt, PacketColors};
+use alp_render::mermaid_theme::PacketColors;
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{Point, Rect, Shape};
 
@@ -96,7 +96,7 @@ fn numbers(
 
 /// Build the scene of `m` (rectangles in `cx.preview` override the laid-out ones).
 pub fn build_scene(m: &Packet, geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let theme = mt::theme_for(cx.config.theme(), cx.config.look());
+    let theme = cx.theme();
     let c = theme.packet;
     let g = Grid::of(m);
     let mut scene = Scene::new();

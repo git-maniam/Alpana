@@ -10,7 +10,7 @@ use alp_core::ElementId;
 use alp_mermaid_common::text::display_text;
 use alp_render::basic_shapes as shapes;
 use alp_render::edge::{edge_prims, Marker};
-use alp_render::mermaid_theme::{parse_css, theme_for, Css, Theme};
+use alp_render::mermaid_theme::{parse_css, Css, Theme};
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{Point, Rect, Shape, Size};
 use std::collections::HashMap;
@@ -163,7 +163,7 @@ impl Cx<'_, '_> {
 
 /// Build the scene of `m` at `g` (rectangles in `cx.preview` override `g`).
 pub fn build_scene(m: &StateDiagram, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
-    let c = Cx { m, g, cx, theme: theme_for(cx.config.theme(), cx.config.look()), styles: Styles::new(m) };
+    let c = Cx { m, g, cx, theme: cx.theme(), styles: Styles::new(m) };
     let mut scene = Scene::new();
     // Containers first, outermost first.
     let mut conts: Vec<(usize, &Elem, ElementId)> = Vec::new();
