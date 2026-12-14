@@ -7,6 +7,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static SMART_ZOOM: AtomicBool = AtomicBool::new(false);
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 /// True once if a smart-zoom gesture arrived since the last call.
@@ -15,6 +16,7 @@ pub fn take_smart_zoom() -> bool {
 }
 
 /// Records a gesture and wakes the UI. Split out so the flag logic can be tested.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn note_gesture() {
     SMART_ZOOM.store(true, Ordering::Release);
     if let Some(ctx) = super::REPAINT.get() {

@@ -13,6 +13,8 @@ mod md_picker;
 mod prefs;
 mod shot;
 mod welcome;
+#[cfg(windows)]
+mod winshell;
 
 use alp_canvas::Tool;
 use alp_io::TextFile;
@@ -588,6 +590,15 @@ fn accel(mods: Modifiers, code: Code) -> Option<Accelerator> {
     Some(Accelerator::new(mods, code))
 }
 
+/// The platform's command key: ⌘ on macOS, Ctrl on Windows and Linux.
+fn cmd() -> Modifiers {
+    if cfg!(target_os = "macos") {
+        Modifiers::META
+    } else {
+        Modifiers::CONTROL
+    }
+}
+
 fn build_menu() -> (Menu, Ids, Submenu) {
     let menu = Menu::new();
     let about = MenuItem::new(
@@ -598,45 +609,38 @@ fn build_menu() -> (Menu, Ids, Submenu) {
     let quit = MenuItem::new(
         alp_i18n::tr_args("menu-quit", &[("name", "Alpana")]),
         true,
-        accel(Modifiers::META, Code::KeyQ),
+        accel(cmd(), Code::KeyQ),
     );
-    let app = Submenu::new("Alpana", true);
-    let _ = app.append_items(&[
-        &about,
-        &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::services(None),
-        &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::hide(None),
-        &PredefinedMenuItem::hide_others(None),
-        &PredefinedMenuItem::show_all(None),
-        &PredefinedMenuItem::separator(),
-        &quit,
-    ]);
-    let new = MenuItem::new(
-        alp_i18n::tr("menu-new"),
-        true,
-        accel(Modifiers::META, Code::KeyN),
-    );
-    let open = MenuItem::new(
-        alp_i18n::tr("menu-open"),
-        true,
-        accel(Modifiers::META, Code::KeyO),
-    );
+    // macOS: the application menu. Windows: About goes to Help and Quit to the end of File.
+    #[cfg(target_os = "macos")]
+    let app = {
+        let app = Submenu::new("Alpana", true);
+        let _ = app.append_items(&[
+            &about,
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::services(None),
+            &PredefinedMenuItem::separator(),
+            &PredefinedMenuItem::hide(None),
+            &PredefinedMenuItem::hide_others(None),
+            &PredefinedMenuItem::show_all(None),
+            &PredefinedMenuItem::separator(),
+            &quit,
+        ]);
+        app
+    };
+    let new = MenuItem::new(alp_i18n::tr("menu-new"), true, accel(cmd(), Code::KeyN));
+    let open = MenuItem::new(alp_i18n::tr("menu-open"), true, accel(cmd(), Code::KeyO));
     let recent_menu = Submenu::new(alp_i18n::tr("menu-open-recent"), true);
-    let save = MenuItem::new(
-        alp_i18n::tr("menu-save"),
-        true,
-        accel(Modifiers::META, Code::KeyS),
-    );
+    let save = MenuItem::new(alp_i18n::tr("menu-save"), true, accel(cmd(), Code::KeyS));
     let save_as = MenuItem::new(
         alp_i18n::tr("menu-save-as"),
         true,
-        accel(Modifiers::META | Modifiers::SHIFT, Code::KeyS),
+        accel(cmd() | Modifiers::SHIFT, Code::KeyS),
     );
     let close_tab = MenuItem::new(
         alp_i18n::tr("menu-close-tab"),
         true,
-        accel(Modifiers::META, Code::KeyW),
+        accel(cmd(), Code::KeyW),
     );
     let export = MenuItem::new(alp_i18n::tr("menu-export"), true, None);
     let copy_markdown = MenuItem::new(alp_i18n::tr("menu-copy-markdown"), true, None);
@@ -653,45 +657,45 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         &PredefinedMenuItem::separator(),
         &close_tab,
     ]);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = file.append_items(&[&PredefinedMenuItem::separator(), &quit]);
+    }
     let canvas = MenuItem::new(
         alp_i18n::tr("menu-canvas"),
         true,
-        accel(Modifiers::META, Code::Digit1),
+        accel(cmd(), Code::Digit1),
     );
-    let code = MenuItem::new(
-        alp_i18n::tr("menu-code"),
-        true,
-        accel(Modifiers::META, Code::Digit2),
-    );
+    let code = MenuItem::new(alp_i18n::tr("menu-code"), true, accel(cmd(), Code::Digit2));
     let problems = MenuItem::new(
         alp_i18n::tr("menu-problems"),
         true,
-        accel(Modifiers::META | Modifiers::SHIFT, Code::KeyE),
+        accel(cmd() | Modifiers::SHIFT, Code::KeyE),
     );
     let fit = MenuItem::new(
         alp_i18n::tr("menu-zoom-fit"),
         true,
-        accel(Modifiers::META | Modifiers::SHIFT, Code::Digit1),
+        accel(cmd() | Modifiers::SHIFT, Code::Digit1),
     );
     let zoom_in = MenuItem::new(
         alp_i18n::tr("menu-zoom-in"),
         true,
-        accel(Modifiers::META, Code::Equal),
+        accel(cmd(), Code::Equal),
     );
     let zoom_out = MenuItem::new(
         alp_i18n::tr("menu-zoom-out"),
         true,
-        accel(Modifiers::META, Code::Minus),
+        accel(cmd(), Code::Minus),
     );
     let zoom_100 = MenuItem::new(
         alp_i18n::tr("menu-zoom-100"),
         true,
-        accel(Modifiers::META, Code::Digit0),
+        accel(cmd(), Code::Digit0),
     );
     let arrange = MenuItem::new(
         alp_i18n::tr("menu-arrange"),
         true,
-        accel(Modifiers::META | Modifiers::SHIFT, Code::KeyL),
+        accel(cmd() | Modifiers::SHIFT, Code::KeyL),
     );
     let format = MenuItem::new(
         alp_i18n::tr("menu-format"),
@@ -725,11 +729,20 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         None,
     );
     let help = Submenu::new(alp_i18n::tr("menu-help"), true);
-    let _ = help.append_items(&[&welcome]);
-    let _ = menu.append_items(&[&app, &file, &view, &code_menu, &window, &help]);
-    menu.init_for_nsapp();
-    window.set_as_windows_menu_for_nsapp();
-    help.set_as_help_menu_for_nsapp();
+    #[cfg(target_os = "macos")]
+    {
+        let _ = help.append_items(&[&welcome]);
+        let _ = menu.append_items(&[&app, &file, &view, &code_menu, &window, &help]);
+        menu.init_for_nsapp();
+        window.set_as_windows_menu_for_nsapp();
+        help.set_as_help_menu_for_nsapp();
+    }
+    // Windows: the menu bar is attached to the window by `attach_menu` once the window exists.
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = help.append_items(&[&welcome, &PredefinedMenuItem::separator(), &about]);
+        let _ = menu.append_items(&[&file, &view, &code_menu, &window, &help]);
+    }
     let ids = Ids {
         new: new.id().clone(),
         open: open.id().clone(),
@@ -3053,6 +3066,70 @@ fn load_fonts(ctx: &egui::Context) {
             break;
         }
     }
+    // Windows: the same roles from the system fonts (Segoe UI for the chrome, Trebuchet MS for
+    // diagram text, Cascadia Mono or Consolas for code, Nirmala UI for Bengali).
+    #[cfg(windows)]
+    {
+        let dir =
+            std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or(r"C:\Windows".into()))
+                .join("Fonts");
+        let win = |file: &str| read(&dir.join(file).to_string_lossy());
+        if let Some(bytes) = win("segoeui.ttf") {
+            register(&mut fonts, "Segoe UI", FontData::from_blob(bytes, 0));
+            if let Some(f) = fonts.families.get_mut(&FontFamily::Proportional) {
+                f.insert(0, "Segoe UI".into());
+            }
+        }
+        if let Some(bytes) = win("seguisb.ttf") {
+            register(
+                &mut fonts,
+                "Segoe UI Semibold",
+                FontData::from_blob(bytes, 0),
+            );
+            for family in [FONT_SEMIBOLD, FONT_ROUNDED] {
+                let mut stack = vec!["Segoe UI Semibold".to_owned()];
+                stack.extend(fallback.iter().cloned());
+                fonts
+                    .families
+                    .insert(FontFamily::Name(family.into()), stack);
+            }
+        }
+        for (file, name, family) in [
+            ("trebuc.ttf", "Trebuchet MS", alp_canvas::DIAGRAM_FONT),
+            (
+                "trebucbd.ttf",
+                "Trebuchet MS Bold",
+                alp_canvas::DIAGRAM_FONT_BOLD,
+            ),
+        ] {
+            if let Some(bytes) = win(file) {
+                register(&mut fonts, name, FontData::from_blob(bytes, 0));
+                let mut stack = vec![name.to_owned()];
+                stack.extend(fallback.iter().cloned());
+                fonts
+                    .families
+                    .insert(FontFamily::Name(family.into()), stack);
+            }
+        }
+        if let Some((name, bytes)) = [
+            ("Cascadia Mono", "CascadiaMono.ttf"),
+            ("Consolas", "consola.ttf"),
+        ]
+        .into_iter()
+        .find_map(|(name, file)| win(file).map(|b| (name, b)))
+        {
+            register(&mut fonts, name, FontData::from_blob(bytes, 0));
+            if let Some(f) = fonts.families.get_mut(&FontFamily::Monospace) {
+                f.insert(0, name.into());
+            }
+        }
+        if let Some(bytes) = win("Nirmala.ttc") {
+            register(&mut fonts, "Nirmala UI", FontData::from_blob(bytes, 0));
+            if let Some(f) = fonts.families.get_mut(&FontFamily::Proportional) {
+                f.push("Nirmala UI".into());
+            }
+        }
+    }
     ctx.set_fonts(fonts);
 }
 
@@ -3103,6 +3180,8 @@ fn main() -> eframe::Result<()> {
                 ctx.request_repaint();
             })));
             let (menu, ids, recent_menu) = build_menu();
+            #[cfg(windows)]
+            winshell::attach_menu(&menu, cc);
             let editor = Editor::with_context(&cc.egui_ctx, DEFAULT_TEXT);
             let mut doc = Doc::new(editor, FileInfo::untitled(), 0);
             if std::env::var("ALPANA_TAB").is_ok_and(|v| v == "code") {
@@ -3400,8 +3479,10 @@ mod tests {
                 doc.flush_code();
                 assert_eq!(doc.editor.source(), edited);
                 let path = std::env::temp_dir().join(format!(
-                    "alpana-save-{}-{item}-{show_code}.mmd",
-                    std::process::id()
+                    "alpana-save-{}-{}-{show_code}.mmd",
+                    std::process::id(),
+                    // `:` is not allowed in Windows file names.
+                    item.replace(':', "-")
                 ));
                 let file = TextFile {
                     text: doc.editor.save_text(),

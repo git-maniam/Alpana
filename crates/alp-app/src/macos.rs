@@ -4,6 +4,7 @@
 //! termination handler to winit's delegate class when those methods are not already present.
 #![allow(unsafe_code)]
 
+#[cfg(target_os = "macos")]
 use std::ffi::{c_char, CStr};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -24,6 +25,7 @@ pub fn take_pending_files() -> Vec<PathBuf> {
     std::mem::take(&mut *PENDING.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn push_pending(p: PathBuf) {
     PENDING.lock().unwrap_or_else(|e| e.into_inner()).push(p);
     if let Some(ctx) = REPAINT.get() {
@@ -267,6 +269,11 @@ mod appearance {
 pub use appearance::{centre_traffic_lights, reduce_motion_enabled};
 #[cfg(not(target_os = "macos"))]
 pub fn reduce_motion_enabled() -> bool {
+    #[cfg(windows)]
+    {
+        crate::winshell::reduce_motion_enabled()
+    }
+    #[cfg(not(windows))]
     false
 }
 #[cfg(not(target_os = "macos"))]

@@ -64,9 +64,31 @@ fn doc(items: Vec<Item>, links: Vec<Link>) -> Document {
     }
 }
 
-/// `python3 -I -c SCRIPT` with `stdin`; `None` when python3 is not installed.
+/// The first working Python 3 interpreter: `python3`, `python` or the Windows launcher `py -3`.
+/// The Microsoft Store stub on Windows starts but fails, so each candidate must run a probe.
+fn interpreter() -> Option<&'static (String, Vec<String>)> {
+    static FOUND: std::sync::OnceLock<Option<(String, Vec<String>)>> = std::sync::OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            [("python3", &[][..]), ("python", &[]), ("py", &["-3"])]
+                .into_iter()
+                .find(|(prog, pre)| {
+                    Command::new(prog)
+                        .args(*pre)
+                        .args(["-I", "-c", "import sys; sys.exit(sys.version_info[0] != 3)"])
+                        .output()
+                        .is_ok_and(|o| o.status.success())
+                })
+                .map(|(p, pre)| (p.to_owned(), pre.iter().map(|s| (*s).to_owned()).collect()))
+        })
+        .as_ref()
+}
+
+/// `python -I -c SCRIPT` with `stdin`; `None` when no Python 3 is installed.
 fn python(script: &str, stdin: &str) -> Option<(bool, String)> {
-    let mut child = Command::new("python3")
+    let (prog, pre) = interpreter()?;
+    let mut child = Command::new(prog)
+        .args(pre)
         .args(["-I", "-c", script])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

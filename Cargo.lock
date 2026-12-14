@@ -172,12 +172,14 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "png 0.18.1",
+ "raw-window-handle",
  "resvg 0.51.0",
  "rfd",
  "serde",
  "serde_json",
  "tracing",
  "tracing-subscriber",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

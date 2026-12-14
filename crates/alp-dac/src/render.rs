@@ -21,8 +21,22 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_MESSAGE_BYTES: u64 = 16 * 1024;
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-/// Where Graphviz is looked for, in order.
+/// Where Graphviz is looked for, in order, after the bundled runtime.
+#[cfg(not(windows))]
 const DOT_DIRS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
+#[cfg(windows)]
+const DOT_DIRS: [&str; 2] = [
+    r"C:\Program Files\Graphviz\bin",
+    r"C:\Program Files (x86)\Graphviz\bin",
+];
+/// The Graphviz executable's file name.
+const DOT_EXE: &str = if cfg!(windows) { "dot.exe" } else { "dot" };
+/// The interpreter's path inside a virtual environment or bundled runtime.
+const PYTHON_REL: &str = if cfg!(windows) {
+    "Scripts/python.exe"
+} else {
+    "bin/python"
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
@@ -30,7 +44,7 @@ pub enum RenderError {
     Document(#[from] Error),
     #[error("Preview needs Python with the `diagrams` package (set ALPANA_PYTHON to its interpreter, or create a virtual environment at {0})")]
     NoPython(String),
-    #[error("Preview needs Graphviz (`dot` in /opt/homebrew/bin or /usr/local/bin; `brew install graphviz`)")]
+    #[error("Preview needs Graphviz (`dot` on the PATH or in its usual install folder; macOS: `brew install graphviz`, Windows: `winget install Graphviz.Graphviz`)")]
     NoGraphviz,
     #[error("the render took longer than {} seconds and was stopped", TIMEOUT.as_secs())]
     Timeout,
@@ -49,23 +63,41 @@ pub struct Runtime {
     pub dot_dir: PathBuf,
 }
 
-/// The default virtual environment, `~/Library/Application Support/Alpana/runtime`.
+/// The default virtual environment: `~/Library/Application Support/Alpana/runtime` on macOS,
+/// `%LOCALAPPDATA%\Alpana\runtime` on Windows, the XDG data directory elsewhere.
 pub fn default_venv() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    Some(Path::new(&home).join("Library/Application Support/Alpana/runtime"))
+    let base = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| Path::new(&h).join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share")))
+    }?;
+    Some(base.join("Alpana/runtime"))
 }
 
-/// A runtime shipped inside the app bundle: `<app>/Contents/Resources/runtime/bin/python`, with an
-/// optional `graphviz/bin/dot` beside it. `exe` is the running executable
-/// (`<app>/Contents/MacOS/Alpana`).
+/// A runtime shipped with the app, with an optional `graphviz/bin/dot` beside it. `exe` is the
+/// running executable: `<app>/Contents/MacOS/Alpana` on macOS (runtime in `Contents/Resources`),
+/// `<install>\Alpana.exe` on Windows (runtime in `<install>\runtime`).
 pub fn bundled_runtime(exe: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
-    let root = exe.parent()?.parent()?.join("Resources/runtime");
-    let python = root.join("bin/python");
+    let root = if cfg!(windows) {
+        exe.parent()?.join("runtime")
+    } else {
+        exe.parent()?.parent()?.join("Resources/runtime")
+    };
+    let python = root.join(PYTHON_REL);
     if !python.is_file() {
         return None;
     }
     let dot_dir = root.join("graphviz/bin");
-    Some((python, dot_dir.join("dot").is_file().then_some(dot_dir)))
+    Some((python, dot_dir.join(DOT_EXE).is_file().then_some(dot_dir)))
+}
+
+/// The first directory on `PATH` that holds Graphviz.
+fn dot_on_path() -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?).find(|d| d.join(DOT_EXE).is_file())
 }
 
 /// Find the interpreter and Graphviz: `ALPANA_PYTHON`, else a runtime inside the app, else the
@@ -81,12 +113,12 @@ pub fn find_runtime() -> Result<Runtime, RenderError> {
         .or_else(|| bundled.as_ref().map(|(p, _)| p.clone()))
         .or_else(|| {
             venv.as_ref()
-                .map(|v| v.join("bin/python"))
+                .map(|v| v.join(PYTHON_REL))
                 .filter(|p| p.is_file())
         })
         .ok_or_else(|| {
             RenderError::NoPython(venv.map_or_else(
-                || "~/Library/Application Support/Alpana/runtime".into(),
+                || "the Alpana data folder, in `runtime`".into(),
                 |v| v.display().to_string(),
             ))
         })?;
@@ -96,9 +128,10 @@ pub fn find_runtime() -> Result<Runtime, RenderError> {
             DOT_DIRS
                 .iter()
                 .map(Path::new)
-                .find(|d| d.join("dot").is_file())
+                .find(|d| d.join(DOT_EXE).is_file())
                 .map(Path::to_path_buf)
         })
+        .or_else(dot_on_path)
         .ok_or(RenderError::NoGraphviz)?;
     Ok(Runtime { python, dot_dir })
 }
@@ -159,23 +192,19 @@ pub(crate) fn run_program(
     runtime: &Runtime,
     timeout: Duration,
 ) -> Result<Vec<u8>, RenderError> {
-    use std::os::unix::process::CommandExt;
     let scratch = Scratch::new()?;
     std::fs::write(scratch.0.join("main.py"), program)?;
-    let path = format!("{}:/usr/bin:/bin", runtime.dot_dir.display());
-    let mut child = Command::new(&runtime.python)
+    let mut command = Command::new(&runtime.python);
+    command
         .args(["-I", "main.py"])
         .current_dir(&scratch.0)
         .env_clear()
-        .env("PATH", path)
-        .env("TMPDIR", &scratch.0)
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        // Its own process group, so a timeout can stop Python and anything it started.
-        .process_group(0)
-        .spawn()?;
+        .stderr(Stdio::piped());
+    configure_platform(&mut command, runtime, &scratch.0);
+    let mut child = command.spawn()?;
     let pid = child.id();
     let mut stderr = child.stderr.take().map(|s| s.take(MAX_MESSAGE_BYTES));
     let mut stdout = child.stdout.take().map(|s| s.take(MAX_MESSAGE_BYTES));
@@ -198,10 +227,7 @@ pub(crate) fn run_program(
             break status;
         }
         if start.elapsed() >= timeout {
-            // A negative id signals the whole group.
-            let _ = Command::new("/bin/kill")
-                .args(["-KILL", "--", &format!("-{pid}")])
-                .status();
+            kill_tree(pid);
             let _ = child.kill();
             let _ = child.wait();
             let _ = drain.join();
@@ -217,6 +243,57 @@ pub(crate) fn run_program(
         ));
     }
     read_png(&scratch.0.join(output))
+}
+
+/// The environment and process settings that differ by OS. Python gets a minimal environment.
+#[cfg(not(windows))]
+fn configure_platform(command: &mut Command, runtime: &Runtime, scratch: &Path) {
+    use std::os::unix::process::CommandExt;
+    command
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", runtime.dot_dir.display()),
+        )
+        .env("TMPDIR", scratch)
+        // Its own process group, so a timeout can stop Python and anything it started.
+        .process_group(0);
+}
+
+#[cfg(windows)]
+fn configure_platform(command: &mut Command, runtime: &Runtime, scratch: &Path) {
+    use std::os::windows::process::CommandExt;
+    /// `CREATE_NO_WINDOW`: no console flashes up for the interpreter or Graphviz.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // Python and Graphviz need `SystemRoot` (Winsock, the C runtime's DLL search).
+    let system_root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let system32 = Path::new(&system_root).join("System32");
+    let path = std::env::join_paths([runtime.dot_dir.as_path(), system32.as_path()])
+        .unwrap_or_else(|_| system32.clone().into_os_string());
+    command
+        .env("PATH", path)
+        .env("SystemRoot", &system_root)
+        .env("TEMP", scratch)
+        .env("TMP", scratch)
+        .creation_flags(CREATE_NO_WINDOW);
+}
+
+/// Stop a process and everything it started.
+#[cfg(not(windows))]
+fn kill_tree(pid: u32) {
+    // A negative id signals the whole group.
+    let _ = Command::new("/bin/kill")
+        .args(["-KILL", "--", &format!("-{pid}")])
+        .status();
+}
+
+#[cfg(windows)]
+fn kill_tree(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
 }
 
 fn read_png(path: &Path) -> Result<Vec<u8>, RenderError> {
@@ -236,19 +313,23 @@ mod tests {
     #[test]
     fn a_runtime_inside_the_app_bundle_is_found_from_the_executable() {
         let app = std::env::temp_dir().join(format!("alpana-bundle-test-{}", std::process::id()));
-        let exe = app.join("Contents/MacOS/Alpana");
+        let (exe, runtime_dir) = if cfg!(windows) {
+            (app.join("Alpana.exe"), app.join("runtime"))
+        } else {
+            (
+                app.join("Contents/MacOS/Alpana"),
+                app.join("Contents/Resources/runtime"),
+            )
+        };
         assert!(bundled_runtime(&exe).is_none());
-        let bin = app.join("Contents/Resources/runtime/bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("python"), "").unwrap();
-        assert_eq!(bundled_runtime(&exe), Some((bin.join("python"), None)));
-        let dot = app.join("Contents/Resources/runtime/graphviz/bin");
+        let python = runtime_dir.join(PYTHON_REL);
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        std::fs::write(&python, "").unwrap();
+        assert_eq!(bundled_runtime(&exe), Some((python.clone(), None)));
+        let dot = runtime_dir.join("graphviz/bin");
         std::fs::create_dir_all(&dot).unwrap();
-        std::fs::write(dot.join("dot"), "").unwrap();
-        assert_eq!(
-            bundled_runtime(&exe),
-            Some((bin.join("python"), Some(dot.clone())))
-        );
+        std::fs::write(dot.join(DOT_EXE), "").unwrap();
+        assert_eq!(bundled_runtime(&exe), Some((python, Some(dot.clone()))));
         let _ = std::fs::remove_dir_all(&app);
     }
 

@@ -1,6 +1,6 @@
 # Alpana
 
-Alpana is a native macOS diagramming app written in Rust. It shows an infinite canvas, and every diagram is stored as Mermaid text. Edits on the canvas rewrite only the affected lines of the Mermaid source, and edits in the code tab update the canvas. The UI uses egui/eframe on the glow (OpenGL) backend.
+Alpana is a native diagramming app written in Rust, with macOS and Windows support. It shows an infinite canvas, and every diagram is stored as Mermaid text. Edits on the canvas rewrite only the affected lines of the Mermaid source, and edits in the code tab update the canvas. The UI uses egui/eframe on the glow (OpenGL) backend.
 
 Each `.mmd` file holds the Mermaid source followed by a layout block, a comment block `%% @alpana v1 ... %% @end` (deflate and base64). The layout block stores geometry, so moving an element changes only the block, not the Mermaid code. The format is in the spec, Appendix E.
 
@@ -23,10 +23,19 @@ The Code tab of every document has a Mermaid / Python toggle. The Python side sh
 
 ## Requirements
 
-- Rust toolchain from rustup. `rust-toolchain.toml` pins 1.100.1 and both Darwin targets.
-- Minimum macOS: 12 Monterey, Apple Silicon (arm64) only (ADR-0018).
+- Rust toolchain from rustup. `rust-toolchain.toml` pins 1.100.1 and the `x86_64-pc-windows-msvc` target.
+- On Windows, install the Microsoft C++ build tools for the MSVC target.
+- On macOS, the documented minimum is macOS 12 Monterey on Apple Silicon (ADR-0018); add the appropriate Rust target when building there.
 
 ## Build, run and test
+
+Run the app from the workspace:
+
+```sh
+cargo run -p alp-app
+```
+
+The commands below include macOS-specific release and packaging steps:
 
 ```sh
 cargo xtask ci                      # fmt, clippy, tests, cargo-deny, oracle, release build, minos check
@@ -45,13 +54,13 @@ Oracle setup, which the `oracle` tests need (without it they skip):
 cd tools/oracle && npm ci --ignore-scripts && npx puppeteer browsers install chrome-headless-shell
 ```
 
-Run the app from a bundle, with a file if you want:
+On macOS, run the app from a bundle, with a file if you want:
 
 ```sh
 open -a "$PWD/target/bundle/Alpana.app" file.mmd
 ```
 
-Screenshots for checking UI work, without showing a window:
+On macOS, capture screenshots for checking UI work without showing a window:
 
 ```sh
 ALPANA_SCREENSHOT=/tmp/x.png target/debug/Alpana [file.mmd]
@@ -62,7 +71,7 @@ Combine with `ALPANA_TAB=canvas|code` and `ALPANA_APPEARANCE=light|dark`. The fu
 ## Repository layout
 
 - `crates/`: the Rust workspace, layered from the app down to the I/O:
-  - `alp-app` is the macOS shell, the only place `unsafe` is allowed (the objc2 module).
+  - `alp-app` provides the application shell and platform integrations for macOS and Windows.
   - `alp-ui` and `alp-canvas` are the editor and the canvas.
   - `alp-sync` keeps canvas and code in sync.
   - `alp-core` holds the document model and commands.
@@ -82,7 +91,7 @@ Combine with `ALPANA_TAB=canvas|code` and `ALPANA_APPEARANCE=light|dark`. The fu
 - [CLAUDE.md](CLAUDE.md): commands and ground rules for working in the repo.
 - [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md): the milestone plan.
 - [docs/ENTERPRISE_HLD_SPEC.md](docs/ENTERPRISE_HLD_SPEC.md): the Enterprise HLD spec, with the status in §16.
-- [docs/adr/](docs/adr/): architecture decision records 0001 to 0015.
+- [docs/adr/](docs/adr/): architecture decision records.
 
 ## Licence
 

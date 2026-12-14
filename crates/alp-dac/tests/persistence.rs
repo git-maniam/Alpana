@@ -1,7 +1,7 @@
 use alp_dac::persistence::{open, save_new, PersistenceError};
 use alp_dac::{Document, OpenDocument, MAGIC, MAX_BYTES, SCHEMA_VERSION};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -222,7 +222,7 @@ fn symlinks_are_not_opened_or_overwritten() {
     let target = dir.path("target");
     let link = dir.path("link.alpdiag");
     fs::write(&target, b"keep").unwrap();
-    symlink(Path::new("target"), &link).unwrap();
+    symlink(std::path::Path::new("target"), &link).unwrap();
     assert!(matches!(
         open(&link),
         Err(PersistenceError::UnsupportedFile)

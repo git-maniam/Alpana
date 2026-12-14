@@ -60,30 +60,26 @@ impl Shot {
         }
     }
 
-    /// Writes a binary PPM, then converts it with the system `sips`, so no image crate is needed.
+    /// Encodes the frame as an RGB PNG with the `png` crate (no external tool, same on every OS).
     fn save(path: &std::path::Path, image: &egui::ColorImage) {
         let [w, h] = image.resolution();
-        let mut data = format!("P6\n{w} {h}\n255\n").into_bytes();
+        let mut data = Vec::with_capacity(w * h * 3);
         for p in image.pixels() {
             data.extend_from_slice(&[p.r(), p.g(), p.b()]);
         }
-        let ppm = path.with_extension("ppm");
-        if std::fs::write(&ppm, data).is_err() {
-            eprintln!("alpana: cannot write {}", ppm.display());
-            return;
-        }
-        let ok = std::process::Command::new("/usr/bin/sips")
-            .args(["-s", "format", "png"])
-            .arg(&ppm)
-            .arg("--out")
-            .arg(path)
-            .output()
-            .is_ok_and(|o| o.status.success());
-        let _ = std::fs::remove_file(&ppm);
-        if ok {
-            eprintln!("alpana: screenshot saved to {}", path.display());
-        } else {
-            eprintln!("alpana: sips failed for {}", path.display());
+        let written = std::fs::File::create(path)
+            .map_err(|e| e.to_string())
+            .and_then(|file| {
+                let mut encoder =
+                    png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
+                encoder.set_color(png::ColorType::Rgb);
+                encoder.set_depth(png::BitDepth::Eight);
+                let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+                writer.write_image_data(&data).map_err(|e| e.to_string())
+            });
+        match written {
+            Ok(()) => eprintln!("alpana: screenshot saved to {}", path.display()),
+            Err(e) => eprintln!("alpana: cannot write {}: {e}", path.display()),
         }
     }
 }
