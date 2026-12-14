@@ -1,0 +1,23 @@
+name: Dependency policy
+# Licence, advisory, ban and source checks from deny.toml. `cargo xtask ci` runs the same
+# rules on every push; this workflow also runs on a schedule so a new advisory is caught
+# without a code change.
+on:
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "**/Cargo.toml", "deny.toml"]
+  push:
+    branches: [main]
+    paths: ["Cargo.toml", "Cargo.lock", "**/Cargo.toml", "deny.toml"]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses advisories bans sources

@@ -1,0 +1,40 @@
+version: 2
+updates:
+  # Rust crates. Minor and patch bumps arrive as one PR per week. Major bumps stay separate.
+  # Every bump must keep macOS 12 support (CLAUDE.md); if a release drops it, pin the last
+  # compatible version and record it in an ADR.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+    labels: [dependencies]
+
+  # Workflow actions.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+    labels: [dependencies]
+
+  # The mmdc oracle (puppeteer, mermaid-cli). Pinned on purpose, so majors are not proposed.
+  - package-ecosystem: npm
+    directory: /tools/oracle
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      oracle-minor-patch:
+        update-types: [minor, patch]
+    labels: [dependencies]
