@@ -176,6 +176,13 @@ pub enum EngineError {
     /// converted text did not parse as that type).
     #[error("the document cannot be changed to that diagram type")]
     CannotConvert,
+    /// Format Document would drop `%%` comments, which the canonical serializer does not keep
+    /// (spec §9.7 says formatting keeps them), so the text was left as it is.
+    #[error("formatting would remove {lost} comment line(s); the canonical style cannot keep comments yet")]
+    FormatWouldDropComments {
+        /// How many `%%` comment lines the formatted text would have fewer than the source.
+        lost: usize,
+    },
 }
 
 /// What to do when the text produced by a minimal-edit plan does not parse back to the expected
@@ -853,6 +860,44 @@ impl DocumentEngine {
         );
         self.grow_relabeled = false;
         Ok(report)
+    }
+
+    /// Format Document (spec §9.7): rewrite the diagram in the canonical style of its
+    /// serializer, keeping the preamble. One undo step; an already canonical document is a
+    /// no-op.
+    ///
+    /// The canonical serializers do not write `%%` comments. To keep the promise that
+    /// formatting keeps comments, this refuses with
+    /// [`EngineError::FormatWouldDropComments`] when the result would have fewer comment lines
+    /// than the source; the document is unchanged.
+    ///
+    /// # Errors
+    /// [`EngineError::ReadOnly`] while the code has errors, [`EngineError::NoModel`] without an
+    /// editable model, the comment refusal above, or [`EngineError::VerificationFailed`] when
+    /// the canonical text does not parse back to the same model.
+    pub fn format_document(&mut self) -> Result<ChangeReport, EngineError> {
+        if self.analysis.has_errors() {
+            return Err(EngineError::ReadOnly);
+        }
+        let model = self.model.clone().ok_or(EngineError::NoModel)?;
+        let style = SerializeStyle::default();
+        let canonical = model.serialize(&style);
+        let text = self.canonical_body(&canonical);
+        if text == self.body {
+            return Ok(ChangeReport::default());
+        }
+        let (before, after) = (comment_lines(&self.body), comment_lines(&text));
+        if after < before {
+            return Err(EngineError::FormatWouldDropComments {
+                lost: before - after,
+            });
+        }
+        let analysis = self.resolver.analyze(&text);
+        if !verifies(&analysis, &canonical, &style) {
+            return Err(EngineError::VerificationFailed);
+        }
+        let m = self.measurer.clone();
+        Ok(self.commit_text(text, analysis, None, None, &*m, false, None))
     }
 
     /// The preamble of the current text followed by the canonical body.
@@ -2085,6 +2130,14 @@ fn rebuild_sidecar(
         .map(|k| (*k).to_owned())
         .collect();
     out
+}
+
+/// Lines of `text` that are `%%` comments (directives `%%{...}%%` are not comments).
+fn comment_lines(text: &str) -> usize {
+    text.lines()
+        .map(str::trim_start)
+        .filter(|l| l.starts_with("%%") && !l.starts_with("%%{"))
+        .count()
 }
 
 fn verifies(a: &Analysis, expected: &str, style: &SerializeStyle) -> bool {

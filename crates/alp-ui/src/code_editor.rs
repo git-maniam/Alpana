@@ -134,6 +134,11 @@ pub struct CodeEditorOutput {
     pub clicked_diagnostic: Option<usize>,
     /// ⌘. was pressed with the caret on a diagnostic that has quick fixes: its index.
     pub quickfix_requested: Option<usize>,
+    /// ⌘Z was pressed. The editor's own undo is off: the host flushes pending typing and steps
+    /// the document history, so code and canvas share one undo stack.
+    pub undo_requested: bool,
+    /// ⇧⌘Z (or ⌘Y) was pressed; see `undo_requested`.
+    pub redo_requested: bool,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -824,6 +829,8 @@ enum Special {
     FontUp,
     FontDown,
     QuickFix,
+    Undo,
+    Redo,
 }
 
 fn special_of(ev: &Event, read_only: bool) -> Option<Special> {
@@ -843,6 +850,12 @@ fn special_of(ev: &Event, read_only: bool) -> Option<Special> {
         Key::Equals | Key::Plus if m.command && !m.alt => Some(Special::FontUp),
         Key::Minus if m.command && !m.alt => Some(Special::FontDown),
         Key::Period if m.command && !m.alt && !m.shift => Some(Special::QuickFix),
+        Key::Z if m.command && !m.alt && !read_only => Some(if m.shift {
+            Special::Redo
+        } else {
+            Special::Undo
+        }),
+        Key::Y if m.command && !m.alt && !m.shift && !read_only => Some(Special::Redo),
         _ => None,
     }
 }
@@ -1057,6 +1070,8 @@ impl CodeEditor {
                                 font_size = (font_size - 1.0).max(MIN_FONT_SIZE)
                             }
                             Some(Special::QuickFix) => quickfix = true,
+                            Some(Special::Undo) => out.undo_requested = true,
+                            Some(Special::Redo) => out.redo_requested = true,
                             Some(Special::Tab { shift }) => {
                                 changed |= self.apply_tab(&ctx, text, shift);
                             }

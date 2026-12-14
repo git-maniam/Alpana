@@ -507,6 +507,40 @@ impl Editor {
         Ok(r)
     }
 
+    /// Undo (`true`) or redo (`false`) one document step from the Code tab. Unlike a canvas
+    /// action it also works while the code has errors, because the step may be what fixes them.
+    ///
+    /// # Errors
+    /// [`EditorError::NothingToDo`] when the history has no such step.
+    pub fn step_code_history(&mut self, undo: bool) -> Result<ChangeReport, EditorError> {
+        self.step_history(undo)
+    }
+
+    /// [`Editor::set_source`] with the analysis of `text` computed on a worker thread.
+    pub fn set_source_analyzed(
+        &mut self,
+        text: String,
+        analysis: alp_sync::pipeline::Analysis,
+        change: alp_sync::SourceChange,
+    ) -> ChangeReport {
+        if text == self.engine.body() {
+            return ChangeReport::default();
+        }
+        let report = self.engine.replace_source_with(text, analysis, change);
+        self.after_change(&report, false);
+        report
+    }
+
+    /// Format Document (spec §9.7), one undo step; see [`alp_sync::DocumentEngine::format_document`].
+    ///
+    /// # Errors
+    /// The engine's refusal, for example when formatting would remove comments.
+    pub fn format_document(&mut self) -> Result<ChangeReport, EditorError> {
+        let report = self.engine.format_document()?;
+        self.after_change(&report, false);
+        Ok(report)
+    }
+
     fn reveal_in_code(&mut self, id: ElementId) -> Result<ChangeReport, EditorError> {
         let span = self
             .engine

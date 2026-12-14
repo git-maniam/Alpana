@@ -2,6 +2,9 @@
 //! Finder open-file handling, preferences and the brand theme.
 
 mod about;
+mod analysis_worker;
+#[cfg(test)]
+mod doc_tests;
 mod macos;
 mod prefs;
 mod shot;
@@ -23,6 +26,7 @@ use alp_ui::theme::chrome::{
 };
 use alp_ui::theme::{font, AppearancePreference, Hue, Role, Theme, RADIUS_ROW, S4, S5, S6};
 use alp_ui::toolbar::{icon_button_on, icon_only_on, icon_only_sized, paint_icon, ToolIcon};
+use analysis_worker::{AnalysisWorker, Polled};
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use prefs::Prefs;
@@ -162,6 +166,7 @@ struct Ids {
     canvas: MenuId,
     code: MenuId,
     arrange: MenuId,
+    format: MenuId,
     fit: MenuId,
     zoom_in: MenuId,
     zoom_out: MenuId,
@@ -216,6 +221,8 @@ struct Doc {
     /// How the pending edit reached the buffer.
     pending: SourceChange,
     burst: u64,
+    /// Parses the buffer off the UI thread when the debounce fires; started on first use.
+    analysis: Option<AnalysisWorker>,
 }
 
 impl Doc {
@@ -237,6 +244,7 @@ impl Doc {
             debounce: Debounce::default(),
             pending: SourceChange::Typing { burst: 0 },
             burst: 0,
+            analysis: None,
         }
     }
 
@@ -287,6 +295,10 @@ impl Doc {
     }
 
     fn flush_code(&mut self) {
+        // The text is applied here and now; an analysis still running for it is not needed.
+        if let Some(w) = self.analysis.as_mut() {
+            w.cancel();
+        }
         if self.code_changed && self.buffer != self.editor.source() {
             self.editor.set_source(&self.buffer, self.pending);
         }
@@ -295,6 +307,69 @@ impl Doc {
         self.sync_buffer();
         self.burst += 1;
         self.pending = SourceChange::Typing { burst: self.burst };
+    }
+
+    /// The debounce fired: parse the buffer on the worker. The result is applied by
+    /// [`Doc::take_analysis`] on a later frame.
+    fn submit_analysis(&mut self, ctx: &egui::Context) {
+        if !self.code_changed || self.buffer == self.editor.source() {
+            self.flush_code();
+            return;
+        }
+        let w = match self.analysis.take() {
+            Some(w) => Some(w),
+            None => {
+                let ctx = ctx.clone();
+                AnalysisWorker::new(
+                    self.editor.engine().resolver(),
+                    Box::new(move || ctx.request_repaint()),
+                )
+                .ok()
+            }
+        };
+        let Some(mut w) = w else {
+            // No thread to parse on: apply the text on this one.
+            self.flush_code();
+            return;
+        };
+        w.submit(
+            self.buffer.clone(),
+            self.editor.engine().revision(),
+            self.pending,
+        );
+        self.analysis = Some(w);
+        // Typing after this starts a new undo step.
+        self.burst += 1;
+        self.pending = SourceChange::Typing { burst: self.burst };
+    }
+
+    /// Apply a finished analysis if it still describes the buffer and the document. Returns a
+    /// message when the worker failed.
+    fn take_analysis(&mut self) -> Option<String> {
+        let polled = self.analysis.as_mut()?.poll();
+        match polled {
+            Polled::Nothing => None,
+            Polled::Failed(msg) => Some(msg),
+            Polled::Ready(r) => {
+                if self.buffer != r.text {
+                    // Typed on since: the debounce is pending and will submit the newer text.
+                } else if self.editor.engine().revision() != r.revision {
+                    // The canvas changed the document meanwhile; apply the typing on top of it.
+                    self.editor.set_source(&self.buffer, r.change);
+                    self.sync_buffer();
+                } else {
+                    self.editor
+                        .set_source_analyzed(r.text, r.analysis, r.change);
+                    self.sync_buffer();
+                }
+                None
+            }
+        }
+    }
+
+    /// Whether the worker has a job that has not been applied yet.
+    fn analysis_pending(&self) -> bool {
+        self.analysis.as_ref().is_some_and(AnalysisWorker::pending)
     }
 
     /// An untouched starter document, which opening something else replaces instead of
@@ -421,6 +496,13 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         true,
         accel(Modifiers::META | Modifiers::SHIFT, Code::KeyL),
     );
+    let format = MenuItem::new(
+        "Format Document",
+        true,
+        accel(Modifiers::ALT | Modifiers::SHIFT, Code::KeyF),
+    );
+    let code_menu = Submenu::new("Code", true);
+    let _ = code_menu.append_items(&[&format]);
     let view = Submenu::new("View", true);
     let _ = view.append_items(&[
         &canvas,
@@ -440,7 +522,7 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         &PredefinedMenuItem::minimize(None),
         &PredefinedMenuItem::maximize(None),
     ]);
-    let _ = menu.append_items(&[&app, &file, &view, &window]);
+    let _ = menu.append_items(&[&app, &file, &view, &code_menu, &window]);
     menu.init_for_nsapp();
     window.set_as_windows_menu_for_nsapp();
     let ids = Ids {
@@ -457,6 +539,7 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         canvas: canvas.id().clone(),
         code: code.id().clone(),
         arrange: arrange.id().clone(),
+        format: format.id().clone(),
         fit: fit.id().clone(),
         zoom_in: zoom_in.id().clone(),
         zoom_out: zoom_out.id().clone(),
@@ -1213,14 +1296,56 @@ impl App {
     fn drive_sync(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
         if self.doc.debounce.poll(now).is_some() {
-            self.flush_code();
+            self.doc.submit_analysis(ctx);
             self.doc.code.invalidate_highlight();
+        }
+        if let Some(msg) = self.doc.take_analysis() {
+            self.status = format!("Code analysis failed: {msg}");
         }
         if let Some(deadline) = self.doc.debounce.deadline() {
             ctx.request_repaint_after(deadline.saturating_duration_since(now));
+        } else if self.doc.analysis_pending() {
+            // The worker repaints when its result is ready; keep the buffer until then.
         } else if self.doc.editor.engine().revision() != self.doc.synced_revision {
             // A canvas edit, undo or inspector change rewrote the text.
             self.sync_buffer();
+        }
+    }
+
+    /// Code > Format Document (⇧⌥F, spec §9.7): the canonical style, one undo step. The reason
+    /// goes to the status bar when it cannot, for example because it would drop comments.
+    fn format_document(&mut self) {
+        if self.doc.diagram.is_some() {
+            return;
+        }
+        self.flush_code();
+        if self.doc.editor.has_errors() {
+            self.status = "Cannot format: the code has errors".into();
+            return;
+        }
+        self.status = match self.doc.editor.format_document() {
+            Ok(r) if r.is_noop() => "Already formatted".into(),
+            Ok(_) => {
+                self.sync_buffer();
+                "Formatted document".into()
+            }
+            Err(e) => format!("Cannot format: {e}"),
+        };
+    }
+
+    /// ⌘Z / ⇧⌘Z in the Code tab: typing still in the debounce joins the document history first,
+    /// then the document steps back or forward, so the code and the canvas share one undo stack.
+    fn code_history(&mut self, undo: bool) {
+        self.flush_code();
+        match self.doc.editor.step_code_history(undo) {
+            Ok(_) => self.sync_buffer(),
+            Err(_) => {
+                self.status = if undo {
+                    "Nothing to undo".into()
+                } else {
+                    "Nothing to redo".into()
+                };
+            }
         }
     }
 
@@ -1941,6 +2066,11 @@ impl App {
             };
             self.doc.debounce.on_edit(Instant::now(), pasted);
         }
+        if out.undo_requested {
+            self.code_history(true);
+        } else if out.redo_requested {
+            self.code_history(false);
+        }
     }
 }
 
@@ -2163,6 +2293,8 @@ impl eframe::App for App {
                 self.doc.view().request_zoom_out();
             } else if ev.id == self.ids.zoom_100 {
                 self.doc.view().request_zoom_100();
+            } else if ev.id == self.ids.format {
+                self.format_document();
             } else if ev.id == self.ids.arrange {
                 self.flush_code();
                 self.doc.arrange();

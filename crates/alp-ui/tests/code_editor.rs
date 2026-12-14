@@ -19,6 +19,8 @@ struct App {
     ever_changed: bool,
     font: Option<f32>,
     assist: bool,
+    undos: u32,
+    redos: u32,
 }
 
 impl App {
@@ -35,6 +37,8 @@ impl App {
             ever_changed: false,
             font: None,
             assist: false,
+            undos: 0,
+            redos: 0,
         }
     }
 }
@@ -110,6 +114,8 @@ fn harness(app: App) -> Harness<'static, App> {
                 if out.quickfix_requested.is_some() {
                     app.quickfix = out.quickfix_requested;
                 }
+                app.undos += u32::from(out.undo_requested);
+                app.redos += u32::from(out.redo_requested);
                 app.font = CodeEditor::stored_font_size(ui.ctx(), "test-editor");
                 app.out = out;
             },
@@ -472,4 +478,32 @@ fn no_provider_no_popup() {
     type_text(&mut h, "ab");
     press(&mut h, Key::Enter);
     assert_eq!(h.state().text, "ab\n");
+}
+
+#[test]
+fn command_z_asks_the_host_to_undo_and_leaves_the_text_alone() {
+    let mut h = harness(App::new(""));
+    focus(&mut h);
+    type_text(&mut h, "flowchart TD");
+    press_mod(&mut h, Modifiers::COMMAND, Key::Z);
+    // The editor's own undo is off: the text stays until the host steps the document history.
+    assert_eq!(h.state().text, "flowchart TD");
+    assert_eq!((h.state().undos, h.state().redos), (1, 0));
+    press_mod(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    assert_eq!((h.state().undos, h.state().redos), (1, 1));
+    assert_eq!(h.state().text, "flowchart TD");
+}
+
+#[test]
+fn undo_keys_are_ignored_without_focus_and_in_read_only_mode() {
+    let mut h = harness(App::new("abc"));
+    h.run();
+    press_mod(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(h.state().undos, 0);
+    let mut app = App::new("abc");
+    app.read_only = true;
+    let mut h = harness(app);
+    focus(&mut h);
+    press_mod(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(h.state().undos, 0);
 }
