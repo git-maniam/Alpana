@@ -52,7 +52,7 @@ composite-python-readonly = Generated Python. Edit it or paste Python here to re
 code-toggle-mermaid = Mermaid
 code-toggle-python = Python
 code-toggle-fixed-hint = A Free Hand Canvas has Python code only
-code-python-readonly = Generated Python (read-only). Edit the diagram on the canvas or in the Mermaid code.
+code-python-readonly = Generated Python. Edit it or paste Python here to redraw the diagram, or edit the diagram on the canvas or in the Mermaid code.
 code-python-last-valid = # Generated from the last valid diagram (the Mermaid code has errors).
 code-python-no-model = # No Python yet: the Mermaid code has no valid diagram.
 
