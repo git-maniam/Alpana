@@ -272,3 +272,146 @@ fn a_region_marker_is_not_a_layout_cluster() {
     assert_eq!(p.graph.clusters.len(), 2);
     assert_eq!(p.graph.nodes.len(), g.nodes.len());
 }
+
+// ---- adding a node to a region block --------------------------------------------------------
+
+fn add_in_region(region: &str) -> ModelCommand {
+    ModelCommand::AddElement {
+        kind: ElementKind::new("node"),
+        id_hint: None,
+        props: vec![
+            ("region".into(), PropValue::Str(region.into())),
+            ("shape".into(), PropValue::Str("task".into())),
+            ("label".into(), PropValue::Str("Shared".into())),
+        ],
+        parent: None,
+    }
+}
+
+fn planned(d: &'static crate::dialect::Dialect, src: &str, cmd: &ModelCommand) -> Option<String> {
+    let (g, cst, errors) = parse(d, src);
+    assert_eq!(errors, 0);
+    let edits = crate::plan(&g, &cst, cmd)?;
+    alp_mermaid_common::apply_edits(src, &edits)
+}
+
+const NO_REGION: &str = "agentflow-beta TB\n  a[\"A\"]\n  flow f[\"F\"]\n    b[\"B\"]\n  end\n";
+
+#[test]
+fn a_region_prop_creates_the_block_when_the_document_has_none() {
+    let (mut g, _, _) = parse(&AGENT, NO_REGION);
+    g.apply(&add_in_region("global")).unwrap();
+    let region = g.subgraphs.iter().find(|s| !s.semantic).expect("region");
+    assert_eq!(
+        (region.keyword, region.name.as_str()),
+        ("global", "global0")
+    );
+    let n = g.nodes.values().last().unwrap();
+    assert_eq!(n.region.as_deref(), Some("global0"));
+    assert_eq!(n.parent, None);
+    assert_eq!(n.shape, "rounded");
+    let out = canon(&g);
+    assert!(out.contains("global\n        n1(Shared)\n    end"), "{out}");
+    let (g2, _, errors) = parse(&AGENT, &out);
+    assert_eq!(errors, 0, "{out}");
+    assert_eq!(canon(&g2), out);
+    assert_eq!(g2.nodes["n1"].region.as_deref(), Some("global0"));
+}
+
+#[test]
+fn a_region_prop_reuses_the_existing_block() {
+    let src = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../corpus/agentflow/007-the-global-block.mmd"),
+    )
+    .unwrap();
+    let (mut g, _, _) = parse(&AGENT, &src);
+    let blocks = g.subgraphs.iter().filter(|s| !s.semantic).count();
+    g.apply(&add_in_region("global")).unwrap();
+    assert_eq!(g.subgraphs.iter().filter(|s| !s.semantic).count(), blocks);
+    let region = g
+        .subgraphs
+        .iter()
+        .find(|s| !s.semantic)
+        .unwrap()
+        .name
+        .clone();
+    let in_region = g
+        .nodes
+        .values()
+        .filter(|n| n.region.as_deref() == Some(region.as_str()))
+        .count();
+    assert_eq!(in_region, 2);
+    let out = canon(&g);
+    let (g2, _, errors) = parse(&AGENT, &out);
+    assert_eq!(errors, 0, "{out}");
+    assert_eq!(canon(&g2), out);
+}
+
+#[test]
+fn a_dialect_without_the_block_refuses_the_region_prop() {
+    let (mut g, _, _) = parse(&TEST, "flowchart TD\n  a --> b\n");
+    let before = canon(&g);
+    assert!(g.apply(&add_in_region("global")).is_err());
+    assert_eq!(canon(&g), before);
+    let (mut g, _, _) = parse(&AGENT, NO_REGION);
+    assert!(g.apply(&add_in_region("nonsense")).is_err());
+    assert!(g.subgraphs.iter().all(|s| s.semantic));
+    // A semantic container is not a region.
+    assert!(g.apply(&add_in_region("flow")).is_err());
+}
+
+#[test]
+fn removing_the_last_region_node_drops_the_region() {
+    let (mut g, _, _) = parse(&AGENT, NO_REGION);
+    let before = canon(&g);
+    g.apply(&add_in_region("global")).unwrap();
+    let id = g.nodes.values().last().unwrap().eid;
+    g.apply(&ModelCommand::RemoveElements {
+        ids: vec![id],
+        keep_children: false,
+    })
+    .unwrap();
+    assert!(g.subgraphs.iter().all(|s| s.semantic));
+    assert_eq!(canon(&g), before);
+    // With a second node in the block, the block stays.
+    g.apply(&add_in_region("global")).unwrap();
+    g.apply(&add_in_region("global")).unwrap();
+    let id = g.nodes.values().last().unwrap().eid;
+    g.apply(&ModelCommand::RemoveElements {
+        ids: vec![id],
+        keep_children: false,
+    })
+    .unwrap();
+    assert_eq!(g.subgraphs.iter().filter(|s| !s.semantic).count(), 1);
+}
+
+#[test]
+fn the_planner_inserts_one_line_into_an_existing_region() {
+    let src = "agentflow-beta TB\n  global\n    c[\"C\"]\n  end\n  a[\"A\"]\n";
+    let out = planned(&AGENT, src, &add_in_region("global")).expect("minimal plan");
+    assert_eq!(
+        out,
+        "agentflow-beta TB\n  global\n    c[\"C\"]\n    n1(Shared)\n  end\n  a[\"A\"]\n"
+    );
+}
+
+#[test]
+fn the_planner_appends_one_block_when_there_is_no_region() {
+    let out = planned(&AGENT, NO_REGION, &add_in_region("global")).expect("minimal plan");
+    assert_eq!(
+        out,
+        format!("{NO_REGION}  global\n      n1(Shared)\n  end\n")
+    );
+}
+
+#[test]
+fn the_planner_removes_an_emptied_region_block_whole() {
+    let src = format!("{NO_REGION}  global\n      n1(Shared)\n  end\n");
+    let (g, _, _) = parse(&AGENT, &src);
+    let cmd = ModelCommand::RemoveElements {
+        ids: vec![eid(&g, "n1")],
+        keep_children: false,
+    };
+    assert_eq!(planned(&AGENT, &src, &cmd).as_deref(), Some(NO_REGION));
+}

@@ -222,6 +222,57 @@ fn label_from(text: &str, markdown: bool) -> Label {
     }
 }
 
+/// The `region` prop of an add command: the keyword of the non-semantic block to add into.
+fn region_prop(props: &[(String, PropValue)]) -> Option<&str> {
+    props.iter().find_map(|(k, v)| match (k.as_str(), v) {
+        ("region", PropValue::Str(s)) => Some(s.as_str()),
+        _ => None,
+    })
+}
+
+/// The name of the first region block written with `keyword`, created (empty, at top level) when
+/// the document has none. The generated name follows the parser's rule for id-less containers.
+fn region_for(f: &mut GraphModel, keyword: &str) -> Result<String, ModelError> {
+    let Some(c) = f
+        .dialect
+        .containers
+        .iter()
+        .find(|c| !c.semantic && c.keyword == keyword)
+    else {
+        return Err(ModelError::Invalid(format!(
+            "this diagram type has no `{keyword}` block"
+        )));
+    };
+    if let Some(s) = f
+        .subgraphs
+        .iter()
+        .find(|s| !s.semantic && s.keyword == c.keyword)
+    {
+        return Ok(s.name.clone());
+    }
+    let name = (0u32..)
+        .map(|n| format!("{}{n}", c.keyword))
+        .find(|n| !f.is_subgraph(n) && !f.nodes.contains_key(n))
+        .expect("an unused name");
+    let seq = f.bump_seq();
+    let eid = next_eid(f);
+    f.subgraphs.push(Subgraph {
+        eid,
+        seq,
+        name: name.clone(),
+        keyword: c.keyword,
+        semantic: false,
+        explicit_id: false,
+        title: Label::plain(name.clone()),
+        direction: None,
+        parent: None,
+        meta: IndexMap::new(),
+        classes: Vec::new(),
+        spans: SubgraphSpans::default(),
+    });
+    Ok(name)
+}
+
 fn add_element(
     f: &mut GraphModel,
     kind: &str,
@@ -230,6 +281,26 @@ fn add_element(
     parent: Option<ElementId>,
 ) -> Result<(), ModelError> {
     let d = f.dialect;
+    // A `region` prop puts the node into a non-semantic block (`global`), top level only.
+    let region = region_prop(props);
+    let (props, parent, region) = match region {
+        Some(kw) => {
+            if kind != "node" {
+                return Err(ModelError::Invalid(
+                    "only a node can be placed in a region".into(),
+                ));
+            }
+            let name = region_for(f, kw)?;
+            let rest: Vec<(String, PropValue)> = props
+                .iter()
+                .filter(|(k, _)| k != "region")
+                .cloned()
+                .collect();
+            (std::borrow::Cow::Owned(rest), None, Some(name))
+        }
+        None => (std::borrow::Cow::Borrowed(props), parent, None),
+    };
+    let props = props.as_ref();
     let keyword_node = d.keyword_nodes.iter().find(|k| k.element_kind == kind);
     let container = d.container_of_kind(kind).filter(|c| c.semantic);
     if keyword_node.is_none() && container.is_none() && kind != "node" {
@@ -254,7 +325,7 @@ fn add_element(
                 meta: IndexMap::new(),
                 classes: Vec::new(),
                 parent,
-                region: None,
+                region,
                 alias: None,
                 keyword: keyword_node.map(|k| k.keyword),
                 spans: NodeSpans::default(),
@@ -423,7 +494,23 @@ fn remove(f: &mut GraphModel, ids: &[ElementId], keep_children: bool) -> Result<
     }
     f.link_styles
         .retain(|l| !matches!(&l.target, LinkTarget::Indices(ix) if ix.is_empty()));
+    // A region that loses its last node goes with it.
+    let touched: Vec<String> = f
+        .nodes
+        .values()
+        .filter(|n| gone_nodes.contains(&n.name))
+        .filter_map(|n| n.region.clone())
+        .collect();
     f.nodes.retain(|name, _| !gone_nodes.contains(name));
+    for r in touched {
+        if !f
+            .nodes
+            .values()
+            .any(|n| n.region.as_deref() == Some(r.as_str()))
+        {
+            gone_subs.push(r);
+        }
+    }
     f.subgraphs.retain(|s| !gone_subs.contains(&s.name));
     let dead = |t: &String| {
         gone_nodes.contains(t) || gone_subs.contains(t) || removed_edge_names.contains(t)

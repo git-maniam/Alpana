@@ -16,6 +16,9 @@
 //! - edges `-->` (sequence), `-.-` (reference), `--x` (failure), labels in both forms, chains;
 //! - containers `flow <id>["Label"] ... end` (nested, id required) and `global ... end`, a
 //!   region marker whose nodes stay at the top level and are written back inside the block;
+//! - the "Global block" palette item: a task node added inside the `global` block, which is
+//!   created on first use and reused after (`region` prop of the add command; removing its last
+//!   node removes the block);
 //! - `connector <id>["Label"]` with `id@{ protocol: ..., endpoint: ... }`;
 //! - open `@{ }` metadata on nodes, edges and containers (single or multi-line), kept in source
 //!   order; `__proto__`, `constructor` and `prototype` warn, because Mermaid removes them;
@@ -37,8 +40,7 @@
 //! - the Agentflow guide pages (shapes, triggers, diagnostics, cheat sheet) are not in the corpus
 //!   and were not read (no network): only §12.33, the corpus and the pinned `mermaid@12.3.0`
 //!   renderer were used;
-//! - the "Global block" palette item and the extra-metadata key editor (the engine has no
-//!   command for either).
+//! - the extra-metadata key editor (the engine has no command for it).
 //!
 //! Limits: input of at most 10 MB, container nesting of at most 1,000.
 use alp_core::kind::Template;
@@ -555,6 +557,26 @@ fn block(alias: &str, name: &str, label: &str, search: &[&str], icon: &str) -> P
     }
 }
 
+/// The Global block: a task node written inside the `global` block (created on first use, then
+/// reused). `region` is the keyword of the non-semantic container (`alp-graphlike` `add_element`).
+fn global_block_item() -> PaletteItem {
+    PaletteItem {
+        id: "containers:global".to_string(),
+        name: "Global block".to_string(),
+        aliases: ["shared", "global", "context"].map(String::from).to_vec(),
+        syntax_hint: "global … end".to_string(),
+        icon_shape: "rounded".to_string(),
+        action: PaletteAction::AddElement {
+            kind: ElementKind::new("node"),
+            props: vec![
+                ("region".to_string(), s("global")),
+                ("shape".to_string(), s("task")),
+                ("label".to_string(), s("Shared")),
+            ],
+        },
+    }
+}
+
 fn agent_palette() -> Palette {
     let blocks = PaletteSection {
         title: "Agent building blocks".to_string(),
@@ -569,14 +591,17 @@ fn agent_palette() -> Palette {
     };
     let containers = PaletteSection {
         title: "Containers".to_string(),
-        items: vec![container_item(
-            "containers:flow",
-            "Flow (agent)",
-            &["agent", "group", "container"],
-            "flow id[\"Label\"] … end",
-            "flow",
-            vec![("title".to_string(), s("Flow"))],
-        )],
+        items: vec![
+            container_item(
+                "containers:flow",
+                "Flow (agent)",
+                &["agent", "group", "container"],
+                "flow id[\"Label\"] … end",
+                "flow",
+                vec![("title".to_string(), s("Flow"))],
+            ),
+            global_block_item(),
+        ],
     };
     let integration = PaletteSection {
         title: "Integration".to_string(),
@@ -1192,7 +1217,7 @@ mod tests {
             assert!(item.id.contains(':'), "{}", item.id);
             assert!(KIND.icon_scene(&item.icon_shape).is_some(), "icon of {}", item.id);
         }
-        for want in ["agent:task", "agent:tool", "containers:flow", "integration:connector", "edge:arrow", "edge:dotted", "edge:cross-end"] {
+        for want in ["agent:task", "agent:tool", "containers:flow", "containers:global", "integration:connector", "edge:arrow", "edge:dotted", "edge:cross-end"] {
             assert!(ids.contains(want), "{want}");
         }
         let schema = KIND.inspector_schema();

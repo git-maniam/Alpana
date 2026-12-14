@@ -155,3 +155,43 @@ fn flows_and_connectors_come_from_the_palette() {
     assert!(src.contains("connector n1[Connector]\n"), "{src}");
     assert!(!ed.has_errors(), "{:?}\n{src}", ed.source());
 }
+
+#[test]
+fn the_global_block_comes_from_the_palette_and_undo_restores_the_text() {
+    let src = "agentflow-beta TB\n    a[\"A\"]\n";
+    let mut ed = Editor::new(src);
+    let first = add(&mut ed, "containers:global", (300.0, 0.0));
+    let text = ed.source().to_owned();
+    assert_eq!(
+        text,
+        format!("{src}    global\n        n1(Shared)\n    end\n")
+    );
+    assert!(!ed.has_errors(), "{text}");
+    assert!(ed.engine().geometry().rects.contains_key(&first));
+
+    // A second drop reuses the block: one added line, still one `global`.
+    add(&mut ed, "containers:global", (300.0, 160.0));
+    assert_eq!(ed.source().matches("global").count(), 1, "{}", ed.source());
+    assert_eq!(ed.source().lines().count(), text.lines().count() + 1);
+    assert!(!ed.has_errors(), "{}", ed.source());
+
+    ed.dispatch(CanvasAction::Undo).unwrap();
+    assert_eq!(ed.source(), text);
+    ed.dispatch(CanvasAction::Undo).unwrap();
+    assert_eq!(ed.source(), src, "undo drops the block again");
+}
+
+#[test]
+fn the_global_block_item_leaves_the_corpus_example_byte_identical_after_undo() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../corpus/agentflow/007-the-global-block.mmd"
+    );
+    let src = std::fs::read_to_string(path).unwrap();
+    let mut ed = Editor::new(&src);
+    add(&mut ed, "containers:global", (0.0, 0.0));
+    assert_ne!(ed.source(), src);
+    assert!(!ed.has_errors(), "{}", ed.source());
+    ed.dispatch(CanvasAction::Undo).unwrap();
+    assert_eq!(ed.source(), src);
+}

@@ -346,12 +346,45 @@ impl Cx<'_> {
             ModelCommand::AddElement { .. } => {
                 let n = after.nodes.values().last()?;
                 let line = node_decl(n, &SerializeStyle::default(), self.f.dialect);
+                if let Some(r) = n.region.as_deref() {
+                    return self.add_to_region(&after, r, &line);
+                }
                 Some(vec![
                     self.insertion(n.parent.as_deref(), false, &|_| line.clone())?
                 ])
             }
             _ => None,
         }
+    }
+
+    /// A node added to the region block `region`: one line before its `end`, or a new block
+    /// (keyword, the line, `end`) at the end of the top level when the document has none.
+    fn add_to_region(&self, after: &GraphModel, region: &str, line: &str) -> Option<Vec<TextEdit>> {
+        if let Some(r) = self.f.subgraph(region) {
+            // Match the indent of the block's own last node when it has one.
+            let last = self
+                .f
+                .nodes
+                .values()
+                .rfind(|n| n.region.as_deref() == Some(region));
+            let end = r.spans.end.clone()?;
+            let at = self.line_start(end.start);
+            if let (Some(n), true) = (last, self.text[at..end.start].trim().is_empty()) {
+                let indent = self.indent_at(n.spans.stmt.start);
+                return Some(vec![TextEdit {
+                    range: at..at,
+                    new_text: format!("{indent}{line}{}", self.eol),
+                }]);
+            }
+            return Some(vec![
+                self.insertion(Some(region), false, &|_| line.to_string())?
+            ]);
+        }
+        let keyword = after.subgraph(region)?.keyword;
+        let eol = self.eol;
+        Some(vec![self.insertion(None, false, &|indent| {
+            format!("{keyword}{eol}{indent}    {line}{eol}{indent}end")
+        })?])
     }
 
     // ---- reconnect --------------------------------------------------------------------
@@ -674,9 +707,29 @@ impl Cx<'_> {
         for i in &gone_edges {
             stmts.push(f.edges[*i].spans.stmt.clone());
         }
+        // A region left without nodes goes whole, its statements with it.
+        let mut blocks: Vec<Span> = Vec::new();
+        for s in f.subgraphs.iter().filter(|s| !s.semantic) {
+            let mut members = f
+                .nodes
+                .values()
+                .filter(|n| n.region.as_deref() == Some(s.name.as_str()))
+                .peekable();
+            if members.peek().is_some() && members.all(|n| gone_nodes.contains(n.name.as_str())) {
+                blocks.push(s.spans.block.clone());
+            }
+        }
+        stmts.retain(|st| {
+            !blocks
+                .iter()
+                .any(|b| b.start <= st.start && st.end <= b.end)
+        });
+        let mut out = Vec::new();
+        for b in &blocks {
+            out.push(replace(&self.whole_lines(b)?, ""));
+        }
         stmts.sort_by_key(|s| (s.start, s.end));
         stmts.dedup();
-        let mut out = Vec::new();
         for s in stmts {
             // Every edge written in the statement must go with it.
             if f.edges
