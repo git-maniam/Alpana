@@ -715,16 +715,7 @@ impl DiagramKind for Agentflow {
         true
     }
     fn parse(&self, input: &ParseInput<'_>) -> ParseOutcome {
-        let mut out = alp_graphlike::parse(&DIALECT, input);
-        // The engine reports the model's semantic findings through `validate`; show them next to
-        // the syntax diagnostics.
-        if let ParseOutcome::Parsed(o) = &mut out {
-            if let Some(m) = &o.model {
-                o.diagnostics.extend(m.validate());
-                o.diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
-            }
-        }
-        out
+        alp_graphlike::parse(&DIALECT, input)
     }
     fn plan_edits(
         &self,
@@ -863,17 +854,24 @@ mod tests {
             base: None,
         };
         match KIND.parse(&input) {
-            ParseOutcome::Parsed(o) => Parsed {
-                m: o
+            ParseOutcome::Parsed(o) => {
+                let m = o
                     .model
                     .expect("model")
                     .as_any()
                     .downcast_ref::<GraphModel>()
                     .expect("graph model")
-                    .clone(),
-                cst: o.cst.expect("cst"),
-                diags: o.diagnostics,
-            },
+                    .clone();
+                // The analysis pipeline adds `validate()` to the parser's diagnostics.
+                let mut diags = o.diagnostics;
+                diags.extend(m.validate());
+                diags.sort_by_key(|d| (d.span.start, d.span.end));
+                Parsed {
+                    m,
+                    cst: o.cst.expect("cst"),
+                    diags,
+                }
+            }
             ParseOutcome::NotYetImplemented => panic!("agentflow has a parser"),
         }
     }

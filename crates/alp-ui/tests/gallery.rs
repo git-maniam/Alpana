@@ -428,3 +428,50 @@ fn every_category_has_its_own_hue() {
     // Vermilion (0) belongs to "All".
     assert!(!hues.contains(&0));
 }
+
+fn recent_files() -> Vec<std::path::PathBuf> {
+    vec![
+        "/work/diagrams/alpha.mmd".into(),
+        "/work/diagrams/beta.mmd".into(),
+        "/tmp/gamma.mmd".into(),
+    ]
+}
+
+#[test]
+fn recent_filter_lists_files_and_search_narrows_them() {
+    let mut g = Gallery::new(&kinds());
+    assert_eq!(g.recent_files().len(), 0);
+    g.set_recent(recent_files());
+    assert_eq!(g.recent_files().len(), 3);
+    g.set_query("beta");
+    let shown = g.recent_files();
+    assert_eq!(shown.len(), 1);
+    assert!(shown[0].ends_with("beta.mmd"));
+    g.set_filter(Filter::Recent);
+    assert!(g.groups().is_empty(), "no diagram groups under Recent");
+}
+
+#[test]
+fn clicking_a_recent_file_yields_open_recent() {
+    let mut h = harness();
+    h.state_mut().gallery.set_recent(recent_files());
+    h.run();
+    h.get_by_label("Recent").click();
+    h.run();
+    assert_eq!(h.state().gallery.filter(), Filter::Recent);
+    h.get_by_label("beta.mmd").click();
+    h.run();
+    assert_eq!(
+        h.state().events,
+        [GalleryEvent::OpenRecent("/work/diagrams/beta.mmd".into())]
+    );
+}
+
+#[test]
+fn empty_recent_list_shows_a_message() {
+    let mut h = harness();
+    h.state_mut().gallery.set_filter(Filter::Recent);
+    h.run();
+    assert!(h.query_by_label("No recent files").is_some());
+    assert!(h.state().events.is_empty());
+}

@@ -218,7 +218,22 @@ fn analyze_inner(body: &str, forced: Option<&dyn DiagramKind>) -> Analysis {
                             ));
                         }
                         ParseOutcome::Parsed(out) => {
-                            diagnostics.extend(out.diagnostics);
+                            let mut found = out.diagnostics;
+                            // Semantic warnings for every kind. Some parsers already fold
+                            // `validate()` into their own diagnostics; skip exact duplicates.
+                            if let Some(m) = &out.model {
+                                for d in m.validate() {
+                                    let dup = found.iter().any(|x| {
+                                        x.code == d.code
+                                            && x.span == d.span
+                                            && x.message == d.message
+                                    });
+                                    if !dup {
+                                        found.push(d);
+                                    }
+                                }
+                            }
+                            diagnostics.extend(found);
                             model = out.model.map(Arc::from);
                             cst = out.cst.map(Arc::new);
                             passthrough = out.passthrough;
@@ -277,6 +292,27 @@ fn analyze_inner(body: &str, forced: Option<&dyn DiagramKind>) -> Analysis {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_validate_warnings_reach_diagnostics_for_every_kind() {
+        let a = analyze("timeline\n    1 : a\n    section S\n    section S\n        2 : b\n");
+        let codes: Vec<&str> = a.diagnostics.iter().map(|d| d.code).collect();
+        assert!(codes.contains(&"period-before-section"), "{codes:?}");
+        assert!(codes.contains(&"duplicate-section"), "{codes:?}");
+    }
+
+    #[test]
+    fn validate_warnings_are_not_duplicated() {
+        // Gantt folds `validate()` into its own parse diagnostics; the pipeline must not repeat it.
+        let a = analyze("gantt\n    dateFormat YYYY-MM-DD\n    section S\n    A :a1, 2024-01-01, 2d\n    B :a1, 2024-01-03, 2d\n");
+        let mut seen = std::collections::HashSet::new();
+        for d in &a.diagnostics {
+            assert!(
+                seen.insert((d.code, d.span.start, d.span.end, d.message.clone())),
+                "duplicate {d:?}"
+            );
+        }
+    }
 
     #[test]
     fn detects_flowchart_and_parses_it() {

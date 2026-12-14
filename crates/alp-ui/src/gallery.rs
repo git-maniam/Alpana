@@ -10,6 +10,8 @@
 //! Strings are English literals in [`strings`]: there is no Fluent scaffolding yet. Colours come
 //! from [`Theme`] accessors only.
 
+use std::path::{Path, PathBuf};
+
 use alp_core::{
     DiagramKind, DiagramTypeId, GalleryCategory, GalleryVariant, SyntaxStatus, Template,
 };
@@ -75,6 +77,16 @@ pub mod strings {
     pub const CANCEL: &str = "Cancel";
     /// Footer button.
     pub const CREATE: &str = "Create";
+    /// Sidebar entry that lists the recently opened files.
+    pub const RECENT: &str = "Recent";
+    /// Heading of the recent-files list.
+    pub const RECENT_HEADING: &str = "Recent files";
+    /// Empty recent-files list.
+    pub const NO_RECENT: &str = "No recent files";
+    /// Detail line of the empty recent-files list.
+    pub const NO_RECENT_DETAIL: &str = "Files you open or save appear here.";
+    /// Empty search result inside the recent-files list.
+    pub const NO_RECENT_MATCH: &str = "No matching recent files";
 }
 
 /// Width of a tile (its preview well).
@@ -121,6 +133,8 @@ pub enum GalleryEvent {
     },
     /// The user asked for the file dialog instead.
     OpenFile,
+    /// Open this recently used file.
+    OpenRecent(PathBuf),
     /// Close the gallery.
     Cancel,
 }
@@ -132,6 +146,8 @@ pub enum Filter {
     All,
     /// One category.
     Category(GalleryCategory),
+    /// The recently opened files instead of diagram types.
+    Recent,
 }
 
 /// One gallery card: a diagram type and what the gallery derived from it.
@@ -275,6 +291,7 @@ pub struct Gallery {
     template: usize,
     focus_search: bool,
     previews: PreviewCache,
+    recent: Vec<PathBuf>,
 }
 
 impl Gallery {
@@ -297,7 +314,24 @@ impl Gallery {
             template: 0,
             focus_search: true,
             previews: PreviewCache::new(),
+            recent: Vec::new(),
         }
+    }
+
+    /// The recently opened files, most recent first (the application passes its preferences).
+    pub fn set_recent(&mut self, files: Vec<PathBuf>) {
+        self.recent = files;
+    }
+
+    /// The recent files whose name or folder contains the search text, most recent first.
+    #[must_use]
+    pub fn recent_files(&self) -> Vec<&Path> {
+        let query = self.query.trim().to_lowercase();
+        self.recent
+            .iter()
+            .map(PathBuf::as_path)
+            .filter(|p| query.is_empty() || p.to_string_lossy().to_lowercase().contains(&query))
+            .collect()
     }
 
     /// Every entry, in input order.
@@ -581,6 +615,15 @@ impl Gallery {
         if sidebar_row(ui, theme, strings::ALL, all, Hue::Indigo.index()) {
             self.set_filter(Filter::All);
         }
+        if sidebar_row(
+            ui,
+            theme,
+            strings::RECENT,
+            self.filter == Filter::Recent,
+            Hue::Indigo.index(),
+        ) {
+            self.set_filter(Filter::Recent);
+        }
         for c in GalleryCategory::ALL {
             let on = self.filter == Filter::Category(c);
             if sidebar_row(ui, theme, c.label(), on, category_hue(c)) {
@@ -647,7 +690,45 @@ impl Gallery {
         event
     }
 
+    /// The recent-files list: one row per file, the file name over its folder.
+    fn recent_list(&mut self, ui: &mut Ui, theme: &Theme) -> Option<GalleryEvent> {
+        let files = self.recent_files();
+        if files.is_empty() {
+            let (title, detail) = if self.recent.is_empty() {
+                (strings::NO_RECENT, strings::NO_RECENT_DETAIL)
+            } else {
+                (strings::NO_RECENT_MATCH, "")
+            };
+            empty_state(ui, theme, ToolIcon::Search, title, detail);
+            return None;
+        }
+        let hue = Hue::Indigo.index();
+        let mut event = None;
+        ScrollArea::vertical()
+            .id_salt("alp_gallery_recent_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add_space(S7);
+                ui.label(
+                    RichText::new(strings::RECENT_HEADING)
+                        .font(font(ui.ctx(), Role::HeadingLarge))
+                        .color(theme.hue_ink(hue)),
+                );
+                ui.add_space(10.0);
+                for path in files {
+                    if recent_row(ui, theme, path, hue) {
+                        event = Some(GalleryEvent::OpenRecent(path.to_path_buf()));
+                    }
+                }
+                ui.add_space(S7);
+            });
+        event
+    }
+
     fn tiles(&mut self, ui: &mut Ui, theme: &Theme) -> Option<GalleryEvent> {
+        if self.filter == Filter::Recent {
+            return self.recent_list(ui, theme);
+        }
         let groups = self.groups();
         let mut event = None;
         if groups.is_empty() {
@@ -871,6 +952,47 @@ impl Gallery {
             CardClick::None
         }
     }
+}
+
+/// One recent-file row: the file name (primary) and its folder (secondary) on a hover-tinted
+/// strip. Returns true when clicked.
+fn recent_row(ui: &mut Ui, theme: &Theme, path: &Path, hue: usize) -> bool {
+    let name = path
+        .file_name()
+        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
+        .into_owned();
+    let folder = path
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+    if ui.is_rect_visible(rect) {
+        if resp.hovered() || resp.has_focus() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(8), theme.hue_soft(hue));
+        }
+        let painter = ui.painter_at(rect);
+        let x = rect.left() + S5;
+        painter.text(
+            pos2(x, rect.top() + 6.0),
+            Align2::LEFT_TOP,
+            &name,
+            font(ui.ctx(), Role::Body),
+            theme.text_primary(),
+        );
+        painter.text(
+            pos2(x, rect.top() + 24.0),
+            Align2::LEFT_TOP,
+            &folder,
+            font(ui.ctx(), Role::Label),
+            theme.text_secondary(),
+        );
+        if resp.has_focus() {
+            focus_ring(ui.painter(), rect, theme);
+        }
+    }
+    resp.clicked()
 }
 
 /// One 28 pt sidebar row. The selected row has a bindu at its left and a semibold label; the
