@@ -114,6 +114,11 @@ pub trait Grammar: Sized + 'static {
     /// The statement type.
     type Item: LineItem;
 
+    /// The Python this type can generate (spec §9.8). Default: none.
+    fn python_target() -> alp_core::PythonTarget {
+        alp_core::PythonTarget::Unavailable
+    }
+
     /// `DiagramKind::id`.
     fn id() -> &'static str;
     /// `DiagramKind::display_name`.
@@ -320,6 +325,9 @@ impl<G: Grammar> DiagramKind for LineKind<G> {
     }
     fn defaults(&self) -> KindDefaults {
         G::defaults()
+    }
+    fn python_target(&self) -> alp_core::PythonTarget {
+        G::python_target()
     }
     fn gallery_art(&self, dark: bool) -> Option<Scene> {
         G::gallery_art(dark)

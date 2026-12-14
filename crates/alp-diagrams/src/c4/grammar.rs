@@ -336,6 +336,10 @@ impl Grammar for C4 {
         EditingParadigm::FreeGraph
     }
 
+    fn python_target() -> alp_core::PythonTarget {
+        alp_core::PythonTarget::Graphviz
+    }
+
     fn header_keywords() -> &'static [&'static str] {
         &["C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment"]
     }

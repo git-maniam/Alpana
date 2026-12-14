@@ -930,6 +930,10 @@ impl Reader {
                     .or_else(|| kwargs.iter().find(|(k, _)| k == "label").map(|(_, v)| v))
                     .and_then(as_str)
                     .unwrap_or_default();
+                let record = kwargs
+                    .iter()
+                    .any(|(k, v)| k == "shape" && as_str(v).as_deref() == Some("record"));
+                let label = if record { record_text(&label) } else { label };
                 self.node(&key, &label, g);
                 true
             }
@@ -1151,6 +1155,31 @@ pub fn parse(src: &str) -> Result<Parsed, ParseError> {
         ignored: r.ignored,
         ignored_total: r.ignored_total,
     })
+}
+
+/// The lines of a Graphviz `record` label (`{Title|a\l|b\l}`): fields split on `|`, escapes
+/// removed, the `\l` and `\n` line ends dropped, the braces of the outer layout ignored.
+fn record_text(label: &str) -> String {
+    let mut fields: Vec<String> = vec![String::new()];
+    let mut chars = label.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some('l' | 'n' | 'r') => fields.last_mut().expect("one").push('\n'),
+                Some(x) => fields.last_mut().expect("one").push(x),
+                None => {}
+            },
+            '|' => fields.push(String::new()),
+            '{' | '}' => {}
+            c => fields.last_mut().expect("one").push(c),
+        }
+    }
+    fields
+        .iter()
+        .map(|f| f.trim_matches('\n').trim())
+        .filter(|f| !f.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]

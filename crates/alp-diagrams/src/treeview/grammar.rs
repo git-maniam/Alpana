@@ -215,6 +215,10 @@ impl Grammar for Treeview {
         EditingParadigm::Hierarchy
     }
 
+    fn python_target() -> alp_core::PythonTarget {
+        alp_core::PythonTarget::Graphviz
+    }
+
     fn header_keywords() -> &'static [&'static str] {
         &["treeView-beta"]
     }

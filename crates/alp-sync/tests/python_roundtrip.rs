@@ -18,12 +18,17 @@ fn every_generated_program_parses_back_with_the_same_shape() {
                 continue;
             };
             let elements = model.elements();
+            // An outline (Mindmap, Tree View) has no groups: every entry is a node under its parent.
+            let tree = k.paradigm() == alp_core::EditingParadigm::Hierarchy;
             let nodes = elements
                 .iter()
-                .filter(|e| e.ends.is_none() && !e.is_container)
+                .filter(|e| e.ends.is_none() && e.kind.0 != "title" && (tree || !e.is_container))
                 .count();
-            let groups = elements.iter().filter(|e| e.is_container).count();
-            let edges = elements.iter().filter(|e| e.ends.is_some()).count();
+            let groups = elements.iter().filter(|e| e.is_container && !tree).count();
+            let edges = elements
+                .iter()
+                .filter(|e| e.ends.is_some() || (tree && e.parent.is_some()))
+                .count();
             let code = for_model(*k, &*model);
             let Ok(p) = parse(&code) else {
                 assert_eq!(nodes, 0, "{}: no graph read from\n{code}", k.id());
