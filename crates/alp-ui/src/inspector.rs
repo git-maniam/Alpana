@@ -56,6 +56,8 @@ fn section_counter_id() -> Id {
 }
 use crate::toolbar::{paint_icon, ToolIcon};
 
+mod presets;
+
 /// What a field with several different values shows.
 pub const MIXED: &str = "—";
 
@@ -107,6 +109,9 @@ pub enum InspectorEdit {
         /// The value, or `None` to remove the key.
         value: Option<Value>,
     },
+    /// Several `config:` edits as one undo step (the "Alpana" theme presets). Entries are
+    /// `(path, value)` as in [`InspectorEdit::Config`].
+    ConfigMany(Vec<(Vec<String>, Option<Value>)>),
     /// Set or remove the frontmatter `title`.
     Title(Option<String>),
 }
@@ -636,14 +641,13 @@ fn diagram_tab(
                     .map(|s| ((*s).to_owned(), (*s).to_owned()))
                     .collect()
             };
-            config_enum(
+            theme_field(
                 ui,
                 env,
-                "theme",
                 &enum_opts(THEMES),
                 explicit(&["theme"]),
-                Some(Value::from(defaults.theme)),
-                vec!["theme".into()],
+                explicit(&["themeVariables"]),
+                defaults.theme,
             );
             config_enum(
                 ui,
@@ -1752,6 +1756,80 @@ fn config_edit(
         path: path.to_vec(),
         value: new,
     })
+}
+
+/// The theme menu: Mermaid's themes plus the "Alpana" presets (spec §13.4). A preset writes
+/// `theme: base` and its `themeVariables` as one undo step; leaving it removes the variables.
+fn theme_field(
+    ui: &mut Ui,
+    env: &mut Env<'_>,
+    themes: &[(String, String)],
+    theme: Option<Value>,
+    variables: Option<Value>,
+    default: &str,
+) {
+    let eff = theme
+        .as_ref()
+        .and_then(Value::as_str)
+        .unwrap_or(default)
+        .to_owned();
+    let current = presets::current(&eff, variables.as_ref());
+    let mut options = themes.to_vec();
+    options.extend(
+        presets::all()
+            .iter()
+            .map(|(v, l)| ((*v).to_owned(), (*l).to_owned())),
+    );
+    if current == presets::CUSTOM_BASE {
+        options.push((current.clone(), "Custom (base)".to_owned()));
+    }
+    let shown = options
+        .iter()
+        .find(|(v, _)| *v == current)
+        .map_or_else(|| current.clone(), |(_, l)| l.clone());
+    let id = env.base.with(("alp_insp_cfg_enum", "theme"));
+    let ui_theme = *env.theme;
+    let picked = field_row(ui, &ui_theme, "theme", None, false, |ui, label_id| {
+        combo(
+            ui,
+            &ui_theme,
+            id,
+            "theme",
+            label_id,
+            &shown,
+            &options,
+            Some(&current),
+        )
+    });
+    let Some(chosen) = picked else { return };
+    if chosen == presets::CUSTOM_BASE {
+        return;
+    }
+    let theme_path = vec!["theme".to_owned()];
+    let vars_path = vec!["themeVariables".to_owned()];
+    if let Some(vars) = presets::variables(&chosen) {
+        env.edits.push(InspectorEdit::ConfigMany(vec![
+            (theme_path, Some(Value::from("base"))),
+            (vars_path, Some(Value::Object(vars))),
+        ]));
+        return;
+    }
+    let leaving_preset = current != eff;
+    let default_value = Value::from(default);
+    if leaving_preset {
+        let new_theme = (chosen != default).then(|| Value::from(chosen.as_str()));
+        env.edits.push(InspectorEdit::ConfigMany(vec![
+            (theme_path, new_theme),
+            (vars_path, None),
+        ]));
+    } else if let Some(e) = config_edit(
+        &theme_path,
+        Some(Value::from(chosen)),
+        theme.as_ref(),
+        Some(&default_value),
+    ) {
+        env.edits.push(e);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

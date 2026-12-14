@@ -210,6 +210,7 @@ impl Column {
             InspectorEdit::Title(t) => {
                 self.config.frontmatter["title"] = t.map_or(json!(null), |t| json!(t));
             }
+            InspectorEdit::ConfigMany(_) => {}
             InspectorEdit::Config { path, value } => {
                 let mut node = &mut self.config.frontmatter;
                 node = &mut node["config"];

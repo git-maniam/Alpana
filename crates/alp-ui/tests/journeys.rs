@@ -610,6 +610,24 @@ mod inspector_edits {
     }
 
     #[test]
+    fn a_theme_preset_is_one_undo_step() {
+        let mut ed = pasted_editor();
+        let original = ed.source().to_owned();
+        let vars = json!({"background": "#FFFFFF", "primaryColor": "#EEEEEE"});
+        ed.apply_inspector_edit(InspectorEdit::ConfigMany(vec![
+            (vec!["theme".into()], Some(json!("base"))),
+            (vec!["themeVariables".into()], Some(vars)),
+        ]))
+        .unwrap();
+        let src = ed.source().to_owned();
+        assert!(src.contains("theme: base"), "{src}");
+        assert!(src.contains("primaryColor"), "{src}");
+        assert!(!ed.has_errors());
+        ed.dispatch(CanvasAction::Undo).unwrap();
+        assert_eq!(ed.source(), original);
+    }
+
+    #[test]
     fn typing_into_one_field_is_one_undo_step() {
         let mut ed = pasted_editor();
         let a = nodes(&ed)[0].0;

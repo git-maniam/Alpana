@@ -171,7 +171,7 @@ Each diagram type is one file, `alp-diagrams/src/<kind>.rs` (ADR-0007). Each fol
 
 M8 polish is partly done (status in the roadmap above); nothing started past it. Start with `git pull`, then `cargo xtask ci`. Pick up here, in this order:
 
-1. **"Alpana" theme presets** ("Rice on Earth", "Festival": `theme: base` + `themeVariables`, spec §13.4) in the inspector theme menu (`alp-ui/src/inspector.rs`; the theme engine from ADR-0019 is ready).
+1. ~~**"Alpana" theme presets**~~ done (`alp-ui/src/inspector/presets.rs`, `InspectorEdit::ConfigMany`, `DocumentEngine::edit_preamble_many`). Original note: ("Rice on Earth", "Festival": `theme: base` + `themeVariables`, spec §13.4) in the inspector theme menu (`alp-ui/src/inspector.rs`; the theme engine from ADR-0019 is ready).
 2. **Accessible names:** the Code tab `TextEdit` (`alp-ui/src/code_editor.rs`, "Mermaid code") and the in-place label editor (`alp-canvas/src/view/overlay.rs`). Then a real VoiceOver pass with the bundle.
 3. **Fluent migration, rest:** inspector dropdown values and schema-built strings, `editor/*` modules (ADR-0023).
 4. **WKWebView Preview tab** (ADR-0022 to write; highest risk, bundled `mermaid.min.js`, network blocked, `unsafe` only in `alp-app/src/macos.rs`). Decide now or defer to M9.

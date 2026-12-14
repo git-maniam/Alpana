@@ -934,6 +934,28 @@ impl DocumentEngine {
         Ok(self.commit_text(new_body, analysis, None, None, &*m, false, None))
     }
 
+    /// Several frontmatter edits as one undo step. Each entry is `(path, value)` like
+    /// [`Self::edit_preamble`]; they apply in order to the running text. If any cannot be
+    /// applied the document is left unchanged.
+    pub fn edit_preamble_many(
+        &mut self,
+        entries: &[(Vec<String>, Option<serde_json::Value>)],
+    ) -> Result<ChangeReport, EngineError> {
+        let mut text = self.body.clone();
+        for (path, value) in entries {
+            let path: Vec<&str> = path.iter().map(String::as_str).collect();
+            let edits = match value {
+                Some(v) => set_frontmatter_value(&text, &path, v.clone()),
+                None => remove_frontmatter_value(&text, &path),
+            }
+            .ok_or(EngineError::PreambleNotEditable)?;
+            text = apply_edits(&text, &edits).ok_or(EngineError::PreambleNotEditable)?;
+        }
+        let analysis = self.resolver.analyze(&text);
+        let m = self.measurer.clone();
+        Ok(self.commit_text(text, analysis, None, None, &*m, false, None))
+    }
+
     /// The type-switch command (ADR-0013): turn the document into a document of `target` with
     /// [`crate::convert::convert_source`] (new header, preamble kept where `target` accepts it,
     /// old body kept as `%%` comments). One undo step; commands applied next with the same

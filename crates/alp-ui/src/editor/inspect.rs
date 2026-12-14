@@ -66,6 +66,19 @@ impl Editor {
                 full.extend(path.iter().map(String::as_str));
                 self.edit_preamble(&full, value)
             }
+            InspectorEdit::ConfigMany(entries) => {
+                let entries: Vec<_> = entries
+                    .into_iter()
+                    .map(|(path, value)| {
+                        let mut full = vec!["config".to_owned()];
+                        full.extend(path);
+                        (full, value)
+                    })
+                    .collect();
+                let report = self.engine.edit_preamble_many(&entries)?;
+                self.after_change(&report, false);
+                Ok(report)
+            }
             InspectorEdit::Title(title) => self.edit_preamble(&["title"], title.map(Value::String)),
         }
     }

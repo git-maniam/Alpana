@@ -2380,7 +2380,7 @@ Layout options exposed in the inspector: `elk` (`mergeEdges`, `nodePlacementStra
 
 ## 13.4 "Alpana" theme preset (optional, brand-inspired)
 
-Alpana adds one diagram **theme preset** to the Diagram inspector's theme menu, labelled **"Alpana (base)"**. It is not a new Mermaid theme. Mermaid only accepts its built-in theme names, so the preset writes **standard Mermaid**: `theme: base` plus `themeVariables`. That way every renderer shows the diagram correctly.
+Alpana adds one diagram **theme preset** to the Diagram inspector's theme menu, with two entries, **"Alpana: Rice on Earth (base)"** and **"Alpana: Festival (base)"**. The colours are built from the brand constants in code (`alp-ui/src/inspector/presets.rs`), and choosing one is a single undo step. It is not a new Mermaid theme. Mermaid only accepts its built-in theme names, so the preset writes **standard Mermaid**: `theme: base` plus `themeVariables`. That way every renderer shows the diagram correctly.
 
 Two variants:
 
