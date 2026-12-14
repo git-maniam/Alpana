@@ -23,3 +23,7 @@ gallery-recent-count =
         [one] { $count } recent file
        *[other] { $count } recent files
     }
+gallery-format-mermaid-on = Mermaid code is available
+gallery-format-mermaid-off = No single Mermaid text for this canvas
+gallery-format-python-on = Python code can be generated
+gallery-format-python-off = Python is not available for this type

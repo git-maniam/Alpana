@@ -4,7 +4,6 @@ menu-about = About { $name }
 menu-quit = Quit { $name }
 menu-file = File
 menu-new = New Diagram…
-menu-new-canvas = New Mixed Canvas
 menu-open = Open…
 menu-open-recent = Open Recent
 menu-no-recent = No Recent Files

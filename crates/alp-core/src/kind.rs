@@ -60,17 +60,21 @@ pub enum GalleryCategory {
     DataAndCharts,
     /// Mindmap, Ishikawa, Wardley Map, Cynefin, TreeView.
     ThinkingAndStrategy,
+    /// The Free Hand Canvas (a mixed `.alpdiag` canvas). No diagram type is listed here; the
+    /// gallery adds its own entry (ADR-0024).
+    FreeHand,
 }
 
 impl GalleryCategory {
     /// All categories in gallery order.
-    pub const ALL: [GalleryCategory; 6] = [
+    pub const ALL: [GalleryCategory; 7] = [
         GalleryCategory::FlowAndProcess,
         GalleryCategory::SoftwareDesign,
         GalleryCategory::Architecture,
         GalleryCategory::Planning,
         GalleryCategory::DataAndCharts,
         GalleryCategory::ThinkingAndStrategy,
+        GalleryCategory::FreeHand,
     ];
 
     /// English label shown in the gallery sidebar. The UI localises through Fluent; this is the
@@ -84,7 +88,27 @@ impl GalleryCategory {
             GalleryCategory::Planning => "Planning",
             GalleryCategory::DataAndCharts => "Data & Charts",
             GalleryCategory::ThinkingAndStrategy => "Thinking & Strategy",
+            GalleryCategory::FreeHand => "Free Hand",
         }
+    }
+}
+
+/// What kind of Python a diagram type can generate (spec §9.8, ADR-0025).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PythonTarget {
+    /// No Python: the type has no node-and-edge model.
+    Unavailable,
+    /// A program for the `graphviz` package.
+    Graphviz,
+    /// A program for the `diagrams` package (architecture drawings with cloud icons).
+    Diagrams,
+}
+
+impl PythonTarget {
+    /// Whether any Python can be generated.
+    #[must_use]
+    pub const fn is_available(self) -> bool {
+        !matches!(self, PythonTarget::Unavailable)
     }
 }
 
@@ -251,6 +275,11 @@ pub trait DiagramKind: Send + Sync + 'static {
     fn palette_scope(&self, model: &dyn DiagramModel, preset: Option<&str>) -> Option<String> {
         let _ = (model, preset);
         None
+    }
+
+    /// The Python this type can generate (spec §9.8). Default: none.
+    fn python_target(&self) -> PythonTarget {
+        PythonTarget::Unavailable
     }
 
     /// Extra gallery cards for this type (ADR-0016). Default: none.

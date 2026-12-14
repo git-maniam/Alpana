@@ -163,7 +163,6 @@ fn window_title(file: &FileInfo, dirty: bool) -> String {
 
 struct Ids {
     new: MenuId,
-    new_canvas: MenuId,
     open: MenuId,
     save: MenuId,
     save_as: MenuId,
@@ -481,11 +480,6 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         true,
         accel(Modifiers::META, Code::KeyN),
     );
-    let new_canvas = MenuItem::new(
-        alp_i18n::tr("menu-new-canvas"),
-        true,
-        accel(Modifiers::META | Modifiers::ALT, Code::KeyN),
-    );
     let open = MenuItem::new(
         alp_i18n::tr("menu-open"),
         true,
@@ -512,7 +506,6 @@ fn build_menu() -> (Menu, Ids, Submenu) {
     let file = Submenu::new(alp_i18n::tr("menu-file"), true);
     let _ = file.append_items(&[
         &new,
-        &new_canvas,
         &open,
         &recent_menu,
         &PredefinedMenuItem::separator(),
@@ -602,7 +595,6 @@ fn build_menu() -> (Menu, Ids, Submenu) {
     help.set_as_help_menu_for_nsapp();
     let ids = Ids {
         new: new.id().clone(),
-        new_canvas: new_canvas.id().clone(),
         open: open.id().clone(),
         save: save.id().clone(),
         save_as: save_as.id().clone(),
@@ -903,7 +895,7 @@ impl App {
         self.ctx.request_repaint();
     }
 
-    /// File > New Mixed Canvas: an empty `.alpdiag` in a new tab.
+    /// The gallery's Free Hand Canvas card: an empty `.alpdiag` in a new tab.
     fn new_canvas(&mut self) {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -986,6 +978,7 @@ impl App {
     fn gallery_event(&mut self, ev: GalleryEvent) {
         match ev {
             GalleryEvent::Create { text, .. } => self.load(&text, FileInfo::untitled()),
+            GalleryEvent::CreateCanvas => self.new_canvas(),
             GalleryEvent::OpenFile => self.open_dialog(),
             GalleryEvent::OpenRecent(path) => self.open_path(path),
             GalleryEvent::Cancel => self.gallery = None,
@@ -2391,8 +2384,6 @@ impl eframe::App for App {
                 self.open_path(path);
             } else if ev.id == self.ids.new {
                 self.open_gallery();
-            } else if ev.id == self.ids.new_canvas {
-                self.new_canvas();
             } else if ev.id == self.ids.open {
                 self.open_dialog();
             } else if ev.id == self.ids.save {
@@ -3034,8 +3025,9 @@ mod tests {
     fn gallery_lists_every_registered_kind_in_categories() {
         let g = gallery();
         let kinds = alp_diagrams::registry().all();
-        // One card per type plus the gallery variants (ADR-0016).
-        let all = kinds.len()
+        // One card per type plus the gallery variants (ADR-0016) and the Free Hand Canvas card.
+        let all = 1
+            + kinds.len()
             + kinds
                 .iter()
                 .map(|k| k.gallery_variants().len())

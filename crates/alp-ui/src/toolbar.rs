@@ -34,6 +34,10 @@ pub enum ToolIcon {
     Check,
     Plus,
     Folder,
+    /// A mermaid's tail: the Mermaid format.
+    Mermaid,
+    /// Two interlocked snake bodies with eyes: the Python format.
+    Python,
 }
 
 const ICON: f32 = 16.0;
@@ -383,5 +387,49 @@ pub fn paint_icon(p: &Painter, icon: ToolIcon, r: Rect, s: Stroke) {
             ],
             true,
         ),
+        ToolIcon::Mermaid => {
+            // A tail: an S-shaped body ending in two flukes.
+            let mut body: Vec<Pos2> = arc(0.3, 0.2, 0.2, 270.0, 450.0)
+                .into_iter()
+                .map(|(x, y)| at(x, y))
+                .collect();
+            body.extend(
+                arc(0.3, 0.6, 0.2, 270.0, 90.0)
+                    .into_iter()
+                    .map(|(x, y)| at(x, y)),
+            );
+            poly(&body, false);
+            poly(&[at(0.3, 0.8), at(0.05, 1.0), at(0.3, 0.95)], false);
+            poly(&[at(0.3, 0.8), at(0.8, 1.0), at(0.55, 0.9)], false);
+        }
+        ToolIcon::Python => {
+            // Two hooked bodies, head up and head down, each with an eye.
+            poly(
+                &[
+                    at(0.25, 0.4),
+                    at(0.25, 0.0),
+                    at(0.75, 0.0),
+                    at(0.75, 0.4),
+                    at(0.4, 0.4),
+                ],
+                false,
+            );
+            poly(
+                &[
+                    at(0.75, 0.6),
+                    at(0.75, 1.0),
+                    at(0.25, 1.0),
+                    at(0.25, 0.6),
+                    at(0.6, 0.6),
+                ],
+                false,
+            );
+            line(at(0.0, 0.4), at(0.0, 0.6));
+            line(at(1.0, 0.4), at(1.0, 0.6));
+            line(at(0.0, 0.4), at(0.25, 0.4));
+            line(at(1.0, 0.6), at(0.75, 0.6));
+            dot(at(0.42, 0.14));
+            dot(at(0.58, 0.86));
+        }
     }
 }

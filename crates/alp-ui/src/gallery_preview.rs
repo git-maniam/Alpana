@@ -162,11 +162,11 @@ impl PreviewCache {
         &mut self,
         ctx: &Context,
         key: PreviewKey,
-        kind: &dyn DiagramKind,
+        art: &dyn Fn(bool) -> Option<Scene>,
         size: Vec2,
     ) -> PreviewState<'_> {
         self.slots.entry(key).or_insert_with(|| {
-            let art = catch_unwind(AssertUnwindSafe(|| kind.gallery_art(key.dark)))
+            let art = catch_unwind(AssertUnwindSafe(|| art(key.dark)))
                 .ok()
                 .flatten();
             match art.and_then(|scene| {
@@ -428,4 +428,97 @@ mod tests {
         // A 160 by 68 pt area is far too small for 16 px labels.
         assert!(cache.preview(&key).unwrap().uses_bars());
     }
+}
+
+/// The illustration of the Free Hand Canvas card: a Mermaid block, a free shape and a note
+/// joined by links inside a dashed group, about 240 x 130 units.
+#[must_use]
+pub fn free_hand_art(dark: bool) -> Scene {
+    use alp_render::{Color, Prim, Stroke};
+    use kurbo::{BezPath, Circle, RoundedRect, Shape};
+
+    let c = |r, g, b| Color(r, g, b, 255);
+    let (block, block_line, free, free_line, note, ink, line, group) = if dark {
+        (
+            c(52, 110, 196),
+            c(140, 185, 245),
+            c(150, 110, 40),
+            c(235, 190, 100),
+            c(70, 66, 40),
+            c(225, 220, 210),
+            c(190, 190, 200),
+            c(110, 160, 230),
+        )
+    } else {
+        (
+            c(220, 232, 250),
+            c(60, 110, 190),
+            c(255, 236, 190),
+            c(200, 140, 30),
+            c(255, 249, 214),
+            c(50, 50, 60),
+            c(90, 90, 100),
+            c(110, 150, 210),
+        )
+    };
+    let mut s = Scene::new();
+    let rr = |x0: f64, y0: f64, x1: f64, y1: f64, r: f64| {
+        RoundedRect::new(x0, y0, x1, y1, r).to_path(0.1)
+    };
+    let st = |color: Color, width: f64, dash| Some(Stroke { color, width, dash });
+    let mut path = |p: BezPath, fill: Option<Color>, stroke: Option<Stroke>| {
+        s.push(Prim::Path {
+            path: p,
+            fill,
+            stroke,
+        });
+    };
+    // Dashed group behind everything.
+    path(
+        rr(8.0, 6.0, 232.0, 124.0, 8.0),
+        None,
+        st(group, 1.5, Some((5.0, 3.5))),
+    );
+    // Links.
+    let mut l1 = BezPath::new();
+    l1.move_to((92.0, 44.0));
+    l1.line_to((132.0, 44.0));
+    l1.line_to((132.0, 80.0));
+    l1.line_to((150.0, 80.0));
+    path(l1, None, st(line, 1.5, None));
+    let mut l2 = BezPath::new();
+    l2.move_to((60.0, 62.0));
+    l2.line_to((60.0, 96.0));
+    l2.line_to((100.0, 96.0));
+    path(l2, None, st(line, 1.5, None));
+    // A Mermaid block, a free ellipse, a note.
+    path(
+        rr(24.0, 26.0, 92.0, 62.0, 5.0),
+        Some(block),
+        st(block_line, 1.5, None),
+    );
+    path(
+        Circle::new((172.0, 80.0), 24.0).to_path(0.1),
+        Some(free),
+        st(free_line, 1.5, None),
+    );
+    path(
+        rr(100.0, 84.0, 140.0, 112.0, 2.0),
+        Some(note),
+        st(free_line, 1.0, None),
+    );
+    for (x, y, text) in [
+        (58.0, 44.0, "Block"),
+        (172.0, 80.0, "Shape"),
+        (120.0, 98.0, "Note"),
+    ] {
+        s.push(Prim::Text {
+            center: (x, y).into(),
+            text: text.to_owned(),
+            size: 11.0,
+            color: ink,
+            bold: false,
+        });
+    }
+    s
 }

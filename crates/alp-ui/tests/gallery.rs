@@ -167,7 +167,9 @@ fn renders_one_card_per_kind() {
             k.display_name()
         );
     }
-    assert_eq!(h.state().gallery.entries().len(), 5);
+    // One card per kind plus the Free Hand Canvas card.
+    assert_eq!(h.state().gallery.entries().len(), 6);
+    assert!(h.query_by_label("Free Hand Canvas").is_some());
 }
 
 #[test]
@@ -181,6 +183,7 @@ fn groups_follow_category_order_and_skip_empty_ones() {
             GalleryCategory::SoftwareDesign,
             GalleryCategory::Planning,
             GalleryCategory::ThinkingAndStrategy,
+            GalleryCategory::FreeHand,
         ]
     );
     let mut g = g;
@@ -218,7 +221,14 @@ fn search_matches_name_synonym_keyword_and_category() {
         ("class obj", vec!["Class"]),
         (
             "",
-            vec!["Flowchart", "Swimlanes", "Class", "Gantt", "Mindmap"],
+            vec![
+                "Flowchart",
+                "Swimlanes",
+                "Class",
+                "Gantt",
+                "Mindmap",
+                "Free Hand Canvas",
+            ],
         ),
         ("zzz", vec![]),
     ] {
@@ -486,4 +496,46 @@ fn empty_recent_list_shows_a_message() {
     h.run();
     assert!(h.query_by_label("No recent files").is_some());
     assert!(h.state().events.is_empty());
+}
+
+#[test]
+fn the_free_hand_card_is_always_there_and_creates_a_canvas() {
+    let mut g = Gallery::new(&kinds());
+    for filter in [Filter::All, Filter::Category(GalleryCategory::FreeHand)] {
+        g.set_filter(filter);
+        assert!(names_shown(&g).contains(&"Free Hand Canvas"), "{filter:?}");
+    }
+    g.set_filter(Filter::All);
+    g.set_query("mixed");
+    assert_eq!(names_shown(&g), ["Free Hand Canvas"]);
+    let i = g
+        .entries()
+        .iter()
+        .position(alp_ui::gallery::Entry::is_canvas)
+        .unwrap();
+    g.select(Some(i));
+    assert_eq!(
+        g.create_event(),
+        Some(alp_ui::gallery::GalleryEvent::CreateCanvas)
+    );
+    for dark in [false, true] {
+        assert!(!alp_ui::gallery_preview::free_hand_art(dark).is_empty());
+    }
+}
+
+#[test]
+fn format_icons_follow_what_each_entry_can_produce() {
+    let g = Gallery::new(&kinds());
+    for e in g.entries() {
+        let c = e.compat();
+        match e.kind() {
+            Some(k) => {
+                assert!(c.mermaid, "{} is Mermaid", e.name());
+                assert_eq!(c.python, k.python_target().is_available(), "{}", e.name());
+            }
+            None => {
+                assert!(!c.mermaid && c.python, "Free Hand is Python only");
+            }
+        }
+    }
 }

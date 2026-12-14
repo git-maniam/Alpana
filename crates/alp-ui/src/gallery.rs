@@ -29,13 +29,14 @@ use crate::theme::{font, Hue, Role, Theme, S2, S3, S4, S5, S6, S7};
 
 /// The pigment of each gallery category (colour system v2), in [`GalleryCategory::ALL`] order.
 /// "All" uses vermilion, the bindu's colour.
-const CATEGORY_HUES: [Hue; 6] = [
+const CATEGORY_HUES: [Hue; 7] = [
     Hue::Marigold,
     Hue::Indigo,
     Hue::Teal,
     Hue::Leaf,
     Hue::Lotus,
     Hue::Jamun,
+    Hue::Turmeric,
 ];
 
 /// The hue index of `category`.
@@ -83,6 +84,26 @@ pub mod strings {
     /// Shown in the body of a tile that has no diagram to draw and no starter text.
     pub fn code_only_hint() -> String {
         tr("gallery-code-only-hint")
+    }
+
+    /// Tooltip of the Mermaid icon on a card that produces Mermaid.
+    pub fn mermaid_on() -> String {
+        tr("gallery-format-mermaid-on")
+    }
+
+    /// Tooltip of the greyed Mermaid icon.
+    pub fn mermaid_off() -> String {
+        tr("gallery-format-mermaid-off")
+    }
+
+    /// Tooltip of the Python icon on a card that produces Python.
+    pub fn python_on() -> String {
+        tr("gallery-format-python-on")
+    }
+
+    /// Tooltip of the greyed Python icon.
+    pub fn python_off() -> String {
+        tr("gallery-format-python-off")
     }
 
     /// Label of the template picker.
@@ -149,6 +170,10 @@ const WELL_H: f32 = 112.0;
 const CAPTION_H: f32 = 22.0;
 /// Gap between the well and its caption row.
 const CAPTION_GAP: f32 = 4.0;
+/// Height of the row of format icons (Mermaid, Python) under a card's name.
+const FORMAT_H: f32 = 18.0;
+/// Side of one format icon.
+const FORMAT_ICON: f32 = 13.0;
 /// Horizontal gap between tiles.
 const TILE_GAP_X: f32 = 16.0;
 /// Vertical gap between tile rows.
@@ -183,6 +208,8 @@ pub enum GalleryEvent {
         /// Text of the new document.
         text: String,
     },
+    /// Open a new empty Free Hand Canvas (`.alpdiag`).
+    CreateCanvas,
     /// The user asked for the file dialog instead.
     OpenFile,
     /// Open this recently used file.
@@ -202,10 +229,20 @@ pub enum Filter {
     Recent,
 }
 
+/// The formats an entry can produce: the two icons under a gallery card (spec §7.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Compat {
+    /// Mermaid text.
+    pub mermaid: bool,
+    /// Generated Python (spec §9.8).
+    pub python: bool,
+}
+
 /// One gallery card: a diagram type and what the gallery derived from it.
 #[derive(Clone, Copy)]
 pub struct Entry {
-    kind: &'static dyn DiagramKind,
+    /// The diagram type; `None` for the Free Hand Canvas card (ADR-0024).
+    kind: Option<&'static dyn DiagramKind>,
     code_only: bool,
     /// A gallery variant of `kind` (ADR-0016) with its 1-based number; `None` for the type's own card.
     variant: Option<(usize, &'static GalleryVariant)>,
@@ -228,9 +265,40 @@ impl Entry {
         };
         let code_only = !(forced || detected);
         Self {
-            kind,
+            kind: Some(kind),
             code_only,
             variant: None,
+        }
+    }
+
+    /// The Free Hand Canvas card: a mixed canvas, not a diagram type (ADR-0024).
+    #[must_use]
+    pub fn canvas() -> Self {
+        Self {
+            kind: None,
+            code_only: false,
+            variant: None,
+        }
+    }
+
+    /// Whether this is the Free Hand Canvas card.
+    #[must_use]
+    pub fn is_canvas(&self) -> bool {
+        self.kind.is_none()
+    }
+
+    /// Which formats the entry can produce, for the icons under the card (spec §7.2).
+    #[must_use]
+    pub fn compat(&self) -> Compat {
+        match self.kind {
+            Some(k) => Compat {
+                mermaid: true,
+                python: k.python_target().is_available(),
+            },
+            None => Compat {
+                mermaid: false,
+                python: true,
+            },
         }
     }
 
@@ -246,34 +314,43 @@ impl Entry {
     /// Category the card is listed under.
     #[must_use]
     pub fn category(&self) -> GalleryCategory {
-        self.variant
-            .map_or_else(|| self.kind.category(), |(_, v)| v.category)
+        match (self.kind, self.variant) {
+            (_, Some((_, v))) => v.category,
+            (Some(k), None) => k.category(),
+            (None, None) => GalleryCategory::FreeHand,
+        }
     }
 
     /// The preview-cache key of template `template` in the given appearance.
     #[must_use]
     pub fn preview_key(&self, template: usize, dark: bool) -> PreviewKey {
-        let key = PreviewKey::new(self.kind, template, dark);
+        let key = match self.kind {
+            Some(k) => PreviewKey::new(k, template, dark),
+            None => PreviewKey::with_id("free-hand", template, dark),
+        };
         self.variant.map_or(key, |(n, _)| key.in_variant(n))
     }
 
-    /// The diagram type.
+    /// The diagram type (`None` for the Free Hand Canvas card).
     #[must_use]
-    pub fn kind(&self) -> &'static dyn DiagramKind {
+    pub fn kind(&self) -> Option<&'static dyn DiagramKind> {
         self.kind
     }
 
     /// Name shown on the card.
     #[must_use]
     pub fn name(&self) -> &'static str {
-        self.variant
-            .map_or_else(|| self.kind.display_name(), |(_, v)| v.name)
+        match (self.kind, self.variant) {
+            (_, Some((_, v))) => v.name,
+            (Some(k), None) => k.display_name(),
+            (None, None) => "Free Hand Canvas",
+        }
     }
 
     /// Beta syntax.
     #[must_use]
     pub fn is_beta(&self) -> bool {
-        self.kind.status() == SyntaxStatus::Beta
+        self.kind.is_some_and(|k| k.status() == SyntaxStatus::Beta)
     }
 
     /// No parser yet: the type is detected and edited as text only.
@@ -285,8 +362,11 @@ impl Entry {
     /// Starter templates (possibly none).
     #[must_use]
     pub fn templates(&self) -> &'static [Template] {
-        self.variant
-            .map_or_else(|| self.kind.templates(), |(_, v)| v.templates)
+        match (self.kind, self.variant) {
+            (_, Some((_, v))) => v.templates,
+            (Some(k), None) => k.templates(),
+            (None, None) => &[],
+        }
     }
 
     /// Text of the new document for template number `template` (clamped).
@@ -295,7 +375,7 @@ impl Entry {
         let templates = self.templates();
         match templates.get(template.min(templates.len().saturating_sub(1))) {
             Some(t) => t.source.to_owned(),
-            None => starter_text(self.kind, 0),
+            None => self.kind.map_or_else(String::new, |k| starter_text(k, 0)),
         }
     }
 
@@ -303,12 +383,28 @@ impl Entry {
     /// name, id, header keywords, synonyms or category label.
     #[must_use]
     pub fn matches(&self, query: &str) -> bool {
-        let k = self.kind;
         let mut hay = vec![
-            k.display_name().to_lowercase(),
-            k.id().as_str().to_lowercase(),
+            self.name().to_lowercase(),
             self.category().label().to_lowercase(),
         ];
+        let Some(k) = self.kind else {
+            hay.extend(
+                [
+                    "mixed",
+                    "canvas",
+                    "freehand",
+                    "free hand",
+                    "alpdiag",
+                    "shapes",
+                ]
+                .map(str::to_owned),
+            );
+            return query
+                .split_whitespace()
+                .all(|w| hay.iter().any(|h| h.contains(&w.to_lowercase())));
+        };
+        hay.push(k.display_name().to_lowercase());
+        hay.push(k.id().as_str().to_lowercase());
         if let Some((_, v)) = self.variant {
             hay.push(v.name.to_lowercase());
             hay.extend(v.synonyms.iter().map(|s| s.to_lowercase()));
@@ -359,6 +455,7 @@ impl Gallery {
                     std::iter::once(base)
                         .chain(variants.map(move |(i, v)| Entry::variant_of(base, i + 1, v)))
                 })
+                .chain(std::iter::once(Entry::canvas()))
                 .collect(),
             query: String::new(),
             filter: Filter::All,
@@ -484,7 +581,7 @@ impl Gallery {
     /// tools use it; the window builds previews as tiles become visible.
     pub fn preload_previews(&mut self, ctx: &egui::Context, dark: bool) {
         for e in &self.entries {
-            if !e.is_code_only() {
+            if !e.is_code_only() && !e.is_canvas() {
                 let key = e.preview_key(0, dark);
                 self.previews.build(ctx, key, &e.starter(0), PREVIEW_SIZE);
             }
@@ -501,8 +598,11 @@ impl Gallery {
     #[must_use]
     pub fn create_event(&self) -> Option<GalleryEvent> {
         let e = self.entries.get(self.selected?)?;
+        let Some(kind) = e.kind else {
+            return Some(GalleryEvent::CreateCanvas);
+        };
         Some(GalleryEvent::Create {
-            kind: e.kind.id(),
+            kind: kind.id(),
             text: e.starter(self.template),
         })
     }
@@ -834,10 +934,15 @@ impl Gallery {
     fn tile(&mut self, ui: &mut Ui, index: usize, theme: &Theme, hue: usize) -> CardClick {
         let entry = self.entries[index];
         let selected = self.selected == Some(index);
-        let (_, slot) = ui.allocate_space(vec2(TILE_W, WELL_H + CAPTION_GAP + CAPTION_H));
+        let (_, slot) =
+            ui.allocate_space(vec2(TILE_W, WELL_H + CAPTION_GAP + CAPTION_H + FORMAT_H));
         let hovered = ui.rect_contains_pointer(slot);
         let well = Rect::from_min_size(slot.min, vec2(TILE_W, WELL_H));
-        let caption = Rect::from_min_max(pos2(slot.left(), well.bottom() + CAPTION_GAP), slot.max);
+        let caption = Rect::from_min_size(
+            pos2(slot.left(), well.bottom() + CAPTION_GAP),
+            vec2(TILE_W, CAPTION_H),
+        );
+        let formats = Rect::from_min_max(pos2(slot.left(), caption.bottom()), slot.max);
         let radius_u8 = 11u8;
         let radius = CornerRadius::same(radius_u8);
         let dark = theme.appearance.is_dark();
@@ -877,10 +982,23 @@ impl Gallery {
         let body = Rect::from_min_max(pos2(well.left(), well.top() + WELL_HEADER_H), well.max);
         let area = body.shrink(PREVIEW_PAD);
         let template = if selected { self.template } else { 0 };
-        let state = if entry.is_code_only() {
+        let state = if entry.is_canvas() {
             let key = entry.preview_key(0, theme.appearance.is_dark());
-            self.previews
-                .get_art(ui.ctx(), key, entry.kind, area.size())
+            self.previews.get_art(
+                ui.ctx(),
+                key,
+                &|dark| Some(crate::gallery_preview::free_hand_art(dark)),
+                area.size(),
+            )
+        } else if entry.is_code_only() {
+            let key = entry.preview_key(0, theme.appearance.is_dark());
+            let kind = entry.kind;
+            self.previews.get_art(
+                ui.ctx(),
+                key,
+                &|dark| kind.and_then(|k| k.gallery_art(dark)),
+                area.size(),
+            )
         } else {
             let key = entry.preview_key(template, theme.appearance.is_dark());
             self.previews
@@ -896,7 +1014,11 @@ impl Gallery {
         }
 
         let preview_font = egui::FontId::monospace(10.0);
-        let text = entry.starter(0);
+        let text = if entry.is_canvas() {
+            ".alpdiag".to_owned()
+        } else {
+            entry.starter(0)
+        };
         // Skip front matter so the header strip always shows the type keyword.
         let mut lines: Vec<&str> = text.lines().collect();
         if lines.first().is_some_and(|l| l.trim() == "---") {
@@ -984,6 +1106,47 @@ impl Gallery {
             font(ui.ctx(), Role::HeadingLarge),
             theme.text_primary(),
         );
+
+        // The format icons under the name: Mermaid and Python, greyed out when not available.
+        let compat = entry.compat();
+        for (n, (icon, on, tip_on, tip_off)) in [
+            (
+                ToolIcon::Mermaid,
+                compat.mermaid,
+                strings::mermaid_on(),
+                strings::mermaid_off(),
+            ),
+            (
+                ToolIcon::Python,
+                compat.python,
+                strings::python_on(),
+                strings::python_off(),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = Rect::from_min_size(
+                pos2(
+                    formats.left() + S2 + n as f32 * (FORMAT_ICON + S3),
+                    formats.center().y - FORMAT_ICON / 2.0,
+                ),
+                vec2(FORMAT_ICON, FORMAT_ICON),
+            );
+            let colour = if on {
+                theme.text_primary()
+            } else {
+                theme.text_secondary().gamma_multiply(0.4)
+            };
+            paint_icon(ui.painter(), icon, r, Stroke::new(1.25, colour));
+            let tip = if on { tip_on } else { tip_off };
+            ui.interact(
+                r.expand(2.0),
+                ui.scope_id().with(("alp_gallery_format", index, n)),
+                Sense::hover(),
+            )
+            .on_hover_text(tip);
+        }
 
         // Created last so it is on top of the badges and takes the clicks.
         let resp = ui.interact(
