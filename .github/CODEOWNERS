@@ -1,0 +1,14 @@
+# Code owners are requested for review automatically on pull requests.
+# The last matching pattern wins.
+
+*                       @git-maniam
+
+# Security-sensitive and release-critical paths
+/SECURITY.md            @git-maniam
+/.github/               @git-maniam
+/deny.toml              @git-maniam
+/xtask/                 @git-maniam
+/crates/alp-app/        @git-maniam
+/docs/adr/              @git-maniam
+/docs/RELEASING.md      @git-maniam
+/resources/brand/       @git-maniam
