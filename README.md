@@ -8,9 +8,9 @@ The app icon is a **kolam** (Hrudaya Kamalam).
 
 ## Status
 
-- **Done:** milestones M0 (foundations), M1 (infinite canvas core), M2 (Mermaid common and Code tab), M3 (flowchart end to end), M4 (FreeGraph family) and M5 (Structured family). The registry lists all 33 Mermaid diagram types. 19 have a parser, serializer, edit planner, scene and layout. The other 14 are detected and listed in the registry only.
-- **In progress: Enterprise HLD** (`architecture-beta` diagrams with AWS, Azure and Google Cloud icons). Steps 1 to 6 are done: the icon-pack generator, the `alp-icons` crate, the Architecture parser and serializer, the edit planner, port-based layout with built-in icons, and sidecar presets and canvas-only styles. Step 7 (palette, gallery, inspector) is paused and not yet started in code. Steps 8 to 10 are not started. See [docs/ENTERPRISE_HLD_SPEC.md](docs/ENTERPRISE_HLD_SPEC.md) §16.
-- **Next:** M6 (Hierarchy and DataChart types), then M7 (Architecture and C4). See [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md).
+- **Done:** milestones M0 to M8. All 33 Mermaid diagram types have a parser, canonical serializer, edit planner, scene and layout; the editor (palette, canvas, inspector), the Code tab with Problems, the New Diagram gallery, themes (including handDrawn), PNG, SVG and PDF export, Markdown files with several diagram blocks, the `.alpdiag` mixed canvas, Enterprise HLD icon packs, VoiceOver support and the Fluent string scaffold. Deferred to M9: the WKWebView Preview tab ([ADR-0022](docs/adr/0022-wkwebview-preview.md)).
+- **Next:** M9, the release: signing, notarization and the DMG. See [docs/RELEASING.md](docs/RELEASING.md) and [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md).
+- Release notes: [docs/RELEASE_NOTES_0.1.0.md](docs/RELEASE_NOTES_0.1.0.md).
 
 ## Known issues
 

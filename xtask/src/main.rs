@@ -1,7 +1,8 @@
-//! Build automation: `cargo xtask <bundle|check-minos|oracle|corpus|icon-packs [--check|--review]|ci>`.
+//! Build automation: `cargo xtask <bundle|dmg|notarize|check-minos|oracle|corpus|icon-packs [--check|--review]|ci>`.
 
 mod corpus;
 mod icon_packs;
+mod release;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -260,9 +261,13 @@ fn bundle() -> Result<PathBuf, String> {
     }
     // Ad-hoc sign by default; set ALPANA_SIGN_IDENTITY for Developer ID.
     let id = std::env::var("ALPANA_SIGN_IDENTITY").unwrap_or_else(|_| "-".into());
-    run(Command::new("codesign")
-        .args(["--force", "--deep", "-s", &id])
-        .arg(&app))?;
+    let mut sign = Command::new("codesign");
+    sign.args(["--force", "--deep", "-s", &id]);
+    if id != "-" {
+        // Notarization requires the hardened runtime and a secure timestamp.
+        sign.args(["--options", "runtime", "--timestamp"]);
+    }
+    run(sign.arg(&app))?;
     println!("bundled {}", app.display());
     Ok(app)
 }
@@ -329,6 +334,8 @@ fn main() -> ExitCode {
         "oracle" => oracle(),
         "corpus" => corpus::run(),
         "icon-packs" => icon_packs::run(&std::env::args().skip(2).collect::<Vec<_>>()),
+        "dmg" => release::dmg(),
+        "notarize" => release::notarize(),
         "ci" => ci(),
         _ => Err(
             "usage: cargo xtask <bundle|check-minos|oracle|corpus|icon-packs [--check|--review]|ci>".into(),

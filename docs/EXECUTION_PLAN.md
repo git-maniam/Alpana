@@ -154,7 +154,7 @@ Done; see Appendix G.2 of the spec and ADR-0008. Added beyond the plan: the bran
   - the WKWebView preview;
   - VoiceOver support and Fluent strings;
   - onboarding and the Appendix F brand items.
-- **M9:** notarization, DMG, the manual 10.12 gate, and the Q1/Q2 decisions.
+- **M9 (in progress, 2026-12-14):** done: `cargo xtask ci` green (deny and oracle included); `cargo xtask bundle` signs with the hardened runtime; `cargo xtask dmg`; `cargo xtask notarize` (Apple accepted `Alpana-0.1.0.dmg`, stapled, Gatekeeper: Notarized Developer ID); [docs/RELEASING.md](RELEASING.md) and [docs/RELEASE_NOTES_0.1.0.md](RELEASE_NOTES_0.1.0.md). Open for the owner: Q1 (trademark and name search), the GitHub release and tag, the by-eye checks in RELEASING.md, a DMG background image, the Preview tab (ADR-0022). Q2 is treated as direct download only. The 10.12 gate is obsolete (minimum is macOS 12).
 
 Each diagram type is one file, `alp-diagrams/src/<kind>.rs` (ADR-0007). Each follows the order in §17.1: corpus → parser → serializer and oracle → minimal edits → scene and layout → palette and inspector → UI tests.
 
