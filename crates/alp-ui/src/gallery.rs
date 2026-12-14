@@ -171,9 +171,9 @@ const CAPTION_H: f32 = 22.0;
 /// Gap between the well and its caption row.
 const CAPTION_GAP: f32 = 4.0;
 /// Height of the row of format icons (Mermaid, Python) under a card's name.
-const FORMAT_H: f32 = 18.0;
+const FORMAT_H: f32 = 22.0;
 /// Side of one format icon.
-const FORMAT_ICON: f32 = 13.0;
+const FORMAT_ICON: f32 = 16.0;
 /// Horizontal gap between tiles.
 const TILE_GAP_X: f32 = 16.0;
 /// Vertical gap between tile rows.

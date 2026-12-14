@@ -3081,7 +3081,7 @@ mod tests {
             "building every preview took {took:?}"
         );
         let mut drawn = 0;
-        for e in g.entries() {
+        for e in g.entries().iter().filter(|e| !e.is_canvas()) {
             for dark in [false, true] {
                 let key = e.preview_key(0, dark);
                 if e.is_code_only() {
@@ -3122,6 +3122,10 @@ mod tests {
         let mut g = gallery();
         for i in 0..g.entries().len() {
             g.select(Some(i));
+            if g.entries()[i].is_canvas() {
+                assert_eq!(g.create_event(), Some(GalleryEvent::CreateCanvas));
+                continue;
+            }
             let Some(GalleryEvent::Create { kind, text }) = g.create_event() else {
                 panic!("create event");
             };
