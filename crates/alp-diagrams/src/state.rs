@@ -38,6 +38,7 @@ use alp_render::Scene;
 
 mod derive;
 mod edits;
+mod import;
 mod edits_ops;
 mod icons;
 mod layout;
@@ -65,6 +66,9 @@ impl DiagramKind for State {
     }
     fn python_target(&self) -> alp_core::PythonTarget {
         alp_core::PythonTarget::Graphviz
+    }
+    fn import_graph(&self, g: &alp_core::ImportGraph) -> Option<String> {
+        Some(import::state_text(g))
     }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::SoftwareDesign

@@ -42,6 +42,7 @@ use alp_render::Scene;
 
 mod attr;
 mod edits;
+mod import;
 mod icons;
 mod layout;
 mod model;
@@ -70,6 +71,9 @@ impl DiagramKind for ErKind {
     }
     fn python_target(&self) -> alp_core::PythonTarget {
         alp_core::PythonTarget::Graphviz
+    }
+    fn import_graph(&self, g: &alp_core::ImportGraph) -> Option<String> {
+        Some(import::er_text(g))
     }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::SoftwareDesign

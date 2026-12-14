@@ -19,6 +19,7 @@ use alp_core::DiagramKind;
 use alp_render::Scene;
 
 mod grammar;
+mod import;
 mod scene;
 #[cfg(test)]
 mod tests;

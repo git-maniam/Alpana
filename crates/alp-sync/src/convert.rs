@@ -124,25 +124,38 @@ pub fn convert_source(body: &str, target: &dyn DiagramKind) -> Option<String> {
     candidates.into_iter().find(|c| is_valid_as(c, target.id()))
 }
 
-/// The text of a document drawn from `graph` (pasted Python, spec §9.9): the old preamble
-/// (frontmatter, directives) is kept, and the body is written by the first registered kind that
-/// can write a plain node-and-edge graph (Flowchart). `None` if the result does not parse.
+/// The text of a document drawn from `graph` (pasted Python, spec §9.9), and the type it is.
+///
+/// The old preamble (frontmatter, directives) is kept. The text is written by `current` when that
+/// type can write a graph and the result parses as that type without errors; otherwise by
+/// Flowchart, which can write any graph. `None` if neither result parses.
 #[must_use]
-pub fn replace_from_graph(body: &str, graph: &alp_core::ImportGraph) -> Option<String> {
-    let (kind, text) = registry()
-        .all()
-        .iter()
-        .find_map(|k| k.import_graph(graph).map(|t| (*k, t)))?;
+pub fn import_from_graph(
+    body: &str,
+    graph: &alp_core::ImportGraph,
+    current: Option<&dyn DiagramKind>,
+) -> Option<(DiagramTypeId, String)> {
     let start = parse_preamble(body).body_start.min(body.len());
     let old_pre = &body[..start];
-    let mut with_pre = String::from(old_pre);
-    if !with_pre.is_empty() && !with_pre.ends_with('\n') {
-        with_pre.push('\n');
-    }
-    with_pre.push_str(&text);
-    [with_pre, text]
-        .into_iter()
-        .find(|c| is_valid_as(c, kind.id()))
+    let fallback = kind_named("flowchart");
+    current.into_iter().chain(fallback).find_map(|kind| {
+        let text = kind.import_graph(graph)?;
+        let mut with_pre = String::from(old_pre);
+        if !with_pre.is_empty() && !with_pre.ends_with('\n') {
+            with_pre.push('\n');
+        }
+        with_pre.push_str(&text);
+        [with_pre, text]
+            .into_iter()
+            .find(|c| is_valid_as(c, kind.id()))
+            .map(|c| (kind.id(), c))
+    })
+}
+
+/// [`import_from_graph`] for a document with no type of its own: always a Flowchart.
+#[must_use]
+pub fn replace_from_graph(body: &str, graph: &alp_core::ImportGraph) -> Option<String> {
+    import_from_graph(body, graph, None).map(|(_, text)| text)
 }
 
 /// Every registered kind with a non-empty palette and a header to switch to, in registry order:

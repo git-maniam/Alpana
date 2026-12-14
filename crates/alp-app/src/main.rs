@@ -387,8 +387,9 @@ impl Doc {
             match &p.graph {
                 Some(graph) => {
                     let source = self.editor.source().to_owned();
-                    match alp_sync::convert::replace_from_graph(&source, graph) {
-                        Some(text) => {
+                    let current = self.editor.engine().kind();
+                    match alp_sync::convert::import_from_graph(&source, graph, current) {
+                        Some((_, text)) => {
                             self.editor.set_source(&text, SourceChange::Paste);
                             self.python = None;
                             self.sync_buffer();
@@ -2424,9 +2425,15 @@ impl App {
             if side == CodeLang::Python || alp_sync::python_parse::looks_like_python(text) {
                 match alp_sync::python_parse::parse(text) {
                     Ok(p) => {
-                        let becomes_flowchart = self.doc.editor.engine().kind().is_none_or(|k| {
-                            k.import_graph(&alp_core::ImportGraph::default()).is_none()
-                        });
+                        // The type the redrawn document will be: the current one when it can
+                        // write this graph, else a Flowchart.
+                        let current = self.doc.editor.engine().kind();
+                        let becomes_flowchart = alp_sync::convert::import_from_graph(
+                            self.doc.editor.source(),
+                            &p.graph,
+                            current,
+                        )
+                        .is_some_and(|(id, _)| Some(id) != current.map(|k| k.id()));
                         (
                             Review::Python {
                                 nodes: p.graph.nodes.len(),
@@ -3565,6 +3572,25 @@ mod tests {
         assert_eq!(d.buffer, d.editor.source());
         d.editor.step_code_history(true).expect("one undo step");
         assert_eq!(d.editor.source(), old);
+    }
+
+    #[test]
+    fn pasted_python_is_drawn_as_the_type_of_the_document() {
+        let py = "from graphviz import Digraph\ng = Digraph('d')\ng.node('a', label='A')\ng.node('b', label='B')\ng.edge('a', 'b', label='uses')\n";
+        for (src, kind) in [
+            ("classDiagram\n    class X\n", "class"),
+            ("stateDiagram-v2\n    [*] --> X\n", "state"),
+            ("erDiagram\n    X ||--o{ Y : has\n", "er"),
+            ("mindmap\n  root((X))\n", "mindmap"),
+            ("flowchart TD\n    x --> y\n", "flowchart"),
+            ("sequenceDiagram\n    A->>B: hi\n", "flowchart"),
+        ] {
+            let mut d = doc(src);
+            paste_python(&mut d, py);
+            assert_eq!(d.resolve_paste(true), PasteOutcome::Redrawn, "{kind}");
+            let got = d.editor.engine().kind().map(|k| k.id().as_str());
+            assert_eq!(got, Some(kind), "{src:?} became:\n{}", d.editor.source());
+        }
     }
 
     #[test]

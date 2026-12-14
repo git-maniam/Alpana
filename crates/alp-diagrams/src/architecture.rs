@@ -41,6 +41,7 @@ use alp_mermaid_common::KindDefaults;
 use alp_render::{Color, Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, Ellipse, RoundedRect, Shape};
 
+mod import;
 mod assist;
 mod edits;
 mod layout;
@@ -74,6 +75,9 @@ impl DiagramKind for Architecture {
     }
     fn python_target(&self) -> alp_core::PythonTarget {
         alp_core::PythonTarget::Diagrams
+    }
+    fn import_graph(&self, g: &alp_core::ImportGraph) -> Option<String> {
+        Some(import::architecture_text(g))
     }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::Architecture

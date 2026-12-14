@@ -15,3 +15,10 @@ This ADR makes pasted code a reviewed change and lets pasted Python become a dia
 - **`DiagramKind::import_graph`** (Flowchart implements it) and **`convert::replace_from_graph`**
   turn a graph into a document.
 - **Free Hand canvases** map the graph to canvas items (shapes, groups and links).
+
+## Addendum: the type of the redrawn document
+
+`convert::import_from_graph(body, graph, current)` asks the document's own type first
+(`DiagramKind::import_graph`; Flowchart, Class, State, ER, Architecture, Mindmap and Tree View
+implement it) and falls back to Flowchart when the type cannot write a graph or its text does not
+parse. Shared helpers on `ImportGraph` (`ids`, `outline`) keep the kind files small.

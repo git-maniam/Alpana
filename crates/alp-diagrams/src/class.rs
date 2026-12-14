@@ -48,6 +48,7 @@ use alp_mermaid_common::KindDefaults;
 use alp_render::Scene;
 
 mod edits;
+mod import;
 mod layout;
 mod lex;
 mod model;
@@ -77,6 +78,9 @@ impl DiagramKind for Class {
     }
     fn python_target(&self) -> alp_core::PythonTarget {
         alp_core::PythonTarget::Graphviz
+    }
+    fn import_graph(&self, g: &alp_core::ImportGraph) -> Option<String> {
+        Some(import::class_text(g))
     }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::SoftwareDesign

@@ -119,6 +119,11 @@ pub trait Grammar: Sized + 'static {
         alp_core::PythonTarget::Unavailable
     }
 
+    /// This type's text for a graph read from pasted Python (spec §9.9). Default: none.
+    fn import_graph(_graph: &alp_core::ImportGraph) -> Option<String> {
+        None
+    }
+
     /// `DiagramKind::id`.
     fn id() -> &'static str;
     /// `DiagramKind::display_name`.
@@ -328,6 +333,9 @@ impl<G: Grammar> DiagramKind for LineKind<G> {
     }
     fn python_target(&self) -> alp_core::PythonTarget {
         G::python_target()
+    }
+    fn import_graph(&self, graph: &alp_core::ImportGraph) -> Option<String> {
+        G::import_graph(graph)
     }
     fn gallery_art(&self, dark: bool) -> Option<Scene> {
         G::gallery_art(dark)

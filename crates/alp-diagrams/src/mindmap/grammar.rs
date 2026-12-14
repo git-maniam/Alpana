@@ -260,6 +260,10 @@ impl Grammar for Mindmap {
         alp_core::PythonTarget::Graphviz
     }
 
+    fn import_graph(graph: &alp_core::ImportGraph) -> Option<String> {
+        Some(super::import::mindmap_text(graph))
+    }
+
     fn header_keywords() -> &'static [&'static str] {
         &["mindmap"]
     }

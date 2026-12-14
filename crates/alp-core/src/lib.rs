@@ -16,7 +16,7 @@ mod undo;
 
 pub use command::{CmdError, Command};
 pub use doc::{Doc, ElementId, Shape, ShapeKind};
-pub use import::{ImportEdge, ImportGraph, ImportGroup, ImportNode};
+pub use import::{one_line, ImportEdge, ImportGraph, ImportGroup, ImportNode};
 pub use kind::{
     Completion, CompletionItem, DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory,
     GalleryVariant, HoverInfo, MermaidVersion, ParseInput, ParseOutcome, ParseOutput, PythonTarget,

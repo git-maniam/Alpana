@@ -79,3 +79,8 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 ## Free Hand palette pictures (2026-12-14)
 
 - Every Free Hand palette tile had the same placeholder rectangle except cloud icons. Now Box, Ellipse, Note, Text and Group have their own outline pictures, and each Diagram block is drawn from its type's starter diagram (`editor/composite_thumbs.rs`; built on first use, two per frame, text left out).
+
+## Paste Python into other types (2026-12-14)
+
+- Pasted Python is drawn as the type of the document: Class, State, ER, Architecture, Mindmap and Tree View write the graph (`import.rs` in each kind's folder, `Grammar::import_graph` for the line-oriented kinds), everything else still becomes a Flowchart. The paste dialog says which.
+- Not checked against real Mermaid (the `mmdc` oracle is not installed here): the texts parse with our parsers.

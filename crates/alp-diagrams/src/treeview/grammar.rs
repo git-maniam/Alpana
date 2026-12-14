@@ -219,6 +219,10 @@ impl Grammar for Treeview {
         alp_core::PythonTarget::Graphviz
     }
 
+    fn import_graph(graph: &alp_core::ImportGraph) -> Option<String> {
+        Some(super::import::treeview_text(graph))
+    }
+
     fn header_keywords() -> &'static [&'static str] {
         &["treeView-beta"]
     }
