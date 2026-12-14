@@ -17,10 +17,15 @@ pub fn architecture_text(g: &ImportGraph) -> String {
     } else {
         ("B", "T")
     };
+    // Mermaid rejects two connections between the same pair of services.
+    let mut drawn = std::collections::HashSet::new();
     for e in &g.edges {
         let (Some(a), Some(b)) = (ids.get(e.from), ids.get(e.to)) else {
             continue;
         };
+        if !drawn.insert((e.from.min(e.to), e.from.max(e.to))) {
+            continue;
+        }
         let arrow = if e.directed { "-->" } else { "--" };
         let _ = writeln!(out, "    {a}:{from} {arrow} {to}:{b}");
     }
@@ -79,6 +84,29 @@ fn scope(g: &ImportGraph, parent: Option<usize>, ids: &[String], depth: usize, o
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_edges_between_the_same_services_are_drawn_once() {
+        let node = |k: &str| alp_core::ImportNode {
+            key: k.to_owned(),
+            label: k.to_owned(),
+            icon: None,
+            ellipse: false,
+            parent: None,
+        };
+        let edge = |from, to| alp_core::ImportEdge {
+            from,
+            to,
+            label: String::new(),
+            directed: true,
+        };
+        let g = ImportGraph {
+            nodes: vec![node("a"), node("b")],
+            edges: vec![edge(0, 1), edge(0, 1), edge(1, 0)],
+            ..ImportGraph::default()
+        };
+        assert_eq!(architecture_text(&g).matches(" --> ").count(), 1);
+    }
 
     #[test]
     fn an_unsafe_icon_code_becomes_the_server_icon() {

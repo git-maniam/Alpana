@@ -137,3 +137,34 @@ fn hostile_labels_stay_inside_their_line() {
         assert!(!text.contains("\nclass Evil"), "{id}:\n{text}");
     }
 }
+
+/// Every text written from pasted Python renders in `mmdc` (`cargo xtask oracle`).
+#[test]
+#[ignore = "oracle"]
+fn oracle_imported_texts_render() {
+    use alp_testkit::{oracle_available, render_batch};
+    if !oracle_available() {
+        eprintln!("SKIP: oracle not installed");
+        return;
+    }
+    let sources = [
+        include_str!("../../../docs/examples/payment_gateway.py"),
+        "from graphviz import Digraph\ng = Digraph('d')\ng.node('a', label='x\"\\n}\\nclass Evil')\ng.node('b', label='{A|+x\\\\|y\\\\l}', shape='record')\ng.edge('a', 'b', label='l\\nm')\n",
+    ];
+    let mut names = Vec::new();
+    let mut texts = Vec::new();
+    for src in sources {
+        let p = parse(src).expect("parses");
+        for id in KINDS {
+            let (got, text) = import_from_graph("", &p.graph, Some(kind(id))).expect(id);
+            names.push(format!("{id} -> {got}"));
+            texts.push(text);
+        }
+    }
+    let failures: Vec<String> = render_batch(&texts)
+        .into_iter()
+        .zip(names.iter().zip(&texts))
+        .filter_map(|(r, (n, t))| r.err().map(|e| format!("{n}: {e}\n{t}")))
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n---\n"));
+}
