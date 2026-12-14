@@ -1951,7 +1951,7 @@ pub struct CompositeView {
     python: Option<FhPython>,
     /// Pasted code that waits for the answer to the redraw dialog.
     pending: Option<FhPending>,
-    preview: Preview,
+    preview: PythonPreview,
 }
 
 /// The Python text of a canvas: the program generated for `revision`, and the text shown, which
@@ -1983,45 +1983,7 @@ fn significant_paste(before: &str, after: &str) -> bool {
     after.len() >= before.len() + 40 || after.matches('\n').count() > before.matches('\n').count()
 }
 
-/// The Graphviz preview of the generated Python: one render at a time, off the UI thread.
-#[derive(Default)]
-struct Preview {
-    pending: Option<std::sync::mpsc::Receiver<Result<Vec<u8>, String>>>,
-    texture: Option<egui::TextureHandle>,
-    message: Option<String>,
-    /// The document revision the shown image was made from.
-    revision: Option<u64>,
-    started_revision: u64,
-}
-
-/// A PNG as an egui image, or `None` if it is not one we can read.
-fn decode_png(bytes: &[u8]) -> Option<egui::ColorImage> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().ok()?;
-    let mut buf = vec![0; reader.output_buffer_size()?];
-    let info = reader.next_frame(&mut buf).ok()?;
-    let (w, h) = (info.width as usize, info.height as usize);
-    let data = &buf[..info.buffer_size()];
-    let rgba: Vec<u8> = match info.color_type {
-        png::ColorType::Rgba => data.to_vec(),
-        png::ColorType::Rgb => data
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|p| [p[0], p[1], p[2], 255])
-            .collect(),
-        png::ColorType::Grayscale => data.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
-        png::ColorType::GrayscaleAlpha => data
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .flat_map(|p| [p[0], p[0], p[0], p[1]])
-            .collect(),
-        png::ColorType::Indexed => return None,
-    };
-    (rgba.len() == w * h * 4).then(|| egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba))
-}
+use crate::python_preview::PythonPreview;
 
 impl CompositeView {
     /// Open `doc`, text measured with the fonts of `ctx`.
@@ -2050,7 +2012,7 @@ impl CompositeView {
             code: crate::code_editor::CodeEditor::new(("alpdiag-block", 0u8)),
             python: None,
             pending: None,
-            preview: Preview::default(),
+            preview: PythonPreview::default(),
         }
     }
 
@@ -2413,96 +2375,24 @@ impl CompositeView {
 
     /// Whether a preview render is still running (screenshots wait for it).
     pub fn preview_pending(&self) -> bool {
-        self.preview.pending.is_some()
+        self.preview.pending()
     }
 
     /// Start rendering the preview of the current document on a worker thread.
     fn start_preview(&mut self, revision: u64) {
         let document = self.doc.document().clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.preview.pending = Some(rx);
-        self.preview.started_revision = revision;
-        std::thread::spawn(move || {
-            let result = alp_dac::render::find_runtime()
+        self.preview.start(revision, move || {
+            alp_dac::render::find_runtime()
                 .and_then(|rt| alp_dac::render::render_png(&document, &rt))
-                .map_err(|e| e.to_string());
-            let _ = tx.send(result);
         });
     }
 
     /// The preview: a button, and on the right the last rendered image.
     fn preview_ui(&mut self, ui: &mut egui::Ui, revision: u64) {
-        let ctx = ui.ctx().clone();
-        if let Some(rx) = &self.preview.pending {
-            match rx.try_recv() {
-                Ok(Ok(png)) => {
-                    match decode_png(&png) {
-                        Some(image) => {
-                            self.preview.texture = Some(ctx.load_texture(
-                                "alp_preview",
-                                image,
-                                egui::TextureOptions::LINEAR,
-                            ));
-                            self.preview.revision = Some(self.preview.started_revision);
-                            self.preview.message = None;
-                        }
-                        None => {
-                            self.preview.message = Some(tr("composite-preview-unreadable"));
-                        }
-                    }
-                    self.preview.pending = None;
-                }
-                Ok(Err(message)) => {
-                    self.preview.message = Some(message);
-                    self.preview.pending = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.preview.message = Some(tr("composite-preview-stopped"));
-                    self.preview.pending = None;
-                }
-            }
+        if self.preview.controls(ui, revision) {
+            self.start_preview(revision);
         }
-        let running = self.preview.pending.is_some();
-        // Dev switch for screenshots: press the button once, like `ALPANA_TAB`.
-        static AUTO_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        let auto = !running
-            && std::env::var_os("ALPANA_PREVIEW").is_some()
-            && !AUTO_DONE.swap(true, std::sync::atomic::Ordering::Relaxed);
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(!running, egui::Button::new(tr("composite-preview-render")))
-                .clicked()
-                || auto
-            {
-                self.start_preview(revision);
-            }
-            if running {
-                ui.spinner();
-                ui.label(tr("composite-preview-rendering"));
-            } else if self.preview.texture.is_some() && self.preview.revision != Some(revision) {
-                ui.label(tr("composite-preview-stale"));
-            }
-        });
-        if let Some(message) = &self.preview.message {
-            ui.colored_label(ui.visuals().warn_fg_color, message);
-        }
-        if let Some(texture) = &self.preview.texture {
-            let texture = texture.clone();
-            egui::Panel::right("alp_preview_image")
-                .resizable(true)
-                .default_size(360.0)
-                .show(ui, |ui| {
-                    egui::ScrollArea::both().show(ui, |ui| {
-                        let width = ui.available_width().max(100.0);
-                        let size = texture.resolution_vec2();
-                        let scale = (width / size.x).min(1.0);
-                        ui.image(egui::load::SizedTexture::new(texture.id(), size * scale));
-                    });
-                });
-        }
+        self.preview.image_panel(ui);
     }
 
     /// The Code tab with no block selected: the generated Diagrams (Python) code. It can be
@@ -3354,10 +3244,10 @@ mod tests {
                 w.write_image_data(&vec![200u8; 3 * 2 * bytes_per_px])
                     .unwrap();
             }
-            let img = decode_png(&out).unwrap_or_else(|| panic!("{ct:?}"));
+            let img = crate::python_preview::decode_png(&out).unwrap_or_else(|| panic!("{ct:?}"));
             assert_eq!(img.width() * img.height(), 6);
         }
-        assert!(decode_png(b"not a png").is_none());
+        assert!(crate::python_preview::decode_png(b"not a png").is_none());
     }
 
     #[test]
@@ -3795,9 +3685,9 @@ mod tests {
         let theme = crate::theme::Theme::new(crate::theme::Appearance::Light);
         let revision = view.doc.document().revision;
         view.start_preview(revision);
-        assert!(view.preview.pending.is_some());
+        assert!(view.preview.pending());
         let started = std::time::Instant::now();
-        while view.preview.pending.is_some() {
+        while view.preview.pending() {
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 view.code_ui(ui, &theme);
             });
@@ -3808,11 +3698,14 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        assert!(view.preview.message.is_none(), "{:?}", view.preview.message);
-        let texture = view.preview.texture.as_ref().expect("image decoded");
-        let [w, h] = texture.resolution();
+        assert!(
+            view.preview.message().is_none(),
+            "{:?}",
+            view.preview.message()
+        );
+        let [w, h] = view.preview.image_size().expect("image decoded");
         assert!(w > 50 && h > 50, "{w}x{h}");
-        assert_eq!(view.preview.revision, Some(revision));
+        assert_eq!(view.preview.shown_revision(), Some(revision));
     }
 
     fn graph_of(py: &str) -> alp_core::ImportGraph {

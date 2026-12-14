@@ -305,6 +305,8 @@ struct Doc {
     code_lang: CodeLang,
     /// The Python side's text (generated, or edited by the user).
     python: Option<PythonPane>,
+    /// The Render preview of the Python side (spec §9.8): only ever the generated program.
+    python_preview: alp_ui::python_preview::PythonPreview,
     /// Pasted code waiting for the answer to the redraw dialog.
     pending_paste: Option<PendingPaste>,
 }
@@ -332,6 +334,7 @@ impl Doc {
             analysis: None,
             code_lang: CodeLang::Mermaid,
             python: None,
+            python_preview: alp_ui::python_preview::PythonPreview::default(),
             pending_paste: None,
         }
     }
@@ -2332,9 +2335,26 @@ impl App {
         let mut apply = false;
         let mut discard = false;
         let mut paste: Option<String> = None;
+        // The preview draws what the model generates, never the text in the pane (ADR-0027).
+        let previewable = engine
+            .kind()
+            .is_some_and(|k| k.python_target().is_available())
+            && engine.model().is_some();
+        let revision = engine.revision();
+        let mut start_render = false;
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(12, 0))
             .show(ui, |ui| {
+                if previewable {
+                    start_render = self.doc.python_preview.controls(ui, revision);
+                    if pane.edited() {
+                        ui.label(
+                            egui::RichText::new(alp_i18n::tr("code-preview-edited-note"))
+                                .color(theme.text_secondary()),
+                        );
+                    }
+                    self.doc.python_preview.image_panel(ui);
+                }
                 if pane.edited() {
                     ui.horizontal(|ui| {
                         ui.label(
@@ -2375,6 +2395,20 @@ impl App {
         }
         if apply {
             paste = Some(pane.generated.clone());
+        }
+        if start_render {
+            if let (Some(kind), Some(model)) = (engine.kind(), engine.model()) {
+                if let Some(program) = alp_sync::python::program_for_model(kind, &**model) {
+                    self.doc.python_preview.start(revision, move || {
+                        let runtime = alp_dac::render::find_runtime()?;
+                        alp_dac::render::render_generated_python(
+                            &program,
+                            &runtime,
+                            alp_dac::render::TIMEOUT,
+                        )
+                    });
+                }
+            }
         }
         let text = pane.text.clone();
         self.doc.python = Some(pane);
@@ -2742,7 +2776,8 @@ impl eframe::App for App {
                     .doc
                     .diagram
                     .as_ref()
-                    .is_some_and(|d| d.view.preview_pending());
+                    .is_some_and(|d| d.view.preview_pending())
+                || self.doc.python_preview.pending();
             shot.tick(ctx, hold);
         }
         while let Ok(ev) = self.menu_rx.try_recv() {

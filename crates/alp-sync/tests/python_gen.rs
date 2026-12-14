@@ -228,3 +228,25 @@ fn a_c4_diagram_keeps_boundaries_as_clusters_and_drops_its_title() {
     );
     assert!(!c4.contains("Payments"), "{c4}");
 }
+
+#[test]
+fn the_program_that_runs_is_the_program_that_is_shown() {
+    use alp_sync::python::program_for_model;
+    for k in registry().all() {
+        for t in k.templates() {
+            let Some(model) = analyze_with(t.source, *k).model else {
+                continue;
+            };
+            let program = program_for_model(*k, &*model);
+            assert_eq!(
+                program.is_some(),
+                k.python_target().is_available(),
+                "{}",
+                k.id()
+            );
+            if let Some(p) = program {
+                assert_eq!(p.as_str(), for_model(*k, &*model), "{}", k.id());
+            }
+        }
+    }
+}

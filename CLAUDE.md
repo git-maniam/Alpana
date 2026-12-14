@@ -10,7 +10,7 @@ Alpana is a native macOS diagramming app written in Rust: an infinite canvas whe
 - **DAC (`.alpdiag`)**: a mixed-shape canvas (live Mermaid blocks of any kind, free shapes, groups, links, cloud icons, colours) with optional Diagrams (Python) output. Format and engine: `crates/alp-dac`; canvas host: `crates/alp-ui/src/editor/composite.rs`; spec [docs/DAC_SPEC.md](docs/DAC_SPEC.md), ADR-0018, progress [DAC_PROGRESS_LOG.md](DAC_PROGRESS_LOG.md), example `docs/examples/mixed.alpdiag`. Preview runtime: `tools/setup-preview-runtime.sh`.
 - [Alpana_Specification.md](Alpana_Specification.md) is the build brief (~3,000 lines). Read its "How to use this document" section and §1–§4 first, then grep headings (`grep -n '^#' Alpana_Specification.md`) and read only what you need.
 - [resources/brand/icon/](resources/brand/icon/) holds the app icon (SVG masters, iconsets, `.icns`, Python generator).
-- [docs/adr/](docs/adr/) holds ADRs 0001–0026 (0024 Free Hand gallery entry, 0025 generated Python, 0026 paste and redraw).
+- [docs/adr/](docs/adr/) holds ADRs 0001–0027 (0024 Free Hand gallery entry, 0025 generated Python, 0026 paste and redraw, 0027 Render preview of generated Python).
 
 Pause after each milestone and wait for the user's review. Commit and push straight to `main`.
 
@@ -26,7 +26,7 @@ Rust comes from **rustup** (`brew install rustup`, then put `/opt/homebrew/opt/r
 - `cargo xtask icon-packs` regenerates the AWS, Azure, GCP and `shape:` icon packs (`resources/icon-packs/generated/`, the alias TSVs and `docs/enterprise-hld/icons-*.md`) from `ZipFiles/` and `resources/icon-packs/`; `--check` (run by `ci`) fails if they are stale, and `--review` opens `target/icon-review.html` with every icon and its Mermaid code. See `docs/ENTERPRISE_HLD_SPEC.md` §6.
 - `cargo xtask corpus` refreshes `corpus/` from the official Mermaid 12.3 docs (committed; `corpus/README.md`). `cargo test -p alp-testkit --test corpus` runs every file through the pipeline.
 - Brand colours: edit `resources/brand/tokens.json`; `alp-ui/build.rs` regenerates the constants. `cargo run -p alp-ui --example theme_preview` shows both appearances.
-- Dev switch: `ALPANA_TAB=code` opens the Code tab.
+- Dev switch: `ALPANA_TAB=code` opens the Code tab. `ALPANA_PREVIEW=1` presses Render preview once (Free Hand canvas, or the Python side of the Code tab); the screenshot waits for the render.
 - Screenshots: `ALPANA_SCREENSHOT=/tmp/x.png target/debug/Alpana [file.mmd]` renders in an off-screen, unfocused window, saves a PNG (via `sips`) and quits, so nothing appears on the display. Combine with `ALPANA_TAB=canvas|code` and `ALPANA_APPEARANCE=light|dark`; omit `ALPANA_TAB` to capture the gallery. `ALPANA_SELECT_FIRST=1` selects the first element (inspector Element tab); `ALPANA_PROBLEMS=1` opens the Problems dock. `ALPANA_NO_TRACE=1` (debug builds) skips the empty-canvas lotus trace so the finished lotus is captured. Use it to check UI work by eye.
 - One diagram type: `ALPANA_KIND=<id> cargo test -p alp-sync --test conformance` (parse, round trip, minimal edit; every kind with a parser is covered) and `ALPANA_REQUIRE_ORACLE=1 ALPANA_KIND=<id> cargo test -p alp-sync --test oracle_kinds -- --ignored` (renders with `mmdc`). A kind lists the documents Mermaid rejects in `corpus/<kind>/INVALID`.
 - Single test: `cargo test -p <crate> <name>`. Snapshots use `insta`, benchmarks `criterion`, fuzzing `cargo-fuzz` (from M1/M2).

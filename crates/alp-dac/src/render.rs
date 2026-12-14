@@ -7,6 +7,7 @@
 //! and caps on the image and the captured messages. There is no sandbox (ADR-0018): this runs
 //! with the user's own privileges on the user's own machine.
 
+use crate::graph::GeneratedProgram;
 use crate::python::{generate_for, OutFormat};
 use crate::{Document, Error};
 use std::io::Read;
@@ -138,6 +139,16 @@ pub fn render_png_within(
 ) -> Result<Vec<u8>, RenderError> {
     let program = generate_for(doc, OutFormat::Png)?.code;
     run_program(&program, "diagram.png", runtime, timeout)
+}
+
+/// Run a program written by [`crate::graph::graph_program`] and return its PNG. That type is the
+/// only way in from the Code tab: edited or pasted Python can not be passed here (spec §9.8).
+pub fn render_generated_python(
+    program: &GeneratedProgram,
+    runtime: &Runtime,
+    timeout: Duration,
+) -> Result<Vec<u8>, RenderError> {
+    run_program(program.as_str(), "diagram.png", runtime, timeout)
 }
 
 /// Run `program` and return the PNG it writes as `output`. Exposed for tests of the process
@@ -284,5 +295,54 @@ mod tests {
             if 'HOME' in os.environ or 'USER' in os.environ: sys.exit('env leaked')\n\
             open('x.png','wb').write(bytes([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A]))\n";
         assert!(run_program(program, "x.png", &rt, TIMEOUT).is_ok());
+    }
+
+    #[test]
+    fn generated_graph_programs_render_a_png() {
+        use crate::graph::{graph_program, GraphSpec, GraphTarget, SpecCluster, SpecNode};
+        let Some(rt) = runtime() else { return };
+        let node = |k: &str, cluster| SpecNode {
+            key: Some(k.to_owned()),
+            label: k.to_uppercase(),
+            cluster,
+            ..SpecNode::default()
+        };
+        let spec = GraphSpec {
+            nodes: vec![node("a", None), node("b", Some(0)), node("c", Some(0))],
+            clusters: vec![SpecCluster {
+                label: "Group".to_owned(),
+                parent: None,
+            }],
+            edges: vec![(0, 1, "go".to_owned()), (1, 2, String::new())],
+            ..GraphSpec::default()
+        };
+        for target in [GraphTarget::Graphviz, GraphTarget::Diagrams] {
+            let png = render_generated_python(&graph_program(&spec, target), &rt, TIMEOUT)
+                .unwrap_or_else(|e| panic!("{target:?}: {e}"));
+            assert!(png.starts_with(&PNG_SIGNATURE));
+        }
+    }
+
+    #[test]
+    fn a_hostile_label_renders_as_text_and_runs_nothing() {
+        use crate::graph::{graph_program, GraphSpec, GraphTarget, SpecNode};
+        let Some(rt) = runtime() else { return };
+        let marker = std::env::temp_dir().join(format!("alpana-hostile-{}", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+        let evil = format!(
+            "\"); import os; os.system(\"touch {}\") #",
+            marker.display()
+        );
+        let spec = GraphSpec {
+            nodes: vec![SpecNode {
+                key: Some("a".to_owned()),
+                label: evil,
+                ..SpecNode::default()
+            }],
+            ..GraphSpec::default()
+        };
+        let program = graph_program(&spec, GraphTarget::Graphviz);
+        assert!(render_generated_python(&program, &rt, TIMEOUT).is_ok());
+        assert!(!marker.exists());
     }
 }

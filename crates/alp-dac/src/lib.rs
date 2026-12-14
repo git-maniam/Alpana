@@ -4,6 +4,7 @@
 //! This crate only models, validates and encodes the file. It never executes code and is not
 //! yet connected to the editor. Unknown fields are rejected rather than silently dropped.
 
+pub mod graph;
 pub mod mermaid;
 pub mod persistence;
 pub mod python;
