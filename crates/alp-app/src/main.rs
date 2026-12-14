@@ -7,6 +7,8 @@ mod analysis_worker;
 mod doc_tests;
 mod export_ext;
 mod macos;
+mod md_doc;
+mod md_picker;
 mod prefs;
 mod shot;
 
@@ -215,6 +217,8 @@ struct Doc {
     /// Set for an `.alpdiag` file: the canvas is drawn from this instead of `editor`.
     diagram: Option<DiagramDoc>,
     file: FileInfo,
+    /// Set for a diagram opened from a Markdown file: where Save writes it back.
+    md: Option<md_doc::MdSlot>,
     /// The text of the Code tab. It follows the document except while an edit is waiting for
     /// the debounce.
     buffer: String,
@@ -243,6 +247,7 @@ impl Doc {
             editor,
             diagram: None,
             file,
+            md: None,
             buffer,
             synced_revision,
             code_changed: false,
@@ -386,6 +391,10 @@ impl Doc {
 
     /// File name shown in the tab and the band: the file's name, or "Untitled.mmd".
     fn name(&self) -> String {
+        md_doc::tab_name(self.md.as_ref(), self.file_name())
+    }
+
+    fn file_name(&self) -> String {
         self.file
             .path
             .as_ref()
@@ -408,6 +417,8 @@ struct App {
     ctx: egui::Context,
     about: about::About,
     choosing_export_format: bool,
+    /// The sheet that picks a diagram of a Markdown file with several.
+    md_picker: Option<md_picker::Picker>,
     /// The active document.
     doc: Doc,
     /// Every open document in tab order; the active one's slot is `None` (it is in `doc`).
@@ -753,6 +764,10 @@ impl App {
             self.open_diagram(p);
             return;
         }
+        if md_doc::is_markdown(&p) {
+            self.open_markdown(p);
+            return;
+        }
         match alp_io::load(&p) {
             Ok(f) => {
                 self.load(
@@ -957,6 +972,10 @@ impl App {
             self.save_diagram(as_new);
             return;
         }
+        if !as_new && self.doc.md.is_some() {
+            self.save_md();
+            return;
+        }
         self.flush_code();
         let path = match (&self.doc.file.path, as_new) {
             (Some(p), false) => p.clone(),
@@ -993,6 +1012,7 @@ impl App {
         match alp_io::save_atomic(&path, &file) {
             Ok(()) => {
                 self.doc.file.path = Some(path.clone());
+                self.doc.md = None;
                 self.doc.file.disk_fingerprint = disk_fingerprint(&path);
                 self.doc.editor.mark_saved();
                 self.prefs.add_recent(path.clone());
@@ -2287,6 +2307,10 @@ impl eframe::App for App {
         if let Some(shot) = &mut self.shot {
             let hold = self.gallery.as_ref().is_some_and(|g| g.previews_pending())
                 || self
+                    .md_picker
+                    .as_ref()
+                    .is_some_and(|p| p.previews_pending())
+                || self
                     .doc
                     .diagram
                     .as_ref()
@@ -2376,6 +2400,7 @@ impl eframe::App for App {
         }
         self.about.show(&ctx, &theme);
         self.choose_export_format(&ctx);
+        self.md_picker_ui(&ctx, &theme);
         self.status_bar(ui, &theme);
         if let Some(gallery) = self.gallery.as_mut() {
             // The gallery owns the rest of the window, keeping the bottom status bar (Appearance).
@@ -2591,6 +2616,7 @@ fn main() -> eframe::Result<()> {
                 ctx: cc.egui_ctx.clone(),
                 about: about::About::default(),
                 choosing_export_format: false,
+                md_picker: None,
                 doc,
                 tabs: vec![None],
                 active: 0,

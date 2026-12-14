@@ -78,6 +78,7 @@ dependencies = [
  "dirs",
  "eframe",
  "egui",
+ "egui_kittest",
  "muda",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",

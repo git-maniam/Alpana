@@ -40,3 +40,6 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 block2 = "0.6.2"
 objc2 = "0.6"
 objc2-foundation = "0.3.2"
+
+[dev-dependencies]
+egui_kittest = "0.38.0"

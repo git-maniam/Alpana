@@ -29,3 +29,4 @@ md-block-closes-fence = The diagram contains a line that would close the Markdow
 welcome-origin = Named after আলপনা (Alpana), the Bengali folk art of freehand white patterns painted with rice-flour paste on the floor.
 welcome-start = Start
 welcome-skip-hint = Press Return or Escape to begin
+md-open-block = Open
