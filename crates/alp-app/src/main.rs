@@ -3,6 +3,7 @@
 
 mod about;
 mod analysis_worker;
+mod brand_art;
 #[cfg(test)]
 mod doc_tests;
 mod export_ext;
@@ -11,6 +12,7 @@ mod md_doc;
 mod md_picker;
 mod prefs;
 mod shot;
+mod welcome;
 
 use alp_canvas::Tool;
 use alp_io::TextFile;
@@ -170,6 +172,7 @@ struct Ids {
     close_tab: MenuId,
     quit: MenuId,
     about: MenuId,
+    welcome: MenuId,
     problems: MenuId,
     canvas: MenuId,
     code: MenuId,
@@ -416,6 +419,7 @@ struct App {
     shot: Option<shot::Shot>,
     ctx: egui::Context,
     about: about::About,
+    welcome: welcome::Welcome,
     choosing_export_format: bool,
     /// The sheet that picks a diagram of a Markdown file with several.
     md_picker: Option<md_picker::Picker>,
@@ -541,9 +545,13 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         &PredefinedMenuItem::minimize(None),
         &PredefinedMenuItem::maximize(None),
     ]);
-    let _ = menu.append_items(&[&app, &file, &view, &code_menu, &window]);
+    let welcome = MenuItem::new(alp_i18n::tr("menu-welcome"), true, None);
+    let help = Submenu::new(alp_i18n::tr("menu-help"), true);
+    let _ = help.append_items(&[&welcome]);
+    let _ = menu.append_items(&[&app, &file, &view, &code_menu, &window, &help]);
     menu.init_for_nsapp();
     window.set_as_windows_menu_for_nsapp();
+    help.set_as_help_menu_for_nsapp();
     let ids = Ids {
         new: new.id().clone(),
         new_canvas: new_canvas.id().clone(),
@@ -555,6 +563,7 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         close_tab: close_tab.id().clone(),
         quit: quit.id().clone(),
         about: about.id().clone(),
+        welcome: welcome.id().clone(),
         problems: problems.id().clone(),
         canvas: canvas.id().clone(),
         code: code.id().clone(),
@@ -2341,6 +2350,8 @@ impl eframe::App for App {
                 self.copy_as_markdown(ctx);
             } else if ev.id == self.ids.about {
                 self.about.open();
+            } else if ev.id == self.ids.welcome {
+                self.welcome.open();
             } else if ev.id == self.ids.close_tab {
                 self.close_tab(self.active);
             } else if ev.id == self.ids.quit {
@@ -2402,6 +2413,9 @@ impl eframe::App for App {
         self.choose_export_format(&ctx);
         self.md_picker_ui(&ctx, &theme);
         self.status_bar(ui, &theme);
+        if self.welcome_ui(ui, &theme) {
+            return;
+        }
         if let Some(gallery) = self.gallery.as_mut() {
             // The gallery owns the rest of the window, keeping the bottom status bar (Appearance).
             let ev = egui::CentralPanel::default()
@@ -2556,6 +2570,20 @@ fn load_fonts(ctx: &egui::Context) {
             f.insert(0, "SF Mono".into());
         }
     }
+    // Bengali, for the native-script name in the origin line (spec F.1): a fallback behind the
+    // Latin faces, from the system's Bangla fonts when present.
+    for path in [
+        "/System/Library/Fonts/KohinoorBangla.ttc",
+        "/System/Library/Fonts/Supplemental/Bangla Sangam MN.ttc",
+    ] {
+        if let Some(bytes) = read(path) {
+            register(&mut fonts, "Bengali", FontData::from_blob(bytes, 0));
+            if let Some(f) = fonts.families.get_mut(&FontFamily::Proportional) {
+                f.push("Bengali".into());
+            }
+            break;
+        }
+    }
     ctx.set_fonts(fonts);
 }
 
@@ -2615,6 +2643,7 @@ fn main() -> eframe::Result<()> {
                 shot,
                 ctx: cc.egui_ctx.clone(),
                 about: about::About::default(),
+                welcome: welcome::Welcome::default(),
                 choosing_export_format: false,
                 md_picker: None,
                 doc,
@@ -2641,6 +2670,7 @@ fn main() -> eframe::Result<()> {
             if std::env::var_os("ALPANA_ABOUT").is_some() {
                 app.about.open();
             }
+            app.start_welcome(!initial.is_empty());
             if !initial.is_empty() {
                 for p in initial {
                     app.open_path(p);

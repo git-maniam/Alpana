@@ -10,6 +10,8 @@ pub struct Prefs {
     /// `system`, `light` or `dark`.
     pub appearance: String,
     pub recent_files: Vec<PathBuf>,
+    /// The welcome screen has been shown once (spec §7.10); it is re-openable from Help.
+    pub welcome_seen: bool,
 }
 
 impl Default for Prefs {
@@ -18,6 +20,7 @@ impl Default for Prefs {
             font_size: 14.0,
             appearance: "system".into(),
             recent_files: Vec::new(),
+            welcome_seen: false,
         }
     }
 }
@@ -64,6 +67,16 @@ mod tests {
         p.add_recent(PathBuf::from("/f14"));
         assert_eq!(p.recent_files.len(), 10);
         assert_eq!(p.recent_files[0], PathBuf::from("/f14"));
+    }
+
+    #[test]
+    fn the_welcome_flag_defaults_to_unseen_and_round_trips() {
+        let p: Prefs = serde_json::from_str("{}").unwrap();
+        assert!(!p.welcome_seen);
+        let q: Prefs = serde_json::from_str(r#"{"welcome_seen": true}"#).unwrap();
+        assert!(q.welcome_seen);
+        let json = serde_json::to_string(&q).unwrap();
+        assert!(serde_json::from_str::<Prefs>(&json).unwrap().welcome_seen);
     }
 
     #[test]
