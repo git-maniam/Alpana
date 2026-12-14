@@ -1,0 +1,31 @@
+# Application shell: export, Markdown containers, welcome screen.
+
+export-title = Export diagram
+export-choose = Choose a format:
+export-pdf = PDF document
+export-markdown = Markdown (.md)
+export-cancel = Cancel
+export-done = Exported { $path }
+export-failed = Export failed: { $reason }
+export-nothing = Nothing to export
+export-markdown-unavailable = Markdown export needs a Mermaid diagram, not a mixed canvas
+copy-markdown-done = Copied the diagram as Markdown
+copy-markdown-unavailable = Copy as Markdown needs a Mermaid diagram, not a mixed canvas
+
+md-no-blocks = { $name } has no Mermaid diagram: no fenced block marked mermaid was found
+md-picker-title = Open a diagram from { $name }
+md-picker-subtitle = This file has { $count } Mermaid diagrams.
+md-block-of = Open block { $index } of { $count }
+md-open-all = Open all
+md-cancel = Cancel
+md-empty-block = (empty block)
+md-opened-block = Opened block { $index } of { $count } from { $name }
+md-saved-block = Saved block { $index } in { $name }
+md-save-failed = Save failed: { $reason }
+md-block-gone = Block { $index } is no longer in { $name }. Reopen the file and pick the block again.
+md-block-changed = { $name } changed on disk: its Mermaid blocks are different now. Reopen the file to continue.
+md-block-closes-fence = The diagram contains a line that would close the Markdown fence, so it cannot be saved into { $name }.
+
+welcome-origin = Named after আলপনা (Alpana), the Bengali folk art of freehand white patterns painted with rice-flour paste on the floor.
+welcome-start = Start
+welcome-skip-hint = Press Return or Escape to begin

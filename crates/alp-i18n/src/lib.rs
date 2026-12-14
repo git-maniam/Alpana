@@ -19,6 +19,10 @@ pub const DEFAULT_LOCALE: &str = "en-US";
 /// `resources/locales/en-US/`; the `every_file_is_embedded` test checks the two agree.
 pub const EN_US_SOURCES: &[(&str, &str)] = &[
     (
+        "app.ftl",
+        include_str!("../../../resources/locales/en-US/app.ftl"),
+    ),
+    (
         "common.ftl",
         include_str!("../../../resources/locales/en-US/common.ftl"),
     ),
@@ -29,6 +33,10 @@ pub const EN_US_SOURCES: &[(&str, &str)] = &[
     (
         "inspector.ftl",
         include_str!("../../../resources/locales/en-US/inspector.ftl"),
+    ),
+    (
+        "menu.ftl",
+        include_str!("../../../resources/locales/en-US/menu.ftl"),
     ),
     (
         "palette.ftl",

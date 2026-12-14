@@ -5,6 +5,7 @@ mod about;
 mod analysis_worker;
 #[cfg(test)]
 mod doc_tests;
+mod export_ext;
 mod macos;
 mod prefs;
 mod shot;
@@ -41,6 +42,8 @@ enum ExportFormat {
     Png,
     Svg,
     Mermaid,
+    Pdf,
+    Markdown,
     /// Diagrams (Python) code for the architecture subset of a mixed canvas.
     Python,
 }
@@ -51,6 +54,8 @@ impl ExportFormat {
             Self::Png => "png",
             Self::Svg => "svg",
             Self::Mermaid => "mmd",
+            Self::Pdf => "pdf",
+            Self::Markdown => "md",
             Self::Python => "py",
         }
     }
@@ -159,6 +164,7 @@ struct Ids {
     save: MenuId,
     save_as: MenuId,
     export: MenuId,
+    copy_markdown: MenuId,
     close_tab: MenuId,
     quit: MenuId,
     about: MenuId,
@@ -463,6 +469,7 @@ fn build_menu() -> (Menu, Ids, Submenu) {
     );
     let close_tab = MenuItem::new("Close Tab", true, accel(Modifiers::META, Code::KeyW));
     let export = MenuItem::new("Export…", true, None);
+    let copy_markdown = MenuItem::new(alp_i18n::tr("menu-copy-markdown"), true, None);
     let file = Submenu::new("File", true);
     let _ = file.append_items(&[
         &new,
@@ -473,6 +480,7 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         &save,
         &save_as,
         &export,
+        &copy_markdown,
         &PredefinedMenuItem::separator(),
         &close_tab,
     ]);
@@ -532,6 +540,7 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         save: save.id().clone(),
         save_as: save_as.id().clone(),
         export: export.id().clone(),
+        copy_markdown: copy_markdown.id().clone(),
         close_tab: close_tab.id().clone(),
         quit: quit.id().clone(),
         about: about.id().clone(),
@@ -1015,8 +1024,8 @@ impl App {
         let mut selected = None;
         let mut cancel = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         egui::Modal::new(egui::Id::unique("export_format")).show(ctx, |ui| {
-            ui.heading("Export diagram");
-            ui.label("Choose a format:");
+            ui.heading(alp_i18n::tr("export-title"));
+            ui.label(alp_i18n::tr("export-choose"));
             if ui.button("PNG image").clicked() {
                 selected = Some(ExportFormat::Png);
             }
@@ -1026,10 +1035,16 @@ impl App {
             if ui.button("Mermaid + icon packs").clicked() {
                 selected = Some(ExportFormat::Mermaid);
             }
+            if ui.button(alp_i18n::tr("export-pdf")).clicked() {
+                selected = Some(ExportFormat::Pdf);
+            }
+            if self.doc.diagram.is_none() && ui.button(alp_i18n::tr("export-markdown")).clicked() {
+                selected = Some(ExportFormat::Markdown);
+            }
             if self.doc.diagram.is_some() && ui.button("Python (Diagrams)").clicked() {
                 selected = Some(ExportFormat::Python);
             }
-            if ui.button("Cancel").clicked() {
+            if ui.button(alp_i18n::tr("export-cancel")).clicked() {
                 cancel = true;
             }
         });
@@ -1104,7 +1119,18 @@ impl App {
             self.export_mermaid_with_packs(&p);
             return;
         }
-        if format == ExportFormat::Svg {
+        if format == ExportFormat::Markdown {
+            let Some(text) = self.markdown_export() else {
+                self.status = alp_i18n::tr("export-markdown-unavailable");
+                return;
+            };
+            self.status = match write_export_atomic(&p, |file| file.write_all(text.as_bytes())) {
+                Ok(()) => alp_i18n::tr_args("export-done", &[("path", &p.display().to_string())]),
+                Err(e) => alp_i18n::tr_args("export-failed", &[("reason", &e.to_string())]),
+            };
+            return;
+        }
+        if format == ExportFormat::Svg || format == ExportFormat::Pdf {
             let svg = match &self.doc.diagram {
                 Some(d) => d.view.export_svg(),
                 None => self.doc.editor.export_svg(),
@@ -1113,7 +1139,18 @@ impl App {
                 self.status = "Nothing to export".into();
                 return;
             };
-            self.status = match write_export_atomic(&p, |file| file.write_all(svg.as_bytes())) {
+            let bytes = if format == ExportFormat::Pdf {
+                match export_ext::pdf_from_svg(&svg) {
+                    Ok(pdf) => pdf,
+                    Err(e) => {
+                        self.status = alp_i18n::tr_args("export-failed", &[("reason", &e)]);
+                        return;
+                    }
+                }
+            } else {
+                svg.into_bytes()
+            };
+            self.status = match write_export_atomic(&p, |file| file.write_all(&bytes)) {
                 Ok(()) => format!("Exported {}", p.display()),
                 Err(e) => format!("Export failed: {e}"),
             };
@@ -2276,6 +2313,8 @@ impl eframe::App for App {
                 self.save(true);
             } else if ev.id == self.ids.export {
                 self.export_diagram();
+            } else if ev.id == self.ids.copy_markdown {
+                self.copy_as_markdown(ctx);
             } else if ev.id == self.ids.about {
                 self.about.open();
             } else if ev.id == self.ids.close_tab {
@@ -2712,6 +2751,8 @@ mod tests {
             (ExportFormat::Svg, "svg"),
             (ExportFormat::Mermaid, "mmd"),
             (ExportFormat::Python, "py"),
+            (ExportFormat::Pdf, "pdf"),
+            (ExportFormat::Markdown, "md"),
         ] {
             assert_eq!(
                 export_path("diagram".into(), format).unwrap(),

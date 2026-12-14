@@ -19,6 +19,7 @@ alp-core = { version = "0.1.0", path = "../alp-core" }
 alp-dac = { version = "0.1.0", path = "../alp-dac" }
 alp-diagrams = { version = "0.1.0", path = "../alp-diagrams" }
 alp-export = { version = "0.1.0", path = "../alp-export" }
+alp-i18n = { version = "0.1.0", path = "../alp-i18n" }
 alp-icons = { version = "0.1.0", path = "../alp-icons", default-features = false }
 alp-io = { version = "0.1.0", path = "../alp-io" }
 alp-mermaid-common = { version = "0.1.0", path = "../alp-mermaid-common" }

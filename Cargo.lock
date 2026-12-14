@@ -68,6 +68,7 @@ dependencies = [
  "alp-dac",
  "alp-diagrams",
  "alp-export",
+ "alp-i18n",
  "alp-icons",
  "alp-io",
  "alp-mermaid-common",
