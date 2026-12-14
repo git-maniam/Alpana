@@ -209,8 +209,10 @@ The full brand and design rules are in **Appendix F**. Engineers MUST follow the
 A third tab, **Preview**, MAY show the diagram drawn by the real Mermaid JavaScript library inside a `WKWebView` (through `objc2-web-kit`). This is a fidelity check and is not needed for the core loop.
 
 - Bundle a pinned `mermaid.min.js` (and `@mermaid-js/mermaid-zenuml`) in the app. **No network access.**
-- Enable it only on macOS **10.15+**. The WebKit engine on 10.12–10.14 cannot run current Mermaid builds without transpiling them. If the tab is enabled on older systems, it must show "Preview requires macOS 10.15 or later" rather than fail silently.
+- The 10.15 gate no longer applies: ADR-0018 sets the minimum to macOS 12, and every WebKit API used (`callAsyncJavaScript`, `WKContentWorld`, `WKContentRuleList`) exists on macOS 11 or earlier.
 - Run with `securityLevel: 'strict'` (the default) and no JavaScript bridge other than "render this text" and "return the SVG or error".
+- Fidelity deviation: the web view is off-screen and the SVG it returns is rasterized in egui (`resvg`), which cannot draw `foreignObject`. The page therefore forces `htmlLabels: false`, and if any `foreignObject` remains the tab says that some labels are not shown. The Preview is Mermaid's layout with SVG text labels, not a pixel-identical browser rendering.
+- **Deferred to M9, see ADR-0022** (design, rejected options and kill criteria).
 
 ## 3.4 Build, signing and distribution
 
