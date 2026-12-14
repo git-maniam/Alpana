@@ -166,3 +166,18 @@ Each diagram type is one file, `alp-diagrams/src/<kind>.rs` (ADR-0007). Each fol
 ## Known limits
 - The 10.12 support is verified statically only, until an Intel Mac or a Sierra VM is available.
 - The crate versions and the pinned mermaid-cli version (Mermaid 12.3) were not checked during planning. They are confirmed in the M0 spike.
+
+## Resume point (2026-12-14, end of session)
+
+M8 polish is partly done (status in the roadmap above); nothing started past it. Start with `git pull`, then `cargo xtask ci`. Pick up here, in this order:
+
+1. **"Alpana" theme presets** ("Rice on Earth", "Festival": `theme: base` + `themeVariables`, spec §13.4) in the inspector theme menu (`alp-ui/src/inspector.rs`; the theme engine from ADR-0019 is ready).
+2. **Accessible names:** the Code tab `TextEdit` (`alp-ui/src/code_editor.rs`, "Mermaid code") and the in-place label editor (`alp-canvas/src/view/overlay.rs`). Then a real VoiceOver pass with the bundle.
+3. **Fluent migration, rest:** inspector dropdown values and schema-built strings, `editor/*` modules (ADR-0023).
+4. **WKWebView Preview tab** (ADR-0022 to write; highest risk, bundled `mermaid.min.js`, network blocked, `unsafe` only in `alp-app/src/macos.rs`). Decide now or defer to M9.
+5. **Bengali wordmark:** waits on a font decision (Noto Sans Bengali, OFL, converted to paths, is the recommendation). Brand spec F.10 still lists one `alpana-latin.svg` and needs updating for the light/dark pair.
+6. **Not yet checked on a real bundle:** document icon, `.md` file association ("Open with"), welcome animation timing, exported PDF in Preview.app, native menus. Run `cargo xtask bundle`, then `open -a target/bundle/Alpana.app file.mmd`.
+7. **Carry-over gaps:** the Agentflow "Global block" palette item (needs a region-creating command in `alp-graphlike`), multi-selection resize, smart zoom, `lifeline` activation endpoints, auto-completion and the quick-fix menu in the Code tab. Hardware-bound items: the 10.12 run is obsolete (minimum is now macOS 12, arm64 only); hosted-runner CI and GPU frame time still need a real session.
+8. **Open decisions for the owner:** O5 (AWS icon bundling rights, release blocker), the DAC review items in `docs/DAC_SPEC.md` "Pending work".
+
+Rules that bit this session: `resources/about/ABOUT.md` is the owner's file and is never edited. Always `git pull` before planning (a stale checkout hid 100 commits). Parallel workers branch from `origin/main`, so push first.
