@@ -14,7 +14,6 @@ The app icon is a **kolam** (Hrudaya Kamalam).
 
 ## Known issues
 
-- **CI is red:** the test `theme::tests::contrast_meets_wcag_aa_except_documented_pairs` in `alp-ui` fails. In light mode, the `success` colour is 3.30:1 on the canvas and editor backgrounds, below the 4.5:1 AA target. This needs a decision on the brand tokens.
 - **AWS icons (spec O5, §12.2):** Owner decision 2026-12-14: keep bundling the AWS icons. No written AWS permission is on file (checked 2026-12-12, §12.2), so the legal risk is the owner's; the import-on-first-use fallback stays available. GCP icons are Apache-2.0.
 - **Dark appearance:** Mermaid-themed scenes are hard to read in the dark appearance, because the default theme's dark ink is drawn on the dark canvas.
 
