@@ -2999,7 +2999,7 @@ Ship these as vector assets in `resources/brand/motifs/` (SVG source plus pre-te
 
 - **UI:** the macOS system font (San Francisco, or Helvetica Neue / Lucida Grande on systems where SF is missing). Do not replace UI fonts.
 - **Wordmark:** custom lettering of "Alpana", with rounded terminals that echo a fingertip stroke, delivered as vector paths. No font is needed at runtime.
-- **Bengali text (আলপনা):** render with the system Bengali font (Bangla Sangam MN / Bangla MN ship with macOS) or embed **Noto Sans Bengali** / **Noto Serif Bengali** (SIL Open Font License). The bundled egui text renderer does not shape complex scripts reliably, so ship the Bengali wordmark as **pre-rendered vector paths** rather than live text, and check it on 10.12.
+- **Bengali text (আলপনা):** there is **no Bengali wordmark**; the wordmark is Latin only (owner decision, 2026-12-14). The Bengali form appears only as text in the origin line, drawn with the system Bengali font (Bangla Sangam MN / Bangla MN ship with macOS).
 - **Diagrams:** keep Mermaid's default font (`"trebuchet ms", verdana, arial, sans-serif`) unless the user changes it, so the canvas matches other Mermaid renderers.
 
 ## F.8 Motion
@@ -3025,7 +3025,7 @@ All motion is turned off when "Reduce motion" is on. No sound effects.
 resources/brand/
 ├─ icon/            AppIcon.icns, AppIcon-legacy.icns, AppIcon*.svg, iconsets, DocumentIcon.icns,
 │                   generator (kolam.py, build_icons.py)
-├─ wordmark/        alpana-latin.svg, alpana-bengali.svg, lockup-horizontal.svg, lockup-stacked.svg
+├─ wordmark/        alpana-latin-light.svg, alpana-latin-dark.svg
 ├─ motifs/          kolam-lotus.svg, rice-sheaf.svg, rings.svg, creeper-border.svg, dot-chain.svg
 ├─ illustrations/   gallery-header.svg, empty-canvas-kolam.svg, welcome.svg
 ├─ dmg/             background.png (1x/2x)
@@ -3037,11 +3037,11 @@ resources/brand/
 
 1. The app, bundle, menus, About window, DMG and documentation all say "Alpana". No placeholder names remain (CI grep check).
 2. The Dock, Finder, Launchpad, ⌘-Tab switcher and Get Info show the kolam icon at every size, on macOS 10.12 (legacy variant if chosen) and the latest macOS.
-3. The About window shows the Latin and Bengali wordmarks, the origin line, the icon credit line and the link to further reading.
+3. The About window shows the Latin wordmark, the origin line, the icon credit line and the link to further reading.
 4. Every colour in the UI comes from the semantic tokens; contrast tests pass in light and dark.
 5. Exported Mermaid and SVG/PNG/PDF contain **no** brand decoration, unless the user applied the "Alpana" theme preset. Even then, the file only contains standard Mermaid `theme: base` + `themeVariables`.
 6. The motif and icon artwork is original and its licence is recorded. It contains no religious or political symbols.
-7. The Bengali wordmark renders correctly on macOS 10.12 and the latest macOS.
+7. The origin line's Bengali text renders correctly on macOS 12 and the latest macOS.
 
 ---
 
