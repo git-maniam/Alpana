@@ -9,7 +9,7 @@ use alp_core::layout::{Geometry, SceneContext};
 use alp_core::ElementId;
 use alp_render::edge::Marker;
 use alp_render::lifeline::{
-    activation_prims, destroy_prims, fragment_prims, group_box_prims, highlight_prims,
+    activation_edge_x, activation_prims, destroy_prims, fragment_prims, group_box_prims, highlight_prims,
     lifeline_prims, message_prims, note_prims, number_badge_prims, participant_prims,
     self_message_prims, Divider, MessageStyle,
 };
@@ -92,14 +92,19 @@ pub fn build_scene(m: &Sequence, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
         .map(|r| r.y0)
         .fold(f64::INFINITY, f64::min);
     let mut pending_destroy: Option<usize> = None;
+    // Per message: the activation depth at the sender and at the receiver, where the arrow ends.
+    let mut depths: HashMap<ElementId, (usize, usize)> = HashMap::new();
     for it in &m.items {
         match &it.kind {
             ItemKind::Message(msg) => {
                 let y = g.routes.get(&it.eid).and_then(|r| r.first()).map_or(last_y, |p| p.y + shift(it.eid).y);
                 last_y = y;
+                // `-` counts the bar it closes; `+` counts the bar it opens.
+                let from_depth = stacks[msg.from].len();
                 if msg.act == Act::Plus {
                     stacks[msg.to].push(y);
                 }
+                depths.insert(it.eid, (from_depth, stacks[msg.to].len()));
                 if msg.act == Act::Minus {
                     if let Some(y0) = stacks[msg.from].pop() {
                         bars.push((msg.from, stacks[msg.from].len(), y0, y));
@@ -177,7 +182,7 @@ pub fn build_scene(m: &Sequence, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
             }
         }
     }
-    draw_rows(m, g, cx, &theme, &mut scene, &visible, &shift);
+    draw_rows(m, g, cx, &theme, &mut scene, &visible, &shift, &depths);
     scene
 }
 
@@ -245,6 +250,7 @@ fn branch_dividers(m: &Sequence, g: &Geometry, open: usize) -> Vec<Divider> {
 }
 
 /// Messages, notes and number badges.
+#[allow(clippy::too_many_arguments)]
 fn draw_rows(
     m: &Sequence,
     g: &Geometry,
@@ -253,6 +259,7 @@ fn draw_rows(
     scene: &mut Scene,
     visible: &dyn Fn(ElementId) -> bool,
     shift: &dyn Fn(ElementId) -> Vec2,
+    depths: &HashMap<ElementId, (usize, usize)>,
 ) {
     let tm = cx.measurer;
     let mut auto: Option<(f64, f64)> = None;
@@ -275,7 +282,11 @@ fn draw_rows(
                     continue;
                 };
                 let d = shift(it.eid);
-                let pts: Vec<Point> = route.iter().map(|p| *p + d).collect();
+                let mut pts: Vec<Point> = route.iter().map(|p| *p + d).collect();
+                if cx.lod != Lod::Plain && msg.from != msg.to && pts.len() >= 2 {
+                    let (df, dt) = depths.get(&it.eid).copied().unwrap_or((0, 0));
+                    attach_to_bars(&mut pts, (df, dt), (msg.from_c, msg.to_c));
+                }
                 let style = MessageStyle {
                     dotted: msg.arrow.dotted,
                     start: marker_of(msg.arrow.start),
@@ -326,5 +337,53 @@ fn draw_rows(
             }
             _ => {}
         }
+    }
+}
+
+/// Moves the first and last point of a message from the lifeline centres to the edge of the
+/// activation bars facing the other end. `depth` is (sender, receiver); `central` marks the ends
+/// that keep the lifeline centre (a `()` central connection).
+fn attach_to_bars(pts: &mut [Point], depth: (usize, usize), central: (bool, bool)) {
+    let n = pts.len();
+    let (x0, x1) = (pts[0].x, pts[n - 1].x);
+    let right = x1 > x0;
+    if !central.0 {
+        pts[0].x = activation_edge_x(x0, depth.0, right, BAR, NEST);
+    }
+    if !central.1 {
+        pts[n - 1].x = activation_edge_x(x1, depth.1, !right, BAR, NEST);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrow_into_new_bar_ends_on_its_near_edge() {
+        let mut pts = [Point::new(0.0, 5.0), Point::new(100.0, 5.0)];
+        attach_to_bars(&mut pts, (0, 1), (false, false));
+        assert_eq!(pts[0].x, 0.0);
+        assert_eq!(pts[1].x, 100.0 - BAR / 2.0);
+    }
+
+    #[test]
+    fn nested_bar_adds_nest_and_depth_zero_is_unchanged() {
+        let mut pts = [Point::new(100.0, 5.0), Point::new(0.0, 5.0)];
+        // Going left: the receiver's facing edge is the right-hand one, shifted by the nesting.
+        attach_to_bars(&mut pts, (2, 2), (false, false));
+        assert_eq!(pts[0].x, 100.0 - BAR / 2.0);
+        assert_eq!(pts[1].x, 0.0 + NEST + BAR / 2.0);
+        let mut same = [Point::new(0.0, 5.0), Point::new(100.0, 5.0)];
+        attach_to_bars(&mut same, (0, 0), (false, false));
+        assert_eq!((same[0].x, same[1].x), (0.0, 100.0));
+    }
+
+    #[test]
+    fn central_ends_keep_the_lifeline_centre() {
+        let mut pts = [Point::new(0.0, 5.0), Point::new(100.0, 5.0)];
+        attach_to_bars(&mut pts, (1, 1), (true, false));
+        assert_eq!(pts[0].x, 0.0);
+        assert_eq!(pts[1].x, 100.0 - BAR / 2.0);
     }
 }

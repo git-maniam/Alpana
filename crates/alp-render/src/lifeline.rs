@@ -203,6 +203,23 @@ fn finish_label(mut out: Vec<Prim>, at: Point, label: &str, color: Color, font: 
     out
 }
 
+/// Where a message meets the activation bars of a lifeline at `x`. With `depth` 0 (no bar) it is
+/// `x` itself. Otherwise it is the edge of the bars facing the other end of the message
+/// (`toward_right`: the other end lies to the right): nested bars are drawn `nest` further right
+/// per level, so the right edge sits `(depth - 1) * nest` beyond the first bar's, while the left
+/// edge is the first bar's. Non-finite input returns `x`.
+pub fn activation_edge_x(x: f64, depth: usize, toward_right: bool, bar: f64, nest: f64) -> f64 {
+    if depth == 0 || ![x, bar, nest].iter().all(|v| v.is_finite()) {
+        return x;
+    }
+    let half = bar.max(0.0) / 2.0;
+    if toward_right {
+        x + (depth - 1) as f64 * nest + half
+    } else {
+        x - half
+    }
+}
+
 /// A lifeline: a thin vertical line at `x` from `y0` to `y1`.
 pub fn lifeline_prims(x: f64, y0: f64, y1: f64, theme: &Theme) -> Vec<Prim> {
     if ![x, y0, y1].iter().all(|v| v.is_finite()) {
@@ -608,6 +625,18 @@ mod tests {
 
     fn theme() -> Theme {
         theme_for("default", "classic")
+    }
+
+    #[test]
+    fn activation_edge_follows_depth_and_direction() {
+        assert_eq!(activation_edge_x(100.0, 0, true, 10.0, 4.0), 100.0);
+        assert_eq!(activation_edge_x(100.0, 0, false, 10.0, 4.0), 100.0);
+        assert_eq!(activation_edge_x(100.0, 1, false, 10.0, 4.0), 95.0);
+        assert_eq!(activation_edge_x(100.0, 1, true, 10.0, 4.0), 105.0);
+        assert_eq!(activation_edge_x(100.0, 2, true, 10.0, 4.0), 109.0);
+        assert_eq!(activation_edge_x(100.0, 2, false, 10.0, 4.0), 95.0);
+        assert!(activation_edge_x(f64::NAN, 1, true, 10.0, 4.0).is_nan());
+        assert_eq!(activation_edge_x(100.0, 1, true, f64::NAN, 4.0), 100.0);
     }
 
     fn bounds(prims: &[Prim]) -> Rect {

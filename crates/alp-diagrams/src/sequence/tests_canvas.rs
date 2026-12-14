@@ -121,3 +121,36 @@ fn drops_land_in_the_slot_under_the_pointer() {
     let (p, q) = place::indicator(&m, &g, None, Point::new(a.center().x, m1.y1 + 4.0)).expect("a bar");
     assert!((p.y - q.y).abs() < 0.5 && p.y > m1.y0, "{p:?} {q:?}");
 }
+
+/// The right-most x of the message strokes (width 1.5), with the centre x of participant B.
+fn message_reach(text: &str) -> (f64, f64) {
+    use alp_render::Prim;
+    use kurbo::Shape;
+    let (m, g) = laid_out(text);
+    let cfg = config();
+    let preview = HashMap::new();
+    let cx = SceneContext {
+ styles: alp_core::no_styles(), lod: Lod::Full, visible: None, preview: &preview, measurer: &ApproxMeasurer, config: &cfg };
+    let scene = scene::build_scene(&m, &g, &cx);
+    let reach = scene
+        .prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Path { path, stroke: Some(s), .. } if (s.width - 1.5).abs() < 1e-9 => {
+                Some(path.bounding_box().x1)
+            }
+            _ => None,
+        })
+        .fold(f64::NEG_INFINITY, f64::max);
+    let b = g.rects[&m.participants[1].eid].center().x;
+    (reach, b)
+}
+
+#[test]
+fn an_arrow_into_an_activation_ends_on_the_bar_edge() {
+    let head = "sequenceDiagram\n    participant A\n    participant B\n";
+    let (plain, b) = message_reach(&format!("{head}    A->>B: x\n"));
+    assert!((plain - b).abs() < 1.0, "{plain} vs {b}");
+    let (active, b) = message_reach(&format!("{head}    A->>+B: x\n"));
+    assert!((active - (b - 5.0)).abs() < 1.0, "{active} vs {b}");
+}

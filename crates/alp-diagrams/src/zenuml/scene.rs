@@ -10,12 +10,13 @@ use alp_core::ElementId;
 use alp_render::basic_shapes::circle;
 use alp_render::edge::Marker;
 use alp_render::lifeline::{
-    activation_prims, fragment_prims, lifeline_prims, message_prims, participant_prims,
+    activation_edge_x, activation_prims, fragment_prims, lifeline_prims, message_prims, participant_prims,
     self_message_prims, Divider, MessageStyle,
 };
 use alp_render::mermaid_theme::Theme;
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
 use kurbo::{Point, Rect, Shape, Vec2};
+use std::collections::HashMap;
 
 /// Width of an activation bar.
 const BAR: f64 = 10.0;
@@ -42,10 +43,15 @@ struct Bar {
     y1: f64,
 }
 
+/// The activation depth of the two ends of a message, by item index: (sender, receiver). The
+/// receiver's count includes the bar the message itself opens.
+type Depths = HashMap<usize, (usize, usize)>;
+
 /// The activation bars: a message with a block activates its receiver down to the last row of
-/// the block.
-fn bars(m: &Zenuml, g: &Geometry, shift: &dyn Fn(ElementId) -> Vec2) -> Vec<Bar> {
+/// the block. Also the activation depth at both ends of every message.
+fn bars(m: &Zenuml, g: &Geometry, shift: &dyn Fn(ElementId) -> Vec2) -> (Vec<Bar>, Depths) {
     let mut out = Vec::new();
+    let mut depths = Depths::new();
     let mut stack: Vec<Option<(usize, usize, f64)>> = Vec::new();
     let mut active = vec![0usize; m.participants.len()];
     let mut last_y = 0.0f64;
@@ -60,9 +66,14 @@ fn bars(m: &Zenuml, g: &Geometry, shift: &dyn Fn(ElementId) -> Vec2) -> Vec<Bar>
             }
             continue;
         }
+        let ends = m.ends.get(i).copied().flatten();
         if !it.opens() {
+            if let (true, Some((from, to))) = (it.is_message(), ends) {
+                depths.insert(i, (active[from], active[to]));
+            }
             continue;
         }
+        let from_depth = ends.map_or(0, |(from, _)| active[from]);
         let bar = match (&it.kind, m.ends.get(i).copied().flatten(), g.routes.get(&it.eid)) {
             (ItemKind::Sync(_) | ItemKind::Create(_), Some((_, to)), Some(route)) if !route.is_empty() => {
                 let y = route[0].y + shift(it.eid).y;
@@ -72,9 +83,12 @@ fn bars(m: &Zenuml, g: &Geometry, shift: &dyn Fn(ElementId) -> Vec2) -> Vec<Bar>
             }
             _ => None,
         };
+        if let (true, Some((_, to))) = (it.is_message(), ends) {
+            depths.insert(i, (from_depth, active[to]));
+        }
         stack.push(bar);
     }
-    out
+    (out, depths)
 }
 
 /// Build the scene.
@@ -94,6 +108,7 @@ pub fn build_scene(m: &Zenuml, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
     let plain = cx.lod == Lod::Plain;
     let bottom = lifeline_bottom(g);
     draw_frames(m, g, cx, &theme, &mut scene, &visible);
+    let (bars, depths) = bars(m, g, &shift);
     if !plain {
         for part in &m.participants {
             let Some(r) = g.rects.get(&part.eid) else { continue };
@@ -109,7 +124,7 @@ pub fn build_scene(m: &Zenuml, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
                 });
             }
         }
-        for b in bars(m, g, &shift) {
+        for b in &bars {
             let Some(r) = g.rects.get(&m.participants[b.p].eid) else { continue };
             let x = r.center().x + NEST * b.level as f64;
             for pr in activation_prims(x, b.y0, b.y1, BAR, &theme) {
@@ -135,7 +150,7 @@ pub fn build_scene(m: &Zenuml, g: &Geometry, cx: &SceneContext<'_>) -> Scene {
             }
         }
     }
-    draw_rows(m, g, cx, &theme, &mut scene, &visible, &shift);
+    draw_rows(m, g, cx, &theme, &mut scene, &visible, &shift, &depths);
     scene
 }
 
@@ -189,6 +204,7 @@ fn branch_dividers(m: &Zenuml, g: &Geometry, open: usize) -> Vec<Divider> {
 }
 
 /// Messages.
+#[allow(clippy::too_many_arguments)]
 fn draw_rows(
     m: &Zenuml,
     g: &Geometry,
@@ -197,6 +213,7 @@ fn draw_rows(
     scene: &mut Scene,
     visible: &dyn Fn(ElementId) -> bool,
     shift: &dyn Fn(ElementId) -> Vec2,
+    depths: &Depths,
 ) {
     let tm = cx.measurer;
     for (i, it) in m.items.iter().enumerate() {
@@ -207,11 +224,14 @@ fn draw_rows(
             continue;
         };
         let d = shift(it.eid);
-        let pts: Vec<Point> = route.iter().map(|p| *p + d).collect();
+        let mut pts: Vec<Point> = route.iter().map(|p| *p + d).collect();
         let style = style_of(&it.kind);
         let text = message_text(it);
         let label = if cx.lod == Lod::Full { text.as_str() } else { "" };
         let selfie = m.ends.get(i).copied().flatten().is_some_and(|(a, b)| a == b);
+        if !selfie && cx.lod != Lod::Plain && pts.len() >= 2 {
+            attach_to_bars(&mut pts, depths.get(&i).copied().unwrap_or((0, 0)));
+        }
         let prims = if selfie && pts.len() >= 4 {
             self_message_prims(pts[0], SELF_W, SELF_H, label, &style, theme, FONT, tm)
         } else if pts.len() >= 2 {
@@ -233,5 +253,36 @@ fn draw_rows(
                 stroke: None,
             });
         }
+    }
+}
+
+/// Moves the first and last point of a message from the lifeline centres to the edge of the
+/// activation bars facing the other end. `depth` is (sender, receiver).
+fn attach_to_bars(pts: &mut [Point], depth: (usize, usize)) {
+    let n = pts.len();
+    let (x0, x1) = (pts[0].x, pts[n - 1].x);
+    let right = x1 > x0;
+    pts[0].x = activation_edge_x(x0, depth.0, right, BAR, NEST);
+    pts[n - 1].x = activation_edge_x(x1, depth.1, !right, BAR, NEST);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrow_into_new_bar_ends_on_its_near_edge() {
+        let mut pts = [Point::new(0.0, 5.0), Point::new(100.0, 5.0)];
+        attach_to_bars(&mut pts, (0, 1));
+        assert_eq!(pts[0].x, 0.0);
+        assert_eq!(pts[1].x, 100.0 - BAR / 2.0);
+    }
+
+    #[test]
+    fn nested_bar_adds_nest() {
+        let mut pts = [Point::new(100.0, 5.0), Point::new(0.0, 5.0)];
+        attach_to_bars(&mut pts, (2, 2));
+        assert_eq!(pts[0].x, 100.0 - BAR / 2.0);
+        assert_eq!(pts[1].x, NEST + BAR / 2.0);
     }
 }

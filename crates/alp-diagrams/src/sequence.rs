@@ -33,6 +33,10 @@
 //! "Surround with", moving a branch on its own, moving the message that follows a `create` or
 //! `destroy`, math (`$$ … $$`) and markdown in text (drawn as written), `mirrorActors`, `wrap`
 //! and every other `sequence` config key (the layout ignores them).
+//! Messages end on the edge of the activation bar facing the other end (`+` counts the bar it
+//! opens, `-` the bar it closes), nested bars included; self-messages and `()` ends stay on the
+//! lifeline. This is scene only: the routes, hit testing and end drag still use the lifeline
+//! centre, a gap of at most a few points.
 //! Edits that fall back to regenerating the body (the file is still correct, only more lines
 //! change): reordering participants in a diagram with a box or with several `;`-joined
 //! statements on a line, and anything the post-edit check rejects. The first reorder of a diagram

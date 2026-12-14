@@ -36,6 +36,10 @@
 //! `{` on the line after its statement, `}` and `else` on separate lines, an `if` not followed
 //! by its parentheses, expressions as anything but opaque text, activation bars for calls
 //! without a block, moving the head participants by drag (arrange them in the code).
+//! Messages end on the edge of the activation bar facing the other end (the bar a call with a
+//! block opens counts for its receiver), nested bars included; self-calls stay on the lifeline.
+//! This is scene only: the routes, hit testing and end drag still use the lifeline centre, a gap
+//! of at most a few points.
 //! Edits that fall back to regenerating the body (the file is still correct, only more lines
 //! change): a statement on a shared line, an edit whose text the post-edit check rejects. The
 //! first rename, alias or annotator change of a participant that is only named in messages
