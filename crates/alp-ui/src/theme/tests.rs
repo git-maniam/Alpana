@@ -357,6 +357,12 @@ const PAIRS: &[(&str, &str, f64)] = &[
     ("success", "editorBg", TEXT),
     ("warningText", "panelBg", TEXT),
     ("warningText", "editorBg", TEXT),
+    ("formatMermaid", "cardBg", TEXT),
+    ("formatMermaid", "panelBg", TEXT),
+    ("formatMermaid", "editorBg", TEXT),
+    ("formatPython", "cardBg", TEXT),
+    ("formatPython", "panelBg", TEXT),
+    ("formatPython", "editorBg", TEXT),
     ("onAccent", "accent", TEXT),
     // Cards, code gutter.
     ("textPrimary", "cardBg", TEXT),

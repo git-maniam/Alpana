@@ -13,7 +13,7 @@ const LEFT: f32 = 4.0;
 /// Height of the strip that holds it, in points.
 pub const STRIP_H: f32 = 50.0;
 
-pub(crate) fn decode(bytes: &[u8]) -> Option<egui::ColorImage> {
+fn decode(bytes: &[u8]) -> Option<egui::ColorImage> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;

@@ -628,8 +628,8 @@ A modal sheet (⌘N) or start window, 880 × 620 pt. The header carries a thin c
 │ Data &       │                                                             │
 │  Charts      │                                                             │
 │ Thinking &   │                                                             │
-│  Strategy    │   Under every card: [M] Mermaid icon, [Py] Python icon;     │
-│ Free Hand    │   an incompatible format's icon is greyed out.              │
+│  Strategy    │   Under every card: Mermaid (magenta) and Python (cobalt)   │
+│ Free Hand    │   labels; an incompatible format is greyed out.             │
 ├──────────────┴────────────────────────────────────────────────────────────┤
 │ [Open File…]   [Paste Mermaid from Clipboard]          [Cancel]  [Create]  │
 └───────────────────────────────────────────────────────────────────────────┘
@@ -649,7 +649,7 @@ A modal sheet (⌘N) or start window, 880 × 620 pt. The header carries a thin c
 | (in Architecture) | Three extra cards that create Architecture (β) documents: Amazon Web Services, Microsoft Azure, Google Cloud, each with two vendor starters (a *gallery variant*, ADR-0016; the cards are not extra types, so the table above still lists 33 types) |
 
 - Each card shows a thumbnail of the type's first template, rendered by the app's own pipeline (the document engine and the kind's scene, in the Mermaid theme of the current appearance, fitted to the tile; labels too small to read become bars). Previews are built lazily, a few per frame, and cached per (type, variant, template, appearance); the selected card follows the chosen template. A type without a parser shows a hand-authored illustration of the type (`DiagramKind::gallery_art`), and a failed build shows the starter source. Each card also shows the name and a **β** badge for beta syntaxes (header keyword ends in `-beta`).
-- **Format icons (CR#3).** Under every card sit two small icons: **Mermaid** and **Python**. An icon is drawn in full colour when the entry can produce that format and greyed out (with a tooltip saying why) when it cannot. Mermaid: every one of the 33 types is compatible; Free Hand Canvas is not (it has no single Mermaid text), so its Mermaid icon is greyed. Python: compatible when the type's `DiagramKind::python_target()` is not `Unavailable` (§9.8): node-and-edge types give Graphviz Python, Architecture gives Diagrams Python, Free Hand Canvas gives Diagrams Python; Sequence, Gantt, Pie and the other types without a node-and-edge model have the Python icon greyed. Both icons come from the same capability queries the Code tab toggle (§7.6, §9.8) uses, so the card and the tab always agree.
+- **Format icons (CR#3).** Under every card sit two small text labels: **Mermaid** (magenta) and **Python** (cobalt blue), in the 11 pt label font, smaller than the card name. A label is drawn in its colour when the entry can produce that format and greyed out (with a tooltip saying why) when it cannot. Mermaid: every one of the 33 types is compatible; Free Hand Canvas is not (it has no single Mermaid text), so its Mermaid label is greyed. Python: compatible when the type's `DiagramKind::python_target()` is not `Unavailable` (§9.8): node-and-edge types give Graphviz Python, Architecture gives Diagrams Python, Free Hand Canvas gives Diagrams Python; Sequence, Gantt, Pie and the other types without a node-and-edge model have the Python label greyed. Both labels come from the same capability queries the Code tab toggle (§7.6, §9.8) uses, so the card and the tab always agree.
 - Search matches name, keyword and synonyms ("fishbone" → Ishikawa, "ERD" → Entity Relationship, "spider" → Radar, "folder tree" → TreeView).
 - Templates per type: **Blank** (header only), **Example** (the canonical example from the Mermaid docs), **Tutorial** (MAY; an example with inline `%%` comments explaining the syntax).
 - **Paste Mermaid from Clipboard** creates a document and auto-detects the type.
@@ -3114,7 +3114,7 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 ## G.3 CR#1-3 deviations
 
 - The Python generator lives in `alp-sync` (`python::for_model`), not in a new `alp-pygen` crate (ADR-0025).
-- the Mermaid and Python icons are the owner's sketches (resources/ui/*.png, alp-ui format_icons.rs), greyed by desaturating and fading to 30 % alpha.
+- the format indicators are text labels (Mermaid magenta, Python cobalt blue; tokens formatMermaid and formatPython), not icons.
 - Render preview for Graphviz output is not done yet.
 
 ---

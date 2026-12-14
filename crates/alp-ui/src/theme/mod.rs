@@ -358,6 +358,10 @@ impl Theme {
         warning,
         /// Text-safe warning colour.
         warning_text,
+        /// The "Mermaid" format label under a gallery card: magenta.
+        format_mermaid,
+        /// The "Python" format label under a gallery card: cobalt blue.
+        format_python,
         /// Raised card surface (gallery cards, floating pills, palette hover).
         card_bg,
         /// Hairline between sections and bars; softer than [`Theme::border`].

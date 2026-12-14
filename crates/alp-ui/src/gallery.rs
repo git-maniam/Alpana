@@ -170,10 +170,8 @@ const WELL_H: f32 = 112.0;
 const CAPTION_H: f32 = 22.0;
 /// Gap between the well and its caption row.
 const CAPTION_GAP: f32 = 4.0;
-/// Height of the row of format icons (Mermaid, Python) under a card's name.
-const FORMAT_H: f32 = 44.0;
-/// Side of one format icon.
-const FORMAT_ICON: f32 = 36.0;
+/// Height of the row of format labels (Mermaid, Python) under a card's name.
+const FORMAT_H: f32 = 20.0;
 /// Horizontal gap between tiles.
 const TILE_GAP_X: f32 = 16.0;
 /// Vertical gap between tile rows.
@@ -1109,15 +1107,18 @@ impl Gallery {
 
         // The format icons under the name: Mermaid and Python, greyed out when not available.
         let compat = entry.compat();
-        for (n, (format, on, tip_on, tip_off)) in [
+        let mut x = formats.left() + S2;
+        for (n, (name, colour, on, tip_on, tip_off)) in [
             (
-                crate::format_icons::Format::Mermaid,
+                "Mermaid",
+                theme.format_mermaid(),
                 compat.mermaid,
                 strings::mermaid_on(),
                 strings::mermaid_off(),
             ),
             (
-                crate::format_icons::Format::Python,
+                "Python",
+                theme.format_python(),
                 compat.python,
                 strings::python_on(),
                 strings::python_off(),
@@ -1126,16 +1127,20 @@ impl Gallery {
         .into_iter()
         .enumerate()
         {
+            let colour = if on {
+                colour
+            } else {
+                theme.text_secondary().gamma_multiply(0.45)
+            };
+            let galley =
+                ui.painter()
+                    .layout_no_wrap(name.to_owned(), font(ui.ctx(), Role::Label), colour);
             let r = Rect::from_min_size(
-                pos2(
-                    formats.left() + S2 + n as f32 * (FORMAT_ICON + S3),
-                    formats.center().y - FORMAT_ICON / 2.0,
-                ),
-                vec2(FORMAT_ICON, FORMAT_ICON),
+                pos2(x, formats.center().y - galley.size().y / 2.0),
+                galley.size(),
             );
-            if let Some(tex) = crate::format_icons::texture(ui.ctx(), format, on) {
-                egui::Image::new((tex.id(), r.size())).paint_at(ui, r);
-            }
+            x = r.right() + S4;
+            ui.painter().galley(r.min, galley, colour);
             let tip = if on { tip_on } else { tip_off };
             ui.interact(
                 r.expand(2.0),
