@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-190 -190 380 380" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<title>Concentric rings</title>
+<g stroke="#FBF8F1">
+<circle r="50" stroke-width="5.46"/>
+<circle r="110" stroke-width="5.45"/>
+<circle r="170" stroke-width="4.56"/>
+</g>
+<g fill="#FBF8F1" stroke="none">
+<circle cx="0" cy="-80" r="3.4"/>
+<circle cx="20.71" cy="-77.27" r="3.4"/>
+<circle cx="40" cy="-69.28" r="3.4"/>
+<circle cx="56.57" cy="-56.57" r="3.4"/>
+<circle cx="69.28" cy="-40" r="3.4"/>
+<circle cx="77.27" cy="-20.71" r="3.4"/>
+<circle cx="80" cy="0" r="3.4"/>
+<circle cx="77.27" cy="20.71" r="3.4"/>
+<circle cx="69.28" cy="40" r="3.4"/>
+<circle cx="56.57" cy="56.57" r="3.4"/>
+<circle cx="40" cy="69.28" r="3.4"/>
+<circle cx="20.71" cy="77.27" r="3.4"/>
+<circle cx="0" cy="80" r="3.4"/>
+<circle cx="-20.71" cy="77.27" r="3.4"/>
+<circle cx="-40" cy="69.28" r="3.4"/>
+<circle cx="-56.57" cy="56.57" r="3.4"/>
+<circle cx="-69.28" cy="40" r="3.4"/>
+<circle cx="-77.27" cy="20.71" r="3.4"/>
+<circle cx="-80" cy="0" r="3.4"/>
+<circle cx="-77.27" cy="-20.71" r="3.4"/>
+<circle cx="-69.28" cy="-40" r="3.4"/>
+<circle cx="-56.57" cy="-56.57" r="3.4"/>
+<circle cx="-40" cy="-69.28" r="3.4"/>
+<circle cx="-20.71" cy="-77.27" r="3.4"/>
+<circle cx="0" cy="-140" r="3.4"/>
+<circle cx="24.31" cy="-137.87" r="3.4"/>
+<circle cx="47.88" cy="-131.56" r="3.4"/>
+<circle cx="70" cy="-121.24" r="3.4"/>
+<circle cx="89.99" cy="-107.25" r="3.4"/>
+<circle cx="107.25" cy="-89.99" r="3.4"/>
+<circle cx="121.24" cy="-70" r="3.4"/>
+<circle cx="131.56" cy="-47.88" r="3.4"/>
+<circle cx="137.87" cy="-24.31" r="3.4"/>
+<circle cx="140" cy="0" r="3.4"/>
+<circle cx="137.87" cy="24.31" r="3.4"/>
+<circle cx="131.56" cy="47.88" r="3.4"/>
+<circle cx="121.24" cy="70" r="3.4"/>
+<circle cx="107.25" cy="89.99" r="3.4"/>
+<circle cx="89.99" cy="107.25" r="3.4"/>
+<circle cx="70" cy="121.24" r="3.4"/>
+<circle cx="47.88" cy="131.56" r="3.4"/>
+<circle cx="24.31" cy="137.87" r="3.4"/>
+<circle cx="0" cy="140" r="3.4"/>
+<circle cx="-24.31" cy="137.87" r="3.4"/>
+<circle cx="-47.88" cy="131.56" r="3.4"/>
+<circle cx="-70" cy="121.24" r="3.4"/>
+<circle cx="-89.99" cy="107.25" r="3.4"/>
+<circle cx="-107.25" cy="89.99" r="3.4"/>
+<circle cx="-121.24" cy="70" r="3.4"/>
+<circle cx="-131.56" cy="47.88" r="3.4"/>
+<circle cx="-137.87" cy="24.31" r="3.4"/>
+<circle cx="-140" cy="0" r="3.4"/>
+<circle cx="-137.87" cy="-24.31" r="3.4"/>
+<circle cx="-131.56" cy="-47.88" r="3.4"/>
+<circle cx="-121.24" cy="-70" r="3.4"/>
+<circle cx="-107.25" cy="-89.99" r="3.4"/>
+<circle cx="-89.99" cy="-107.25" r="3.4"/>
+<circle cx="-70" cy="-121.24" r="3.4"/>
+<circle cx="-47.88" cy="-131.56" r="3.4"/>
+<circle cx="-24.31" cy="-137.87" r="3.4"/>
+</g>
+<circle r="12" fill="#E0574C" stroke="none"/>
+</svg>

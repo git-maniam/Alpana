@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="496" height="84" viewBox="-4 -2 248 42" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<title>Creeper border</title>
+<path d="M0 20 C8 6 16 34 24 20 C32 6 40 34 48 20 C56 6 64 34 72 20 C80 6 88 34 96 20 C104 6 112 34 120 20 C128 6 136 34 144 20 C152 6 160 34 168 20 C176 6 184 34 192 20 C200 6 208 34 216 20 C224 6 232 34 240 20" stroke="#7A4A2E" stroke-width="2.8"/>
+<path d="M7 16.5 Q6 4 19 1.5 Q19 14 7 16.5Z" fill="#3E7B4F" stroke="#3E7B4F" stroke-width="1.4"/>
+<path d="M31 16.5 Q30 4 43 1.5 Q43 14 31 16.5Z" fill="#3E7B4F" stroke="#3E7B4F" stroke-width="1.4"/>
+<path d="M55 16.5 Q54 4 67 1.5 Q67 14 55 16.5Z" fill="#3E7B4F" stroke="#3E7B4F" stroke-width="1.4"/>
+<path d="M79 16.5 Q78 4 91 1.5 Q91 14 79 16.5Z" fill="#3E7B4F" stroke="#3E7B4F" stroke-width="1.4"/>
+<path d="M103 16.5 Q102 4 115 1.5 Q115 14 103 16.5Z" fill="#3E7B4F" stroke="#3E7B4F" stroke-width="1.4"/>
+<path d="M127 16.5 Q126 4 139 1.5 Q139 14 127 16.5Z" fill="#3E7B4F" stroke="#3E7B4F" stroke-width="1.4"/>
+<path d="M151 16.5 Q150 4 163 1.5 Q163 14 151 16.5Z" fill="#3E7B4F" stroke="#3E7B4F" stroke-width="1.4"/>
+<path d="M175 16.5 Q174 4 187 1.5 Q187 14 175 16.5Z" fill="#3E7B4F" stroke="#3E7B4F" stroke-width="1.4"/>
+<path d="M199 16.5 Q198 4 211 1.5 Q211 14 199 16.5Z" fill="#3E7B4F" stroke="#3E7B4F" stroke-width="1.4"/>
+<path d="M223 16.5 Q222 4 235 1.5 Q235 14 223 16.5Z" fill="#3E7B4F" stroke="#3E7B4F" stroke-width="1.4"/>
+<g stroke="#7A4A2E">
+<path d="M17 23.5 C17 34 24 37 25 32 C25.6 28.6 22.4 28 21.6 30.6" stroke-width="2.27"/>
+<path d="M41 23.5 C41 34 48 37 49 32 C49.6 28.6 46.4 28 45.6 30.6" stroke-width="2.42"/>
+<path d="M65 23.5 C65 34 72 37 73 32 C73.6 28.6 70.4 28 69.6 30.6" stroke-width="2.34"/>
+<path d="M89 23.5 C89 34 96 37 97 32 C97.6 28.6 94.4 28 93.6 30.6" stroke-width="2.45"/>
+<path d="M113 23.5 C113 34 120 37 121 32 C121.6 28.6 118.4 28 117.6 30.6" stroke-width="2.46"/>
+<path d="M137 23.5 C137 34 144 37 145 32 C145.6 28.6 142.4 28 141.6 30.6" stroke-width="2.19"/>
+<path d="M161 23.5 C161 34 168 37 169 32 C169.6 28.6 166.4 28 165.6 30.6" stroke-width="2.17"/>
+<path d="M185 23.5 C185 34 192 37 193 32 C193.6 28.6 190.4 28 189.6 30.6" stroke-width="2.56"/>
+<path d="M209 23.5 C209 34 216 37 217 32 C217.6 28.6 214.4 28 213.6 30.6" stroke-width="2.28"/>
+<path d="M233 23.5 C233 34 240 37 241 32 C241.6 28.6 238.4 28 237.6 30.6" stroke-width="2.27"/>
+</g>
+</svg>

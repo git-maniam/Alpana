@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="710" height="232" viewBox="0 -165 710 232" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<title>Alpana</title>
+<desc>Alpana wordmark, Latin script, stroked vector paths</desc>
+<g stroke="#FBF8F1">
+<path d="M0 0 L50 -150 L100 0 M17 -46 Q50 -52 83 -46" transform="translate(12 0)" stroke-width="15"/>
+<path d="M2 -150 L2 -22 Q2 0 24 0" transform="translate(132 0)" stroke-width="14.1"/>
+<path d="M2 -100 L2 52 M52 -100 C86 -100 102 -76 102 -50 C102 -24 86 0 52 0 C24 0 2 -22 2 -50 C2 -76 24 -100 52 -100Z" transform="translate(178 0)" stroke-width="15.9"/>
+<path d="M52 -100 C86 -100 102 -76 102 -50 C102 -24 86 0 52 0 C24 0 2 -22 2 -50 C2 -76 24 -100 52 -100Z M102 -100 L102 -22 Q102 0 124 0" transform="translate(308 0)" stroke-width="14.55"/>
+<path d="M2 -100 L2 0 M2 -58 C2 -86 24 -100 50 -100 C82 -100 102 -84 102 -52 L102 0" transform="translate(450 0)" stroke-width="15.6"/>
+<path d="M52 -100 C86 -100 102 -76 102 -50 C102 -24 86 0 52 0 C24 0 2 -22 2 -50 C2 -76 24 -100 52 -100Z M102 -100 L102 -22 Q102 0 124 0" transform="translate(576 0)" stroke-width="13.8"/>
+</g>
+<circle cx="62" cy="-92" r="9" fill="#E0574C" stroke="none"/>
+</svg>

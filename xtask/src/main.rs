@@ -196,9 +196,11 @@ fn info_plist() -> String {
 <key>CFBundleDocumentTypes</key><array>
 <dict><key>CFBundleTypeName</key><string>Mermaid Diagram</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
+<key>CFBundleTypeIconFile</key><string>DocumentIcon</string>
 <key>LSItemContentTypes</key><array><string>in.alpana.mermaid</string></array></dict>
 <dict><key>CFBundleTypeName</key><string>Alpana Canvas</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
+<key>CFBundleTypeIconFile</key><string>DocumentIcon</string>
 <key>LSItemContentTypes</key><array><string>in.alpana.diagram</string></array></dict>
 <dict><key>CFBundleTypeName</key><string>Markdown Document</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
@@ -239,6 +241,12 @@ fn bundle() -> Result<PathBuf, String> {
         .arg(&iconset)
         .arg("-o")
         .arg(res.join("AppIcon.icns")))?;
+    // Document icon for .mmd / .mermaid / .alpdiag (CFBundleTypeIconFile).
+    run(Command::new("iconutil")
+        .args(["-c", "icns"])
+        .arg(root().join("resources/brand/icon/DocumentIcon.iconset"))
+        .arg("-o")
+        .arg(res.join("DocumentIcon.icns")))?;
     // Preview runtime (docs/DAC_SPEC.md): `tools/build-runtime.sh` output, or the directory in
     // `ALPANA_RUNTIME_DIR`. Without either, the app still works and finds a runtime on the
     // machine at run time.
