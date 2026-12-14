@@ -43,3 +43,10 @@ composite-preview-stale = The canvas changed since this preview.
 composite-preview-unreadable = The preview image could not be read
 composite-preview-stopped = The renderer stopped unexpectedly
 composite-python-readonly = Generated Python (read-only). Select a diagram block to edit its Mermaid code.
+
+code-toggle-mermaid = Mermaid
+code-toggle-python = Python
+code-toggle-fixed-hint = A Free Hand Canvas has Python code only
+code-python-readonly = Generated Python (read-only). Edit the diagram on the canvas or in the Mermaid code.
+code-python-last-valid = # Generated from the last valid diagram (the Mermaid code has errors).
+code-python-no-model = # No Python yet: the Mermaid code has no valid diagram.

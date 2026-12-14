@@ -12,9 +12,10 @@ Python for every document.
 - **`DiagramKind::python_target() -> PythonTarget { Unavailable, Graphviz, Diagrams }`**, default
   `Unavailable`, one line per kind in its own file (ADR-0007). Node-and-edge kinds are `Graphviz`
   (python `graphviz` package); Architecture and the Free Hand canvas are `Diagrams`.
-- **Shared generator crate `alp-pygen`** (layer 6, depends on no kind): the string-literal escaping,
-  icon map and emitters move out of `alp-dac`, which re-exports them with unchanged output. The
-  generic graph comes from `DiagramModel::elements()`; a kind may override `python_graph`.
+- **Generator in `alp-sync` (`python::for_model`)**, built on `DiagramModel::elements()` (label,
+  parent, endpoints, container flag) and `diagram_property("direction")`, so it never names a kind.
+  It reuses `alp-dac`'s `literal`, `label` and icon map. No new crate: a per-kind override can be
+  added later if class members or ER attributes are wanted.
 - **Safety unchanged:** ASCII-quoted literals, generated identifiers, fixed class allowlist, nothing
   executed on open, rendering only on the Render button with the existing process limits.
 - **Unavailable kinds** show a comment saying so; moving a kind to Graphviz is a one-file change.

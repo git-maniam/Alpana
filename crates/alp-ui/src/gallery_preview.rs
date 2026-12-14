@@ -350,86 +350,6 @@ fn make(ctx: &Context, text: &str, dark: bool, size: Vec2) -> Option<Preview> {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SIZE: Vec2 = egui::vec2(160.0, 68.0);
-
-    fn ctx() -> Context {
-        let ctx = Context::default();
-        // Fonts exist after the first pass.
-        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
-        out.textures_delta.clear();
-        ctx
-    }
-
-    #[test]
-    fn a_flowchart_gets_a_preview_in_both_appearances() {
-        let ctx = ctx();
-        let mut cache = PreviewCache::new();
-        let text = "flowchart TD\n    A[Start] --> B{Ok?}\n";
-        for dark in [false, true] {
-            let key = PreviewKey::with_id("flowchart", 0, dark);
-            cache.build(&ctx, key, text, SIZE);
-            let p = cache.preview(&key).expect("preview");
-            assert!(!p.scene().is_empty());
-        }
-        // The dark theme changes colours, not structure.
-        let light = cache.preview(&PreviewKey::with_id("flowchart", 0, false));
-        let dark = cache.preview(&PreviewKey::with_id("flowchart", 0, true));
-        assert_ne!(light.unwrap().scene(), dark.unwrap().scene());
-    }
-
-    #[test]
-    fn text_without_a_diagram_has_no_preview() {
-        let ctx = ctx();
-        let mut cache = PreviewCache::new();
-        for (i, text) in ["not a diagram at all\n", ""].into_iter().enumerate() {
-            let key = PreviewKey::with_id("x", i, false);
-            cache.build(&ctx, key, text, SIZE);
-            assert!(cache.failed(&key), "{text:?}");
-            assert!(cache.preview(&key).is_none());
-        }
-    }
-
-    #[test]
-    fn a_missing_preview_is_queued_once_and_pump_builds_it() {
-        let ctx = ctx();
-        let mut cache = PreviewCache::new();
-        let key = PreviewKey::with_id("flowchart", 0, false);
-        let text = "flowchart LR\n    A --> B\n";
-        for _ in 0..3 {
-            assert!(matches!(
-                cache.get(&ctx, key, text, SIZE),
-                PreviewState::Pending
-            ));
-        }
-        assert!(cache.pending());
-        cache.pump(&ctx, SIZE);
-        assert!(!cache.pending());
-        assert!(matches!(
-            cache.get(&ctx, key, text, SIZE),
-            PreviewState::Ready(s) if !s.is_empty()
-        ));
-    }
-
-    #[test]
-    fn small_labels_become_bars() {
-        let ctx = ctx();
-        let mut cache = PreviewCache::new();
-        let key = PreviewKey::with_id("flowchart", 0, false);
-        cache.build(
-            &ctx,
-            key,
-            "flowchart TD\n    A[Start] --> B --> C --> D --> E\n",
-            SIZE,
-        );
-        // A 160 by 68 pt area is far too small for 16 px labels.
-        assert!(cache.preview(&key).unwrap().uses_bars());
-    }
-}
-
 /// The illustration of the Free Hand Canvas card: a Mermaid block, a free shape and a note
 /// joined by links inside a dashed group, about 240 x 130 units.
 #[must_use]
@@ -521,4 +441,84 @@ pub fn free_hand_art(dark: bool) -> Scene {
         });
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: Vec2 = egui::vec2(160.0, 68.0);
+
+    fn ctx() -> Context {
+        let ctx = Context::default();
+        // Fonts exist after the first pass.
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        ctx
+    }
+
+    #[test]
+    fn a_flowchart_gets_a_preview_in_both_appearances() {
+        let ctx = ctx();
+        let mut cache = PreviewCache::new();
+        let text = "flowchart TD\n    A[Start] --> B{Ok?}\n";
+        for dark in [false, true] {
+            let key = PreviewKey::with_id("flowchart", 0, dark);
+            cache.build(&ctx, key, text, SIZE);
+            let p = cache.preview(&key).expect("preview");
+            assert!(!p.scene().is_empty());
+        }
+        // The dark theme changes colours, not structure.
+        let light = cache.preview(&PreviewKey::with_id("flowchart", 0, false));
+        let dark = cache.preview(&PreviewKey::with_id("flowchart", 0, true));
+        assert_ne!(light.unwrap().scene(), dark.unwrap().scene());
+    }
+
+    #[test]
+    fn text_without_a_diagram_has_no_preview() {
+        let ctx = ctx();
+        let mut cache = PreviewCache::new();
+        for (i, text) in ["not a diagram at all\n", ""].into_iter().enumerate() {
+            let key = PreviewKey::with_id("x", i, false);
+            cache.build(&ctx, key, text, SIZE);
+            assert!(cache.failed(&key), "{text:?}");
+            assert!(cache.preview(&key).is_none());
+        }
+    }
+
+    #[test]
+    fn a_missing_preview_is_queued_once_and_pump_builds_it() {
+        let ctx = ctx();
+        let mut cache = PreviewCache::new();
+        let key = PreviewKey::with_id("flowchart", 0, false);
+        let text = "flowchart LR\n    A --> B\n";
+        for _ in 0..3 {
+            assert!(matches!(
+                cache.get(&ctx, key, text, SIZE),
+                PreviewState::Pending
+            ));
+        }
+        assert!(cache.pending());
+        cache.pump(&ctx, SIZE);
+        assert!(!cache.pending());
+        assert!(matches!(
+            cache.get(&ctx, key, text, SIZE),
+            PreviewState::Ready(s) if !s.is_empty()
+        ));
+    }
+
+    #[test]
+    fn small_labels_become_bars() {
+        let ctx = ctx();
+        let mut cache = PreviewCache::new();
+        let key = PreviewKey::with_id("flowchart", 0, false);
+        cache.build(
+            &ctx,
+            key,
+            "flowchart TD\n    A[Start] --> B --> C --> D --> E\n",
+            SIZE,
+        );
+        // A 160 by 68 pt area is far too small for 16 px labels.
+        assert!(cache.preview(&key).unwrap().uses_bars());
+    }
 }

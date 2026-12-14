@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 alp-core = { version = "0.1.0", path = "../alp-core" }
+alp-dac = { version = "0.1.0", path = "../alp-dac" }
 alp-diagrams = { version = "0.1.0", path = "../alp-diagrams" }
 alp-io = { version = "0.1.0", path = "../alp-io" }
 alp-mermaid-common = { version = "0.1.0", path = "../alp-mermaid-common" }

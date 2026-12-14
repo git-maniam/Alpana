@@ -72,6 +72,9 @@ impl DiagramKind for Architecture {
     fn display_name(&self) -> &'static str {
         "Architecture"
     }
+    fn python_target(&self) -> alp_core::PythonTarget {
+        alp_core::PythonTarget::Diagrams
+    }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::Architecture
     }

@@ -68,6 +68,9 @@ impl DiagramKind for ErKind {
     fn display_name(&self) -> &'static str {
         "Entity Relationship"
     }
+    fn python_target(&self) -> alp_core::PythonTarget {
+        alp_core::PythonTarget::Graphviz
+    }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::SoftwareDesign
     }

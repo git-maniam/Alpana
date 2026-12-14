@@ -704,6 +704,9 @@ impl DiagramKind for Agentflow {
     fn display_name(&self) -> &'static str {
         "Agentflow"
     }
+    fn python_target(&self) -> alp_core::PythonTarget {
+        alp_core::PythonTarget::Graphviz
+    }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::FlowAndProcess
     }

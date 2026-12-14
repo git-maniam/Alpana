@@ -754,6 +754,9 @@ impl DiagramKind for Swimlane {
     fn display_name(&self) -> &'static str {
         "Swimlanes"
     }
+    fn python_target(&self) -> alp_core::PythonTarget {
+        alp_core::PythonTarget::Graphviz
+    }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::FlowAndProcess
     }

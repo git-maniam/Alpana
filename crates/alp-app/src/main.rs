@@ -204,6 +204,23 @@ impl DiagramDoc {
     }
 }
 
+/// Which code the Code tab shows (spec §7.6): the editable Mermaid, or the read-only Python
+/// generated from the model (§9.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CodeLang {
+    Mermaid,
+    Python,
+}
+
+/// Dev switch for screenshots: `ALPANA_CODE_LANG=python` opens the Code tab on the Python side.
+fn code_lang_from_env() -> CodeLang {
+    if std::env::var("ALPANA_CODE_LANG").is_ok_and(|v| v == "python") {
+        CodeLang::Python
+    } else {
+        CodeLang::Mermaid
+    }
+}
+
 /// One open diagram: its editor, file, Code tab text and the state that goes with them. The
 /// window holds several of these as tabs; the palette, inspector and Code tab always show the
 /// active one.
@@ -235,6 +252,10 @@ struct Doc {
     burst: u64,
     /// Parses the buffer off the UI thread when the debounce fires; started on first use.
     analysis: Option<AnalysisWorker>,
+    /// The side of the Mermaid / Python toggle (spec §7.6); Mermaid until the user picks Python.
+    code_lang: CodeLang,
+    /// The generated Python and what it was made from (model address, source length).
+    python: Option<((usize, usize), String)>,
 }
 
 impl Doc {
@@ -258,6 +279,8 @@ impl Doc {
             pending: SourceChange::Typing { burst: 0 },
             burst: 0,
             analysis: None,
+            code_lang: CodeLang::Mermaid,
+            python: None,
         }
     }
 
@@ -882,6 +905,7 @@ impl App {
         if std::env::var("ALPANA_TAB").is_ok_and(|v| v == "code") {
             doc.tab = Tab::Code; // dev switch for screenshots
         }
+        doc.code_lang = code_lang_from_env();
         self.serial += 1;
         if was_pristine {
             self.doc = doc;
@@ -1113,7 +1137,20 @@ impl App {
             if self.doc.diagram.is_none() && ui.button(alp_i18n::tr("export-markdown")).clicked() {
                 selected = Some(ExportFormat::Markdown);
             }
-            if self.doc.diagram.is_some() && ui.button("Python (Diagrams)").clicked() {
+            let python = match (&self.doc.diagram, self.doc.editor.engine().kind()) {
+                (Some(_), _) => Some(alp_i18n::tr("export-python-diagrams")),
+                (None, Some(k)) => match k.python_target() {
+                    alp_core::PythonTarget::Unavailable => None,
+                    alp_core::PythonTarget::Graphviz => {
+                        Some(alp_i18n::tr("export-python-graphviz"))
+                    }
+                    alp_core::PythonTarget::Diagrams => {
+                        Some(alp_i18n::tr("export-python-diagrams"))
+                    }
+                },
+                (None, None) => None,
+            };
+            if python.is_some_and(|label| ui.button(label).clicked()) {
                 selected = Some(ExportFormat::Python);
             }
             if ui.button(alp_i18n::tr("export-cancel")).clicked() {
@@ -1158,6 +1195,22 @@ impl App {
                 .show()
                 != rfd::MessageDialogResult::Yes
         {
+            return;
+        }
+        if format == ExportFormat::Python && self.doc.diagram.is_none() {
+            let engine = self.doc.editor.engine();
+            let (Some(kind), Some(model)) = (engine.kind(), engine.model()) else {
+                self.status = alp_i18n::tr_args(
+                    "export-failed",
+                    &[("reason", &alp_i18n::tr("code-python-no-model"))],
+                );
+                return;
+            };
+            let code = alp_sync::python::for_model(kind, &**model);
+            self.status = match write_export_atomic(&p, |file| file.write_all(code.as_bytes())) {
+                Ok(()) => alp_i18n::tr_args("export-done", &[("path", &p.display().to_string())]),
+                Err(e) => alp_i18n::tr_args("export-failed", &[("reason", &e.to_string())]),
+            };
             return;
         }
         if format == ExportFormat::Python {
@@ -2111,9 +2164,96 @@ impl App {
         }
     }
 
+    /// The Mermaid / Python toggle at the top of the Code tab. `fixed` greys it out on Python
+    /// (the Free Hand Canvas has no other code view).
+    fn code_lang_toggle(&mut self, ui: &mut egui::Ui, fixed: bool) {
+        if fixed {
+            self.doc.code_lang = CodeLang::Python;
+        }
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(12, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(!fixed, |ui| {
+                        ui.selectable_value(
+                            &mut self.doc.code_lang,
+                            CodeLang::Mermaid,
+                            alp_i18n::tr("code-toggle-mermaid"),
+                        );
+                        ui.selectable_value(
+                            &mut self.doc.code_lang,
+                            CodeLang::Python,
+                            alp_i18n::tr("code-toggle-python"),
+                        );
+                    })
+                    .response
+                    .on_disabled_hover_text(alp_i18n::tr("code-toggle-fixed-hint"));
+                });
+            });
+    }
+
+    /// The Python side of the Code tab: generated from the last valid model, read-only.
+    fn python_view(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let engine = self.doc.editor.engine();
+        let key = (
+            engine.model().map_or(0, |m| {
+                std::ptr::from_ref::<dyn alp_core::DiagramModel>(&**m).cast::<()>() as usize
+            }),
+            engine.revision() as usize,
+        );
+        if self.doc.python.as_ref().map(|p| p.0) != Some(key) {
+            let text = match (engine.kind(), engine.model()) {
+                (Some(kind), Some(model)) => {
+                    let code = alp_sync::python::for_model(kind, &**model);
+                    if engine.has_errors() {
+                        format!("{}\n{code}", alp_i18n::tr("code-python-last-valid"))
+                    } else {
+                        code
+                    }
+                }
+                _ => alp_i18n::tr("code-python-no-model"),
+            };
+            self.doc.python = Some((key, text));
+        }
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(12, 0))
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(alp_i18n::tr("code-python-readonly"))
+                        .color(theme.text_secondary()),
+                );
+                let mut shown: &str = self.doc.python.as_ref().map_or("", |p| p.1.as_str());
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_sized(
+                        ui.available_size(),
+                        egui::TextEdit::multiline(&mut shown)
+                            .code_editor()
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+            });
+    }
+
     fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
-        if let Some(d) = self.doc.diagram.as_mut() {
-            d.view.code_ui(ui, theme);
+        if self.doc.diagram.is_some() {
+            // Free Hand Canvas: fixed on Python. A selected Mermaid block gets its own editor
+            // (and no toggle), since its code can be edited nowhere else.
+            let block_selected = self
+                .doc
+                .diagram
+                .as_ref()
+                .is_some_and(|d| d.view.has_selected_block());
+            if !block_selected {
+                self.code_lang_toggle(ui, true);
+            }
+            if let Some(d) = self.doc.diagram.as_mut() {
+                d.view.code_ui(ui, theme);
+            }
+            return;
+        }
+        self.code_lang_toggle(ui, false);
+        if self.doc.code_lang == CodeLang::Python {
+            self.python_view(ui, theme);
             return;
         }
         let draft_errors = self.doc.editor.engine().draft_edges().len();
@@ -2691,6 +2831,7 @@ fn main() -> eframe::Result<()> {
             if std::env::var("ALPANA_TAB").is_ok_and(|v| v == "code") {
                 doc.tab = Tab::Code;
             }
+            doc.code_lang = code_lang_from_env();
             let mut app = App {
                 shot,
                 ctx: cc.egui_ctx.clone(),
@@ -3100,6 +3241,12 @@ mod tests {
         }
         assert!(drawn >= 38, "only {drawn} previews");
         assert!(!g.previews_pending());
+    }
+
+    #[test]
+    fn a_new_document_starts_on_the_mermaid_side_of_the_code_toggle() {
+        let doc = Doc::new(Editor::new(DEFAULT_TEXT), FileInfo::untitled(), 0);
+        assert_eq!(doc.code_lang, CodeLang::Mermaid);
     }
 
     #[test]

@@ -2000,6 +2000,12 @@ impl CompositeView {
         changed
     }
 
+    /// Whether the selection points into a Mermaid block.
+    #[must_use]
+    pub fn has_selected_block(&self) -> bool {
+        self.selected_block().is_some()
+    }
+
     /// The block the selection points into, as an item index.
     pub fn selected_block(&self) -> Option<usize> {
         self.view

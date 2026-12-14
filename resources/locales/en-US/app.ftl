@@ -31,3 +31,5 @@ welcome-origin = Named after আলপনা (Alpana), the Bengali folk art of f
 welcome-origin-plain = Named after Alpana, the Bengali folk art of freehand white patterns painted with rice-flour paste on the floor.
 welcome-start = Start
 md-open-block = Open
+export-python-graphviz = Python (graphviz)
+export-python-diagrams = Python (Diagrams)

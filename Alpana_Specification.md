@@ -3110,6 +3110,13 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 - **M2 done.** Exit criterion met: all 594 corpus files (official Mermaid 12.3 docs examples plus hand-written preamble edge cases) split losslessly, setting a frontmatter value to its own value changes at most one line, and every file in a type's folder is detected as that type. Gaps against §9 (closed in M8: the ⌘. quick-fix menu, and word completion on Option+Esc / Ctrl+Space; only Architecture has kind-specific completion and hover): per-type lexers (one generic lexer is used; leading arrow decorations such as `o--o` are not recognised), Format Document (⇧⌥F) refuses when canonical output would drop `%%` comments, and the editor was only checked on screen on the latest macOS. Corpus: no examples exist for Grid Layout in the 12.3 docs. The preamble YAML edit helper handles block mappings only (flow mappings, tab indentation and paths into sequences return no edit).
 - **M1 done.** Gaps against §8 (closed in M8: two-finger smart zoom §8.2, via a local NSEvent monitor, and resizing a multi-selection of plain nodes §8.4; the gesture and the resize feel still need a check on real hardware): containers (§8.7, arrives with the first diagram type with containers), non-convex fills (waits for the `lyon` tessellator). 5,000 shapes cost at most 4.7 ms of CPU per frame (budget 16 ms); GPU time was not measured.
 
+
+## G.3 CR#1-3 deviations
+
+- The Python generator lives in `alp-sync` (`python::for_model`), not in a new `alp-pygen` crate (ADR-0025).
+- The Mermaid and Python format icons are drawn as stroke glyphs in `alp-ui` `toolbar.rs` (`ToolIcon::Mermaid`, `ToolIcon::Python`), not as SVG assets.
+- Render preview for Graphviz output is not done yet.
+
 ---
 
 # Change Requests (CR)

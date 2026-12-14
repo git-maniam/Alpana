@@ -885,6 +885,9 @@ impl DiagramKind for GridLayout {
     fn display_name(&self) -> &'static str {
         "Grid Layout"
     }
+    fn python_target(&self) -> alp_core::PythonTarget {
+        alp_core::PythonTarget::Graphviz
+    }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::FlowAndProcess
     }

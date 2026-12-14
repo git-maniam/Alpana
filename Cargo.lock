@@ -333,6 +333,7 @@ name = "alp-sync"
 version = "0.1.0"
 dependencies = [
  "alp-core",
+ "alp-dac",
  "alp-diagrams",
  "alp-io",
  "alp-mermaid-common",

@@ -75,6 +75,9 @@ impl DiagramKind for Class {
     fn display_name(&self) -> &'static str {
         "Class"
     }
+    fn python_target(&self) -> alp_core::PythonTarget {
+        alp_core::PythonTarget::Graphviz
+    }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::SoftwareDesign
     }

@@ -33,7 +33,7 @@ pub fn icon_class(code: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// The name an icon class is imported under, unique per module.
-fn icon_alias(module: &str, class: &str) -> String {
+pub fn icon_alias(module: &str, class: &str) -> String {
     format!("{}_{class}", module.replace('.', "_"))
 }
 
@@ -100,7 +100,7 @@ pub fn literal(text: &str) -> String {
 /// A label as Graphviz should show it. The Python `graphviz` package treats a string that starts
 /// with `<` and ends with `>` as an HTML label, so such a label gets a leading space, and
 /// backslashes are doubled so DOT escapes such as `\l` show literally.
-fn label(text: &str) -> String {
+pub fn label(text: &str) -> String {
     let text = text.replace('\\', "\\\\");
     if text.starts_with('<') && text.ends_with('>') {
         format!(" {text}")
