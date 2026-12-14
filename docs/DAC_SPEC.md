@@ -57,7 +57,11 @@ macOS 12 Monterey minimum, Apple Silicon only, no Intel slice.
 
 ## Non-goals
 
-Arbitrary Python import/execution, Mermaid-to-Python conversion, reverse conversion, a sandbox, a remote service.
+Arbitrary Python import/execution, reverse conversion (Python to canvas), generation for types without a node-and-edge model, a sandbox, a remote service.
+
+### Free Hand and Python for Mermaid documents (CRs 1 to 3, 2026-12-14)
+
+- The mixed canvas is created from the New Diagram gallery's **Free Hand** category (card "Free Hand Canvas"); File > New Mixed Canvas is gone. Its Code tab is fixed on Python (toggle greyed out). Mermaid-to-Python conversion is now in scope for node-and-edge types, read-only: see Alpana_Specification.md §9.8.
 
 ## Phase 2 design: hosting several engines on one canvas
 

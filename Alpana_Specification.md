@@ -359,6 +359,7 @@ pub trait DiagramKind: Send + Sync + 'static {
     fn templates(&self) -> &'static [Template];          // starter diagrams
     fn new_model(&self, t: &Template) -> Box<dyn DiagramModel>;
     fn parse(&self, src: &SourceText, cfg: &EffectiveConfig) -> ParseOutput;
+    fn python_target(&self) -> PythonTarget;             // §9.8; default Unavailable
     fn palette(&self) -> Palette;                        // §7.4
     fn paradigm(&self) -> EditingParadigm;               // §5.4
     fn inspector_schema(&self) -> InspectorSchema;       // element + diagram properties
@@ -627,10 +628,8 @@ A modal sheet (⌘N) or start window, 880 × 620 pt. The header carries a thin c
 │ Data &       │                                                             │
 │  Charts      │                                                             │
 │ Thinking &   │                                                             │
-│  Strategy    │                                                             │
-│ Enterprise   │                                                             │
-│  Diagrams    │                                                             │
-│  (HLD)       │                                                             │
+│  Strategy    │   Under every card: [M] Mermaid icon, [Py] Python icon;     │
+│ Free Hand    │   an incompatible format's icon is greyed out.              │
 ├──────────────┴────────────────────────────────────────────────────────────┤
 │ [Open File…]   [Paste Mermaid from Clipboard]          [Cancel]  [Create]  │
 └───────────────────────────────────────────────────────────────────────────┘
@@ -646,9 +645,11 @@ A modal sheet (⌘N) or start window, 880 × 620 pt. The header carries a thin c
 | Planning | Gantt, Timeline, Kanban, GitGraph |
 | Data & Charts | Pie, XY Chart, Quadrant Chart, Sankey, Radar (β), Treemap (β), Venn (β), Packet |
 | Thinking & Strategy | Mindmap, Ishikawa (β), Wardley Map (β), Cynefin (β), TreeView (β) |
+| Free Hand | **Free Hand Canvas** (CR#1): a mixed canvas (`.alpdiag`) of live Mermaid blocks of any type, free shapes, groups, links, cloud icons and colours (`docs/DAC_SPEC.md`). It is a gallery entry, not a diagram type, so the registry still holds 33 types. The category and its card appear every time New Diagram opens. File > New Mixed Canvas is removed; this card replaces it. |
 | (in Architecture) | Three extra cards that create Architecture (β) documents: Amazon Web Services, Microsoft Azure, Google Cloud, each with two vendor starters (a *gallery variant*, ADR-0016; the cards are not extra types, so the table above still lists 33 types) |
 
 - Each card shows a thumbnail of the type's first template, rendered by the app's own pipeline (the document engine and the kind's scene, in the Mermaid theme of the current appearance, fitted to the tile; labels too small to read become bars). Previews are built lazily, a few per frame, and cached per (type, variant, template, appearance); the selected card follows the chosen template. A type without a parser shows a hand-authored illustration of the type (`DiagramKind::gallery_art`), and a failed build shows the starter source. Each card also shows the name and a **β** badge for beta syntaxes (header keyword ends in `-beta`).
+- **Format icons (CR#3).** Under every card sit two small icons: **Mermaid** and **Python**. An icon is drawn in full colour when the entry can produce that format and greyed out (with a tooltip saying why) when it cannot. Mermaid: every one of the 33 types is compatible; Free Hand Canvas is not (it has no single Mermaid text), so its Mermaid icon is greyed. Python: compatible when the type's `DiagramKind::python_target()` is not `Unavailable` (§9.8): node-and-edge types give Graphviz Python, Architecture gives Diagrams Python, Free Hand Canvas gives Diagrams Python; Sequence, Gantt, Pie and the other types without a node-and-edge model have the Python icon greyed. Both icons come from the same capability queries the Code tab toggle (§7.6, §9.8) uses, so the card and the tab always agree.
 - Search matches name, keyword and synonyms ("fishbone" → Ishikawa, "ERD" → Entity Relationship, "spider" → Radar, "folder tree" → TreeView).
 - Templates per type: **Blank** (header only), **Example** (the canonical example from the Mermaid docs), **Tutorial** (MAY; an example with inline `%%` comments explaining the syntax).
 - **Paste Mermaid from Clipboard** creates a document and auto-detects the type.
@@ -740,13 +741,15 @@ Changes are applied on commit (Return, focus loss, picker close). Text fields sh
 | **Preview** (optional) | ⌘3 | Official Mermaid render (§3.3), read-only |
 | **Split** | ⌘\\ | Canvas and code side by side (toggle). Split orientation in View menu |
 
-Switching tabs MUST be instant (< 16 ms) — the code is always up to date in memory, so nothing is generated on switch. The selection follows across tabs: an element selected on the canvas is highlighted in the code (its span is selected and scrolled into view); placing the caret in the code selects the matching element on the canvas.
+**Mermaid / Python toggle (CR#2).** The Code tab of every document has a two-way toggle at its top: **Mermaid** and **Python**. For the 33 Mermaid types both sides are available and **Mermaid is the default**. The Mermaid side is the editable code editor (§9); the Python side shows the Python generated from the current model (§9.8), **read-only**. If a type has no Python (`python_target() == Unavailable`), the Python side shows a one-line comment saying so. For a **Free Hand Canvas** the toggle is **fixed on Python and greyed out**: Python is the only code view (a selected Mermaid block still opens its own Mermaid editor, titled with the block's type and id, see §9.8). The toggle choice is kept per document tab.
+
+Switching tabs MUST be instant (< 16 ms) — the code is always up to date in memory, so nothing is generated on switch (Python is built only while the Python side is shown, and cached by revision). The selection follows across tabs: an element selected on the canvas is highlighted in the code (its span is selected and scrolled into view); placing the caret in the code selects the matching element on the canvas.
 
 ## 7.7 Menus
 
 **Alpana:** About Alpana, Preferences… (⌘,), Services, Hide Alpana, Hide Others, Show All, Quit Alpana.
 
-**File:** New Diagram… (⌘N), New from Clipboard (⇧⌘N), Open… (⌘O), Open Recent ▸, Close (⌘W), Save (⌘S), Save As… (⇧⌘S), Duplicate (⇧⌘D), Rename…, Move To…, Revert To ▸ (Last Saved), Export ▸ (Mermaid `.mmd`…, Markdown `.md`…, SVG…, PNG…, PDF…), Copy Mermaid (⌥⌘C), Copy as Markdown Block, Page Setup / Print (⌘P — prints the canvas).
+**File:** New Diagram… (⌘N; the gallery's **Free Hand** category creates a mixed canvas, so there is no separate "New Mixed Canvas" item), New from Clipboard (⇧⌘N), Open… (⌘O), Open Recent ▸, Close (⌘W), Save (⌘S), Save As… (⇧⌘S), Duplicate (⇧⌘D), Rename…, Move To…, Revert To ▸ (Last Saved), Export ▸ (Mermaid `.mmd`…, Python `.py`… where the type has Python, Markdown `.md`…, SVG…, PNG…, PDF…), Copy Mermaid (⌥⌘C), Copy as Markdown Block, Page Setup / Print (⌘P — prints the canvas).
 
 **Edit:** Undo (⌘Z), Redo (⇧⌘Z), Cut, Copy, Paste (⌘V — on canvas pastes elements; if the clipboard has Mermaid text, ask "Paste as new elements / Replace diagram"), Paste and Match Style, Duplicate (⌘D), Delete (⌫), Select All (⌘A), Select All of Kind ▸, Find… (⌘F, finds labels/ids on canvas and text in code), Find and Replace (⌥⌘F), Rename Id… (⌘R).
 
@@ -946,6 +949,16 @@ Context-aware completions from the diagram type: statement keywords, existing id
 ## 9.7 Formatting
 
 **Format Document** (⇧⌥F) rewrites the code in the canonical style of the serializer (§10.2): consistent indentation (4 spaces), one statement per line, normalised arrow spacing (`A --> B`), and quoting only where needed. Comments are kept. Formatting is never automatic unless "Format on save" is on (default off), so hand-written code is respected.
+
+## 9.8 Generated Python (CR#2, CR#3)
+
+The Code tab's Python side (§7.6) and File > Export > Python show a program generated from the validated model.
+
+- **Per-type capability.** `DiagramKind::python_target() -> PythonTarget { Unavailable, Graphviz, Diagrams }` (default `Unavailable`; one line in the kind's own file, ADR-0007). The gallery's Python icon (§7.2) and the toggle read the same value.
+- **Graphviz** (the `graphviz` package): node-and-edge types: Flowchart, Grid Layout, Swimlanes, Agentflow, Class, State, Entity Relationship, Requirement, Use Case and Block. The program is built from `DiagramModel::elements()` (label, parent, endpoints, container flag) by a shared generator that never names a kind; a kind may override `python_graph` to add detail (class members, ER attributes). **Diagrams** (the `diagrams` package): Architecture (cloud icons through the pinned icon map) and Free Hand Canvas (free shapes, groups and links; blocks are listed as skipped, as in `docs/DAC_SPEC.md`). **Unavailable**: Sequence, ZenUML, Gantt, Timeline, Kanban, GitGraph, User Journey, Event Modeling, Packet, Pie, XY Chart, Quadrant, Sankey, Radar, Treemap, Venn, Mindmap, Ishikawa, Wardley, Cynefin, Tree View and C4 show `# Python is not available for <Name> diagrams: Alpana generates Python only for node-and-edge types.` (a type moves to Graphviz by changing one file).
+- **Read-only.** Python is never parsed back and never edited in the app; the canvas and Mermaid code stay the source of truth (ADR-0003). While the Mermaid code has errors the Python is generated from the last valid model, under the header `# Generated from the last valid diagram`.
+- **Safety.** Generated from the validated model only, never from document text. Every string is a quoted ASCII literal; identifiers are generated (`n0`, `n1`, …); class names come from a fixed allowlist. Nothing is executed on open: a program runs only when the user presses **Render preview**, with the process rules of `docs/DAC_SPEC.md` (direct argv, no shell, temp directory, timeout, output cap).
+- **Free Hand blocks.** On a Free Hand Canvas the toggle is fixed on Python (§7.6). With a Mermaid block selected, the Code tab opens that block's Mermaid editor (titled with its type and id) and hides the toggle, since the block's code can be edited nowhere else.
 
 ---
 
