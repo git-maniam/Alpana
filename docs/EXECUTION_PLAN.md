@@ -146,9 +146,8 @@ Done; see Appendix G.2 of the spec and ADR-0008. Added beyond the plan: the bran
 ## Roadmap: M4 to M9 (each detailed at the start of its milestone)
 - **M4 (done, see docs/M4_PLAN.md):** Brandes–Köpf and orthogonal routing; then Grid Layout, Swimlanes and Agentflow on a shared `graphlike` grammar module; then Class, State, ER, Requirement, Use Case and Block.
 - **M5 (done, see docs/M5_PLAN.md and ADR-0012):** Sequence, ZenUML, GitGraph, Gantt, Timeline, User Journey, Kanban, Event Modeling and Packet on slot-based canvas tools.
-- **M6 (next):** Hierarchy types (tree and radial layouts) and DataChart types (inspector data grids).
-- **M7:** Architecture (ports, align) and C4 (statement-order sync).
-- **M8:** polish:
+- **M6, M7 (done):** all 33 kinds have parsers, scenes and layouts, including the twelve line-oriented Hierarchy and DataChart kinds (`linedoc`, ADR-0017), Architecture and C4.
+- **M8 (in progress):** done so far: every kind draws with the theme engine incl. neo, redux, base, `themeVariables` and handDrawn (ADR-0019); PDF export (ADR-0020); Markdown files with several blocks (ADR-0021); Fluent scaffold (ADR-0023); VoiceOver for the canvas; welcome screen, About wordmark, document icon, wordmarks and motifs. Open: WKWebView Preview, the "Alpana" theme presets, Bengali wordmark, the rest of the Fluent migration (menus done; dropdown values, editor modules), accessible names for the Code tab and label editor. Original list:
   - all themes and the handDrawn look;
   - PNG and PDF export (resvg, svg2pdf);
   - Markdown files with several blocks;
