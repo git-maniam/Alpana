@@ -2,6 +2,8 @@
 
 **Status:** accepted (extends `docs/DAC_SPEC.md` Python track; spec §7.6 and §9.8, CR#2)
 
+Superseded in part by ADR-0026: the Python side is no longer read-only.
+
 Python existed only for the Diagrams subset of a mixed canvas. The Code tab now offers Mermaid and
 Python for every document.
 

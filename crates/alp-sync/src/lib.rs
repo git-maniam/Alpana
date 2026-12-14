@@ -13,6 +13,7 @@ pub mod document;
 pub mod engine;
 pub mod pipeline;
 pub mod python;
+pub mod python_parse;
 pub mod reconcile;
 pub mod sidecar;
 

@@ -50,3 +50,45 @@ code-toggle-fixed-hint = A Free Hand Canvas has Python code only
 code-python-readonly = Generated Python (read-only). Edit the diagram on the canvas or in the Mermaid code.
 code-python-last-valid = # Generated from the last valid diagram (the Mermaid code has errors).
 code-python-no-model = # No Python yet: the Mermaid code has no valid diagram.
+
+paste-redraw-title = Redraw the canvas from the new code?
+paste-redraw = Redraw
+paste-keep = Keep old code
+paste-becomes-flowchart = The document becomes a flowchart.
+paste-count-nodes =
+    { $count ->
+        [one] { $count } node
+       *[other] { $count } nodes
+    }
+paste-count-groups =
+    { $count ->
+        [one] { $count } group
+       *[other] { $count } groups
+    }
+paste-count-edges =
+    { $count ->
+        [one] { $count } edge
+       *[other] { $count } edges
+    }
+paste-count-elements =
+    { $count ->
+        [one] { $count } element
+       *[other] { $count } elements
+    }
+paste-ignored =
+    { $count ->
+        [one] { $count } statement is left out
+       *[other] { $count } statements are left out
+    }
+paste-errors =
+    { $count ->
+        [one] { $count } error: the canvas keeps the last valid diagram
+       *[other] { $count } errors: the canvas keeps the last valid diagram
+    }
+paste-error-no-graph = No graphviz or diagrams graph found in this code.
+paste-error-too-large = The code is larger than 10 MB.
+python-edited-banner = Python edited.
+python-apply = Apply to canvas
+python-discard = Discard
+paste-redrawn = Canvas redrawn from the new code
+paste-cannot-draw = The code could not be drawn; the old code was kept

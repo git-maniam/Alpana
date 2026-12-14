@@ -6,6 +6,7 @@
 mod command;
 pub mod demo;
 mod doc;
+pub mod import;
 pub mod kind;
 pub mod layout;
 pub mod model;
@@ -15,6 +16,7 @@ mod undo;
 
 pub use command::{CmdError, Command};
 pub use doc::{Doc, ElementId, Shape, ShapeKind};
+pub use import::{ImportEdge, ImportGraph, ImportGroup, ImportNode};
 pub use kind::{
     Completion, CompletionItem, DiagramKind, DiagramTypeId, EditingParadigm, GalleryCategory,
     GalleryVariant, HoverInfo, MermaidVersion, ParseInput, ParseOutcome, ParseOutput, PythonTarget,

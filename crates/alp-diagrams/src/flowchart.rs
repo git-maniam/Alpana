@@ -41,6 +41,7 @@ use alp_mermaid_common::diag::TextEdit;
 use alp_mermaid_common::KindDefaults;
 use alp_render::Scene;
 
+mod import;
 #[cfg(test)]
 mod tests;
 
@@ -126,6 +127,9 @@ impl DiagramKind for Flowchart {
     }
     fn python_target(&self) -> alp_core::PythonTarget {
         alp_core::PythonTarget::Graphviz
+    }
+    fn import_graph(&self, g: &alp_core::ImportGraph) -> Option<String> {
+        Some(import::flowchart_text(g))
     }
     fn category(&self) -> GalleryCategory {
         GalleryCategory::FlowAndProcess

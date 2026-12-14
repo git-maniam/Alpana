@@ -1,0 +1,127 @@
+//! The "Redraw the canvas from the new code?" dialog (spec §9.9).
+//!
+//! It is shown after code is pasted into the Code tab. The caller works out a [`Review`] of the
+//! pasted text and acts on the [`Answer`]; this module only draws.
+
+use alp_i18n::{tr, tr_count};
+use egui::{Context, Key, Modifiers};
+
+/// What the pasted code would do to the canvas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Review {
+    /// A `graphviz` or `diagrams` program.
+    Python {
+        /// Nodes read.
+        nodes: usize,
+        /// Groups read.
+        groups: usize,
+        /// Edges read.
+        edges: usize,
+        /// Statements that are left out: (line, why), the first few.
+        ignored: Vec<(usize, String)>,
+        /// How many statements are left out in all.
+        ignored_total: usize,
+        /// The document changes type (a Python program is drawn as a Flowchart).
+        becomes_flowchart: bool,
+    },
+    /// Mermaid text.
+    Mermaid {
+        /// Name of the detected diagram type.
+        kind: String,
+        /// Elements in it.
+        elements: usize,
+        /// Errors in it (the canvas then keeps the last valid diagram).
+        errors: usize,
+    },
+    /// Nothing can be drawn from it.
+    Error(String),
+}
+
+/// The user's choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// Draw the canvas from the new code.
+    Redraw,
+    /// Put the old code back.
+    Keep,
+}
+
+/// Show the dialog for `review`. Returns the answer once the user gives one: Return redraws (when
+/// it can), Escape keeps the old code.
+pub fn show(ctx: &Context, review: &Review) -> Option<Answer> {
+    let can_redraw = !matches!(review, Review::Error(_));
+    let mut answer = None;
+    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        answer = Some(Answer::Keep);
+    } else if can_redraw && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        answer = Some(Answer::Redraw);
+    }
+    egui::Modal::new(egui::Id::unique("alp_paste_redraw")).show(ctx, |ui| {
+        ui.set_max_width(420.0);
+        ui.heading(tr("paste-redraw-title"));
+        ui.add_space(6.0);
+        match review {
+            Review::Python {
+                nodes,
+                groups,
+                edges,
+                ignored,
+                ignored_total,
+                becomes_flowchart,
+            } => {
+                ui.label(format!(
+                    "{}, {}, {}",
+                    tr_count("paste-count-nodes", *nodes),
+                    tr_count("paste-count-groups", *groups),
+                    tr_count("paste-count-edges", *edges)
+                ));
+                if *becomes_flowchart {
+                    ui.label(tr("paste-becomes-flowchart"));
+                }
+                if *ignored_total > 0 {
+                    ui.add_space(4.0);
+                    egui::CollapsingHeader::new(tr_count("paste-ignored", *ignored_total)).show(
+                        ui,
+                        |ui| {
+                            for (line, why) in ignored {
+                                ui.label(format!("{}: {why}", line));
+                            }
+                        },
+                    );
+                }
+            }
+            Review::Mermaid {
+                kind,
+                elements,
+                errors,
+            } => {
+                ui.label(format!(
+                    "{kind}, {}",
+                    tr_count("paste-count-elements", *elements)
+                ));
+                if *errors > 0 {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        tr_count("paste-errors", *errors),
+                    );
+                }
+            }
+            Review::Error(why) => {
+                ui.colored_label(ui.visuals().error_fg_color, why);
+            }
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(can_redraw, egui::Button::new(tr("paste-redraw")))
+                .clicked()
+            {
+                answer = Some(Answer::Redraw);
+            }
+            if ui.button(tr("paste-keep")).clicked() {
+                answer = Some(Answer::Keep);
+            }
+        });
+    });
+    answer
+}

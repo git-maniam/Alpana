@@ -2,6 +2,8 @@
 
 **Status:** approved direction (see [ADR-0018](adr/0018-alpdiag-and-apple-silicon.md)). Replaces the earlier multi-engine spec.
 
+> Parts of this document are superseded by Alpana_Specification.md §7.6, §9.8 and §9.9 and ADR-0025/0026.
+
 ## Goal
 
 A free canvas where one diagram can mix parts of different diagram types (a Gantt strip beside a flowchart, a sequence snippet beside an architecture group) and every part stays live-editable as its own type. Python/Graphviz output is a parallel, optional track.
@@ -31,7 +33,7 @@ A free canvas where one diagram can mix parts of different diagram types (a Gant
 ## Python/Graphviz track (parallel, optional)
 
 - Only for the architecture subset (nodes, clusters, labelled edges) of a canvas.
-- Python is **generated from the validated model only**, never from document text, and is never executed on open. Output is a read-only "Generated Python" view plus export.
+- Python is **generated from the validated model only**, never from document text, and is never executed on open. Output is a generated "Generated Python" view plus export. Pasted Python is parsed (never executed), see Alpana_Specification.md §9.9.
 - Rendering uses a bundled Python 3.14 and Graphviz, run as a plain child process on the user's machine, with the plain safety rules: direct argv, no shell, temp directory, timeout, output size cap, `show=False`. No sandbox is built.
 - Graphviz layout is a preview only and never replaces the canvas geometry.
 - Needs a Diagrams release that supports Python 3.14 (verify before pinning) and licence/icon-rights review of bundled artwork.
@@ -57,11 +59,11 @@ macOS 12 Monterey minimum, Apple Silicon only, no Intel slice.
 
 ## Non-goals
 
-Arbitrary Python import/execution, reverse conversion (Python to canvas), generation for types without a node-and-edge model, a sandbox, a remote service.
+Arbitrary Python import/execution, generation for types without a node-and-edge model, a sandbox, a remote service.
 
 ### Free Hand and Python for Mermaid documents (CRs 1 to 3, 2026-12-14)
 
-- The mixed canvas is created from the New Diagram gallery's **Free Hand** category (card "Free Hand Canvas"); File > New Mixed Canvas is gone. Its Code tab is fixed on Python (toggle greyed out). Mermaid-to-Python conversion is now in scope for node-and-edge types, read-only: see Alpana_Specification.md §9.8.
+- The mixed canvas is created from the New Diagram gallery's **Free Hand** category (card "Free Hand Canvas"); File > New Mixed Canvas is gone. Its Code tab is fixed on Python (toggle greyed out). Mermaid-to-Python conversion is now in scope for node-and-edge types: see Alpana_Specification.md §9.8. The Python side is editable and pasted Python is parsed, never executed (Python can now be pasted and parsed; see Alpana_Specification.md §9.9).
 
 ## Phase 2 design: hosting several engines on one canvas
 

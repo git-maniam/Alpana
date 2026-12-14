@@ -282,6 +282,13 @@ pub trait DiagramKind: Send + Sync + 'static {
         PythonTarget::Unavailable
     }
 
+    /// This type's text for a graph read from pasted Python (spec §9.9), or `None` when the type
+    /// cannot be written from a plain node-and-edge graph (the default).
+    fn import_graph(&self, graph: &crate::ImportGraph) -> Option<String> {
+        let _ = graph;
+        None
+    }
+
     /// Extra gallery cards for this type (ADR-0016). Default: none.
     fn gallery_variants(&self) -> &'static [GalleryVariant] {
         &[]

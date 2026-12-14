@@ -212,6 +212,55 @@ enum CodeLang {
     Python,
 }
 
+/// Code pasted into the Code tab that waits for the answer to "Redraw the canvas?" (spec §9.9).
+struct PendingPaste {
+    /// The side of the toggle the paste was made on.
+    side: CodeLang,
+    /// The text of that side before the paste (restored by "Keep old code").
+    before: String,
+    /// The caret before the paste.
+    caret: usize,
+    /// What the paste would do.
+    review: alp_ui::paste_dialog::Review,
+    /// The graph read from pasted Python (`None` for Mermaid).
+    graph: Option<alp_core::ImportGraph>,
+}
+
+/// The Python side of the Code tab: the program generated from the model, and the text shown.
+/// They differ while the user has edited or pasted Python that is not applied yet.
+struct PythonPane {
+    /// What the generated text was made from (model address, revision).
+    key: (usize, usize),
+    /// The program generated from the last valid model.
+    generated: String,
+    /// The text shown and edited.
+    text: String,
+}
+
+impl PythonPane {
+    fn edited(&self) -> bool {
+        self.text != self.generated
+    }
+}
+
+/// How an answer to the redraw dialog was carried out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PasteOutcome {
+    /// Pasted Python was drawn (one undo step).
+    Redrawn,
+    /// Pasted Mermaid goes to the engine like any paste.
+    Applying,
+    /// The old code is back.
+    Kept,
+    /// Redraw was asked for but nothing could be drawn; the old code is back.
+    CannotDraw,
+}
+
+/// Whether a paste is big enough to ask about: it adds a line break or at least 40 bytes.
+fn significant_paste(before: &str, after: &str) -> bool {
+    after.len() >= before.len() + 40 || after.matches('\n').count() > before.matches('\n').count()
+}
+
 /// Dev switch for screenshots: `ALPANA_CODE_LANG=python` opens the Code tab on the Python side.
 fn code_lang_from_env() -> CodeLang {
     if std::env::var("ALPANA_CODE_LANG").is_ok_and(|v| v == "python") {
@@ -254,8 +303,10 @@ struct Doc {
     analysis: Option<AnalysisWorker>,
     /// The side of the Mermaid / Python toggle (spec §7.6); Mermaid until the user picks Python.
     code_lang: CodeLang,
-    /// The generated Python and what it was made from (model address, source length).
-    python: Option<((usize, usize), String)>,
+    /// The Python side's text (generated, or edited by the user).
+    python: Option<PythonPane>,
+    /// Pasted code waiting for the answer to the redraw dialog.
+    pending_paste: Option<PendingPaste>,
 }
 
 impl Doc {
@@ -281,6 +332,7 @@ impl Doc {
             analysis: None,
             code_lang: CodeLang::Mermaid,
             python: None,
+            pending_paste: None,
         }
     }
 
@@ -322,7 +374,59 @@ impl Doc {
         }
     }
 
+    /// Carry out the answer to the redraw dialog for the waiting paste.
+    fn resolve_paste(&mut self, redraw: bool) -> PasteOutcome {
+        let Some(p) = self.pending_paste.take() else {
+            return PasteOutcome::Kept;
+        };
+        let mut outcome = PasteOutcome::Kept;
+        if redraw {
+            match &p.graph {
+                Some(graph) => {
+                    let source = self.editor.source().to_owned();
+                    match alp_sync::convert::replace_from_graph(&source, graph) {
+                        Some(text) => {
+                            self.editor.set_source(&text, SourceChange::Paste);
+                            self.python = None;
+                            self.sync_buffer();
+                            return PasteOutcome::Redrawn;
+                        }
+                        None => outcome = PasteOutcome::CannotDraw,
+                    }
+                }
+                None if p.side == CodeLang::Mermaid => {
+                    // The pasted text is already in the buffer; apply it the way a paste is.
+                    self.code_changed = true;
+                    self.pending = SourceChange::Paste;
+                    self.debounce.on_edit(Instant::now(), true);
+                    return PasteOutcome::Applying;
+                }
+                None => {}
+            }
+        }
+        match p.side {
+            CodeLang::Mermaid => {
+                self.buffer = p.before;
+                self.code.set_cursor(p.caret);
+                self.code.invalidate_highlight();
+                if self.buffer != self.editor.source() {
+                    self.code_changed = true;
+                    self.debounce.on_edit(Instant::now(), false);
+                }
+            }
+            CodeLang::Python => {
+                if let Some(pane) = self.python.as_mut() {
+                    pane.text = p.before;
+                }
+            }
+        }
+        outcome
+    }
+
     fn sync_buffer(&mut self) {
+        if self.pending_paste.is_some() {
+            return; // the pasted text waits for the answer
+        }
         self.buffer = self.editor.source().to_owned();
         self.synced_revision = self.editor.engine().revision();
         self.code_changed = false;
@@ -331,6 +435,9 @@ impl Doc {
     }
 
     fn flush_code(&mut self) {
+        if self.pending_paste.is_some() {
+            return; // the pasted text waits for the answer
+        }
         // The text is applied here and now; an analysis still running for it is not needed.
         if let Some(w) = self.analysis.as_mut() {
             w.cancel();
@@ -2192,7 +2299,8 @@ impl App {
             });
     }
 
-    /// The Python side of the Code tab: generated from the last valid model, read-only.
+    /// The Python side of the Code tab: the program generated from the last valid model, which
+    /// can be edited or pasted over. Pasted or applied Python goes through the redraw dialog.
     fn python_view(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let engine = self.doc.editor.engine();
         let key = (
@@ -2201,8 +2309,9 @@ impl App {
             }),
             engine.revision() as usize,
         );
-        if self.doc.python.as_ref().map(|p| p.0) != Some(key) {
-            let text = match (engine.kind(), engine.model()) {
+        let mut pane = self.doc.python.take();
+        if pane.as_ref().is_none_or(|p| p.key != key && !p.edited()) {
+            let generated = match (engine.kind(), engine.model()) {
                 (Some(kind), Some(model)) => {
                     let code = alp_sync::python::for_model(kind, &**model);
                     if engine.has_errors() {
@@ -2213,25 +2322,137 @@ impl App {
                 }
                 _ => alp_i18n::tr("code-python-no-model"),
             };
-            self.doc.python = Some((key, text));
+            pane = Some(PythonPane {
+                key,
+                text: generated.clone(),
+                generated,
+            });
         }
+        let Some(mut pane) = pane else { return };
+        let mut apply = false;
+        let mut discard = false;
+        let mut paste: Option<String> = None;
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(12, 0))
             .show(ui, |ui| {
-                ui.label(
-                    egui::RichText::new(alp_i18n::tr("code-python-readonly"))
-                        .color(theme.text_secondary()),
-                );
-                let mut shown: &str = self.doc.python.as_ref().map_or("", |p| p.1.as_str());
+                if pane.edited() {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(alp_i18n::tr("python-edited-banner"))
+                                .color(theme.warning_text()),
+                        );
+                        apply = ui.button(alp_i18n::tr("python-apply")).clicked();
+                        discard = ui.button(alp_i18n::tr("python-discard")).clicked();
+                    });
+                } else {
+                    ui.label(
+                        egui::RichText::new(alp_i18n::tr("code-python-readonly"))
+                            .color(theme.text_secondary()),
+                    );
+                }
+                let pasted = ui
+                    .ctx()
+                    .input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+                let before = pasted.then(|| pane.text.clone());
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_sized(
+                    let r = ui.add_sized(
                         ui.available_size(),
-                        egui::TextEdit::multiline(&mut shown)
+                        egui::TextEdit::multiline(&mut pane.text)
                             .code_editor()
                             .desired_width(f32::INFINITY),
                     );
+                    if r.changed() {
+                        if let Some(prev) = before {
+                            if significant_paste(&prev, &pane.text) {
+                                paste = Some(prev);
+                            }
+                        }
+                    }
                 });
             });
+        if discard {
+            pane.text.clone_from(&pane.generated);
+        }
+        if apply {
+            paste = Some(pane.generated.clone());
+        }
+        let text = pane.text.clone();
+        self.doc.python = Some(pane);
+        if let Some(prev) = paste {
+            self.begin_paste(CodeLang::Python, prev, 0, &text);
+        }
+    }
+
+    /// Work out what `text` (just pasted, or applied from the Python side) would do and ask.
+    fn begin_paste(&mut self, side: CodeLang, before: String, caret: usize, text: &str) {
+        use alp_ui::paste_dialog::Review;
+        let (review, graph) =
+            if side == CodeLang::Python || alp_sync::python_parse::looks_like_python(text) {
+                match alp_sync::python_parse::parse(text) {
+                    Ok(p) => {
+                        let becomes_flowchart = self.doc.editor.engine().kind().is_none_or(|k| {
+                            k.import_graph(&alp_core::ImportGraph::default()).is_none()
+                        });
+                        (
+                            Review::Python {
+                                nodes: p.graph.nodes.len(),
+                                groups: p.graph.groups.len(),
+                                edges: p.graph.edges.len(),
+                                ignored: p.ignored.iter().take(50).cloned().collect(),
+                                ignored_total: p.ignored_total,
+                                becomes_flowchart,
+                            },
+                            Some(p.graph),
+                        )
+                    }
+                    Err(e) => (
+                        Review::Error(match e {
+                            alp_sync::python_parse::ParseError::TooLarge => {
+                                alp_i18n::tr("paste-error-too-large")
+                            }
+                            alp_sync::python_parse::ParseError::NoGraph => {
+                                alp_i18n::tr("paste-error-no-graph")
+                            }
+                        }),
+                        None,
+                    ),
+                }
+            } else {
+                let a = alp_sync::pipeline::analyze(text);
+                (
+                    Review::Mermaid {
+                        kind: a.kind_name.unwrap_or("Mermaid").to_owned(),
+                        elements: a.model.as_ref().map_or(0, |m| m.elements().len()),
+                        errors: a.errors(),
+                    },
+                    None,
+                )
+            };
+        self.doc.pending_paste = Some(PendingPaste {
+            side,
+            before,
+            caret,
+            review,
+            graph,
+        });
+    }
+
+    /// The redraw dialog for pasted code: Redraw applies it as one undo step, Keep puts the old
+    /// code back.
+    fn paste_dialog(&mut self, ctx: &egui::Context) {
+        use alp_ui::paste_dialog::Answer;
+        let Some(pending) = self.doc.pending_paste.as_ref() else {
+            return;
+        };
+        let Some(answer) = alp_ui::paste_dialog::show(ctx, &pending.review) else {
+            return;
+        };
+        let outcome = self.doc.resolve_paste(answer == Answer::Redraw);
+        match outcome {
+            PasteOutcome::Redrawn => self.status = alp_i18n::tr("paste-redrawn"),
+            PasteOutcome::CannotDraw => self.status = alp_i18n::tr("paste-cannot-draw"),
+            PasteOutcome::Applying | PasteOutcome::Kept => {}
+        }
     }
 
     fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
@@ -2305,15 +2526,25 @@ impl App {
             .folded_tail(tail)
             .keywords(&word_keywords)
             .assist(Some(&complete), Some(&hover));
+        let pasted = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+        let before = (pasted && self.doc.pending_paste.is_none())
+            .then(|| (self.doc.buffer.clone(), self.doc.caret.unwrap_or(0)));
         let out = self.doc.code.show(ui, &mut self.doc.buffer, &cx);
         if let Some((diag, fix)) = out.fix_chosen {
             self.apply_fix(diag, fix);
         }
         self.doc.caret_moved |= self.doc.caret.is_some_and(|c| c != out.cursor_byte);
         self.doc.caret = Some(out.cursor_byte);
+        if let Some((prev, caret)) =
+            before.filter(|(prev, _)| out.changed && significant_paste(prev, &self.doc.buffer))
+        {
+            // Ask before the pasted code reaches the canvas; the old text waits in `prev`.
+            let text = self.doc.buffer.clone();
+            self.begin_paste(CodeLang::Mermaid, prev, caret, &text);
+            return;
+        }
         if out.changed {
             self.doc.code_changed = true;
-            let pasted = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
             self.doc.pending = if pasted {
                 SourceChange::Paste
             } else {
@@ -2603,6 +2834,7 @@ impl eframe::App for App {
         }
         self.about.show(&ctx, &theme);
         self.choose_export_format(&ctx);
+        self.paste_dialog(&ctx);
         self.md_picker_ui(&ctx, &theme);
         self.status_bar(ui, &theme);
         if self.welcome_ui(ui, &theme) {
@@ -2864,6 +3096,22 @@ fn main() -> eframe::Result<()> {
                 app.about.open();
             }
             app.start_welcome(!initial.is_empty());
+            // Dev switch for screenshots: `ALPANA_PASTE=<file>` pastes the file into the Code tab
+            // and shows the redraw dialog (use with `ALPANA_TAB=code`).
+            if let Some(text) =
+                std::env::var_os("ALPANA_PASTE").and_then(|f| std::fs::read_to_string(f).ok())
+            {
+                let before = app.doc.buffer.clone();
+                let side = if alp_sync::python_parse::looks_like_python(&text)
+                    && app.doc.code_lang == CodeLang::Python
+                {
+                    CodeLang::Python
+                } else {
+                    CodeLang::Mermaid
+                };
+                app.doc.buffer.clone_from(&text);
+                app.begin_paste(side, before, 0, &text);
+            }
             if !initial.is_empty() {
                 for p in initial {
                     app.open_path(p);
@@ -3241,6 +3489,92 @@ mod tests {
         }
         assert!(drawn >= 38, "only {drawn} previews");
         assert!(!g.previews_pending());
+    }
+
+    fn doc(text: &str) -> Doc {
+        Doc::new(Editor::new(text), FileInfo::untitled(), 0)
+    }
+
+    fn paste_python(doc: &mut Doc, python: &str) -> String {
+        let before = doc.buffer.clone();
+        doc.python = Some(PythonPane {
+            key: (0, 0),
+            generated: before.clone(),
+            text: python.to_owned(),
+        });
+        doc.code_lang = CodeLang::Python;
+        let mut app_doc =
+            std::mem::replace(doc, Doc::new(Editor::new(""), FileInfo::untitled(), 1));
+        let parsed = alp_sync::python_parse::parse(python).expect("python");
+        app_doc.pending_paste = Some(PendingPaste {
+            side: CodeLang::Python,
+            before: before.clone(),
+            caret: 0,
+            review: alp_ui::paste_dialog::Review::Error(String::new()),
+            graph: Some(parsed.graph),
+        });
+        *doc = app_doc;
+        before
+    }
+
+    #[test]
+    fn redrawing_from_pasted_python_is_one_undo_step() {
+        let mut d = doc("flowchart TD\n    a --> b\n");
+        let old = d.editor.source().to_owned();
+        paste_python(
+            &mut d,
+            "from graphviz import Digraph\ng = Digraph('d')\ng.node('x', label='X')\ng.node('y', label='Y')\ng.edge('x', 'y')\ng.edge('y', 'x')\n",
+        );
+        assert_eq!(d.resolve_paste(true), PasteOutcome::Redrawn);
+        assert!(d.editor.source().contains("\"X\""), "{}", d.editor.source());
+        assert_eq!(d.buffer, d.editor.source());
+        d.editor.step_code_history(true).expect("one undo step");
+        assert_eq!(d.editor.source(), old);
+    }
+
+    #[test]
+    fn keeping_the_old_code_restores_the_buffer_and_leaves_the_document_alone() {
+        let mut d = doc("flowchart TD\n    a --> b\n");
+        let old = d.buffer.clone();
+        let revision = d.editor.engine().revision();
+        d.buffer = "from graphviz import Digraph\n".to_owned();
+        d.pending_paste = Some(PendingPaste {
+            side: CodeLang::Mermaid,
+            before: old.clone(),
+            caret: 3,
+            review: alp_ui::paste_dialog::Review::Error(String::new()),
+            graph: None,
+        });
+        // While the question is open nothing reaches the document.
+        d.flush_code();
+        assert_eq!(d.editor.engine().revision(), revision);
+        assert_eq!(d.resolve_paste(false), PasteOutcome::Kept);
+        assert_eq!(d.buffer, old);
+        assert_eq!(d.editor.engine().revision(), revision);
+        assert!(d.pending_paste.is_none());
+    }
+
+    #[test]
+    fn a_pasted_mermaid_text_is_applied_when_the_user_says_redraw() {
+        let mut d = doc("flowchart TD\n    a --> b\n");
+        d.buffer = "flowchart TD\n    a --> b\n    b --> c\n".to_owned();
+        d.pending_paste = Some(PendingPaste {
+            side: CodeLang::Mermaid,
+            before: "flowchart TD\n    a --> b\n".to_owned(),
+            caret: 0,
+            review: alp_ui::paste_dialog::Review::Error(String::new()),
+            graph: None,
+        });
+        assert_eq!(d.resolve_paste(true), PasteOutcome::Applying);
+        d.flush_code();
+        assert!(d.editor.source().contains("b --> c"));
+    }
+
+    #[test]
+    fn small_pastes_do_not_ask() {
+        assert!(!significant_paste("flowchart TD", "flowchart TDx"));
+        assert!(significant_paste("a", "a\nb"));
+        assert!(significant_paste("a", &format!("a{}", "x".repeat(40))));
     }
 
     #[test]

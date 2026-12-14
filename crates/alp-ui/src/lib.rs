@@ -8,6 +8,7 @@ pub mod gallery;
 pub mod gallery_preview;
 pub mod inspector;
 pub mod palette;
+pub mod paste_dialog;
 pub mod problems;
 pub mod theme;
 pub mod toolbar;

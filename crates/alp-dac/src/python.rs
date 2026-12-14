@@ -32,6 +32,24 @@ pub fn icon_class(code: &str) -> Option<(&'static str, &'static str)> {
     .copied()
 }
 
+/// The bundled icon code of a Diagrams class, the reverse of [`icon_class`].
+pub fn icon_code(module: &str, class: &str) -> Option<&'static str> {
+    static MAP: OnceLock<HashMap<(&'static str, &'static str), &'static str>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        ICON_MAP
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.is_empty())
+            .filter_map(|l| {
+                let mut f = l.split('\t');
+                let code = f.next()?;
+                Some(((f.next()?, f.next()?), code))
+            })
+            .collect()
+    })
+    .get(&(module, class))
+    .copied()
+}
+
 /// The name an icon class is imported under, unique per module.
 pub fn icon_alias(module: &str, class: &str) -> String {
     format!("{}_{class}", module.replace('.', "_"))

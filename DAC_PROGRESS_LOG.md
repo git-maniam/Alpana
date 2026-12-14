@@ -59,3 +59,11 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 - Gallery format labels: the words Mermaid (magenta, token formatMermaid) and Python (cobalt blue, token formatPython) in the Label font (11 pt, smaller than the 13 pt card name), greyed to the secondary text colour when the format does not apply. The sketch icons were tried and dropped.
 - File > Export > Python now works for Mermaid documents.
 - Remaining: Render preview button for Graphviz programs on Mermaid documents; per-kind python_graph overrides (class members, ER attributes); optional Python for Hierarchy kinds (mindmap, treeview, c4).
+
+## Paste and redraw (2026-12-14)
+
+- Code tab paste dialog (Redraw / Keep old code) for Mermaid and Python.
+- Python side editable, with the Apply banner.
+- Safe Python parser (`alp-sync` `python_parse`) with round-trip tests.
+- Flowchart `import_graph`.
+- Remaining: Free Hand canvas Python redraw and block-Mermaid paste dialog.
