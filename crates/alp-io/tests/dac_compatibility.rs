@@ -11,7 +11,11 @@ impl ScratchDir {
             .duration_since(UNIX_EPOCH)
             .expect("clock is after Unix epoch")
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("alp-io-dac-{}-{nonce}", std::process::id()));
+        // A counter keeps parallel tests apart: macOS clocks tick in microseconds.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("alp-io-dac-{}-{nonce}-{n}", std::process::id()));
         fs::create_dir(&path).expect("create unique scratch directory");
         Self(path)
     }

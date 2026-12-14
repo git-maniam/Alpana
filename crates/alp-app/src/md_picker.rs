@@ -10,6 +10,9 @@ use alp_ui::theme::{font, Role, Theme, S3, S4, S5};
 use egui::{vec2, Context, RichText, Sense, StrokeKind};
 use std::path::PathBuf;
 
+/// Breathing room between a preview's drawing and its frame.
+const PAD: f32 = 8.0;
+
 /// Size of one row's preview.
 const PREVIEW: egui::Vec2 = egui::vec2(180.0, 108.0);
 /// How many blocks the sheet lists before it says "and more": a file with hundreds of diagrams
@@ -109,7 +112,8 @@ impl Picker {
                 }
             });
         });
-        self.previews.pump(ctx, PREVIEW);
+        self.previews
+            .pump(ctx, PREVIEW - vec2(2.0 * PAD, 2.0 * PAD));
         event
     }
 
@@ -136,11 +140,16 @@ impl Picker {
                     StrokeKind::Inside,
                 );
                 let key = PreviewKey::with_id("markdown", i, dark);
-                match self.previews.get(ui.ctx(), key, &body, rect.size()) {
+                match self.previews.get(
+                    ui.ctx(),
+                    key,
+                    &body,
+                    rect.size() - vec2(2.0 * PAD, 2.0 * PAD),
+                ) {
                     PreviewState::Ready(shapes) => {
                         let mut shapes = shapes.to_vec();
                         for s in &mut shapes {
-                            s.translate(rect.min.to_vec2());
+                            s.translate(rect.min.to_vec2() + vec2(PAD, PAD));
                         }
                         ui.painter_at(rect.shrink(1.0)).extend(shapes);
                     }
