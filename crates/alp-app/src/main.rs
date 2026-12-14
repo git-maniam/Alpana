@@ -895,13 +895,16 @@ impl App {
     /// Show the New Diagram gallery (File > New Diagram, ⌘N, launch).
     fn open_gallery(&mut self) {
         self.status.clear();
-        self.gallery = Some(Gallery::new(alp_diagrams::registry().all()));
+        let mut gallery = Gallery::new(alp_diagrams::registry().all());
+        gallery.set_recent(self.prefs.recent_files.clone());
+        self.gallery = Some(gallery);
     }
 
     fn gallery_event(&mut self, ev: GalleryEvent) {
         match ev {
             GalleryEvent::Create { text, .. } => self.load(&text, FileInfo::untitled()),
             GalleryEvent::OpenFile => self.open_dialog(),
+            GalleryEvent::OpenRecent(path) => self.open_path(path),
             GalleryEvent::Cancel => self.gallery = None,
         }
     }
