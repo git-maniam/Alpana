@@ -96,6 +96,8 @@ enum Step {
     LinkSet(Link),
     /// Swap in this version of an item (same id): style changes.
     ItemSet(Item),
+    /// Several steps that are one undo step; run in this order.
+    Many(Vec<Step>),
 }
 
 /// An `.alpdiag` document and the editors of its blocks.
@@ -262,6 +264,45 @@ fn to_rect(r: alp_dac::Rect) -> Rect {
 
 fn rect_ok(r: alp_dac::Rect) -> bool {
     [r.x, r.y, r.w, r.h].iter().all(|v| v.is_finite()) && r.w >= 0.0 && r.h >= 0.0
+}
+
+/// Top-left corners of a graph's nodes: columns by longest path from the sources (rows for
+/// `LR`/`RL`), in source order within a column.
+fn import_layout(g: &alp_core::ImportGraph) -> Vec<(f64, f64)> {
+    let n = g.nodes.len();
+    let mut layer = vec![0usize; n];
+    for _ in 0..n.min(200) {
+        let mut moved = false;
+        for e in &g.edges {
+            if e.from != e.to
+                && e.from < n
+                && e.to < n
+                && layer[e.to] <= layer[e.from]
+                && layer[e.from] + 1 < n
+            {
+                layer[e.to] = layer[e.from] + 1;
+                moved = true;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    let mut seen: HashMap<usize, usize> = HashMap::new();
+    let horizontal = matches!(g.rankdir.as_str(), "LR" | "RL");
+    (0..n)
+        .map(|i| {
+            let slot = seen.entry(layer[i]).or_insert(0);
+            let along = *slot as f64;
+            *slot += 1;
+            let (l, o) = (layer[i] as f64, along);
+            if horizontal {
+                (l * 190.0, o * 110.0)
+            } else {
+                (o * 190.0, l * 110.0)
+            }
+        })
+        .collect()
 }
 
 impl CompositeDoc {
@@ -535,7 +576,192 @@ impl CompositeDoc {
                 };
                 Step::LinkSet(old)
             }
+            Step::Many(steps) => {
+                let mut inverse: Vec<Step> = steps.into_iter().map(|s| self.run(s)).collect();
+                inverse.reverse();
+                Step::Many(inverse)
+            }
         }
+    }
+
+    /// Replace the Python-subset part of the canvas (boxes, ellipses and groups) with the graph
+    /// `g` read from pasted Python (spec §9.9). Notes, text, blocks and what they sit in stay.
+    /// One undo step. Returns why nothing was drawn, if so.
+    pub fn redraw_from_graph(&mut self, g: &alp_core::ImportGraph) -> Result<(), String> {
+        let is_kept = |c: &Content| {
+            matches!(
+                c,
+                Content::Block { .. }
+                    | Content::Shape {
+                        shape: ShapeKind::Note | ShapeKind::Text,
+                        ..
+                    }
+            )
+        };
+        // Groups that hold something kept stay with it.
+        let mut protected: HashSet<String> = HashSet::new();
+        for item in self.doc.items.iter().filter(|i| is_kept(&i.content)) {
+            let mut up = item.parent.clone();
+            while let Some(pid) = up {
+                if !protected.insert(pid.clone()) {
+                    break;
+                }
+                up = self
+                    .doc
+                    .items
+                    .iter()
+                    .find(|i| i.id == pid)
+                    .and_then(|i| i.parent.clone());
+            }
+        }
+        let remove: HashSet<String> = self
+            .doc
+            .items
+            .iter()
+            .filter(|i| !is_kept(&i.content) && !protected.contains(&i.id))
+            .map(|i| i.id.clone())
+            .collect();
+        let kept = self.doc.items.len() - remove.len();
+        if kept + g.nodes.len() + g.groups.len() > alp_dac::MAX_ITEMS {
+            return Err(tr("paste-cannot-draw"));
+        }
+        // Lay the graph out below what stays.
+        let top = self
+            .doc
+            .items
+            .iter()
+            .filter(|i| !remove.contains(&i.id))
+            .map(|i| i.rect.y + i.rect.h)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let top = if top.is_finite() { top + 80.0 } else { 0.0 };
+        let layout = import_layout(g);
+
+        let removed = self.remove_items(&remove);
+        let mut group_ids = Vec::new();
+        for gr in &g.groups {
+            let id = self.fresh_id();
+            group_ids.push(id.clone());
+            self.doc.items.push(Item {
+                id,
+                parent: gr.parent.and_then(|p| group_ids.get(p).cloned()),
+                rect: alp_dac::Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 0.0,
+                    h: 0.0,
+                },
+                z: 0,
+                style: None,
+                content: Content::Group {
+                    label: gr.label.clone(),
+                },
+            });
+        }
+        let mut new_items: Vec<String> = group_ids.clone();
+        let mut node_ids = Vec::new();
+        for (n, rect) in g.nodes.iter().zip(&layout) {
+            let id = self.fresh_id();
+            node_ids.push(id.clone());
+            new_items.push(id.clone());
+            let icon = n.icon.clone();
+            let (w, h) = if icon.is_some() {
+                (110.0, 100.0)
+            } else {
+                (120.0, 60.0)
+            };
+            self.doc.items.push(Item {
+                id,
+                parent: n.parent.and_then(|p| group_ids.get(p).cloned()),
+                rect: alp_dac::Rect {
+                    x: rect.0,
+                    y: top + rect.1,
+                    w,
+                    h,
+                },
+                z: 0,
+                style: icon.map(|icon| alp_dac::Style {
+                    icon: Some(icon),
+                    ..alp_dac::Style::default()
+                }),
+                content: Content::Shape {
+                    shape: if n.ellipse {
+                        ShapeKind::Ellipse
+                    } else {
+                        ShapeKind::Box
+                    },
+                    label: n.label.clone(),
+                },
+            });
+        }
+        // Each group is the box around what it holds (children first).
+        for gi in (0..g.groups.len()).rev() {
+            let gid = &group_ids[gi];
+            let mut bounds: Option<(f64, f64, f64, f64)> = None;
+            for item in self
+                .doc
+                .items
+                .iter()
+                .filter(|i| i.parent.as_deref() == Some(gid.as_str()))
+            {
+                let r = item.rect;
+                bounds = Some(match bounds {
+                    None => (r.x, r.y, r.x + r.w, r.y + r.h),
+                    Some((x0, y0, x1, y1)) => (
+                        x0.min(r.x),
+                        y0.min(r.y),
+                        x1.max(r.x + r.w),
+                        y1.max(r.y + r.h),
+                    ),
+                });
+            }
+            let (x0, y0, x1, y1) = bounds.unwrap_or((0.0, top, 160.0, top + 100.0));
+            if let Some(item) = self.doc.items.iter_mut().find(|i| &i.id == gid) {
+                item.rect = alp_dac::Rect {
+                    x: x0 - 24.0,
+                    y: y0 - 40.0,
+                    w: x1 - x0 + 48.0,
+                    h: y1 - y0 + 64.0,
+                };
+            }
+        }
+        let mut new_links = Vec::new();
+        for e in &g.edges {
+            let (Some(a), Some(b)) = (node_ids.get(e.from), node_ids.get(e.to)) else {
+                continue;
+            };
+            if self.doc.links.len() >= alp_dac::MAX_LINKS {
+                break;
+            }
+            let id = self.fresh_id();
+            new_links.push(id.clone());
+            self.doc.links.push(Link {
+                id,
+                from: alp_dac::Endpoint::Item {
+                    item: a.clone(),
+                    element: None,
+                },
+                to: alp_dac::Endpoint::Item {
+                    item: b.clone(),
+                    element: None,
+                },
+                label: e.label.clone(),
+                directed: e.directed,
+            });
+        }
+        let step = Step::Many(vec![
+            Step::LinkRemove(new_links),
+            Step::Remove(new_items),
+            Step::Restore(removed),
+        ]);
+        if let Err(e) = alp_dac::validate(&self.doc) {
+            // Put everything back as it was.
+            let _ = self.run(step);
+            self.changed();
+            return Err(e.to_string());
+        }
+        self.record(step);
+        self.changed();
+        Ok(())
     }
 
     fn take_links(&mut self, ids: &HashSet<String>) -> Vec<(usize, Link)> {
@@ -1721,9 +1947,40 @@ pub struct CompositeView {
     gesture: u64,
     /// Label being typed in the inspector: item id and text.
     label_edit: Option<(String, String)>,
-    /// Generated Python for the document revision it was made from.
-    python: Option<(u64, String)>,
+    /// The Python side: generated text and what the user made of it.
+    python: Option<FhPython>,
+    /// Pasted code that waits for the answer to the redraw dialog.
+    pending: Option<FhPending>,
     preview: Preview,
+}
+
+/// The Python text of a canvas: the program generated for `revision`, and the text shown, which
+/// differs while the user has edited it.
+struct FhPython {
+    revision: u64,
+    generated: String,
+    text: String,
+}
+
+/// Pasted code that has not been answered yet.
+enum FhPending {
+    /// Mermaid pasted into a block's editor.
+    Block {
+        index: usize,
+        text: String,
+        review: crate::paste_dialog::Review,
+    },
+    /// Python pasted or applied on the Python side.
+    Python {
+        before: String,
+        graph: alp_core::ImportGraph,
+        review: crate::paste_dialog::Review,
+    },
+}
+
+/// Whether a paste is big enough to ask about: a line break or at least 40 bytes more.
+fn significant_paste(before: &str, after: &str) -> bool {
+    after.len() >= before.len() + 40 || after.matches('\n').count() > before.matches('\n').count()
 }
 
 /// The Graphviz preview of the generated Python: one render at a time, off the UI thread.
@@ -1792,6 +2049,7 @@ impl CompositeView {
             label_edit: None,
             code: crate::code_editor::CodeEditor::new(("alpdiag-block", 0u8)),
             python: None,
+            pending: None,
             preview: Preview::default(),
         }
     }
@@ -2019,9 +2277,10 @@ impl CompositeView {
     /// The Code tab: the Mermaid of the selected block, edited as plain text. Returns whether
     /// the document changed.
     pub fn code_ui(&mut self, ui: &mut egui::Ui, theme: &crate::theme::Theme) -> bool {
+        let mut changed = self.paste_dialog(ui.ctx());
         let Some(index) = self.selected_block() else {
             self.python_ui(ui);
-            return false;
+            return changed;
         };
         let (kind, id) = self
             .doc
@@ -2032,7 +2291,10 @@ impl CompositeView {
             self.code_block = Some(index);
             self.code_burst += 1;
         }
-        let mut text = self.doc.block_source(index).unwrap_or_default().to_owned();
+        let mut text = match &self.pending {
+            Some(FhPending::Block { index: i, text, .. }) if *i == index => text.clone(),
+            _ => self.doc.block_source(index).unwrap_or_default().to_owned(),
+        };
         ui.label(tr_args(
             "composite-block-title",
             &[("kind", &kind.to_string()), ("id", &id.to_string())],
@@ -2065,7 +2327,26 @@ impl CompositeView {
             .diagnostics(&diagnostics)
             .keywords(&word_keywords)
             .assist(Some(&complete), Some(&hover));
+        let pasted = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+        let before = (pasted && self.pending.is_none()).then(|| text.clone());
         let out = self.code.show(ui, &mut text, &cx);
+        if before.is_some_and(|b| out.changed && significant_paste(&b, &text)) {
+            // Ask before the pasted code reaches the canvas.
+            let a = alp_sync::pipeline::analyze(&text);
+            self.pending = Some(FhPending::Block {
+                index,
+                review: crate::paste_dialog::Review::Mermaid {
+                    kind: a.kind_name.unwrap_or("Mermaid").to_owned(),
+                    elements: a.model.as_ref().map_or(0, |m| m.elements().len()),
+                    errors: a.errors(),
+                },
+                text,
+            });
+            return changed;
+        }
+        if self.pending.is_some() {
+            return changed;
+        }
         // A fix chosen from the ⌘. menu rewrites the block's source like typing does.
         let fixed = out.fix_chosen.and_then(|(d, f)| {
             let edits = &diagnostics.get(d)?.fixes.get(f)?.edits;
@@ -2081,7 +2362,53 @@ impl CompositeView {
             self.code_typing = false;
             self.code_burst += 1;
         }
-        out.changed && self.doc.set_block_source(index, &text, self.code_burst)
+        changed |= out.changed && self.doc.set_block_source(index, &text, self.code_burst);
+        changed
+    }
+
+    /// The redraw dialog for code pasted on the canvas side. Returns whether the document
+    /// changed.
+    fn paste_dialog(&mut self, ctx: &egui::Context) -> bool {
+        use crate::paste_dialog::{show, Answer};
+        let Some(pending) = self.pending.as_ref() else {
+            return false;
+        };
+        let review = match pending {
+            FhPending::Block { review, .. } | FhPending::Python { review, .. } => review,
+        };
+        let Some(answer) = show(ctx, review) else {
+            return false;
+        };
+        let Some(pending) = self.pending.take() else {
+            return false;
+        };
+        match (pending, answer) {
+            (FhPending::Block { index, text, .. }, Answer::Redraw) => {
+                self.code_burst += 1;
+                self.doc.set_block_source(index, &text, self.code_burst)
+            }
+            (FhPending::Python { graph, before, .. }, Answer::Redraw) => {
+                match self.doc.redraw_from_graph(&graph) {
+                    Ok(()) => {
+                        self.python = None;
+                        true
+                    }
+                    Err(_) => {
+                        if let Some(p) = self.python.as_mut() {
+                            p.text = before;
+                        }
+                        false
+                    }
+                }
+            }
+            (FhPending::Python { before, .. }, Answer::Keep) => {
+                if let Some(p) = self.python.as_mut() {
+                    p.text = before;
+                }
+                false
+            }
+            (FhPending::Block { .. }, Answer::Keep) => false,
+        }
     }
 
     /// Whether a preview render is still running (screenshots wait for it).
@@ -2178,11 +2505,16 @@ impl CompositeView {
         }
     }
 
-    /// The Code tab with no block selected: the generated Diagrams (Python) code, read-only.
+    /// The Code tab with no block selected: the generated Diagrams (Python) code. It can be
+    /// edited or pasted over; Python goes to the canvas only through the redraw dialog.
     fn python_ui(&mut self, ui: &mut egui::Ui) {
         let revision = self.doc.document().revision;
-        if self.python.as_ref().map(|p| p.0) != Some(revision) {
-            let text = match alp_dac::python::generate(self.doc.document()) {
+        let stale = self
+            .python
+            .as_ref()
+            .is_none_or(|p| p.revision != revision && p.text == p.generated);
+        if stale {
+            let generated = match alp_dac::python::generate(self.doc.document()) {
                 Ok(g) => {
                     let mut out = g.code;
                     if !g.skipped.is_empty() {
@@ -2197,24 +2529,73 @@ impl CompositeView {
                 }
                 Err(e) => format!("# Cannot generate: {e}\n"),
             };
-            self.python = Some((revision, text));
+            self.python = Some(FhPython {
+                revision,
+                text: generated.clone(),
+                generated,
+            });
         }
         self.preview_ui(ui, revision);
-        ui.label(tr("composite-python-readonly"));
-        let mut text = self
-            .python
-            .as_ref()
-            .map(|p| p.1.clone())
-            .unwrap_or_default();
+        let Some(mut pane) = self.python.take() else {
+            return;
+        };
+        let edited = pane.text != pane.generated;
+        let (mut apply, mut discard) = (false, false);
+        if edited {
+            ui.horizontal(|ui| {
+                ui.label(tr("python-edited-banner"));
+                apply = ui.button(tr("python-apply")).clicked();
+                discard = ui.button(tr("python-discard")).clicked();
+            });
+        } else {
+            ui.label(tr("composite-python-readonly"));
+        }
+        let pasted = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+        let before = pasted.then(|| pane.text.clone());
+        let mut asked: Option<String> = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.add_sized(
+            let r = ui.add_sized(
                 ui.available_size(),
-                egui::TextEdit::multiline(&mut text)
+                egui::TextEdit::multiline(&mut pane.text)
                     .code_editor()
-                    .interactive(true)
                     .desired_width(f32::INFINITY),
             );
+            if let Some(prev) = before.filter(|p| r.changed() && significant_paste(p, &pane.text)) {
+                asked = Some(prev);
+            }
         });
+        if discard {
+            pane.text.clone_from(&pane.generated);
+        }
+        if apply {
+            asked = Some(pane.generated.clone());
+        }
+        let text = pane.text.clone();
+        self.python = Some(pane);
+        if let Some(before) = asked {
+            self.pending = Some(match alp_sync::python_parse::parse(&text) {
+                Ok(p) => FhPending::Python {
+                    before,
+                    review: crate::paste_dialog::Review::Python {
+                        nodes: p.graph.nodes.len(),
+                        groups: p.graph.groups.len(),
+                        edges: p.graph.edges.len(),
+                        ignored: p.ignored.iter().take(50).cloned().collect(),
+                        ignored_total: p.ignored_total,
+                        becomes_flowchart: false,
+                    },
+                    graph: p.graph,
+                },
+                Err(e) => FhPending::Python {
+                    before,
+                    graph: alp_core::ImportGraph::default(),
+                    review: crate::paste_dialog::Review::Error(match e {
+                        alp_sync::python_parse::ParseError::TooLarge => tr("paste-error-too-large"),
+                        alp_sync::python_parse::ParseError::NoGraph => tr("paste-error-no-graph"),
+                    }),
+                },
+            });
+        }
     }
 
     /// The canvas as SVG.
@@ -3432,5 +3813,48 @@ mod tests {
         let [w, h] = texture.resolution();
         assert!(w > 50 && h > 50, "{w}x{h}");
         assert_eq!(view.preview.revision, Some(revision));
+    }
+
+    fn graph_of(py: &str) -> alp_core::ImportGraph {
+        alp_sync::python_parse::parse(py).expect("parses").graph
+    }
+
+    #[test]
+    fn redrawing_from_python_keeps_blocks_and_notes_and_is_one_undo_step() {
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let before = c.document().clone();
+        let g = graph_of(
+            "from diagrams import Diagram, Cluster, Edge\nfrom diagrams.generic.compute import Rack\n\
+             with Diagram('d', direction='LR'):\n    with Cluster('Net'):\n        a = Rack('a')\n        b = Rack('b')\n    c = Rack('c')\n    a >> Edge(label='x') >> c\n    b >> c\n",
+        );
+        c.redraw_from_graph(&g).expect("drawn");
+        let d = c.document();
+        // The block and the note stay; 3 shapes, 1 group, 2 links are new.
+        assert_eq!(d.items.len(), before.items.len() + 4);
+        assert_eq!(d.links.len(), 2);
+        assert!(d
+            .items
+            .iter()
+            .any(|i| matches!(&i.content, Content::Group { label } if label == "Net")));
+        assert!(alp_dac::validate(d).is_ok());
+        assert!(c.undo(), "one step undoes it");
+        assert_eq!(c.document().items, before.items);
+        assert_eq!(c.document().links, before.links);
+        assert!(c.redo());
+        assert_eq!(c.document().items.len(), before.items.len() + 4);
+    }
+
+    #[test]
+    fn a_second_redraw_replaces_the_first() {
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let one = graph_of(
+            "from graphviz import Digraph\ng = Digraph('d')\ng.edge('a', 'b')\ng.edge('b', 'c')\n",
+        );
+        c.redraw_from_graph(&one).expect("first");
+        let python = alp_dac::python::generate(c.document()).unwrap().code;
+        let parsed = graph_of(&python);
+        c.redraw_from_graph(&parsed).expect("second");
+        let again = alp_dac::python::generate(c.document()).unwrap().code;
+        assert_eq!(python, again, "generated Python is a fixed point");
     }
 }

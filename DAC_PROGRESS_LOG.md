@@ -66,4 +66,5 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 - Python side editable, with the Apply banner.
 - Safe Python parser (`alp-sync` `python_parse`) with round-trip tests.
 - Flowchart `import_graph`.
-- Remaining: Free Hand canvas Python redraw and block-Mermaid paste dialog.
+- Free Hand canvas: Python side editable; pasted Python is parsed and replaces the canvas shapes, groups and links (CompositeDoc::redraw_from_graph, one undo step; blocks, notes and text stay); Mermaid pasted into a block editor goes through the same Redraw / Keep dialog.
+- Remaining: Render preview button for Graphviz programs on Mermaid documents; class members and ER attributes in generated Python; Python for Hierarchy kinds (mindmap, tree view, C4); a real-window check of the Free Hand dialogs.
