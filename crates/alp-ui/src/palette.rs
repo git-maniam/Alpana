@@ -43,16 +43,32 @@ const FOREIGN_PREFIX: &str = "@other/";
 
 /// UI strings of the palette. Mermaid keywords and type names are never translated.
 pub mod strings {
+    use alp_i18n::tr;
+
     /// Title of the synthesised section of recently used items.
-    pub const RECENT: &str = "Recent";
+    pub fn recent() -> String {
+        tr("palette-recent")
+    }
+
     /// Title of the section with the shapes of every other diagram type.
-    pub const OTHER_SHAPES: &str = "Other Shapes";
+    pub fn other_shapes() -> String {
+        tr("palette-other-shapes")
+    }
+
     /// Search field hint.
-    pub const SEARCH_HINT: &str = "Search shapes";
+    pub fn search_hint() -> String {
+        tr("palette-search-hint")
+    }
+
     /// Tooltip of the button that clears the search.
-    pub const CLEAR_SEARCH: &str = "Clear search";
+    pub fn clear_search() -> String {
+        tr("palette-clear-search")
+    }
+
     /// Empty search result.
-    pub const NO_MATCH: &str = "No matching items";
+    pub fn no_match() -> String {
+        tr("palette-no-match")
+    }
 }
 
 /// The palette of another diagram type, shown under "Other Shapes".
@@ -234,7 +250,7 @@ impl PalettePanel {
                         .collect();
                     if !recent.is_empty() {
                         shown_any = true;
-                        let title = strings::RECENT;
+                        let title = &strings::recent();
                         self.collapsing(
                             ui,
                             theme,
@@ -339,7 +355,7 @@ impl PalettePanel {
                 }
                 shown_any |= self.other_shapes(ui, others, &query, theme, other_icon, ev);
                 if !shown_any {
-                    empty_state(ui, theme, ToolIcon::Search, strings::NO_MATCH, "");
+                    empty_state(ui, theme, ToolIcon::Search, &strings::no_match(), "");
                 }
             });
         events
@@ -398,7 +414,7 @@ impl PalettePanel {
             .first()
             .map(|(o, _)| o.key.as_str())
             .filter(|_| dev.as_deref() != Some("groups"));
-        let title = strings::OTHER_SHAPES;
+        let title = &strings::other_shapes();
         self.collapsing(
             ui,
             theme,
@@ -483,7 +499,7 @@ impl PalettePanel {
                     }
                     TextEdit::singleline(&mut self.search)
                         .id(ui.scope_id().with("alp_palette_search"))
-                        .hint_text(strings::SEARCH_HINT)
+                        .hint_text(strings::search_hint())
                         .margin(Margin {
                             left: SEARCH_GLYPH_INSET as i8,
                             right: 6,
@@ -511,7 +527,7 @@ impl PalettePanel {
                 focus_ring(ui.painter(), r, theme);
             }
             if !self.search.is_empty()
-                && icon_only(ui, ToolIcon::Close, strings::CLEAR_SEARCH, false).clicked()
+                && icon_only(ui, ToolIcon::Close, &strings::clear_search(), false).clicked()
             {
                 self.search.clear();
             }

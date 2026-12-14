@@ -53,40 +53,92 @@ use crate::toolbar::{paint_icon, ToolIcon};
 
 /// UI strings of the gallery. Mermaid keywords and type names are never translated.
 pub mod strings {
+    use alp_i18n::tr;
+
     /// Window heading.
-    pub const TITLE: &str = "New Diagram";
+    pub fn title() -> String {
+        tr("gallery-title")
+    }
+
     /// Search field hint.
-    pub const SEARCH_HINT: &str = "Search diagrams…";
+    pub fn search_hint() -> String {
+        tr("gallery-search-hint")
+    }
+
     /// Sidebar entry that shows every category.
-    pub const ALL: &str = "All";
+    pub fn all() -> String {
+        tr("gallery-all")
+    }
+
     /// Badge on a beta syntax.
-    pub const BETA_BADGE: &str = "β";
+    pub fn beta_badge() -> String {
+        tr("gallery-beta-badge")
+    }
+
     /// Badge on a type without a parser yet.
-    pub const CODE_ONLY_BADGE: &str = "Code only";
+    pub fn code_only_badge() -> String {
+        tr("gallery-code-only-badge")
+    }
+
     /// Shown in the body of a tile that has no diagram to draw and no starter text.
-    pub const CODE_ONLY_HINT: &str = "Edited as Mermaid code";
+    pub fn code_only_hint() -> String {
+        tr("gallery-code-only-hint")
+    }
+
     /// Label of the template picker.
-    pub const TEMPLATE: &str = "Template:";
+    pub fn template() -> String {
+        tr("gallery-template")
+    }
+
     /// Template name of a type that has none: just its header.
-    pub const BLANK: &str = "Blank";
+    pub fn blank() -> String {
+        tr("gallery-blank")
+    }
+
     /// Empty search result.
-    pub const NO_MATCH: &str = "No matching diagram types";
+    pub fn no_match() -> String {
+        tr("gallery-no-match")
+    }
+
     /// Footer button.
-    pub const OPEN_FILE: &str = "Open File…";
+    pub fn open_file() -> String {
+        tr("gallery-open-file")
+    }
+
     /// Footer button.
-    pub const CANCEL: &str = "Cancel";
+    pub fn cancel() -> String {
+        tr("gallery-cancel")
+    }
+
     /// Footer button.
-    pub const CREATE: &str = "Create";
+    pub fn create() -> String {
+        tr("gallery-create")
+    }
+
     /// Sidebar entry that lists the recently opened files.
-    pub const RECENT: &str = "Recent";
+    pub fn recent() -> String {
+        tr("gallery-recent")
+    }
+
     /// Heading of the recent-files list.
-    pub const RECENT_HEADING: &str = "Recent files";
+    pub fn recent_heading() -> String {
+        tr("gallery-recent-heading")
+    }
+
     /// Empty recent-files list.
-    pub const NO_RECENT: &str = "No recent files";
+    pub fn no_recent() -> String {
+        tr("gallery-no-recent")
+    }
+
     /// Detail line of the empty recent-files list.
-    pub const NO_RECENT_DETAIL: &str = "Files you open or save appear here.";
+    pub fn no_recent_detail() -> String {
+        tr("gallery-no-recent-detail")
+    }
+
     /// Empty search result inside the recent-files list.
-    pub const NO_RECENT_MATCH: &str = "No matching recent files";
+    pub fn no_recent_match() -> String {
+        tr("gallery-no-recent-match")
+    }
 }
 
 /// Width of a tile (its preview well).
@@ -551,7 +603,7 @@ impl Gallery {
                 paint_lotus_mark(ui.painter(), mark.center(), LOTUS_SIZE, theme);
                 ui.add_space(S2);
                 ui.label(
-                    RichText::new(strings::TITLE)
+                    RichText::new(strings::title())
                         .font(font(ui.ctx(), Role::Title))
                         .color(theme.band_text()),
                 );
@@ -579,7 +631,7 @@ impl Gallery {
             v.text_cursor.stroke = Stroke::new(2.0, theme.band_accent());
             let out = TextEdit::singleline(&mut self.query)
                 .id(ui.scope_id().with("alp_gallery_search"))
-                .hint_text(strings::SEARCH_HINT)
+                .hint_text(strings::search_hint())
                 .text_color(theme.band_text())
                 .background_color(theme.band_field())
                 .margin(Margin {
@@ -612,13 +664,13 @@ impl Gallery {
     fn sidebar(&mut self, ui: &mut Ui, theme: &Theme) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let all = matches!(self.filter, Filter::All);
-        if sidebar_row(ui, theme, strings::ALL, all, Hue::Indigo.index()) {
+        if sidebar_row(ui, theme, &strings::all(), all, Hue::Indigo.index()) {
             self.set_filter(Filter::All);
         }
         if sidebar_row(
             ui,
             theme,
-            strings::RECENT,
+            &strings::recent(),
             self.filter == Filter::Recent,
             Hue::Indigo.index(),
         ) {
@@ -643,16 +695,16 @@ impl Gallery {
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.spacing_mut().item_spacing.x = S6;
-                if secondary_button(ui, theme, strings::OPEN_FILE).clicked() {
+                if secondary_button(ui, theme, &strings::open_file()).clicked() {
                     event = Some(GalleryEvent::OpenFile);
                 }
                 ui.add_space(S5);
                 if let Some(entry) = entry {
-                    ui.label(RichText::new(strings::TEMPLATE).color(theme.text_secondary()));
+                    ui.label(RichText::new(strings::template()).color(theme.text_secondary()));
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let templates = entry.templates();
                     if templates.is_empty() {
-                        ui.label(strings::BLANK);
+                        ui.label(strings::blank());
                     } else {
                         let items: Vec<(Option<ToolIcon>, &str)> =
                             templates.iter().map(|t| (None, t.name)).collect();
@@ -676,9 +728,9 @@ impl Gallery {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = S4;
                     ui.add_enabled_ui(can_create, |ui| {
-                        create = primary_button(ui, theme, strings::CREATE).clicked();
+                        create = primary_button(ui, theme, &strings::create()).clicked();
                     });
-                    if secondary_button(ui, theme, strings::CANCEL).clicked() {
+                    if secondary_button(ui, theme, &strings::cancel()).clicked() {
                         event = Some(GalleryEvent::Cancel);
                     }
                 });
@@ -695,11 +747,11 @@ impl Gallery {
         let files = self.recent_files();
         if files.is_empty() {
             let (title, detail) = if self.recent.is_empty() {
-                (strings::NO_RECENT, strings::NO_RECENT_DETAIL)
+                (strings::no_recent(), strings::no_recent_detail())
             } else {
-                (strings::NO_RECENT_MATCH, "")
+                (strings::no_recent_match(), String::new())
             };
-            empty_state(ui, theme, ToolIcon::Search, title, detail);
+            empty_state(ui, theme, ToolIcon::Search, &title, &detail);
             return None;
         }
         let hue = Hue::Indigo.index();
@@ -710,7 +762,7 @@ impl Gallery {
             .show(ui, |ui| {
                 ui.add_space(S7);
                 ui.label(
-                    RichText::new(strings::RECENT_HEADING)
+                    RichText::new(strings::recent_heading())
                         .font(font(ui.ctx(), Role::HeadingLarge))
                         .color(theme.hue_ink(hue)),
                 );
@@ -732,7 +784,7 @@ impl Gallery {
         let groups = self.groups();
         let mut event = None;
         if groups.is_empty() {
-            empty_state(ui, theme, ToolIcon::Search, strings::NO_MATCH, "");
+            empty_state(ui, theme, ToolIcon::Search, &strings::no_match(), "");
             return None;
         }
         ScrollArea::vertical()
@@ -865,7 +917,7 @@ impl Gallery {
             painter.text(
                 body.center() + vec2(0.0, 14.0),
                 Align2::CENTER_CENTER,
-                strings::CODE_ONLY_HINT,
+                strings::code_only_hint(),
                 egui::FontId::proportional(11.0),
                 theme.text_secondary(),
             );
@@ -904,7 +956,7 @@ impl Gallery {
             pill(
                 &mut badges,
                 theme,
-                strings::CODE_ONLY_BADGE,
+                &strings::code_only_badge(),
                 theme.link(),
                 theme.control_fill(),
             );
@@ -913,7 +965,7 @@ impl Gallery {
             pill(
                 &mut badges,
                 theme,
-                strings::BETA_BADGE,
+                &strings::beta_badge(),
                 theme.warning_text(),
                 theme.control_fill(),
             );

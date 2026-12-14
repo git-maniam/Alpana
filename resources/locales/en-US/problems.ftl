@@ -1,0 +1,18 @@
+# Problems panel.
+
+problems-title = Problems
+problems-close = Close Problems
+problems-none = No problems
+problems-errors =
+    { $count ->
+        [one] { $count } error
+       *[other] { $count } errors
+    }
+problems-warnings =
+    { $count ->
+        [one] { $count } warning
+       *[other] { $count } warnings
+    }
+problems-infos = { $count } info
+# Separator between the counts in the summary, e.g. "2 errors, 1 warning".
+problems-separator = {", "}

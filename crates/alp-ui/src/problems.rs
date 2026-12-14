@@ -10,6 +10,7 @@
 
 use std::ops::Range;
 
+use alp_i18n::{tr, tr_count};
 use alp_mermaid_common::{Diagnostic, Severity};
 use egui::{Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2};
 
@@ -151,21 +152,18 @@ pub fn counts_summary(diagnostics: &[Diagnostic]) -> String {
     );
     let mut parts = Vec::new();
     if e > 0 {
-        parts.push(format!("{e} {}", if e == 1 { "error" } else { "errors" }));
+        parts.push(tr_count("problems-errors", e));
     }
     if w > 0 {
-        parts.push(format!(
-            "{w} {}",
-            if w == 1 { "warning" } else { "warnings" }
-        ));
+        parts.push(tr_count("problems-warnings", w));
     }
     if i > 0 {
-        parts.push(format!("{i} info"));
+        parts.push(tr_count("problems-infos", i));
     }
     if parts.is_empty() {
-        "No problems".to_owned()
+        tr("problems-none")
     } else {
-        parts.join(", ")
+        parts.join(&tr("problems-separator"))
     }
 }
 
@@ -233,7 +231,7 @@ impl ProblemsPanel {
             Layout::left_to_right(Align::Center),
             |ui| {
                 ui.label(
-                    RichText::new("Problems")
+                    RichText::new(tr("problems-title"))
                         .font(font(ui.ctx(), Role::Heading))
                         .color(theme.text_primary()),
                 );
@@ -242,7 +240,7 @@ impl ProblemsPanel {
                     summary_header(ui, &theme, diagnostics);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    close = icon_only(ui, ToolIcon::Close, "Close Problems", false).clicked();
+                    close = icon_only(ui, ToolIcon::Close, &tr("problems-close"), false).clicked();
                 });
             },
         );
@@ -299,7 +297,7 @@ fn empty_ok(ui: &mut Ui, color: Color32, theme: &Theme) {
         );
         ui.add_space(S2);
         ui.label(
-            RichText::new("No problems")
+            RichText::new(tr("problems-none"))
                 .font(font(ui.ctx(), Role::Body))
                 .color(theme.text_primary()),
         );

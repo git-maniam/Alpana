@@ -19,6 +19,7 @@ use std::sync::Arc;
 use alp_core::model::{ElementKind, PropValue};
 use alp_core::schema::{Field, FieldType, InspectorSchema, InspectorSection};
 use alp_core::ElementId;
+use alp_i18n::{tr, tr_args};
 use alp_mermaid_common::config::{
     deep_get, v12_defaults, ConfigType, LAYOUTS, LOOKS, THEMES, TOP_LEVEL_KEYS,
 };
@@ -181,19 +182,22 @@ pub enum InspectorTab {
 pub fn validate_identifier(s: &str) -> Result<(), String> {
     let mut chars = s.chars();
     let Some(first) = chars.next() else {
-        return Err("An id cannot be empty".into());
+        return Err(tr("inspector-id-empty"));
     };
     if s.chars().count() > MAX_ID_LEN {
-        return Err(format!("At most {MAX_ID_LEN} characters"));
+        return Err(tr_args(
+            "inspector-id-too-long",
+            &[("max", &MAX_ID_LEN.to_string())],
+        ));
     }
     if !(first.is_alphabetic() || first == '_') {
-        return Err("Start with a letter or _".into());
+        return Err(tr("inspector-id-start"));
     }
     if !chars.all(|c| c.is_alphanumeric() || c == '_') {
-        return Err("Use letters, digits and _ only".into());
+        return Err(tr("inspector-id-chars"));
     }
     if RESERVED_IDS.contains(&s) {
-        return Err(format!("\"{s}\" is a reserved word"));
+        return Err(tr_args("inspector-id-reserved", &[("id", s)]));
     }
     Ok(())
 }
@@ -209,7 +213,7 @@ pub fn normalize_hex(s: &str) -> Result<String, String> {
     if matches!(digits.len(), 3 | 4 | 6 | 8) && digits.chars().all(|c| c.is_ascii_hexdigit()) {
         Ok(format!("#{}", digits.to_ascii_lowercase()))
     } else {
-        Err("Use a hex colour such as #ff8800".into())
+        Err(tr("inspector-hex-invalid"))
     }
 }
 
@@ -437,7 +441,7 @@ fn element_tab(
             ui,
             &theme,
             ToolIcon::Select,
-            "No properties for this selection",
+            &tr("inspector-no-properties"),
             "",
         );
         return;
@@ -538,84 +542,92 @@ fn diagram_tab(
         .collect();
 
     // General: the title, then the schema's own diagram fields.
-    section(ui, &theme, "alp_insp_dg_general", "General", true, |ui| {
-        let has_diagram_title = diagram_sections
-            .iter()
-            .any(|s| s.fields.iter().any(|f| f.key == "title"));
-        let diagram_title = diagram("title")
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .or_else(|| has_diagram_title.then(String::new));
-        let title = config
-            .frontmatter
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let cur = title.clone();
-        let finish: Finish = Arc::new(move |buf| {
-            let t = buf.trim();
-            Ok((t != cur).then(|| InspectorEdit::Title((!t.is_empty()).then(|| t.to_owned()))))
-        });
-        labelled_text(
-            ui,
-            env,
-            env.base.with("alp_insp_dg_title"),
-            if diagram_title.is_some() {
-                "Document title"
-            } else {
-                "Title"
-            },
-            None,
-            TextCore {
-                display: title,
-                hint: "Untitled".into(),
-                multiline: false,
-                mixed: false,
-                finish,
-            },
-        );
-        if let Some(title) = diagram_title {
+    section(
+        ui,
+        &theme,
+        "alp_insp_dg_general",
+        &tr("inspector-section-general"),
+        true,
+        |ui| {
+            let has_diagram_title = diagram_sections
+                .iter()
+                .any(|s| s.fields.iter().any(|f| f.key == "title"));
+            let diagram_title = diagram("title")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .or_else(|| has_diagram_title.then(String::new));
+            let title = config
+                .frontmatter
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
             let cur = title.clone();
             let finish: Finish = Arc::new(move |buf| {
                 let t = buf.trim();
-                Ok((t != cur).then(|| InspectorEdit::Diagram {
-                    key: "title".into(),
-                    value: if t.is_empty() {
-                        PropValue::None
-                    } else {
-                        PropValue::Str(t.to_owned())
-                    },
-                }))
+                Ok((t != cur).then(|| InspectorEdit::Title((!t.is_empty()).then(|| t.to_owned()))))
+            });
+            let title_label = tr(if diagram_title.is_some() {
+                "inspector-document-title"
+            } else {
+                "inspector-title"
             });
             labelled_text(
                 ui,
                 env,
-                env.base.with("alp_insp_native_title"),
-                "Diagram title",
+                env.base.with("alp_insp_dg_title"),
+                &title_label,
                 None,
                 TextCore {
                     display: title,
-                    hint: "Untitled".into(),
+                    hint: tr("inspector-untitled"),
                     multiline: false,
                     mixed: false,
                     finish,
                 },
             );
-        }
-        for s in diagram_sections
-            .iter()
-            .filter(|s| s.title.eq_ignore_ascii_case("General"))
-        {
-            diagram_fields(ui, env, s, diagram);
-        }
-    });
+            if let Some(title) = diagram_title {
+                let cur = title.clone();
+                let finish: Finish = Arc::new(move |buf| {
+                    let t = buf.trim();
+                    Ok((t != cur).then(|| InspectorEdit::Diagram {
+                        key: "title".into(),
+                        value: if t.is_empty() {
+                            PropValue::None
+                        } else {
+                            PropValue::Str(t.to_owned())
+                        },
+                    }))
+                });
+                labelled_text(
+                    ui,
+                    env,
+                    env.base.with("alp_insp_native_title"),
+                    &tr("inspector-diagram-title"),
+                    None,
+                    TextCore {
+                        display: title,
+                        hint: tr("inspector-untitled"),
+                        multiline: false,
+                        mixed: false,
+                        finish,
+                    },
+                );
+            }
+            for s in diagram_sections
+                .iter()
+                .filter(|s| s.title.eq_ignore_ascii_case("General"))
+            {
+                diagram_fields(ui, env, s, diagram);
+            }
+        },
+    );
 
     // Appearance.
     section(
         ui,
         &theme,
         "alp_insp_dg_appearance",
-        "Appearance",
+        &tr("inspector-section-appearance"),
         true,
         |ui| {
             let defaults = v12_defaults(config.kind_config_key);
@@ -687,7 +699,7 @@ fn diagram_tab(
             ui,
             &theme,
             "alp_insp_dg_config",
-            "Diagram config",
+            &tr("inspector-section-config"),
             true,
             |ui| {
                 for k in &config.kind_keys {
@@ -736,12 +748,12 @@ fn diagram_tab(
         ui,
         &theme,
         "alp_insp_dg_acc",
-        "Accessibility",
+        &tr("inspector-section-accessibility"),
         false,
         |ui| {
             for (key, label, multiline) in [
-                ("accTitle", "Accessible title", false),
-                ("accDescr", "Accessible description", true),
+                ("accTitle", tr("inspector-acc-title"), false),
+                ("accDescr", tr("inspector-acc-description"), true),
             ] {
                 let current = diagram(key).unwrap_or(PropValue::None);
                 let pc = PropCtx {
@@ -981,8 +993,12 @@ fn tab_switch(
     element_enabled: bool,
 ) -> Option<InspectorTab> {
     let tabs = [
-        (InspectorTab::Element, "Element", element_enabled),
-        (InspectorTab::Diagram, "Diagram", true),
+        (
+            InspectorTab::Element,
+            tr("inspector-tab-element"),
+            element_enabled,
+        ),
+        (InspectorTab::Diagram, tr("inspector-tab-diagram"), true),
     ];
     ui.ctx()
         .data_mut(|d| d.insert_temp(section_counter_id(), 0usize));
@@ -1017,7 +1033,7 @@ fn tab_switch(
                     let (rect, resp) = ui.allocate_exact_size(size, sense);
                     let selected = current == tab;
                     resp.widget_info(|| {
-                        WidgetInfo::selected(egui::Role::Button, enabled, selected, label)
+                        WidgetInfo::selected(egui::Role::Button, enabled, selected, label.as_str())
                     });
                     let hover = ui.ctx().animate_bool_with_time(
                         resp.id.with("hover"),

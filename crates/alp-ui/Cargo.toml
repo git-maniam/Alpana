@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 alp-canvas = { version = "0.1.0", path = "../alp-canvas" }
 alp-core = { version = "0.1.0", path = "../alp-core" }
+alp-i18n = { version = "0.1.0", path = "../alp-i18n" }
 alp-icons = { version = "0.1.0", path = "../alp-icons", default-features = false }
 alp-dac = { version = "0.1.0", path = "../alp-dac" }
 alp-mermaid-common = { version = "0.1.0", path = "../alp-mermaid-common" }

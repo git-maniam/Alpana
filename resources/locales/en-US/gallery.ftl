@@ -1,0 +1,25 @@
+# New Diagram gallery.
+
+gallery-title = New Diagram
+gallery-search-hint = Search diagrams…
+gallery-all = All
+gallery-beta-badge = β
+gallery-code-only-badge = Code only
+gallery-code-only-hint = Edited as Mermaid code
+gallery-template = Template:
+gallery-blank = Blank
+gallery-no-match = No matching diagram types
+gallery-open-file = Open File…
+gallery-cancel = Cancel
+gallery-create = Create
+gallery-recent = Recent
+gallery-recent-heading = Recent files
+gallery-no-recent = No recent files
+gallery-no-recent-detail = Files you open or save appear here.
+gallery-no-recent-match = No matching recent files
+# Count of files shown in the recent list; $count selects the plural form.
+gallery-recent-count =
+    { $count ->
+        [one] { $count } recent file
+       *[other] { $count } recent files
+    }
