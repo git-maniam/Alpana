@@ -23,6 +23,10 @@ pub const EN_US_SOURCES: &[(&str, &str)] = &[
         include_str!("../../../resources/locales/en-US/app.ftl"),
     ),
     (
+        "canvas.ftl",
+        include_str!("../../../resources/locales/en-US/canvas.ftl"),
+    ),
+    (
         "common.ftl",
         include_str!("../../../resources/locales/en-US/common.ftl"),
     ),

@@ -5,6 +5,7 @@
 //! `handles`, `minimap`); this module maps egui input onto them. It never changes the document:
 //! every finished gesture becomes a [`CanvasAction`] returned from [`CanvasView::show`].
 
+mod a11y;
 mod draw;
 mod overlay;
 
@@ -334,6 +335,7 @@ pub struct CanvasView {
     edit_age: u32,
     ctx_target: Option<ElementId>,
     ctx_pos: Point,
+    a11y: a11y::A11y,
 }
 
 impl Default for CanvasView {
@@ -373,6 +375,7 @@ impl Default for CanvasView {
             edit_age: 0,
             ctx_target: None,
             ctx_pos: Point::ZERO,
+            a11y: a11y::A11y::default(),
         }
     }
 }
@@ -852,6 +855,7 @@ impl CanvasView {
         self.update_drop_line(ui, &resp, rect, src);
         self.edge_draw_banner(ui, rect);
         self.stats.visible = self.paint(ui, rect, src, mm_rect);
+        self.expose_a11y(ui, rect, src);
         self.stats.build_ms = t0.elapsed().as_secs_f32() * 1000.0;
         out
     }
@@ -944,7 +948,8 @@ impl CanvasView {
         if self.editing_label.is_some() || self.quick_add.is_some() {
             return;
         }
-        if !(resp.has_focus() || ui.memory(|m| m.focused().is_none())) {
+        if !(resp.has_focus() || self.a11y.focus.is_some() || ui.memory(|m| m.focused().is_none()))
+        {
             return;
         }
         let editable = src.editable();
