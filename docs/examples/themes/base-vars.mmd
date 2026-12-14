@@ -1,0 +1,20 @@
+---
+config:
+  theme: base
+  themeVariables:
+    primaryColor: "#c8e6c9"
+    lineColor: "#1b5e20"
+    background: "#fffdf5"
+    noteBkgColor: "#fff9c4"
+---
+flowchart LR
+    A[Plan] --> B{Ready?}
+    B -->|Yes| C(Build)
+    B -->|No| D[Revise]
+    D --> A
+    C --> E((Done))
+    subgraph Release
+        F[Test] --> G[Deploy]
+    end
+    C --> F
+    G --> E

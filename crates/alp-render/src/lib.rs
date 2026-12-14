@@ -6,8 +6,12 @@ pub mod basic_shapes;
 pub mod edge;
 pub mod lifeline;
 pub mod mermaid_theme;
+pub mod rough;
 pub mod svg;
 pub mod text;
+mod theme_base;
+mod theme_tables;
+mod theme_vars;
 pub mod uml;
 
 use kurbo::{BezPath, Point, Rect};

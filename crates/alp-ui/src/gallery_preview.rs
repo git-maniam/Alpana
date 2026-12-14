@@ -317,7 +317,9 @@ fn make(ctx: &Context, text: &str, dark: bool, size: Vec2) -> Option<Preview> {
                 measurer: &*measurer,
                 config: &config,
             };
-            found.build_scene(&**model, engine.geometry(), &cx)
+            let mut scene = found.build_scene(&**model, engine.geometry(), &cx);
+            cx.apply_look(&mut scene);
+            scene
         };
         let mut scene = scene_at(Lod::Full);
         let mut extent = scene_extent(&scene)?;

@@ -4,74 +4,16 @@ use super::layout::PlotBox;
 use super::model::QuadrantChart;
 use alp_core::layout::{Geometry, SceneContext};
 use alp_mermaid_common::config::EffectiveConfig;
-use alp_render::mermaid_theme::{parse_color, theme_for, QuadrantColors};
+use alp_render::mermaid_theme::parse_color;
 use alp_render::{Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, Point, Rect, RoundedRect, Shape};
-
-fn resolve_colors(cfg: &EffectiveConfig) -> QuadrantColors {
-    let mut c = theme_for(cfg.theme(), cfg.look()).quadrant;
-    let tv = |k: &str| {
-        cfg.get(&["themeVariables", k])
-            .and_then(|v| v.as_str())
-            .and_then(parse_color)
-    };
-    if let Some(v) = tv("quadrant1Fill") {
-        c.fill[0] = v;
-    }
-    if let Some(v) = tv("quadrant2Fill") {
-        c.fill[1] = v;
-    }
-    if let Some(v) = tv("quadrant3Fill") {
-        c.fill[2] = v;
-    }
-    if let Some(v) = tv("quadrant4Fill") {
-        c.fill[3] = v;
-    }
-    if let Some(v) = tv("quadrant1TextFill") {
-        c.text[0] = v;
-    }
-    if let Some(v) = tv("quadrant2TextFill") {
-        c.text[1] = v;
-    }
-    if let Some(v) = tv("quadrant3TextFill") {
-        c.text[2] = v;
-    }
-    if let Some(v) = tv("quadrant4TextFill") {
-        c.text[3] = v;
-    }
-    if let Some(v) = tv("quadrantPointFill") {
-        c.point_fill = v;
-    }
-    if let Some(v) = tv("quadrantPointTextFill") {
-        c.point_text = v;
-    }
-    if let Some(v) = tv("quadrantXAxisTextFill") {
-        c.x_axis_text = v;
-    }
-    if let Some(v) = tv("quadrantYAxisTextFill") {
-        c.y_axis_text = v;
-    }
-    if let Some(v) = tv("quadrantInternalBorderStrokeFill") {
-        c.internal_border = v;
-    }
-    if let Some(v) = tv("quadrantExternalBorderStrokeFill") {
-        c.external_border = v;
-    }
-    if let Some(v) = tv("quadrantTitleFill") {
-        c.title = v;
-    }
-    c
-}
 
 /// Builds the render [`Scene`] for `m`.
 pub fn build_scene(m: &QuadrantChart, _geo: &Geometry, cx: &SceneContext<'_>) -> Scene {
     let mut s = Scene::new();
     let pb = PlotBox::from_config(m, cx.config);
-    let colors = resolve_colors(cx.config);
-    let look = cx.config.look();
-    let is_neo = look == "neo";
-    let is_hand = look == "handDrawn";
-    let mut rng = cx.config.hand_drawn_seed().unwrap_or(1).max(1);
+    let colors = cx.theme().quadrant;
+    let is_neo = cx.config.look() == "neo";
 
     // 1. Quadrant background fills.
     for (i, &fill_color) in colors.fill.iter().enumerate() {
@@ -99,15 +41,10 @@ pub fn build_scene(m: &QuadrantChart, _geo: &Geometry, cx: &SceneContext<'_>) ->
         dash: None,
     };
     let mut cross = BezPath::new();
-    if is_hand {
-        sketch_line(&mut cross, (pb.xm, pb.plot.y0), (pb.xm, pb.plot.y1), &mut rng);
-        sketch_line(&mut cross, (pb.plot.x0, pb.ym), (pb.plot.x1, pb.ym), &mut rng);
-    } else {
-        cross.move_to((pb.xm, pb.plot.y0));
-        cross.line_to((pb.xm, pb.plot.y1));
-        cross.move_to((pb.plot.x0, pb.ym));
-        cross.line_to((pb.plot.x1, pb.ym));
-    }
+    cross.move_to((pb.xm, pb.plot.y0));
+    cross.line_to((pb.xm, pb.plot.y1));
+    cross.move_to((pb.plot.x0, pb.ym));
+    cross.line_to((pb.plot.x1, pb.ym));
     s.push(Prim::Path {
         path: cross,
         fill: None,
@@ -115,14 +52,7 @@ pub fn build_scene(m: &QuadrantChart, _geo: &Geometry, cx: &SceneContext<'_>) ->
     });
 
     // 3. External plot border.
-    let ext_path = if is_hand {
-        let mut p = BezPath::new();
-        sketch_line(&mut p, (pb.plot.x0, pb.plot.y0), (pb.plot.x1, pb.plot.y0), &mut rng);
-        sketch_line(&mut p, (pb.plot.x1, pb.plot.y0), (pb.plot.x1, pb.plot.y1), &mut rng);
-        sketch_line(&mut p, (pb.plot.x1, pb.plot.y1), (pb.plot.x0, pb.plot.y1), &mut rng);
-        sketch_line(&mut p, (pb.plot.x0, pb.plot.y1), (pb.plot.x0, pb.plot.y0), &mut rng);
-        p
-    } else if is_neo {
+    let ext_path = if is_neo {
         RoundedRect::from_rect(pb.plot, 8.0).to_path(0.1)
     } else {
         pb.plot.to_path(0.1)
@@ -186,12 +116,8 @@ pub fn build_scene(m: &QuadrantChart, _geo: &Geometry, cx: &SceneContext<'_>) ->
     };
     // Horizontal X arrow: left -> right
     let mut x_line = BezPath::new();
-    if is_hand {
-        sketch_line(&mut x_line, (pb.plot.x0, x_arrow_y), (pb.plot.x1 - 4.0, x_arrow_y), &mut rng);
-    } else {
-        x_line.move_to((pb.plot.x0, x_arrow_y));
-        x_line.line_to((pb.plot.x1 - 4.0, x_arrow_y));
-    }
+    x_line.move_to((pb.plot.x0, x_arrow_y));
+    x_line.line_to((pb.plot.x1 - 4.0, x_arrow_y));
     s.push(Prim::Path {
         path: x_line,
         fill: None,
@@ -210,12 +136,8 @@ pub fn build_scene(m: &QuadrantChart, _geo: &Geometry, cx: &SceneContext<'_>) ->
 
     // Vertical Y arrow: bottom-left -> top-left
     let mut y_line = BezPath::new();
-    if is_hand {
-        sketch_line(&mut y_line, (y_arrow_x, pb.plot.y1), (y_arrow_x, pb.plot.y0 + 4.0), &mut rng);
-    } else {
-        y_line.move_to((y_arrow_x, pb.plot.y1));
-        y_line.line_to((y_arrow_x, pb.plot.y0 + 4.0));
-    }
+    y_line.move_to((y_arrow_x, pb.plot.y1));
+    y_line.line_to((y_arrow_x, pb.plot.y0 + 4.0));
     s.push(Prim::Path {
         path: y_line,
         fill: None,
@@ -331,11 +253,7 @@ pub fn build_scene(m: &QuadrantChart, _geo: &Geometry, cx: &SceneContext<'_>) ->
             } else {
                 None
             });
-        let pt_path = if is_hand {
-            sketch_circle(center, r, &mut rng)
-        } else {
-            Circle::new(center, r).to_path(0.05)
-        };
+        let pt_path = Circle::new(center, r).to_path(0.05);
         s.push(Prim::Path {
             path: pt_path,
             fill: Some(fill),
@@ -354,41 +272,6 @@ pub fn build_scene(m: &QuadrantChart, _geo: &Geometry, cx: &SceneContext<'_>) ->
     }
 
     s
-}
-
-fn next_rand(seed: &mut u64) -> f64 {
-    *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-    let bits = ((*seed >> 33) as f64) / (u32::MAX as f64);
-    bits * 2.0 - 1.0
-}
-
-fn sketch_line(p: &mut BezPath, a: (f64, f64), b: (f64, f64), seed: &mut u64) {
-    let steps = 6;
-    p.move_to(a);
-    for i in 1..steps {
-        let t = i as f64 / steps as f64;
-        let x = a.0 + (b.0 - a.0) * t + next_rand(seed) * 1.4;
-        let y = a.1 + (b.1 - a.1) * t + next_rand(seed) * 1.4;
-        p.line_to((x, y));
-    }
-    p.line_to(b);
-}
-
-fn sketch_circle(center: Point, r: f64, seed: &mut u64) -> BezPath {
-    let mut p = BezPath::new();
-    let n = 16;
-    for i in 0..n {
-        let ang = (i as f64 / n as f64) * std::f64::consts::TAU;
-        let rr = (r + next_rand(seed) * 1.1).max(1.5);
-        let pt = (center.x + rr * ang.cos(), center.y + rr * ang.sin());
-        if i == 0 {
-            p.move_to(pt);
-        } else {
-            p.line_to(pt);
-        }
-    }
-    p.close_path();
-    p
 }
 
 /// Computes the outer bounds of a `QuadrantChart` scene.

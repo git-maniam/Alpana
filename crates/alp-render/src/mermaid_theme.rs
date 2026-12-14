@@ -162,7 +162,7 @@ fn alpha(s: Option<&&str>) -> Option<u8> {
         .then(|| (x * scale).round().clamp(0.0, 255.0) as u8)
 }
 
-fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
+pub(crate) fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
     let h = h.rem_euclid(360.0);
     let (s, l) = (s.clamp(0.0, 100.0) / 100.0, l.clamp(0.0, 100.0) / 100.0);
     let a = s * l.min(1.0 - l);
@@ -240,7 +240,7 @@ pub fn parse_color(v: &str) -> Option<Color> {
 }
 
 /// An opaque colour from `0xrrggbb`.
-const fn rgb(v: u32) -> Color {
+pub(crate) const fn rgb(v: u32) -> Color {
     Color((v >> 16) as u8, (v >> 8) as u8, v as u8, 255)
 }
 
@@ -402,20 +402,20 @@ impl KanbanColors {
     }
 }
 
-const KANBAN_FIXED: KanbanColors = KanbanColors {
+pub(crate) const KANBAN_FIXED: KanbanColors = KanbanColors {
     very_high: rgb(0xff0000),
     high: rgb(0xffa500),
     low: rgb(0x0000ff),
     very_low: rgb(0xadd8e6),
 };
 
-const PACKET_FIXED: PacketColors = PacketColors {
+pub(crate) const PACKET_FIXED: PacketColors = PacketColors {
     text: rgb(0x000000),
     block_stroke: rgb(0x000000),
     block_fill: rgb(0xefefef),
 };
 
-fn journey_colors(fill_type: [Color; 8]) -> JourneyColors {
+pub(crate) fn journey_colors(fill_type: [Color; 8]) -> JourneyColors {
     JourneyColors {
         fill_type,
         actor: [
@@ -432,7 +432,7 @@ fn journey_colors(fill_type: [Color; 8]) -> JourneyColors {
     }
 }
 
-fn to_hsl(c: Color) -> (f64, f64, f64) {
+pub(crate) fn to_hsl(c: Color) -> (f64, f64, f64) {
     let (r, g, b) = (c.0 as f64 / 255.0, c.1 as f64 / 255.0, c.2 as f64 / 255.0);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let l = (max + min) / 2.0;
@@ -630,25 +630,41 @@ pub struct Theme {
     pub border_color_array: Option<[Color; 12]>,
 }
 
-/// Theme for the `theme` and `look` of the effective config. Unknown themes fall back to
-/// `default` (the canvas still draws; the Problems panel already warns). `base` draws as
-/// `neutral`.
+/// Theme for the `theme` and `look` of the effective config, without `themeVariables`. See
+/// [`theme_with`].
 pub fn theme_for(theme: &str, look: &str) -> Theme {
-    let base = match theme {
-        "dark" => dark(),
-        "forest" => forest(),
-        "neutral" | "base" => neutral(),
-        "redux-color" => redux_color(),
-        _ => default_theme(),
+    theme_with(theme, look, &|_| None)
+}
+
+/// Theme for the `theme` and `look` of the effective config, with `vars` answering
+/// `themeVariables.<name>` (as text) for the diagram.
+///
+/// - `base` derives its palette from `primaryColor`, `background`, `lineColor` and the other seeds
+///   like Mermaid's `theme-base`, then applies every override.
+/// - `neo`, `neo-dark`, `redux`, `redux-dark` and `redux-dark-color` use Mermaid 12.3.0's values.
+/// - `default`, `dark`, `forest`, `neutral` and `redux-color` are fixed tables; the overrides Mermaid
+///   honours for the flowchart, quadrant and section colours are patched on top.
+///
+/// Unknown themes draw as `default` (the Problems panel already warns).
+pub fn theme_with(theme: &str, look: &str, vars: &dyn Fn(&str) -> Option<String>) -> Theme {
+    let mut t = match crate::theme_vars::from_name(theme, vars) {
+        Some(t) => t,
+        None => {
+            let mut t = match theme {
+                "dark" => dark(),
+                "forest" => forest(),
+                "neutral" => neutral(),
+                "redux-color" => redux_color(),
+                _ => default_theme(),
+            };
+            crate::theme_vars::overlay(&mut t, vars);
+            t
+        }
     };
     if look == "neo" {
-        Theme {
-            stroke_width: 1.5,
-            ..base
-        }
-    } else {
-        base
+        t.stroke_width = 1.5;
     }
+    t
 }
 
 fn default_theme() -> Theme {
@@ -1656,7 +1672,19 @@ fn redux_color() -> Theme {
 mod tests {
     use super::*;
 
-    const THEMES: [&str; 5] = ["default", "dark", "forest", "neutral", "redux-color"];
+    const THEMES: [&str; 11] = [
+        "default",
+        "dark",
+        "forest",
+        "neutral",
+        "redux-color",
+        "base",
+        "neo",
+        "neo-dark",
+        "redux",
+        "redux-dark",
+        "redux-dark-color",
+    ];
 
     #[test]
     fn css_subset() {
@@ -1749,7 +1777,10 @@ mod tests {
             for c in t.c_scale_label.iter().chain(&t.git.branch_label) {
                 assert_eq!(c.3, 255, "{name}");
             }
-            assert_ne!(t.c_scale[0], t.c_scale[1], "{name}");
+            // Mermaid's plain `redux` themes use one grey for every section.
+            if !matches!(name, "redux" | "redux-dark") {
+                assert_ne!(t.c_scale[0], t.c_scale[1], "{name}");
+            }
             assert_ne!(t.git.branch[0], t.git.branch[1], "{name}");
         }
     }
@@ -1803,10 +1834,82 @@ mod tests {
         assert!(
             theme_for("default", "neo").stroke_width > theme_for("default", "classic").stroke_width
         );
+    }
+
+    #[test]
+    fn new_themes_have_mermaids_values() {
+        // From mermaid 12.3.0 `getThemeVariables()`.
+        let neo = theme_for("neo", "classic");
+        assert_eq!(neo.node_fill, Color(255, 255, 255, 255));
+        assert_eq!(neo.node_stroke, Color(0, 0, 0, 255));
+        assert_eq!(neo.text, Color(0x33, 0x33, 0x33, 255));
+        assert!(!neo.dark_mode);
+        let redux = theme_for("redux", "classic");
+        assert_eq!(redux.node_stroke, Color(0x28, 0x25, 0x3d, 255));
+        assert_eq!(redux.border_color_array, None);
+        let rdc = theme_for("redux-dark-color", "classic");
+        assert!(rdc.dark_mode);
         assert_eq!(
-            theme_for("base", "classic"),
-            theme_for("neutral", "classic")
+            rdc.border_color_array.map(|a| a[0]),
+            Some(Color(0xe8, 0x79, 0xf9, 255))
         );
+        assert!(theme_for("neo-dark", "classic").dark_mode);
+        assert!(theme_for("redux-dark", "classic").dark_mode);
+        assert_ne!(theme_for("neo", "classic"), theme_for("default", "classic"));
+    }
+
+    #[test]
+    fn base_derives_from_theme_variables() {
+        let vars = |k: &str| match k {
+            "primaryColor" => Some("#ff0000".to_string()),
+            "lineColor" => Some("#00aa00".to_string()),
+            "background" => Some("#112233".to_string()),
+            _ => None,
+        };
+        let t = theme_with("base", "classic", &vars);
+        assert_eq!(t.primary, Color(255, 0, 0, 255));
+        assert_eq!(t.node_fill, Color(255, 0, 0, 255));
+        assert_eq!(t.line, Color(0, 0xaa, 0, 255));
+        assert_eq!(t.background, Color(0x11, 0x22, 0x33, 255));
+        assert!(t.dark_mode);
+        // Derived: the secondary colour is the primary rotated by -120 degrees.
+        assert_eq!(t.secondary, theme_with("base", "classic", &vars).secondary);
+        assert_ne!(t.secondary, t.primary);
+        assert_ne!(t, theme_for("base", "classic"));
+    }
+
+    #[test]
+    fn overrides_patch_the_fixed_themes_too() {
+        let vars = |k: &str| (k == "lineColor").then(|| "#123456".to_string());
+        assert_eq!(
+            theme_with("forest", "classic", &vars).line,
+            Color(0x12, 0x34, 0x56, 255)
+        );
+        assert_eq!(
+            theme_with("neo", "classic", &vars).line,
+            Color(0x12, 0x34, 0x56, 255)
+        );
+    }
+
+    #[test]
+    fn snapshots_per_theme() {
+        for name in [
+            "neo",
+            "neo-dark",
+            "redux",
+            "redux-dark",
+            "redux-dark-color",
+            "base",
+        ] {
+            insta::assert_debug_snapshot!(format!("theme_{name}"), theme_for(name, "classic"));
+        }
+        let vars = |k: &str| match k {
+            "primaryColor" => Some("#ff0000".to_string()),
+            "lineColor" => Some("#00aa00".to_string()),
+            "background" => Some("#112233".to_string()),
+            _ => None,
+        };
+        insta::assert_debug_snapshot!("theme_base_vars", theme_with("base", "classic", &vars));
     }
 
     #[test]

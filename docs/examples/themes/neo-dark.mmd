@@ -1,0 +1,15 @@
+---
+config:
+  theme: neo-dark
+  look: neo
+---
+flowchart LR
+    A[Idea] --> B{Worth it?}
+    B -->|Yes| C(Prototype)
+    B -->|No| D[(Archive)]
+    C --> E((Ship))
+    subgraph Review
+        F[Design] --> G[Code]
+    end
+    C --> F
+    G --> E

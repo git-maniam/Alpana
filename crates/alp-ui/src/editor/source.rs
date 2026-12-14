@@ -321,7 +321,9 @@ impl CanvasSource for EngineSource<'_> {
             measurer: self.measurer,
             config,
         };
-        kind.build_scene(&**model, self.engine.geometry(), &cx)
+        let mut scene = kind.build_scene(&**model, self.engine.geometry(), &cx);
+        cx.apply_look(&mut scene);
+        scene
     }
 
     fn palette(&self) -> &Palette {

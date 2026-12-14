@@ -1,0 +1,17 @@
+---
+config:
+  look: handDrawn
+  handDrawnSeed: 7
+  theme: default
+---
+flowchart TD
+    A[Sketch] --> B{Happy?}
+    B -->|Yes| C(Polish)
+    B -->|No| D[Redraw]
+    D --> A
+    C --> E((Share))
+    subgraph Studio
+        F[Ink] --> G[Colour]
+    end
+    C --> F
+    G --> E

@@ -144,3 +144,79 @@ fn rejects_out_of_range_coords() {
         .iter()
         .any(|d| d.severity == Severity::Error && d.code == "bad-coords"));
 }
+
+/// The scene of `src` under a front matter `config` block.
+fn scene_with(src: &str, front: serde_json::Value) -> alp_render::Scene {
+    let (model, _) = parse_doc(src);
+    let empty = serde_json::json!({});
+    let cfg = EffectiveConfig::resolve(
+        ConfigSources {
+            frontmatter: &front,
+            directives: &empty,
+            site: &empty,
+        },
+        &KIND.defaults(),
+    );
+    let fixed = alp_core::layout::Geometry::default();
+    let geo = KIND.auto_layout(
+        &*model,
+        &LayoutOptions {
+            measurer: &ApproxMeasurer,
+            node_spacing: 50.0,
+            rank_spacing: 50.0,
+            fixed: &fixed,
+            place: &[],
+        },
+    );
+    let preview = std::collections::HashMap::new();
+    let cx = alp_core::layout::SceneContext {
+        styles: alp_core::no_styles(),
+        lod: alp_render::Lod::Full,
+        visible: None,
+        preview: &preview,
+        measurer: &ApproxMeasurer,
+        config: &cfg,
+    };
+    let mut scene = KIND.build_scene(&*model, &geo, &cx);
+    cx.apply_look(&mut scene);
+    scene
+}
+
+#[test]
+fn theme_variables_and_themes_reach_the_scene() {
+    let src = "quadrantChart\n    x-axis A --> B\n    y-axis C --> D\n    P: [0.3, 0.6]\n";
+    let first_fill = |s: &alp_render::Scene| match &s.prims[0] {
+        alp_render::Prim::Path { fill, .. } => *fill,
+        other => panic!("{other:?}"),
+    };
+    let plain = scene_with(src, serde_json::json!({}));
+    let set = scene_with(
+        src,
+        serde_json::json!({"themeVariables": {"quadrant1Fill": "#010203"}}),
+    );
+    let base = first_fill(&plain);
+    assert_ne!(first_fill(&set), base);
+    assert_eq!(
+        first_fill(&set),
+        Some(alp_render::Color(1, 2, 3, 255)),
+        "quadrant1Fill override"
+    );
+    let dark = scene_with(src, serde_json::json!({"theme": "neo-dark"}));
+    assert_ne!(first_fill(&dark), base);
+}
+
+#[test]
+fn hand_drawn_look_is_seeded_and_stable() {
+    let src = "quadrantChart\n    x-axis A --> B\n    y-axis C --> D\n    P: [0.3, 0.6]\n";
+    let hand = |seed: u64| {
+        scene_with(
+            src,
+            serde_json::json!({"look": "handDrawn", "handDrawnSeed": seed}),
+        )
+    };
+    let plain = scene_with(src, serde_json::json!({}));
+    assert_eq!(hand(3), hand(3));
+    assert_ne!(hand(3), hand(4));
+    assert_ne!(hand(3), plain);
+    assert!(hand(3).len() > plain.len(), "outlines get a second stroke");
+}

@@ -214,6 +214,28 @@ pub struct SceneContext<'a> {
     pub config: &'a alp_mermaid_common::config::EffectiveConfig,
 }
 
+impl SceneContext<'_> {
+    /// Mermaid theme colours for this diagram: the effective `theme` and `look`, with the
+    /// diagram's `themeVariables` applied (`base` derives its palette from them).
+    pub fn theme(&self) -> alp_render::mermaid_theme::Theme {
+        let cfg = self.config;
+        alp_render::mermaid_theme::theme_with(cfg.theme(), cfg.look(), &|k: &str| {
+            let v = cfg.get(&["themeVariables", k])?;
+            v.as_str()
+                .map(str::to_string)
+                .or_else(|| v.as_f64().map(|n| n.to_string()))
+        })
+    }
+
+    /// Applies the `handDrawn` look (seeded by `handDrawnSeed`) to a finished `scene`; any other
+    /// look leaves it as it is. Call it once on the output of `build_scene`.
+    pub fn apply_look(&self, scene: &mut alp_render::Scene) {
+        if self.config.look() == "handDrawn" {
+            alp_render::rough::roughen(scene, self.config.hand_drawn_seed().unwrap_or(1));
+        }
+    }
+}
+
 #[cfg(test)]
 mod geometry_tests {
     use super::*;
