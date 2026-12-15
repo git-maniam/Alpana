@@ -117,3 +117,79 @@ pub fn bundle_into(res: &std::path::Path) -> Result<(), String> {
     println!("bundled Preview assets into {}", dest.display());
     Ok(())
 }
+
+/// ADR-0022, Verification: render a diagram full of network references with the headless dev
+/// switch and assert that nothing connects to a local listener. A cargo test cannot do this
+/// (`WKWebView` needs the main thread), so it is a step of its own: `cargo xtask check-preview-net`.
+pub fn check_network() -> Result<(), String> {
+    use std::io::ErrorKind;
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    let bin = root().join("target/debug/Alpana");
+    if !bin.is_file() {
+        return Err("build the app first: cargo build -p alp-app".into());
+    }
+    if sources()?.is_none() {
+        return Err("preview assets missing: run `npm ci` in tools/oracle".into());
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let url = format!(
+        "http://127.0.0.1:{}",
+        listener.local_addr().map_err(|e| e.to_string())?.port()
+    );
+
+    // Control: the listener does see a connection when one is made.
+    std::net::TcpStream::connect(listener.local_addr().map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    std::thread::sleep(Duration::from_millis(100));
+    if listener.accept().is_err() {
+        return Err("control connection was not seen: the listener is broken".into());
+    }
+
+    let dir = std::env::temp_dir().join(format!("alpana-net-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let input = dir.join("net.mmd");
+    let svg = dir.join("net.svg");
+    std::fs::write(
+        &input,
+        format!(
+            "flowchart LR\n  A[\"<img src='{url}/img'> label\"] --> B[\"![x]({url}/md)\"]\n  C --> D\n  click A href \"{url}/href\"\n  click C call fetch(\"{url}/call\")\n"
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+
+    let status = Command::new(&bin)
+        .arg(&input)
+        .env("ALPANA_PREVIEW_SVG", &svg)
+        .status()
+        .map_err(|e| e.to_string())?;
+    // Give a late request time to show up.
+    let until = Instant::now() + Duration::from_secs(1);
+    let mut hit = None;
+    while Instant::now() < until && hit.is_none() {
+        match listener.accept() {
+            Ok(_) => hit = Some(()),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    // The references must have reached the SVG, or the test proves nothing.
+    let rendered = std::fs::read_to_string(&svg).is_ok_and(|t| t.contains(&format!("{url}/href")));
+    let _ = std::fs::remove_dir_all(&dir);
+    if hit.is_some() {
+        return Err(
+            "the Preview connected to the local listener: network access is not blocked".into(),
+        );
+    }
+    if !status.success() || !rendered {
+        return Err(format!(
+            "the headless render did not produce an SVG that carries the link (status {status})"
+        ));
+    }
+    println!("preview made no network connection while rendering links, callbacks and images");
+    Ok(())
+}

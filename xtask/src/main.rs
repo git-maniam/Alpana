@@ -337,6 +337,7 @@ fn main() -> ExitCode {
         "oracle" => oracle(),
         "corpus" => corpus::run(),
         "check-preview" => preview::check(),
+        "check-preview-net" => preview::check_network(),
         "icon-packs" => icon_packs::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         "dmg" => release::dmg(),
         "notarize" => release::notarize(),
