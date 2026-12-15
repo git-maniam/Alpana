@@ -3146,18 +3146,15 @@ fn load_fonts(ctx: &egui::Context) {
 
 /// Dev switch: render the first file with the off-screen web view, write the SVG, exit.
 fn preview_svg_headless(out: &std::ffi::OsStr, files: &[PathBuf]) -> eframe::Result<()> {
-    let dir = std::env::var_os("ALPANA_MERMAID_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../tools/oracle/node_modules/mermaid/dist")
-        });
-    let js = std::fs::read_to_string(dir.join("mermaid.min.js")).unwrap_or_default();
+    let exe = std::env::current_exe().ok();
+    let scripts = preview::find_assets(exe.as_deref())
+        .and_then(|d| preview::read_scripts(&d).ok())
+        .unwrap_or_default();
     let text = files
         .first()
         .and_then(|p| std::fs::read_to_string(p).ok())
         .unwrap_or_default();
-    match macos::webview::render_blocking(&[js], &text, 20.0) {
+    match macos::webview::render_blocking(&scripts, &text, 20.0) {
         macos::webview::RenderResult::Svg(svg) => {
             let _ = std::fs::write(out, svg);
         }

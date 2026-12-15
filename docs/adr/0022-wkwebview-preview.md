@@ -1,6 +1,6 @@
 # 0022: Preview tab: Mermaid in an off-screen WKWebView, SVG drawn in egui
 
-**Status:** built 2026-12-15 (P1-P4); the no-network check passes (`cargo build -p alp-app && cargo xtask check-preview-net`); the by-eye pass over every kind is still open. P1 is built (2026-12-15): `macos/webview.rs` renders Mermaid off-screen with no window (kill criterion 1 passed, no `foreignObject` in the output); P2 is built (`preview.rs`, the Fluent `preview-tab-*` messages, `resources/preview/assets.sha256`; still `allow(dead_code)` until P4); P3 (`xtask/src/preview.rs`: hash check in `ci`, copy in `bundle`) and P4 (`Tab::Preview`, ⌘3, `ALPANA_TAB=preview`, screenshot hold) are built too. A render must wait until `ready()` (page loaded), or WebKit drops the call. The kill criteria below can still turn it into "not shipped".
+**Status:** built 2026-12-15 (P1-P4); the no-network check passes (`cargo build -p alp-app && cargo xtask check-preview-net`); the by-eye pass over all 33 kinds is done (2026-12-15). P1 is built (2026-12-15): `macos/webview.rs` renders Mermaid off-screen with no window (kill criterion 1 passed, no `foreignObject` in the output); P2 is built (`preview.rs`, the Fluent `preview-tab-*` messages, `resources/preview/assets.sha256`; still `allow(dead_code)` until P4); P3 (`xtask/src/preview.rs`: hash check in `ci`, copy in `bundle`) and P4 (`Tab::Preview`, ⌘3, `ALPANA_TAB=preview`, screenshot hold) are built too. A render must wait until `ready()` (page loaded), or WebKit drops the call. The kill criteria below can still turn it into "not shipped".
 
 ## Context
 
@@ -86,3 +86,12 @@ Workers touch disjoint files and run in this order, P4 last:
 - **P2:** `crates/alp-app/src/preview.rs` and `resources/preview/*` (HTML host page, `assets.sha256`).
 - **P3:** the `xtask` asset copy and check (`bundle()` and a check step in `ci`).
 - **P4:** `crates/alp-app/src/main.rs` (a `Tab::Preview` variant, tab strip, central panel), the menu (⌘3, `resources/locales/en-US/menu.ftl`), `ALPANA_TAB=preview` plus the screenshot hold, and `app.ftl`.
+
+## By-eye pass (2026-12-15)
+
+One corpus example per kind through the Preview tab. All 33 draw. Findings:
+
+- ZenUML failed with "The operation is insecure": web storage throws on an opaque origin. The host page now loads under `https://preview.alpana.invalid/` (never resolves; the CSP still blocks every load; `check-preview-net` passes). The headless switch also lacked the ZenUML script and now uses `preview::read_scripts`.
+- Event Modeling and User Journey emit `foreignObject` labels in places, so some labels are missing and the tab says so (decision 4).
+- Block shows a literal `&nbsp;` in a label (plain-SVG label path).
+- Large diagrams (C4, Swimlanes, Radar) run past the window and scroll; no fit-to-window button yet.

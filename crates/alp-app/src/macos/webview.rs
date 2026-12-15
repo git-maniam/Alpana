@@ -20,6 +20,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Name of the content world that holds Mermaid.
+/// Origin of the host page. `.invalid` never resolves (RFC 2606).
+const BASE_URL: &str = "https://preview.alpana.invalid/";
+
 const WORLD: &str = "alpana-preview";
 
 /// Host page: empty, no network of any kind.
@@ -99,7 +102,10 @@ impl PreviewView {
                 ),
                 &config,
             );
-            let _ = view.loadHTMLString_baseURL(&NSString::from_str(HOST_HTML), None);
+            // A named (never resolvable) origin, not an opaque one: ZenUML touches web storage,
+            // which throws a SecurityError on an opaque origin. The CSP still blocks all loads.
+            let base = objc2_foundation::NSURL::URLWithString(&NSString::from_str(BASE_URL));
+            let _ = view.loadHTMLString_baseURL(&NSString::from_str(HOST_HTML), base.as_deref());
             Self { view, world }
         }
     }
