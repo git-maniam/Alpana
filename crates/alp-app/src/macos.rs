@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 mod gestures;
+#[cfg(target_os = "macos")]
+pub mod webview;
 pub use gestures::{install_smart_zoom, take_smart_zoom};
 
 static PENDING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());

@@ -1,6 +1,6 @@
 # 0022: Preview tab: Mermaid in an off-screen WKWebView, SVG drawn in egui
 
-**Status:** accepted design; implementation deferred to M9 (owner decision, 2026-12-14). Nothing in this ADR is built yet. The kill criteria below can still turn it into "not shipped".
+**Status:** accepted design; implementation deferred to M9 (owner decision, 2026-12-14). P1 is built (2026-12-15): `macos/webview.rs` renders Mermaid off-screen with no window (kill criterion 1 passed, no `foreignObject` in the output); P2-P4 are not. A render must wait until `ready()` (page loaded), or WebKit drops the call. The kill criteria below can still turn it into "not shipped".
 
 ## Context
 

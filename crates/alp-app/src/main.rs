@@ -3056,6 +3056,31 @@ fn load_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+/// Dev switch: render the first file with the off-screen web view, write the SVG, exit.
+fn preview_svg_headless(out: &std::ffi::OsStr, files: &[PathBuf]) -> eframe::Result<()> {
+    let dir = std::env::var_os("ALPANA_MERMAID_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tools/oracle/node_modules/mermaid/dist")
+        });
+    let js = std::fs::read_to_string(dir.join("mermaid.min.js")).unwrap_or_default();
+    let text = files
+        .first()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    match macos::webview::render_blocking(&[js], &text, 20.0) {
+        macos::webview::RenderResult::Svg(svg) => {
+            let _ = std::fs::write(out, svg);
+        }
+        macos::webview::RenderResult::Error(e) => {
+            eprintln!("preview render failed: {e}");
+            std::process::exit(1);
+        }
+    }
+    Ok(())
+}
+
 fn main() -> eframe::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
@@ -3063,6 +3088,9 @@ fn main() -> eframe::Result<()> {
     // Every file named on the command line opens in its own tab.
     let initial: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     macos::install_open_files_early();
+    if let Some(out) = std::env::var_os("ALPANA_PREVIEW_SVG") {
+        return preview_svg_headless(&out, &initial);
+    }
     let shot = shot::Shot::from_env();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Alpana")
