@@ -89,3 +89,8 @@ Spec: [docs/DAC_SPEC.md](docs/DAC_SPEC.md). Decision: [ADR-0018](docs/adr/0018-a
 
 - The Python side of the Code tab (and the Free Hand canvas) is coloured: comments, keywords, strings (with prefixes, escapes and triple quotes), numbers, decorators, `>>`-style operators and called or defined names (`alp-ui/src/python_highlight.rs`; same token classes and palette as the Mermaid editor, so the contrast tests cover it). Texts over 1 MB are drawn plain.
 - The generated header no longer says "Read-only" (the side is editable).
+
+## Win11 check (2026-12-15)
+
+- The Remaining lists above are stale: class members, ER attributes, Mindmap/Tree View/C4 Python and the Render preview for the Python side of the Code tab are done (ADR-0027). Open: a hands-on check of the Free Hand dialogs and the Preview button click in a real window.
+- `cargo xtask ci` passes on Windows x64 (the arm64 slice and `minos` check run on macOS only); `mixed.alpdiag` opens and renders with the screenshot hook.
