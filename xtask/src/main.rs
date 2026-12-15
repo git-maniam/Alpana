@@ -224,7 +224,53 @@ fn info_plist() -> String {
     )
 }
 
+/// Windows x64: a portable folder and zip, `target/bundle/Alpana-<version>-win-x64.zip`, holding
+/// `Alpana.exe` and, when `ALPANA_RUNTIME_DIR` is set, the preview runtime. No installer yet.
+fn bundle_windows() -> Result<PathBuf, String> {
+    let r = root();
+    run(Command::new("cargo")
+        .args(["build", "--release", "-p", "alp-app"])
+        .current_dir(&r))?;
+    let name = format!("Alpana-{}-win-x64", version());
+    let dir = r.join("target/bundle").join(&name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::copy(r.join("target/release/Alpana.exe"), dir.join("Alpana.exe"))
+        .map_err(|e| e.to_string())?;
+    if let Ok(rt) = std::env::var("ALPANA_RUNTIME_DIR") {
+        run(Command::new("robocopy")
+            .arg(&rt)
+            .arg(dir.join("runtime"))
+            .args(["/E", "/NFL", "/NDL", "/NJH", "/NJS"]))
+        .or_else(|e| {
+            // robocopy exits 1-7 on success.
+            if e.contains("exit code: 1")
+                || e.contains("exit code: 2")
+                || e.contains("exit code: 3")
+            {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        })?;
+    }
+    let zip = r.join("target/bundle").join(format!("{name}.zip"));
+    let _ = std::fs::remove_file(&zip);
+    run(Command::new("powershell")
+        .args(["-NoProfile", "-Command"])
+        .arg(format!(
+            "Compress-Archive -Path '{}' -DestinationPath '{}'",
+            dir.display(),
+            zip.display()
+        )))?;
+    println!("wrote {}", zip.display());
+    Ok(zip)
+}
+
 fn bundle() -> Result<PathBuf, String> {
+    if cfg!(windows) {
+        return bundle_windows();
+    }
     let bin = release_binary()?;
     check_minos(&bin)?;
     let app = root().join("target/bundle/Alpana.app");
