@@ -15,6 +15,7 @@ menu-close-tab = Close Tab
 menu-view = View
 menu-canvas = Canvas
 menu-code = Code
+menu-preview = Preview
 menu-zoom-in = Zoom In
 menu-zoom-out = Zoom Out
 menu-zoom-100 = Actual Size

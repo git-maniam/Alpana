@@ -2,6 +2,7 @@
 
 mod corpus;
 mod icon_packs;
+mod preview;
 mod release;
 
 use std::path::{Path, PathBuf};
@@ -259,6 +260,7 @@ fn bundle() -> Result<PathBuf, String> {
     } else {
         println!("no preview runtime bundled (run tools/build-runtime.sh to include one)");
     }
+    preview::bundle_into(&res)?;
     // Ad-hoc sign by default; set ALPANA_SIGN_IDENTITY for Developer ID.
     let id = std::env::var("ALPANA_SIGN_IDENTITY").unwrap_or_else(|_| "-".into());
     let mut sign = Command::new("codesign");
@@ -289,6 +291,7 @@ fn oracle() -> Result<(), String> {
 fn ci() -> Result<(), String> {
     let r = root();
     icon_packs::run(&["--check".to_string()])?;
+    preview::check()?;
     run(Command::new("cargo")
         .args(["fmt", "--check"])
         .current_dir(&r))?;
@@ -333,6 +336,7 @@ fn main() -> ExitCode {
         "check-minos" => release_binary().and_then(|b| check_minos(&b)),
         "oracle" => oracle(),
         "corpus" => corpus::run(),
+        "check-preview" => preview::check(),
         "icon-packs" => icon_packs::run(&std::env::args().skip(2).collect::<Vec<_>>()),
         "dmg" => release::dmg(),
         "notarize" => release::notarize(),

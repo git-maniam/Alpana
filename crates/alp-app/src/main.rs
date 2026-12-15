@@ -176,6 +176,7 @@ struct Ids {
     problems: MenuId,
     canvas: MenuId,
     code: MenuId,
+    preview: MenuId,
     arrange: MenuId,
     format: MenuId,
     fit: MenuId,
@@ -188,6 +189,17 @@ struct Ids {
 enum Tab {
     Canvas,
     Code,
+    /// Mermaid's own drawing of the text, off-screen WebKit rasterised in egui (ADR-0022).
+    Preview,
+}
+
+/// Dev switch `ALPANA_TAB=code|preview` (anything else leaves the canvas).
+fn tab_from_env() -> Option<Tab> {
+    match std::env::var("ALPANA_TAB").ok()?.as_str() {
+        "code" => Some(Tab::Code),
+        "preview" => Some(Tab::Preview),
+        _ => None,
+    }
 }
 
 /// An open `.alpdiag` canvas (`docs/DAC_SPEC.md`). It lives beside the plain editor of its tab,
@@ -570,6 +582,8 @@ struct App {
     serial: u64,
     problems: ProblemsPanel,
     show_problems: bool,
+    /// The Preview tab's renderer, shared by all documents.
+    preview: preview::Preview,
     appearance: AppearancePreference,
     prefs: Prefs,
     status: String,
@@ -664,6 +678,11 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         true,
         accel(Modifiers::META, Code::Digit2),
     );
+    let preview = MenuItem::new(
+        alp_i18n::tr("menu-preview"),
+        true,
+        accel(Modifiers::META, Code::Digit3),
+    );
     let problems = MenuItem::new(
         alp_i18n::tr("menu-problems"),
         true,
@@ -705,6 +724,7 @@ fn build_menu() -> (Menu, Ids, Submenu) {
     let _ = view.append_items(&[
         &canvas,
         &code,
+        &preview,
         &PredefinedMenuItem::separator(),
         &zoom_in,
         &zoom_out,
@@ -745,6 +765,7 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         problems: problems.id().clone(),
         canvas: canvas.id().clone(),
         code: code.id().clone(),
+        preview: preview.id().clone(),
         arrange: arrange.id().clone(),
         format: format.id().clone(),
         fit: fit.id().clone(),
@@ -1017,8 +1038,8 @@ impl App {
             stored: Some(stored),
             saved_revision,
         });
-        if std::env::var("ALPANA_TAB").is_ok_and(|v| v == "code") {
-            doc.tab = Tab::Code; // dev switch for screenshots
+        if let Some(tab) = tab_from_env() {
+            doc.tab = tab; // dev switch for screenshots
         }
         doc.code_lang = code_lang_from_env();
         self.serial += 1;
@@ -1892,24 +1913,37 @@ impl App {
         }
         ui.add_space(16.0);
         let before = self.doc.tab;
-        let tabs = [(None, "Canvas"), (None, "Code")];
-        let selected = usize::from(self.doc.tab == Tab::Code);
-        let hues = [theme.accent(), theme.accent()];
+        // The Preview tab draws Mermaid text, so a Free Hand canvas does not get one.
+        let has_preview = self.doc.diagram.is_none();
+        let preview_label = alp_i18n::tr("preview-tab-title");
+        let all_tabs = [
+            (None, "Canvas"),
+            (None, "Code"),
+            (None, preview_label.as_str()),
+        ];
+        let tabs = &all_tabs[..if has_preview { 3 } else { 2 }];
+        let selected = match self.doc.tab {
+            Tab::Canvas => 0,
+            Tab::Code => 1,
+            Tab::Preview => 2,
+        };
+        let hues = [theme.accent(), theme.accent(), theme.accent()];
         match bindu_tabs_hued(
             ui,
             theme,
             Surface::Band,
             "tabs",
-            &tabs,
+            tabs,
             selected,
             false,
             &hues,
         ) {
             Some(0) => self.doc.tab = Tab::Canvas,
-            Some(_) => self.doc.tab = Tab::Code,
+            Some(1) => self.doc.tab = Tab::Code,
+            Some(_) => self.doc.tab = Tab::Preview,
             None => {}
         }
-        if before == Tab::Code && self.doc.tab == Tab::Canvas {
+        if before == Tab::Code && self.doc.tab != Tab::Code {
             self.flush_code();
         }
     }
@@ -2267,6 +2301,10 @@ impl App {
                 }
                 ctx.request_repaint();
             }
+            Tab::Preview => {
+                self.flush_code();
+                ctx.request_repaint();
+            }
             Tab::Canvas => {
                 let moved = std::mem::take(&mut self.doc.caret_moved);
                 if let (true, Some(caret)) = (moved, self.doc.caret) {
@@ -2498,6 +2536,48 @@ impl App {
             PasteOutcome::CannotDraw => self.status = alp_i18n::tr("paste-cannot-draw"),
             PasteOutcome::Applying | PasteOutcome::Kept => {}
         }
+    }
+
+    /// The Preview tab: Mermaid's own drawing of the document, scrollable, with a zoom bar.
+    fn preview_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let text = self.doc.editor.source().to_owned();
+        self.preview.set_source(&text);
+        self.preview.tick(ui.ctx());
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(12, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(alp_i18n::tr("preview-tab-caption"))
+                            .color(theme.band_text_muted()),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("+").clicked() {
+                            self.preview.zoom = (self.preview.zoom * 1.25).min(8.0);
+                        }
+                        ui.label(format!("{:.0}%", self.preview.zoom * 100.0));
+                        if ui.button("\u{2212}").clicked() {
+                            self.preview.zoom = (self.preview.zoom / 1.25).max(0.1);
+                        }
+                        if ui.button("1:1").clicked() {
+                            self.preview.zoom = 1.0;
+                        }
+                    });
+                });
+            });
+        if let Some(n) = &self.preview.notice {
+            let msg = match n {
+                preview::Notice::Error(e) => alp_i18n::tr_args(n.key(), &[("error", e)]),
+                _ => alp_i18n::tr(n.key()),
+            };
+            ui.colored_label(theme.accent(), msg);
+        }
+        let ctx = ui.ctx().clone();
+        egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+            if let Some((tex, size)) = self.preview.texture(&ctx) {
+                ui.image((tex.id(), size));
+            }
+        });
     }
 
     fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
@@ -2788,7 +2868,8 @@ impl eframe::App for App {
                     .diagram
                     .as_ref()
                     .is_some_and(|d| d.view.preview_pending())
-                || self.doc.python_preview.pending();
+                || self.doc.python_preview.pending()
+                || (self.doc.tab == Tab::Preview && self.preview.pending());
             shot.tick(ctx, hold);
         }
         while let Ok(ev) = self.menu_rx.try_recv() {
@@ -2825,6 +2906,10 @@ impl eframe::App for App {
                 self.doc.tab = Tab::Canvas;
             } else if ev.id == self.ids.code {
                 self.doc.tab = Tab::Code;
+            } else if ev.id == self.ids.preview {
+                if self.doc.diagram.is_none() {
+                    self.doc.tab = Tab::Preview;
+                }
             } else if ev.id == self.ids.fit {
                 self.doc.view().request_fit_all();
             } else if ev.id == self.ids.zoom_in {
@@ -2909,6 +2994,7 @@ impl eframe::App for App {
         let central = match self.doc.tab {
             Tab::Canvas => egui::Frame::NONE,
             Tab::Code => egui::Frame::new().fill(theme.editor_bg()),
+            Tab::Preview => egui::Frame::new().fill(theme.editor_bg()),
         };
         egui::CentralPanel::default()
             .frame(central)
@@ -2927,6 +3013,7 @@ impl eframe::App for App {
                     }
                 }
                 Tab::Code => self.code_tab(ui, &theme),
+                Tab::Preview => self.preview_tab(ui, &theme),
             });
         self.on_tab_switch(&ctx);
     }
@@ -3134,8 +3221,8 @@ fn main() -> eframe::Result<()> {
             let (menu, ids, recent_menu) = build_menu();
             let editor = Editor::with_context(&cc.egui_ctx, DEFAULT_TEXT);
             let mut doc = Doc::new(editor, FileInfo::untitled(), 0);
-            if std::env::var("ALPANA_TAB").is_ok_and(|v| v == "code") {
-                doc.tab = Tab::Code;
+            if let Some(tab) = tab_from_env() {
+                doc.tab = tab;
             }
             doc.code_lang = code_lang_from_env();
             let mut app = App {
@@ -3152,6 +3239,7 @@ fn main() -> eframe::Result<()> {
                 problems: ProblemsPanel::new(),
                 // Dev switch next to ALPANA_TAB: open the Problems dock (for screenshots).
                 show_problems: std::env::var_os("ALPANA_PROBLEMS").is_some(),
+                preview: preview::Preview::default(),
                 appearance,
                 prefs,
                 status: String::new(),

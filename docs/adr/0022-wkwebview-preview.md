@@ -1,6 +1,6 @@
 # 0022: Preview tab: Mermaid in an off-screen WKWebView, SVG drawn in egui
 
-**Status:** accepted design; implementation deferred to M9 (owner decision, 2026-12-14). P1 is built (2026-12-15): `macos/webview.rs` renders Mermaid off-screen with no window (kill criterion 1 passed, no `foreignObject` in the output); P2 is built (`preview.rs`, the Fluent `preview-tab-*` messages, `resources/preview/assets.sha256`; still `allow(dead_code)` until P4); P3-P4 are not. A render must wait until `ready()` (page loaded), or WebKit drops the call. The kill criteria below can still turn it into "not shipped".
+**Status:** built 2026-12-15 (P1-P4); the by-eye pass over every kind and the no-network script are still open. P1 is built (2026-12-15): `macos/webview.rs` renders Mermaid off-screen with no window (kill criterion 1 passed, no `foreignObject` in the output); P2 is built (`preview.rs`, the Fluent `preview-tab-*` messages, `resources/preview/assets.sha256`; still `allow(dead_code)` until P4); P3 (`xtask/src/preview.rs`: hash check in `ci`, copy in `bundle`) and P4 (`Tab::Preview`, ⌘3, `ALPANA_TAB=preview`, screenshot hold) are built too. A render must wait until `ready()` (page loaded), or WebKit drops the call. The kill criteria below can still turn it into "not shipped".
 
 ## Context
 

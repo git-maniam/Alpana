@@ -3,7 +3,6 @@
 //! into an egui texture and re-rasterises when the zoom changes.
 //!
 //! Everything here is safe code. The web view itself lives in `macos::webview`.
-#![allow(dead_code)] // Until P4 wires the tab into main.rs (ADR-0022).
 
 use egui::{ColorImage, Context, TextureHandle, TextureOptions};
 use resvg::{tiny_skia, usvg};
