@@ -225,6 +225,20 @@ impl Drawing {
     }
 }
 
+/// The zoom at which a drawing of `size` (SVG units) fills `avail` (points) without scrolling,
+/// kept within the zoom range the buttons allow.
+pub fn fit_zoom(size: [f32; 2], avail: [f32; 2]) -> f32 {
+    if size[0] <= 0.0 || size[1] <= 0.0 {
+        return 1.0;
+    }
+    (avail[0] / size[0])
+        .min(avail[1] / size[1])
+        .clamp(MIN_ZOOM, MAX_ZOOM)
+}
+
+pub const MIN_ZOOM: f32 = 0.1;
+pub const MAX_ZOOM: f32 = 8.0;
+
 /// The tab's whole state.
 pub struct Preview {
     sched: Scheduler,
@@ -348,6 +362,11 @@ impl Preview {
         }
     }
 
+    /// Size of the current drawing in SVG units, once there is one.
+    pub fn drawing_size(&self) -> Option<[f32; 2]> {
+        self.drawing.as_ref().map(Drawing::size)
+    }
+
     /// The picture at the current zoom, re-rasterised when the zoom changed. Also returns its
     /// size in points (SVG units times zoom).
     pub fn texture(&mut self, ctx: &Context) -> Option<(&TextureHandle, egui::Vec2)> {
@@ -431,6 +450,15 @@ mod tests {
             "text ink is drawn"
         );
         assert!(d.raster(1.0e6).unwrap().resolution()[0] <= MAX_SIDE as usize);
+    }
+
+    #[test]
+    fn fit_zoom_fills_the_tighter_side_within_limits() {
+        assert_eq!(fit_zoom([200.0, 100.0], [100.0, 100.0]), 0.5);
+        assert_eq!(fit_zoom([100.0, 400.0], [800.0, 200.0]), 0.5);
+        assert_eq!(fit_zoom([10.0, 10.0], [1000.0, 1000.0]), MAX_ZOOM);
+        assert_eq!(fit_zoom([10000.0, 10.0], [100.0, 100.0]), MIN_ZOOM);
+        assert_eq!(fit_zoom([0.0, 0.0], [100.0, 100.0]), 1.0);
     }
 
     #[test]

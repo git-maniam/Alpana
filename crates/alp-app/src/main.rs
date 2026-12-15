@@ -584,6 +584,7 @@ struct App {
     show_problems: bool,
     /// The Preview tab's renderer, shared by all documents.
     preview: preview::Preview,
+    preview_fit_once: bool,
     appearance: AppearancePreference,
     prefs: Prefs,
     status: String,
@@ -2543,6 +2544,7 @@ impl App {
         let text = self.doc.editor.source().to_owned();
         self.preview.set_source(&text);
         self.preview.tick(ui.ctx());
+        let mut fit = false;
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(12, 6))
             .show(ui, |ui| {
@@ -2553,15 +2555,16 @@ impl App {
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("+").clicked() {
-                            self.preview.zoom = (self.preview.zoom * 1.25).min(8.0);
+                            self.preview.zoom = (self.preview.zoom * 1.25).min(preview::MAX_ZOOM);
                         }
                         ui.label(format!("{:.0}%", self.preview.zoom * 100.0));
                         if ui.button("\u{2212}").clicked() {
-                            self.preview.zoom = (self.preview.zoom / 1.25).max(0.1);
+                            self.preview.zoom = (self.preview.zoom / 1.25).max(preview::MIN_ZOOM);
                         }
                         if ui.button("1:1").clicked() {
                             self.preview.zoom = 1.0;
                         }
+                        fit = ui.button(alp_i18n::tr("preview-tab-fit")).clicked();
                     });
                 });
             });
@@ -2571,6 +2574,17 @@ impl App {
                 _ => alp_i18n::tr(n.key()),
             };
             ui.colored_label(theme.accent(), msg);
+        }
+        // Dev switch `ALPANA_PREVIEW_FIT=1`: press Fit once, as soon as there is a drawing.
+        if self.preview.drawing_size().is_some() && std::mem::take(&mut self.preview_fit_once) {
+            fit = true;
+        }
+        if fit {
+            if let Some(size) = self.preview.drawing_size() {
+                // Leave room for the scroll bars so the picture really fits.
+                let avail = ui.available_size() - egui::vec2(16.0, 16.0);
+                self.preview.zoom = preview::fit_zoom(size, [avail.x, avail.y]);
+            }
         }
         let ctx = ui.ctx().clone();
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
@@ -3237,6 +3251,7 @@ fn main() -> eframe::Result<()> {
                 // Dev switch next to ALPANA_TAB: open the Problems dock (for screenshots).
                 show_problems: std::env::var_os("ALPANA_PROBLEMS").is_some(),
                 preview: preview::Preview::default(),
+                preview_fit_once: std::env::var_os("ALPANA_PREVIEW_FIT").is_some(),
                 appearance,
                 prefs,
                 status: String::new(),

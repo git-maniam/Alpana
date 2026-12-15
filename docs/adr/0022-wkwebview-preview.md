@@ -94,4 +94,4 @@ One corpus example per kind through the Preview tab. All 33 draw. Findings:
 - ZenUML failed with "The operation is insecure": web storage throws on an opaque origin. The host page now loads under `https://preview.alpana.invalid/` (never resolves; the CSP still blocks every load; `check-preview-net` passes). The headless switch also lacked the ZenUML script and now uses `preview::read_scripts`.
 - Event Modeling and User Journey emit `foreignObject` labels in places, so some labels are missing and the tab says so (decision 4).
 - Block shows a literal `&nbsp;` in a label (plain-SVG label path).
-- Large diagrams (C4, Swimlanes, Radar) run past the window and scroll; no fit-to-window button yet.
+- Large diagrams (C4, Swimlanes, Radar) ran past the window; the tab now has a Fit button (`ALPANA_PREVIEW_FIT=1` presses it once for screenshots).

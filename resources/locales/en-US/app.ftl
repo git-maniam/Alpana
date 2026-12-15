@@ -43,3 +43,4 @@ preview-tab-html-labels = Some labels are not shown in the Preview.
 preview-tab-raster-failed = The preview picture could not be drawn.
 preview-tab-title = Preview
 preview-tab-caption = Drawn by Mermaid's own library; layout and styling match it, labels are plain text.
+preview-tab-fit = Fit
