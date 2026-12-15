@@ -33,3 +33,13 @@ welcome-start = Start
 md-open-block = Open
 export-python-graphviz = Python (graphviz)
 export-python-diagrams = Python (Diagrams)
+
+# Preview tab (ADR-0022)
+preview-tab-missing-assets = The Mermaid files for the Preview were not found.
+preview-tab-error = Mermaid could not draw this text: { $error }
+preview-tab-timeout = The preview took too long and was stopped.
+preview-tab-too-large = This document is too large to preview.
+preview-tab-html-labels = Some labels are not shown in the Preview.
+preview-tab-raster-failed = The preview picture could not be drawn.
+preview-tab-title = Preview
+preview-tab-caption = Drawn by Mermaid's own library; layout and styling match it, labels are plain text.

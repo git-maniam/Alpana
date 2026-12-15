@@ -11,6 +11,7 @@ mod macos;
 mod md_doc;
 mod md_picker;
 mod prefs;
+mod preview;
 mod shot;
 mod welcome;
 
