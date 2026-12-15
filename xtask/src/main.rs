@@ -319,6 +319,12 @@ fn ci() -> Result<(), String> {
         eprintln!("SKIP: cargo-deny not installed");
     }
     oracle()?;
+    if !cfg!(target_os = "macos") {
+        // The arm64 slice and its minos check are macOS-only; elsewhere build the host binary.
+        return run(Command::new("cargo")
+            .args(["build", "--release", "-p", "alp-app"])
+            .current_dir(&r));
+    }
     let bin = release_binary()?;
     check_minos(&bin)
 }
