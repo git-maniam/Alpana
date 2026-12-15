@@ -237,6 +237,18 @@ fn bundle_windows() -> Result<PathBuf, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::copy(r.join("target/release/Alpana.exe"), dir.join("Alpana.exe"))
         .map_err(|e| e.to_string())?;
+    // Authenticode: set ALPANA_WIN_SIGN_THUMBPRINT to a code-signing certificate in the user's
+    // store (`signtool` from the Windows SDK must be on PATH). Unset: the exe stays unsigned.
+    if let Ok(thumb) = std::env::var("ALPANA_WIN_SIGN_THUMBPRINT") {
+        let exe = dir.join("Alpana.exe");
+        run(Command::new("signtool")
+            .args(["sign", "/sha1", &thumb, "/fd", "SHA256"])
+            .args(["/tr", "http://timestamp.digicert.com", "/td", "SHA256"])
+            .arg(&exe))?;
+        run(Command::new("signtool").args(["verify", "/pa"]).arg(&exe))?;
+    } else {
+        println!("unsigned: set ALPANA_WIN_SIGN_THUMBPRINT to sign Alpana.exe");
+    }
     if let Ok(rt) = std::env::var("ALPANA_RUNTIME_DIR") {
         run(Command::new("robocopy")
             .arg(&rt)
