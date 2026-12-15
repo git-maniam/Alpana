@@ -17,6 +17,7 @@ pub fn dmg_path() -> PathBuf {
 
 /// Builds `target/bundle/Alpana-<version>.dmg` from the existing bundle: the app next to an
 /// Applications shortcut, compressed, and signed when an identity is set.
+#[cfg(target_os = "macos")]
 pub fn dmg() -> Result<(), String> {
     let app = root().join("target/bundle/Alpana.app");
     if !app.exists() {
@@ -56,6 +57,11 @@ pub fn dmg() -> Result<(), String> {
     }
     println!("disk image {}", dmg.display());
     Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn dmg() -> Result<(), String> {
+    Err("building a disk image requires macOS".into())
 }
 
 /// Submits the image to Apple, waits for the verdict and staples the ticket.
