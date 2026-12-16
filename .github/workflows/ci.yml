@@ -9,7 +9,7 @@ jobs:
   ci:
     strategy:
       matrix:
-        os: [macos-14]   # Apple Silicon only (ADR-0018)
+        os: [macos-15]   # Apple Silicon only (ADR-0018)
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
