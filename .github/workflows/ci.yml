@@ -1,6 +1,6 @@
 name: CI
 on:
-  push: { branches: [main] }
+  push: { branches: [main, Win11] }
   pull_request:
 env:
   CARGO_TERM_COLOR: always
@@ -18,6 +18,25 @@ jobs:
           toolchain: "1.100.1"
           components: clippy, rustfmt
           targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+        working-directory: tools/oracle
+      - run: npx puppeteer browsers install chrome-headless-shell
+        working-directory: tools/oracle
+      - run: cargo install cargo-deny --locked
+      - run: cargo xtask ci
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
+          targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
