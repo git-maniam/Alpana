@@ -250,21 +250,16 @@ fn bundle_windows() -> Result<PathBuf, String> {
         println!("unsigned: set ALPANA_WIN_SIGN_THUMBPRINT to sign Alpana.exe");
     }
     if let Ok(rt) = std::env::var("ALPANA_RUNTIME_DIR") {
-        run(Command::new("robocopy")
+        // robocopy exits 0-7 on success and 8 or more on failure.
+        let status = Command::new("robocopy")
             .arg(&rt)
             .arg(dir.join("runtime"))
-            .args(["/E", "/NFL", "/NDL", "/NJH", "/NJS"]))
-        .or_else(|e| {
-            // robocopy exits 1-7 on success.
-            if e.contains("exit code: 1")
-                || e.contains("exit code: 2")
-                || e.contains("exit code: 3")
-            {
-                Ok(())
-            } else {
-                Err(e)
-            }
-        })?;
+            .args(["/E", "/NFL", "/NDL", "/NJH", "/NJS"])
+            .status()
+            .map_err(|e| format!("robocopy: {e}"))?;
+        if !status.code().is_some_and(|c| c < 8) {
+            return Err(format!("robocopy {rt}: {status}"));
+        }
     }
     let zip = r.join("target/bundle").join(format!("{name}.zip"));
     let _ = std::fs::remove_file(&zip);
