@@ -1,4 +1,4 @@
-//! Build automation: `cargo xtask <bundle|dmg|notarize|check-minos|oracle|corpus|icon-packs [--check|--review]|ci>`.
+//! Build automation: `cargo xtask <bundle|installer|dmg|notarize|check-minos|oracle|corpus|icon-packs [--check|--review]|ci>`.
 
 mod corpus;
 mod icon_packs;
@@ -224,8 +224,37 @@ fn info_plist() -> String {
     )
 }
 
+/// Compiles `resources/windows/alpana.iss` with Inno Setup over the portable folder (ADR-0028).
+fn installer() -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("the installer is built on Windows".into());
+    }
+    let iscc = [
+        ("LOCALAPPDATA", "Programs"),
+        ("ProgramFiles(x86)", ""),
+        ("ProgramFiles", ""),
+    ]
+    .iter()
+    .filter_map(|(var, sub)| std::env::var_os(var).map(|p| PathBuf::from(p).join(sub)))
+    .map(|p| p.join("Inno Setup 6").join("ISCC.exe"))
+    .find(|p| p.exists())
+    .ok_or("Inno Setup 6 not found (winget install JRSoftware.InnoSetup)")?;
+    bundle_windows()?;
+    let r = root();
+    let version = version();
+    let source = r
+        .join("target")
+        .join("bundle")
+        .join(format!("Alpana-{version}-win-x64"));
+    run(Command::new(iscc)
+        .arg(format!("/DAppVersion={version}"))
+        .arg(format!("/DSourceDir={}", source.display()))
+        .arg(format!("/O{}", r.join("target").join("bundle").display()))
+        .arg(r.join("resources").join("windows").join("alpana.iss")))
+}
+
 /// Windows x64: a portable folder and zip, `target/bundle/Alpana-<version>-win-x64.zip`, holding
-/// `Alpana.exe` and, when `ALPANA_RUNTIME_DIR` is set, the preview runtime. No installer yet.
+/// `Alpana.exe` and, when `ALPANA_RUNTIME_DIR` is set, the preview runtime.
 fn bundle_windows() -> Result<PathBuf, String> {
     let r = root();
     run(Command::new("cargo")
@@ -393,11 +422,12 @@ fn main() -> ExitCode {
         "oracle" => oracle(),
         "corpus" => corpus::run(),
         "icon-packs" => icon_packs::run(&std::env::args().skip(2).collect::<Vec<_>>()),
+        "installer" => installer(),
         "dmg" => release::dmg(),
         "notarize" => release::notarize(),
         "ci" => ci(),
         _ => Err(
-            "usage: cargo xtask <bundle|check-minos|oracle|corpus|icon-packs [--check|--review]|ci>".into(),
+            "usage: cargo xtask <bundle|installer|check-minos|oracle|corpus|icon-packs [--check|--review]|ci>".into(),
         ),
     };
     match res {
