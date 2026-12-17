@@ -274,6 +274,10 @@
         {
           "name": "network_interface_ids",
           "asked": true
+        },
+        {
+          "name": "admin_password",
+          "asked": true
         }
       ],
       "blocks": [
@@ -323,6 +327,10 @@
             "azurerm_resource_group.name"
           ],
           "parent": true
+        },
+        {
+          "name": "admin_password",
+          "asked": false
         }
       ],
       "blocks": [
@@ -882,6 +890,10 @@
             "azurerm_resource_group.name"
           ],
           "parent": true
+        },
+        {
+          "name": "admin_password",
+          "asked": false
         }
       ],
       "icons": [

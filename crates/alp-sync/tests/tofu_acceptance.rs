@@ -1,0 +1,201 @@
+//! T5 acceptance cases of `docs/OPENTOFU.md` §16: A5, A7, A12, A14, A19, A24.
+
+use alp_core::tofu::{TofuSidecar, TofuValue};
+use alp_render::text::ApproxMeasurer;
+use alp_sync::tofu_import::{apply, review, ApplyError};
+use alp_sync::{DocumentEngine, EngineSettings};
+
+fn empty(cloud: &str) -> DocumentEngine {
+    let mut engine =
+        DocumentEngine::from_registry("architecture-beta\n", EngineSettings::default());
+    engine.set_preset(Some(cloud));
+    engine
+}
+
+fn redraw(engine: &mut DocumentEngine, text: &str) {
+    let reviewed = review(engine, text).unwrap();
+    apply(engine, &reviewed, &ApproxMeasurer).unwrap();
+}
+
+fn files(engine: &DocumentEngine) -> [String; 5] {
+    engine.tofu_generate().expect("generation").files
+}
+
+fn reopen(engine: &DocumentEngine) -> DocumentEngine {
+    DocumentEngine::from_registry(&engine.save_text(), EngineSettings::default())
+}
+
+#[test]
+fn a5_an_oversized_result_changes_nothing_and_a_large_one_reopens() {
+    let kept = |lines: usize| {
+        format!(
+            "resource \"aws_vpc\" \"v\" {{\n  # note{}\n}}\n",
+            "\n".repeat(lines)
+        )
+    };
+    let mut engine = empty("aws");
+    redraw(&mut engine, &kept(1024 * 1024));
+    assert_eq!(files(&reopen(&engine)), files(&engine));
+
+    // Line ends double in the stored JSON, so this passes the reader and not the file.
+    let mut engine = empty("aws");
+    let before = engine.save_text();
+    let reviewed = review(&engine, &kept(6 * 1024 * 1024)).unwrap();
+    assert_eq!(
+        apply(&mut engine, &reviewed, &ApproxMeasurer),
+        Err(ApplyError::TooLarge)
+    );
+    assert_eq!(engine.save_text(), before);
+}
+
+#[test]
+fn a7_pasted_literals_become_variables_with_and_without_write_only() {
+    for (cloud, text, expected, ephemeral) in [
+        (
+            "aws",
+            "resource \"aws_db_instance\" \"db\" {\n  password = \"Synthetic-Literal-1\"\n}\n",
+            "password_wo_version = 1",
+            true,
+        ),
+        (
+            "azure",
+            "resource \"azurerm_windows_virtual_machine\" \"vm\" {\n  admin_password = \"Synthetic-Literal-1\"\n\n  os_disk {\n    caching = \"ReadWrite\"\n  }\n}\n",
+            "admin_password = var.vm_admin_password",
+            false,
+        ),
+    ] {
+        let mut engine = empty(cloud);
+        let before = engine.save_text();
+        let reviewed = review(&engine, text).unwrap();
+        assert_eq!(reviewed.imported.replaced_secrets.len(), 1);
+        apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+        let out = files(&engine);
+        assert!(out.iter().all(|f| !f.contains("Synthetic-Literal")));
+        assert!(out[3].contains(expected), "{}", out[3]);
+        assert!(out[2].contains("sensitive   = true"), "{}", out[2]);
+        assert_eq!(out[2].contains("ephemeral"), ephemeral, "{}", out[2]);
+        let data = match engine.tofu() {
+            Some(TofuSidecar::V1(d)) => serde_json::to_string(d).unwrap(),
+            _ => panic!("no data"),
+        };
+        assert!(!data.contains("Synthetic-Literal"), "{data}");
+        assert_eq!(files(&reopen(&engine)), out);
+        engine.undo().unwrap();
+        assert_eq!(engine.save_text(), before);
+    }
+}
+
+#[test]
+fn a12_templates_and_invisible_characters_survive_as_text() {
+    let literal = "${var.name} %{ if x } é 😀 \u{202E} $${y}";
+    let mut engine = empty("aws");
+    redraw(&mut engine, "resource \"aws_instance\" \"a\" {}\n");
+    let Some(TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    let mut data = (**data).clone();
+    let resource = data.resources.values_mut().next().unwrap();
+    resource.args.insert(
+        "ami".into(),
+        TofuValue::String {
+            value: literal.into(),
+        },
+    );
+    engine.set_tofu(data);
+    let out = files(&engine);
+    assert!(
+        out[3].contains("$${var.name} %%{ if x } é 😀 \\u202E"),
+        "{}",
+        out[3]
+    );
+
+    let mut again = empty("aws");
+    redraw(&mut again, &out.join("\n"));
+    assert_eq!(files(&again), out);
+    let Some(TofuSidecar::V1(data)) = again.tofu() else {
+        panic!("no data")
+    };
+    let resource = data.resources.values().next().unwrap();
+    assert_eq!(
+        resource.args["ami"],
+        TofuValue::String {
+            value: literal.into()
+        }
+    );
+}
+
+#[test]
+fn a14_mermaid_ids_are_safe_and_hcl_names_exact() {
+    let text = "resource \"aws_lb\" \"LB\" {}\nresource \"aws_s3_bucket\" \"Logs\" {}\nresource \"aws_vpc\" \"my-vpc\" {}\nresource \"aws_subnet\" \"in\" {}\n";
+    let mut engine = empty("aws");
+    redraw(&mut engine, text);
+    let ids: Vec<_> = engine
+        .elements()
+        .iter()
+        .map(|e| e.layout_key.clone())
+        .collect();
+    assert!(!engine.has_errors());
+    for id in ["lb", "logs", "my-vpc", "n_in"] {
+        assert!(ids.iter().any(|k| k == id), "{id} in {ids:?}");
+    }
+}
+
+#[test]
+fn a19_exactly_one_required_providers_and_kept_bytes() {
+    let backend = "terraform {\n  backend \"s3\" {}\n}\n";
+    let both = "terraform {\n  required_providers {\n    aws = {\n      source = \"hashicorp/aws\"\n    }\n  }\n  backend \"s3\" {}\n}\n";
+    for text in [backend, both] {
+        let mut engine = empty("aws");
+        redraw(
+            &mut engine,
+            &format!("{text}resource \"aws_vpc\" \"v\" {{}}\n"),
+        );
+        let out = files(&engine);
+        assert_eq!(
+            out[0].matches("required_providers").count(),
+            1,
+            "{}",
+            out[0]
+        );
+        assert!(out[0].contains(text), "{}", out[0]);
+
+        let mut again = empty("aws");
+        let reviewed = review(&again, &out.join("\n")).unwrap();
+        assert_eq!(reviewed.imported.data.kept.len(), 1);
+        apply(&mut again, &reviewed, &ApproxMeasurer).unwrap();
+        assert_eq!(files(&again), out);
+    }
+}
+
+#[test]
+fn a24_running_code_is_kept_flagged_and_foreign_shapes_stay() {
+    let text = "resource \"aws_instance\" \"a\" {\n  provisioner \"local-exec\" {\n    command = <<-E\n      import diagrams\n    E\n  }\n}\n";
+    let mut engine = empty("aws");
+    let reviewed = review(&engine, text).unwrap();
+    assert_eq!(reviewed.imported.unsafe_kept, ["aws_instance.a"]);
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    assert!(files(&engine)[3].contains(text));
+    assert!(engine
+        .tofu_diagnostics()
+        .iter()
+        .any(|d| d.code == "tofu.unsafe_kept"));
+}
+
+/// Kept text is never rewritten, so a literal inside a declaration that cannot be drawn is
+/// saved with it: the review and the Problems panel say so.
+#[test]
+fn a_literal_in_kept_text_is_flagged_not_hidden() {
+    let text = "resource \"azurerm_windows_virtual_machine\" \"vm\" {\n  count = 2\n  admin_password = \"Synthetic-Literal-2\"\n}\n";
+    let mut engine = empty("azure");
+    let reviewed = review(&engine, text).unwrap();
+    assert_eq!(
+        reviewed.imported.unsafe_kept,
+        ["azurerm_windows_virtual_machine.vm"]
+    );
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    assert!(files(&engine)[3].contains("Synthetic-Literal-2"));
+    assert!(engine
+        .tofu_diagnostics()
+        .iter()
+        .any(|d| d.code == "tofu.unsafe_kept"));
+}

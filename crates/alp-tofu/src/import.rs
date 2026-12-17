@@ -683,7 +683,7 @@ fn strip(
 }
 
 /// Whether a kept declaration runs code or holds what looks like a literal secret.
-fn unsafe_text(decl: &Decl) -> bool {
+pub(crate) fn unsafe_text(decl: &Decl) -> bool {
     fn walk(body: &Body) -> bool {
         body.attrs.iter().any(|(k, v)| {
             !crate::input::safe_key(k)
@@ -698,6 +698,12 @@ fn unsafe_text(decl: &Decl) -> bool {
     walk(&decl.block.body)
         || (decl.block.kind == "data"
             && decl.block.labels.first().map(String::as_str) == Some("external"))
+}
+
+/// Whether kept text runs code or holds what looks like a literal secret
+/// (`tofu.unsafe_kept`).
+pub fn is_unsafe_kept(text: &str) -> bool {
+    hcl::parse(text).is_ok_and(|d| d.iter().any(unsafe_text))
 }
 
 /// The provider arguments of a canonical default provider block.

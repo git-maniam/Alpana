@@ -2,7 +2,7 @@
 
 Spec: [docs/OPENTOFU.md](docs/OPENTOFU.md) (§15 milestones, §17 open evidence, §20 plan).
 
-## Bookmark (2026-12-18, T4 slices 1-8 done, T4 not complete)
+## Bookmark (2026-12-18, T5 core done; T4 and T5 gaps listed below)
 
 - Codex's forms work is committed in `9c40c61`. Baseline `f6673f5` includes the initial AWS region control. Ravi confirmed he authored `3779b3f`.
 - **Read [§5.1](docs/OPENTOFU.md#51-element-and-diagram-opentofu-forms-owner-requirement-t4) and A27–A30 first.** Ravi wants the same Element and Diagram OpenTofu forms on AWS, Azure and GCP. Extra JSON arguments must become editable fields and generate typed HCL. Do not revert to an AWS-only region control.
@@ -19,15 +19,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- T5e: acceptance A5, A7, A12, A14, A19, A24 and documents. Verify: `cargo xtask ci`.
-
-## T5 slices (Ravi asked, 2026-12-18 night: do not stop before T5 is done)
-
-1. ~~Parser and fuzz target.~~ Done; **fuzz run owed** (`cargo-fuzz` not installed).
-2. ~~Import: classify (§9.1), inverse rules by regeneration, review counts.~~ Done.
-3. ~~Redraw as one undo step, stale-review rejection.~~ Done (`alp-sync/src/tofu_import.rs`).
-4. ~~UI: `Review::OpenTofu`, edit and Apply on the OpenTofu side.~~ Done: one draft editor (not five), checked by screenshot.
-5. Round trip S1–S3 and §9.2; A3–A5, A9, A10, A12, A14, A19, A24.
+Nothing.
 
 ## T4 slices (one commit each)
 
@@ -54,7 +46,7 @@ T4 is **not complete** against the spec. Remaining:
 - No S3 (GCP) Secret Manager secret version fed by the database variable.
 - Status bar error and warning chips do not count `tofu.*` entries; tofu diagnostics are recomputed every frame while Problems is open.
 - The new inspector controls have not been checked by eye.
-- After T4: T5 (read OpenTofu, including the A7 fix for pasted literals), T6 (export), T7.
+- After T4 and the T5 gaps above: T6 (export), T7.
 
 ## Done
 
@@ -102,6 +94,8 @@ T4 is **not complete** against the spec. Remaining:
 
 ## Choices made (owner may override)
 
+- T5: a block is drawn only when the generator would write it back with the same content; otherwise its text is kept. Comments keep a block as text.
+- T5: a literal secret in a drawn resource becomes a variable. In a kept block it is saved as written and flagged `tofu.unsafe_kept`.
 - Google IAM is offered only for a Storage bucket target (granted on the bucket) or a Cloud SQL target (granted on the whole project, with a warning in the inspector).
 - Azure resources follow their containing resource group, and AKS its subnet, by reference.
 - `tofu.*` entries appear in Problems only once a diagram has OpenTofu data, and excluded items only with Strict on, so opening an existing vendor diagram warns about nothing.

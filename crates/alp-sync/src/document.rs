@@ -1623,6 +1623,22 @@ impl DocumentEngine {
                 ));
             }
         }
+        if let Some(TofuSidecar::V1(data)) = &self.sidecar.tofu {
+            for kept in data
+                .kept
+                .iter()
+                .filter(|k| alp_tofu::import::is_unsafe_kept(&k.text))
+            {
+                out.push(entry(
+                    Severity::Warning,
+                    "tofu.unsafe_kept",
+                    format!(
+                        "{} is kept as written: it runs code or holds a likely secret.",
+                        kept.address.as_deref().unwrap_or("A declaration")
+                    ),
+                ));
+            }
+        }
         for cycle in &generated.cycles {
             out.push(entry(
                 Severity::Error,

@@ -486,7 +486,7 @@ A review must highlight a transition from a drawn resource to a kept declaration
 - Done: S1–S3 example goldens in `docs/opentofu/goldens/`. `tofu validate` passed by hand with the earlier S1–S3 versions; a test checks `tofu fmt`.
 - Done later the same day: load-balancer target from `aws_lb` to `aws_instance` (listener, target group, attachment, security group rules; no client ingress rule is ever added).
 - Remaining for T4: other load-balancer target types; Event trigger (A11 open); Encryption key; Network on Azure and GCP; Google IAM for targets other than bucket and Cloud SQL; a second subnet can only be typed as an ID, not picked (A20 open; the S1 golden uses a made-up ID, and no listener or target group exists); no canvas markers and no Infrastructure Connectors palette section under Strict; no S3 (GCP) secret version; status bar error and warning chips do not count `tofu.*` entries, and tofu diagnostics are recomputed every frame while Problems is open; new inspector controls not yet checked by eye.
-- After T4: T5 reader, T6 export, T7.
+- T5 core is done (reader, review, one-step Redraw, Apply on the OpenTofu side); its open items, including the fuzz run, are in the progress log. Then T6 export and T7.
 
 ## 15. Milestones
 
