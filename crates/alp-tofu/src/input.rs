@@ -102,9 +102,46 @@ fn parse(text: &str) -> Result<TofuValue, String> {
     if text.len() > 65536 {
         return Err("JSON is too large".into());
     }
-    serde_json::from_str::<Literal>(text)
-        .map(|v| v.0)
-        .map_err(|e| e.to_string())
+    let mut value = serde_json::from_str::<Literal>(text)
+        .map_err(|e| e.to_string())?
+        .0;
+    keep_digits(&mut value, &mut number_tokens(text).into_iter());
+    Ok(value)
+}
+/// The numbers of a valid JSON document as written, in document order.
+fn number_tokens(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let (mut out, mut i, mut quoted) = (Vec::new(), 0, false);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if quoted => i += 1,
+            b'"' => quoted = !quoted,
+            b'-' | b'0'..=b'9' if !quoted => {
+                let start = i;
+                while bytes.get(i).is_some_and(|c| b"+-.eE0123456789".contains(c)) {
+                    i += 1;
+                }
+                out.push(&text[start..i]);
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out
+}
+/// serde rounds long numbers through `f64`; put the written digits back.
+fn keep_digits<'a>(value: &mut TofuValue, tokens: &mut impl Iterator<Item = &'a str>) {
+    match value {
+        TofuValue::Number { value } => {
+            if let Some(token) = tokens.next() {
+                token.clone_into(value);
+            }
+        }
+        TofuValue::List { value } => value.iter_mut().for_each(|v| keep_digits(v, tokens)),
+        TofuValue::Object { value } => value.values_mut().for_each(|v| keep_digits(v, tokens)),
+        _ => {}
+    }
 }
 pub fn parse_object(text: &str) -> Result<Vec<(String, TofuValue)>, String> {
     match parse(text)? {
@@ -117,28 +154,30 @@ pub fn display(value: &TofuValue) -> Option<String> {
         TofuValue::String { value } => Some(value.clone()),
         TofuValue::Bool { value } => Some(value.to_string()),
         TofuValue::Number { value } => Some(value.clone()),
-        TofuValue::List { value } => {
-            let vals: Option<Vec<Value>> = value.iter().map(json_value).collect();
-            serde_json::to_string(&vals?).ok()
-        }
-        TofuValue::Object { .. } => serde_json::to_string(&json_value(value)?).ok(),
+        TofuValue::List { .. } | TofuValue::Object { .. } => json_text(value),
         _ => None,
     }
 }
-fn json_value(v: &TofuValue) -> Option<Value> {
+/// Compact JSON with each number's digits unchanged.
+fn json_text(v: &TofuValue) -> Option<String> {
+    let string = |s: &str| serde_json::to_string(s).ok();
     match v {
-        TofuValue::String { value } => Some(Value::String(value.clone())),
-        TofuValue::Bool { value } => Some(Value::Bool(*value)),
-        TofuValue::Number { value } => serde_json::from_str(value).ok(),
-        TofuValue::List { value } => Some(Value::Array(
-            value.iter().map(json_value).collect::<Option<_>>()?,
-        )),
-        TofuValue::Object { value } => Some(Value::Object(
-            value
+        TofuValue::String { value } => string(value),
+        TofuValue::Bool { value } => Some(value.to_string()),
+        TofuValue::Number { value } => serde_json::from_str::<serde_json::Number>(value)
+            .is_ok()
+            .then(|| value.clone()),
+        TofuValue::List { value } => {
+            let items: Option<Vec<_>> = value.iter().map(json_text).collect();
+            Some(format!("[{}]", items?.join(",")))
+        }
+        TofuValue::Object { value } => {
+            let members: Option<Vec<_>> = value
                 .iter()
-                .map(|(k, v)| Some((k.clone(), json_value(v)?)))
-                .collect::<Option<_>>()?,
-        )),
+                .map(|(k, v)| Some(format!("{}:{}", string(k)?, json_text(v)?)))
+                .collect();
+            Some(format!("{{{}}}", members?.join(",")))
+        }
         _ => None,
     }
 }
@@ -192,6 +231,19 @@ pub fn matches_type(v: &TofuValue, ty: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn long_numbers_keep_their_digits() {
+        let list = serde_json::json!(["list", "number"]);
+        let text = "[12345678901234567890123,0.1234567890123456789,1.50,-2E+3]";
+        let value = parse_field(text, &list).unwrap();
+        assert_eq!(display(&value).as_deref(), Some(text));
+        assert_eq!(crate::write::value(&value), text.replace(',', ", "));
+        let object = parse_object(r#"{"a":"7 \" 8","b":{"c":9007199254740993}}"#).unwrap();
+        assert_eq!(
+            display(&object[1].1).as_deref(),
+            Some(r#"{"c":9007199254740993}"#)
+        );
+    }
     #[test]
     fn json_safety_and_types() {
         assert!(parse_object(r#"{"x":1,"x":2}"#).is_err());

@@ -14,6 +14,16 @@ pub fn is_identifier(s: &str) -> bool {
 
 fn is_number(s: &str) -> bool {
     let digits = s.strip_prefix('-').unwrap_or(s);
+    let digits = match digits.split_once(['e', 'E']) {
+        None => digits,
+        Some((mantissa, exponent)) => {
+            let power = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+            if power.is_empty() || !power.bytes().all(|c| c.is_ascii_digit()) {
+                return false;
+            }
+            mantissa
+        }
+    };
     digits.starts_with(|c: char| c.is_ascii_digit())
         && digits.ends_with(|c: char| c.is_ascii_digit())
         && digits.matches('.').count() <= 1

@@ -2,9 +2,9 @@
 
 Spec: [docs/OPENTOFU.md](docs/OPENTOFU.md) (§15 milestones, §17 open evidence, §20 plan).
 
-## Bookmark (2026-12-17, T4 started)
+## Bookmark (2026-12-18, T4 forms done)
 
-- Baseline `f6673f5` includes the initial AWS region control. Ravi confirmed he authored `3779b3f`.
+- Codex's forms work is committed in `9c40c61`. Baseline `f6673f5` includes the initial AWS region control. Ravi confirmed he authored `3779b3f`.
 - **Read [§5.1](docs/OPENTOFU.md#51-element-and-diagram-opentofu-forms-owner-requirement-t4) and A27–A30 first.** Ravi wants the same Element and Diagram OpenTofu forms on AWS, Azure and GCP. Extra JSON arguments must become editable fields and generate typed HCL. Do not revert to an AWS-only region control.
 - Open with Ravi — timing of `tofu.*` diagnostics in Problems and the four items under “Choices made”.
 - **Small bug seen, not fixed:** the close button of both Code tab preview panes (`pane_close_button` in `alp-app/src/main.rs`) draws an odd glyph instead of a cross.
@@ -19,15 +19,11 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- T4 follow-up — repeated nested blocks, schema limits, parent reference display and Azure/GCP container mappings. The GCP Subnet group uses `gcp:cloud-network` while an ordinary service using that icon stays unmapped. See A15 and A30.
-
-- T4 and T2b-3, local working tree. Shared `alp-tofu/src/form.rs` and `input.rs` support provider and resource edits, schema-checked JSON additions, type selection, nested fields and the A17 storage gate. The inspector caches forms by revision and selection. The AWS, AzureRM and Google catalogues use pinned offline schemas. Run `tools/tofu-schema/trim.py` for each catalogue if the schema changes.
-- Verified EC2 visually and tested AWS EC2, Azure Linux VM and GCP Compute Engine through generation, save/reopen, removal and undo. [ADR-0029](docs/adr/0029-opentofu.md#aws-three-tier-constraints) records the S1 provider checks.
-- `ALPANA_REQUIRE_TOFU=1 cargo xtask ci` passed with 2,222 passed, 23 ignored and no failures. The additional EC2 add/remove UI test passed separately. Oracle and preview assets skipped because the dependencies were absent. ARM64 release build passed.
+Nothing.
 
 ## Next action
 
-- Continue the conditional-field audit for Azure/GCP and review decimal fidelity for JSON numbers. Provider extras are restricted to supported settings in `trim.py`. Keep credentials out.
+- Continue the conditional-field audit for Azure/GCP. Provider extras are restricted to supported settings in `trim.py`. Keep credentials out.
 - Continue T4 relations, companions, Strict, diagnostics, secret fixes and the S1–S3 goldens. The new fields alone do not establish deployable diagrams.
 
 ## Done
@@ -52,6 +48,13 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - T3b: `alp-ui/src/hcl_highlight.rs`, OpenTofu side of the Code tab and its resource summary pane (read-only; editing is T5). Checked by screenshot in light and dark. Not done: keyboard and VoiceOver pass (T7), gallery format label and its colour token.
 
 - T3c: the generator writes only catalogue arguments and blocks (a tampered file cannot add a provisioner); kept text is flagged; offline `tofu fmt` golden test. `tofu validate` was run by hand only. **T5** still owes `tofu.unsafe_kept` for kept text.
+
+- T4 forms follow-up (`9c40c61`): repeated nested blocks, schema limits, parent reference display and Azure/GCP container mappings. The GCP Subnet group uses `gcp:cloud-network`; an ordinary service with that icon stays unmapped (A15, A30).
+- T4 and T2b-3, local working tree. Shared `alp-tofu/src/form.rs` and `input.rs` support provider and resource edits, schema-checked JSON additions, type selection, nested fields and the A17 storage gate. The inspector caches forms by revision and selection. The AWS, AzureRM and Google catalogues use pinned offline schemas. Run `tools/tofu-schema/trim.py` for each catalogue if the schema changes.
+- Verified EC2 visually and tested AWS EC2, Azure Linux VM and GCP Compute Engine through generation, save/reopen, removal and undo. [ADR-0029](docs/adr/0029-opentofu.md#aws-three-tier-constraints) records the S1 provider checks.
+- `ALPANA_REQUIRE_TOFU=1 cargo xtask ci` passed with 2,222 passed, 23 ignored and no failures. The additional EC2 add/remove UI test passed separately. Oracle and preview assets skipped because the dependencies were absent. ARM64 release build passed.
+
+- Decimal fidelity: inspector numbers keep their typed digits through storage, fields and HCL (`input.rs` `keep_digits`; the writer accepts exponents). `cargo xtask ci` green (oracle and preview assets skipped).
 
 ## Choices made (owner may override)
 
