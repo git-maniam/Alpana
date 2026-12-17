@@ -2,6 +2,13 @@
 
 Spec: [docs/OPENTOFU.md](docs/OPENTOFU.md) (§15 milestones, §17 open evidence, §20 plan).
 
+## Bookmark (2026-12-17, session closed)
+
+- **Stopped at:** `a0cf4dd`. T1a, T2 (AWS) and T3 are done, committed and pushed; nothing is half finished. `ALPANA_REQUIRE_TOFU=1 cargo xtask ci` passed (oracle and preview-asset checks skipped, not installed).
+- **To resume:** say "Restart from last point". Owner picks T4 (do the AWS §17.2 documentation checks first) or T2b-3 (Azure and GCP catalogues).
+- **Open with the owner:** that choice; when `tofu.*` problems reach the Problems panel; the four items under "Choices made"; commit `3779b3f` ("Kashmir belongs to India"), which this session did not make.
+- **Small bug seen, not fixed:** the close button of both Code tab preview panes (`pane_close_button` in `alp-app/src/main.rs`) draws an odd glyph instead of a cross.
+
 ## How to resume
 
 1. Read **In progress** and **Next action** below.
@@ -12,7 +19,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Nothing. T3 (generator and Code tab side, AWS) is finished.
+- Nothing. T3 (generator and Code tab side, AWS, including T3c) is finished.
 
 ## Next action
 
