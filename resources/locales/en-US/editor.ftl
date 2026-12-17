@@ -104,6 +104,16 @@ inspector-tofu-relation-iam = IAM permission
 inspector-tofu-relation-target = Load-balancer target
 inspector-tofu-relation-reverse = Reverse direction
 tofu-summary-cycle = Dependency cycle, not written: { $names }
+code-tofu-edit = Edit
+code-tofu-apply = Apply
+code-tofu-discard = Discard
+code-tofu-draft = Editing a draft. The diagram changes only after Apply.
+code-tofu-needs-storage = Turn on "store layout in file" first, or the properties cannot be saved.
+paste-tofu-secret = Typed secret replaced by a variable
+paste-tofu-unsafe = Kept as written, and runs code or holds a likely secret
+paste-tofu-cancel = Cancel
+paste-tofu-stale = The diagram changed. Press Apply again to review it.
+paste-tofu-refused = The diagram could not be redrawn: { $why }
 tofu-summary-conflict = Only one allowed: { $names }
 tofu-summary-to-fill = To fill in: { $names }
 
@@ -169,3 +179,28 @@ canvas-draw-item = Draw { $name }
 inspector-field-tofu-region = AWS region
 inspector-tofu-storage-warning = OpenTofu edits need layout storage. Enable it to save changes in this file.
 inspector-tofu-enable-storage = Store layout in file
+paste-tofu-added =
+    { $count ->
+        [one] { $count } added
+       *[other] { $count } added
+    }
+paste-tofu-updated =
+    { $count ->
+        [one] { $count } kept in place
+       *[other] { $count } kept in place
+    }
+paste-tofu-removed =
+    { $count ->
+        [one] { $count } removed
+       *[other] { $count } removed
+    }
+paste-tofu-modules =
+    { $count ->
+        [one] { $count } module drawn as a group
+       *[other] { $count } modules drawn as groups
+    }
+paste-tofu-kept =
+    { $count ->
+        [one] { $count } declaration kept as text
+       *[other] { $count } declarations kept as text
+    }

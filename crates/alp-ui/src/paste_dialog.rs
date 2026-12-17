@@ -35,6 +35,23 @@ pub enum Review {
         /// Errors in it (the canvas then keeps the last valid diagram).
         errors: usize,
     },
+    /// OpenTofu text (CR-010).
+    OpenTofu {
+        /// Elements that are added.
+        additions: Vec<String>,
+        /// Elements that are removed.
+        removals: Vec<String>,
+        /// Elements that stay and take the text's values.
+        updates: usize,
+        /// Modules drawn as one group.
+        modules: usize,
+        /// Declarations kept as text: what and why.
+        kept: Vec<(String, String)>,
+        /// Literal secrets that become variables.
+        replaced_secrets: Vec<String>,
+        /// Kept declarations that run code or hold a likely secret.
+        unsafe_kept: Vec<String>,
+    },
     /// Nothing can be drawn from it.
     Error(String),
 }
@@ -112,6 +129,49 @@ pub fn show(ctx: &Context, review: &Review) -> Option<Answer> {
                     );
                 }
             }
+            Review::OpenTofu {
+                additions,
+                removals,
+                updates,
+                modules,
+                kept,
+                replaced_secrets,
+                unsafe_kept,
+            } => {
+                ui.label(format!(
+                    "{}, {}, {}",
+                    tr_count("paste-tofu-added", additions.len()),
+                    tr_count("paste-tofu-updated", *updates),
+                    tr_count("paste-tofu-removed", removals.len())
+                ));
+                if *modules > 0 {
+                    ui.label(tr_count("paste-tofu-modules", *modules));
+                }
+                let warn = ui.visuals().warn_fg_color;
+                egui::ScrollArea::vertical()
+                    .max_height(220.0)
+                    .show(ui, |ui| {
+                        for address in removals {
+                            ui.colored_label(warn, format!("\u{2212} {address}"));
+                        }
+                        for address in additions {
+                            ui.label(format!("+ {address}"));
+                        }
+                        if !kept.is_empty() {
+                            ui.add_space(4.0);
+                            ui.label(tr_count("paste-tofu-kept", kept.len()));
+                            for (what, why) in kept {
+                                ui.weak(format!("{what}: {why}"));
+                            }
+                        }
+                        for name in replaced_secrets {
+                            ui.colored_label(warn, format!("{}: {name}", tr("paste-tofu-secret")));
+                        }
+                        for name in unsafe_kept {
+                            ui.colored_label(warn, format!("{}: {name}", tr("paste-tofu-unsafe")));
+                        }
+                    });
+            }
             Review::Error(why) => {
                 ui.colored_label(ui.visuals().error_fg_color, why);
             }
@@ -124,7 +184,13 @@ pub fn show(ctx: &Context, review: &Review) -> Option<Answer> {
             {
                 answer = Some(Answer::Redraw);
             }
-            if ui.button(tr("paste-keep")).clicked() {
+            // An OpenTofu draft is kept for editing: nothing is put back.
+            let keep = if matches!(review, Review::OpenTofu { .. }) {
+                "paste-tofu-cancel"
+            } else {
+                "paste-keep"
+            };
+            if ui.button(tr(keep)).clicked() {
                 answer = Some(Answer::Keep);
             }
         });

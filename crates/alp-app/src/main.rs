@@ -279,6 +279,21 @@ enum CodeLang {
     OpenTofu,
 }
 
+/// Why OpenTofu text cannot be read, for the dialog.
+fn tofu_error(e: &alp_sync::TofuImportError) -> String {
+    use alp_sync::TofuImportError as E;
+    match e {
+        E::Parse(p) => {
+            let code = if p.limit { "tofu.limit" } else { "tofu.parse" };
+            format!("{code}, line {}: {}", p.line, p.message)
+        }
+        E::Duplicate { address, line } => {
+            format!("tofu.duplicate_address, line {line}: {address}")
+        }
+        E::Cloud => alp_i18n::tr("code-tofu-conflict"),
+    }
+}
+
 /// The OpenTofu side of the Code tab, made again when the document changes.
 struct TofuPane {
     /// What it was made from (model address, revision).
@@ -305,6 +320,8 @@ struct PendingPaste {
     review: alp_ui::paste_dialog::Review,
     /// The graph read from pasted Python (`None` for Mermaid).
     graph: Option<alp_core::ImportGraph>,
+    /// What applying the OpenTofu draft would do (CR-010).
+    tofu: Option<Box<alp_sync::tofu_import::TofuReview>>,
 }
 
 /// The Python side of the Code tab: the program generated from the model, and the text shown.
@@ -335,6 +352,8 @@ enum PasteOutcome {
     Kept,
     /// Redraw was asked for but nothing could be drawn; the old code is back.
     CannotDraw,
+    /// The document changed after the review.
+    Stale,
 }
 
 /// Whether a paste is big enough to ask about: it adds a line break or at least 40 bytes.
@@ -362,6 +381,8 @@ struct Doc {
     caret: Option<usize>,
     /// The user moved the caret since the tab was entered.
     caret_moved: bool,
+    /// OpenTofu text being edited and not yet applied.
+    tofu_draft: Option<String>,
     editor: Editor,
     /// Set for an `.alpdiag` file: the canvas is drawn from this instead of `editor`.
     diagram: Option<DiagramDoc>,
@@ -432,6 +453,7 @@ impl Doc {
             code_lang: CodeLang::Mermaid,
             python: None,
             tofu: None,
+            tofu_draft: None,
             tofu_layouters: Default::default(),
             python_preview: alp_ui::python_preview::PythonPreview::default(),
             py_layouter: alp_ui::python_highlight::PythonLayouter::default(),
@@ -493,6 +515,19 @@ impl Doc {
             return PasteOutcome::Kept;
         };
         let mut outcome = PasteOutcome::Kept;
+        if let Some(review) = p.tofu.as_deref().filter(|_| redraw) {
+            use alp_sync::tofu_import::ApplyError;
+            // On any failure, and on Keep, the draft stays for another try.
+            return match self.editor.redraw_from_tofu(review) {
+                Ok(()) => {
+                    self.tofu_draft = None;
+                    self.sync_buffer();
+                    PasteOutcome::Redrawn
+                }
+                Err(ApplyError::Stale) => PasteOutcome::Stale,
+                Err(_) => PasteOutcome::CannotDraw,
+            };
+        }
         if redraw {
             match &p.graph {
                 Some(graph) => {
@@ -534,7 +569,7 @@ impl Doc {
                     pane.text = p.before;
                 }
             }
-            // Read-only: nothing is ever pasted there.
+            // The draft is not the document: keeping the old code leaves it for editing.
             CodeLang::OpenTofu => {}
         }
         outcome
@@ -2620,6 +2655,38 @@ impl App {
             caret,
             review,
             graph,
+            tofu: None,
+        });
+    }
+
+    /// Work out what applying the OpenTofu draft would do and ask. It is always read as HCL.
+    fn begin_tofu_review(&mut self) {
+        use alp_ui::paste_dialog::Review;
+        let Some(text) = self.doc.tofu_draft.as_deref() else {
+            return;
+        };
+        let (review, tofu) = match alp_sync::tofu_import::review(self.doc.editor.engine(), text) {
+            Ok(r) => (
+                Review::OpenTofu {
+                    additions: r.additions.clone(),
+                    removals: r.removals.clone(),
+                    updates: r.updates,
+                    modules: r.imported.nodes.iter().filter(|n| n.module).count(),
+                    kept: r.imported.kept.clone(),
+                    replaced_secrets: r.imported.replaced_secrets.clone(),
+                    unsafe_kept: r.imported.unsafe_kept.clone(),
+                },
+                Some(Box::new(r)),
+            ),
+            Err(e) => (Review::Error(tofu_error(&e)), None),
+        };
+        self.doc.pending_paste = Some(PendingPaste {
+            side: CodeLang::OpenTofu,
+            before: String::new(),
+            caret: 0,
+            review,
+            graph: None,
+            tofu,
         });
     }
 
@@ -2637,6 +2704,7 @@ impl App {
         match outcome {
             PasteOutcome::Redrawn => self.status = alp_i18n::tr("paste-redrawn"),
             PasteOutcome::CannotDraw => self.status = alp_i18n::tr("paste-cannot-draw"),
+            PasteOutcome::Stale => self.status = alp_i18n::tr("paste-tofu-stale"),
             PasteOutcome::Applying | PasteOutcome::Kept => {}
         }
     }
@@ -2847,9 +2915,12 @@ impl App {
     /// The five files, one below the other under their names.
     fn tofu_view(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let errors = self.doc.editor.engine().has_errors();
+        let storable = self.doc.editor.store_layout_in_file();
+        let (mut apply, mut discard, mut edit) = (false, false, false);
         let Doc {
             tofu,
             tofu_layouters,
+            tofu_draft,
             ..
         } = &mut self.doc;
         let Some(pane) = tofu else { return };
@@ -2865,7 +2936,29 @@ impl App {
                     }
                     return;
                 };
-                note(ui, "code-tofu-readonly", theme.text_secondary());
+                if let Some(draft) = tofu_draft.as_mut() {
+                    note(ui, "code-tofu-draft", theme.text_secondary());
+                    if !storable {
+                        note(ui, "code-tofu-needs-storage", theme.warning_text());
+                    }
+                    ui.horizontal(|ui| {
+                        let button = egui::Button::new(alp_i18n::tr("code-tofu-apply"));
+                        apply = ui.add_enabled(storable && !errors, button).clicked();
+                        discard = ui.button(alp_i18n::tr("code-tofu-discard")).clicked();
+                    });
+                    egui::ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::multiline(draft)
+                                    .code_editor()
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(24),
+                            );
+                        });
+                    return;
+                }
+                edit = ui.button(alp_i18n::tr("code-tofu-edit")).clicked();
                 if errors {
                     note(ui, "code-tofu-last-valid", theme.warning_text());
                 }
@@ -2890,6 +2983,23 @@ impl App {
                         }
                     });
             });
+        if edit {
+            self.doc.tofu_draft = self
+                .doc
+                .tofu
+                .as_ref()
+                .and_then(|p| p.generated.as_ref())
+                .map(|g| {
+                    let files: Vec<_> = g.files.iter().filter(|f| !f.is_empty()).cloned().collect();
+                    files.join("\n")
+                });
+        }
+        if discard {
+            self.doc.tofu_draft = None;
+        }
+        if apply {
+            self.begin_tofu_review();
+        }
     }
 
     /// The preview pane of the OpenTofu side: what each resource still needs. Returns `true`
@@ -3666,22 +3776,6 @@ fn main() -> eframe::Result<()> {
                 app.about.open();
             }
             app.start_welcome(!initial.is_empty());
-            // Dev switch for screenshots: `ALPANA_PASTE=<file>` pastes the file into the Code tab
-            // and shows the redraw dialog (use with `ALPANA_TAB=code`).
-            if let Some(text) =
-                std::env::var_os("ALPANA_PASTE").and_then(|f| std::fs::read_to_string(f).ok())
-            {
-                let before = app.doc.buffer.clone();
-                let side = if alp_sync::python_parse::looks_like_python(&text)
-                    && app.doc.code_lang == CodeLang::Python
-                {
-                    CodeLang::Python
-                } else {
-                    CodeLang::Mermaid
-                };
-                app.doc.buffer.clone_from(&text);
-                app.begin_paste(side, before, 0, &text);
-            }
             if !initial.is_empty() {
                 for p in initial {
                     app.open_path(p);
@@ -3712,6 +3806,27 @@ fn main() -> eframe::Result<()> {
                         g.select(it.next());
                         g.set_template(it.next().unwrap_or(0));
                     }
+                }
+            }
+            // Dev switch for screenshots: `ALPANA_PASTE=<file>` pastes the file into the Code tab
+            // and shows the redraw dialog (use with `ALPANA_TAB=code`).
+            if let Some(text) =
+                std::env::var_os("ALPANA_PASTE").and_then(|f| std::fs::read_to_string(f).ok())
+            {
+                let before = app.doc.buffer.clone();
+                let side = if alp_sync::python_parse::looks_like_python(&text)
+                    && app.doc.code_lang == CodeLang::Python
+                {
+                    CodeLang::Python
+                } else {
+                    CodeLang::Mermaid
+                };
+                if app.doc.code_lang == CodeLang::OpenTofu {
+                    app.doc.tofu_draft = Some(text);
+                    app.begin_tofu_review();
+                } else {
+                    app.doc.buffer.clone_from(&text);
+                    app.begin_paste(side, before, 0, &text);
                 }
             }
             Ok(Box::new(app))
@@ -4125,6 +4240,7 @@ mod tests {
             caret: 0,
             review: alp_ui::paste_dialog::Review::Error(String::new()),
             graph: Some(parsed.graph),
+            tofu: None,
         });
         *doc = app_doc;
         before
@@ -4205,6 +4321,7 @@ mod tests {
             caret: 3,
             review: alp_ui::paste_dialog::Review::Error(String::new()),
             graph: None,
+            tofu: None,
         });
         // While the question is open nothing reaches the document.
         d.flush_code();
@@ -4225,6 +4342,7 @@ mod tests {
             caret: 0,
             review: alp_ui::paste_dialog::Review::Error(String::new()),
             graph: None,
+            tofu: None,
         });
         assert_eq!(d.resolve_paste(true), PasteOutcome::Applying);
         d.flush_code();

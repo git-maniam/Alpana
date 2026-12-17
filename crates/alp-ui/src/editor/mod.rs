@@ -247,6 +247,22 @@ impl Editor {
         report
     }
 
+    /// Redraws the diagram from reviewed OpenTofu text (CR-010), as one undo step.
+    ///
+    /// # Errors
+    /// The document is unchanged: see [`alp_sync::tofu_import::ApplyError`].
+    pub fn redraw_from_tofu(
+        &mut self,
+        review: &alp_sync::tofu_import::TofuReview,
+    ) -> Result<(), alp_sync::tofu_import::ApplyError> {
+        let measurer = self.measurer.clone();
+        alp_sync::tofu_import::apply(&mut self.engine, review, &*measurer)?;
+        self.view.bend_editing = None;
+        self.after_change(&ChangeReport::default(), false);
+        self.view.request_fit_all();
+        Ok(())
+    }
+
     /// Redraw Canvas (CR-007): parse the code again and lay everything out from scratch; one undo
     /// step. Does nothing while the code has errors or draws no Mermaid model.
     pub fn redraw_canvas(&mut self) -> ChangeReport {

@@ -19,14 +19,14 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- T5d: UI (`Review::OpenTofu`, edit and Apply on the OpenTofu side). Verify: `cargo test -p alp-ui -p alp-app`.
+- T5e: acceptance A5, A7, A12, A14, A19, A24 and documents. Verify: `cargo xtask ci`.
 
 ## T5 slices (Ravi asked, 2026-12-18 night: do not stop before T5 is done)
 
 1. ~~Parser and fuzz target.~~ Done; **fuzz run owed** (`cargo-fuzz` not installed).
 2. ~~Import: classify (§9.1), inverse rules by regeneration, review counts.~~ Done.
 3. ~~Redraw as one undo step, stale-review rejection.~~ Done (`alp-sync/src/tofu_import.rs`).
-4. UI: `Review::OpenTofu`, edit and Apply on the OpenTofu side.
+4. ~~UI: `Review::OpenTofu`, edit and Apply on the OpenTofu side.~~ Done: one draft editor (not five), checked by screenshot.
 5. Round trip S1–S3 and §9.2; A3–A5, A9, A10, A12, A14, A19, A24.
 
 ## T4 slices (one commit each)
