@@ -1,6 +1,6 @@
 //! Generated OpenTofu (CR-010, `docs/OPENTOFU.md` §8).
 
-use alp_core::{TofuData, TofuResource, TofuValue, TofuVariable};
+use alp_core::{TofuBlock, TofuData, TofuResource, TofuValue, TofuVariable};
 use alp_sync::{DocumentEngine, EngineSettings};
 use alp_tofu::Generated;
 use std::io::Write;
@@ -67,6 +67,10 @@ fn assert_formatted(files: &[String]) {
             .stdout(Stdio::piped())
             .spawn();
         let Ok(mut child) = child else {
+            assert!(
+                std::env::var_os("ALPANA_REQUIRE_TOFU").is_none(),
+                "tofu is required and not installed"
+            );
             eprintln!("SKIP: tofu not installed");
             return;
         };
@@ -141,19 +145,10 @@ fn stored_text_cannot_break_out_of_its_string_or_name() {
         resource(
             "aws_vpc",
             "x\" {}\nresource \"evil",
-            &[
-                (
-                    "cidr_block",
-                    string("${var.a} %{ if x } $${y} \u{202e} é \"q\""),
-                ),
-                ("bad key = 1\nx", string("v")),
-                (
-                    "tags",
-                    TofuValue::Object {
-                        value: [("a b".to_owned(), string("c"))].into_iter().collect(),
-                    },
-                ),
-            ],
+            &[(
+                "cidr_block",
+                string("${var.a} %{ if x } $${y} \u{202e} é \"q\""),
+            )],
         ),
     );
     d.variables.insert(
@@ -172,12 +167,61 @@ fn stored_text_cannot_break_out_of_its_string_or_name() {
         main.contains(r#""$${var.a} %%{ if x } $$${y} \u202E é \"q\"""#),
         "{main}"
     );
-    assert!(!main.contains("bad key"), "{main}");
-    assert!(main.contains("\"a b\" = \"c\""), "{main}");
     assert_eq!(main.matches("\nresource ").count() + 1, 2, "{main}");
     assert_eq!(
         g.files[2],
         "variable \"pw\" {\n  type        = string\n  description = \"secret\"\n  sensitive   = true\n  ephemeral   = true\n}\n"
     );
     assert_formatted(&g.files);
+}
+
+/// A tampered layout block must not get commands or meta-arguments into the generated code.
+#[test]
+fn only_catalogue_arguments_and_blocks_are_written() {
+    let mut d = network();
+    let vpc = d.resources.get_mut("main").expect("vpc");
+    for name in ["count", "for_each", "depends_on", "provider", "bad key = 1"] {
+        vpc.args.insert(name.to_owned(), string("zz"));
+    }
+    for block_type in ["provisioner", "connection", "lifecycle"] {
+        let mut b = TofuBlock {
+            block_type: block_type.to_owned(),
+            labels: vec!["local-exec".to_owned()],
+            ..TofuBlock::default()
+        };
+        b.args.insert("command".to_owned(), string("zz"));
+        vpc.blocks.push(b);
+    }
+    d.provider.insert("endpoints".to_owned(), string("zz"));
+    let g = generate(NETWORK, Some(d));
+    let all = g.files.concat();
+    for never in [
+        "zz",
+        "local-exec",
+        "provisioner",
+        "lifecycle",
+        "count",
+        "endpoints",
+    ] {
+        assert!(!all.contains(never), "{never}\n{all}");
+    }
+    let vpc = g
+        .summary
+        .iter()
+        .find(|s| s.address == "aws_vpc.main")
+        .expect("vpc");
+    assert_eq!(
+        vpc.ignored,
+        [
+            "count",
+            "for_each",
+            "depends_on",
+            "provider",
+            "\"bad key = 1\"",
+            "provisioner",
+            "connection",
+            "lifecycle"
+        ]
+    );
+    assert_eq!(g.provider_ignored, ["endpoints"]);
 }

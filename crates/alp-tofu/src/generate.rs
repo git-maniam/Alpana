@@ -2,6 +2,10 @@
 //! data give the same bytes. Nothing is guessed: a required value that is not known becomes a
 //! `# TODO` line.
 //!
+//! The stored data is untrusted, so only arguments and blocks the catalogue lists are written.
+//! Anything else (a `provisioner`, `lifecycle`, `count`, ...) stays in the data and is reported.
+//! Kept declarations are the one exception: they are copied as they are, and counted.
+//!
 //! Relations (and the companions they need) and Strict exclusion are not generated yet.
 
 use crate::catalogue::{Block, Catalogue, Field, Resource};
@@ -24,6 +28,8 @@ pub struct Summary {
     pub missing: Vec<String>,
     /// Arguments worth filling that have no value.
     pub to_fill: Vec<String>,
+    /// Stored arguments and blocks that are not in the catalogue, so are not written.
+    pub ignored: Vec<String>,
 }
 
 /// Generated code.
@@ -33,6 +39,10 @@ pub struct Generated {
     pub files: [String; 5],
     /// Provider arguments without a value.
     pub provider_missing: Vec<String>,
+    /// Stored provider arguments that are not written.
+    pub provider_ignored: Vec<String>,
+    /// Declarations copied unchecked from the stored data.
+    pub kept: usize,
     /// One entry per resource block, in output order.
     pub summary: Vec<Summary>,
 }
@@ -114,7 +124,16 @@ fn collect_refs(v: &TofuValue, out: &mut BTreeSet<String>) {
     }
 }
 
-/// Writes the arguments and blocks of one block level. Returns whether anything was written.
+/// A stored name as it may be shown: anything odd is escaped.
+fn shown(name: &str) -> String {
+    if is_identifier(name) {
+        name.to_owned()
+    } else {
+        quoted(name)
+    }
+}
+
+/// Writes the catalogue's arguments and blocks of one block level.
 #[allow(clippy::too_many_arguments)]
 fn members<'a>(
     body: &mut Body,
@@ -144,9 +163,9 @@ fn members<'a>(
             }
         }
     }
-    for (k, v) in args {
-        if is_identifier(k) && !fields.iter().any(|f| &f.name == k) {
-            attrs.push((k.clone(), v.clone()));
+    for (k, _) in args {
+        if !fields.iter().any(|f| &f.name == k) {
+            summary.ignored.push(format!("{prefix}{}", shown(k)));
         }
     }
     for (_, v) in &attrs {
@@ -186,21 +205,10 @@ fn members<'a>(
         }
     }
     for b in stored_blocks {
-        if is_identifier(&b.block_type) && !blocks.iter().any(|s| s.name == b.block_type) {
-            let mut inner = Body::new(depth + 1);
-            members(
-                &mut inner,
-                depth + 1,
-                &[],
-                &[],
-                b.args.iter(),
-                &b.blocks,
-                cx,
-                &format!("{prefix}{}.", b.block_type),
-                (needs, summary),
-            );
-            let labels: String = b.labels.iter().map(|l| format!(" {}", quoted(l))).collect();
-            body.block(&format!("{}{labels}", b.block_type), &inner);
+        if !blocks.iter().any(|s| s.name == b.block_type) {
+            summary
+                .ignored
+                .push(format!("{prefix}{}", shown(&b.block_type)));
         }
     }
 }
@@ -219,17 +227,18 @@ fn draft(
         key: key.map(str::to_owned),
         missing: Vec::new(),
         to_fill: Vec::new(),
+        ignored: Vec::new(),
     };
     let args = stored.map(|r| &r.args);
     let blocks = stored.map_or(&[][..], |r| &r.blocks[..]);
     // A rule that one of several names must be present, such as a load balancer's subnets.
     for rule in &spec.one_of {
+        // Only what will be written counts.
         let present = rule.iter().any(|n| {
-            args.is_some_and(|a| a.contains_key(n))
-                || blocks.iter().any(|b| &b.block_type == n)
-                || spec
-                    .field(n)
-                    .is_some_and(|f| f.parent && cx.parent_ref(f).is_some())
+            spec.field(n).is_some_and(|f| {
+                args.is_some_and(|a| a.contains_key(n)) || (f.parent && cx.parent_ref(f).is_some())
+            }) || (spec.blocks.iter().any(|b| &b.name == n)
+                && blocks.iter().any(|b| &b.block_type == n))
         });
         if !present {
             let names = rule.join(" or ");
@@ -322,7 +331,7 @@ fn versions(catalogue: &Catalogue) -> String {
     )
 }
 
-fn provider(catalogue: &Catalogue, data: Option<&TofuData>, missing: &mut Vec<String>) -> String {
+fn provider(catalogue: &Catalogue, data: Option<&TofuData>, out: &mut Generated) -> String {
     let mut body = Body::new(1);
     let mut attrs = Vec::new();
     for name in &catalogue.provider_args {
@@ -330,13 +339,13 @@ fn provider(catalogue: &Catalogue, data: Option<&TofuData>, missing: &mut Vec<St
             Some(v) => attrs.push((name.clone(), value(v))),
             None => {
                 body.comment(&format!("TODO: {name}"));
-                missing.push(name.clone());
+                out.provider_missing.push(name.clone());
             }
         }
     }
-    for (k, v) in data.iter().flat_map(|d| &d.provider) {
-        if is_identifier(k) && !catalogue.provider_args.contains(k) {
-            attrs.push((k.clone(), value(v)));
+    for k in data.iter().flat_map(|d| d.provider.keys()) {
+        if !catalogue.provider_args.contains(k) {
+            out.provider_ignored.push(shown(k));
         }
     }
     body.attributes(&attrs);
@@ -490,7 +499,8 @@ pub fn generate(
         ));
         out.summary.push(d.summary);
     }
-    let provider = provider(catalogue, data, &mut out.provider_missing);
+    let provider = provider(catalogue, data, &mut out);
+    out.kept = data.map_or(0, |d| d.kept.len());
     let generated = [
         versions(catalogue),
         provider,

@@ -40,6 +40,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 - T3b: `alp-ui/src/hcl_highlight.rs`, OpenTofu side of the Code tab and its resource summary pane (read-only; editing is T5). Checked by screenshot in light and dark. Not done: keyboard and VoiceOver pass (T7), gallery format label and its colour token.
 
+- T3c: the generator writes only catalogue arguments and blocks (a tampered file cannot add a provisioner); kept text is flagged; offline `tofu fmt` golden test. `tofu validate` was run by hand only. **T5** still owes `tofu.unsafe_kept` for kept text.
+
 ## Choices made (owner may override)
 
 - `aws_launch_template` is a companion; the Auto Scaling icon means `aws_autoscaling_group`.

@@ -283,6 +283,8 @@ enum CodeLang {
 struct TofuPane {
     /// What it was made from (model address, revision).
     key: (usize, usize),
+    /// Whether the document has an OpenTofu side at all.
+    offered: bool,
     /// `None` when there is no code, with `problem` saying why.
     generated: Option<alp_sync::Generated>,
     /// Why there is none: a Fluent key.
@@ -2792,8 +2794,8 @@ impl App {
             }),
             engine.revision() as usize,
         );
-        if self.doc.tofu.as_ref().is_some_and(|p| p.key == key) {
-            return true;
+        if let Some(pane) = self.doc.tofu.as_ref().filter(|p| p.key == key) {
+            return pane.offered;
         }
         let Some(resolution) = engine.tofu_resolution().filter(|r| {
             r.cloud
@@ -2801,7 +2803,12 @@ impl App {
                 .and_then(alp_sync::catalogue_for)
                 .is_some()
         }) else {
-            self.doc.tofu = None;
+            self.doc.tofu = Some(TofuPane {
+                key,
+                offered: false,
+                generated: None,
+                problem: None,
+            });
             return false;
         };
         let problem = resolution.problems.iter().find_map(|p| match p.code {
@@ -2811,6 +2818,7 @@ impl App {
         });
         self.doc.tofu = Some(TofuPane {
             key,
+            offered: true,
             generated: engine.tofu_generate(),
             problem,
         });
@@ -2841,6 +2849,9 @@ impl App {
                 note(ui, "code-tofu-readonly", theme.text_secondary());
                 if errors {
                     note(ui, "code-tofu-last-valid", theme.warning_text());
+                }
+                if generated.kept > 0 {
+                    note(ui, "code-tofu-kept", theme.warning_text());
                 }
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
@@ -2897,6 +2908,12 @@ impl App {
                     &generated.provider_missing,
                     theme.warning_text(),
                 );
+                line(
+                    ui,
+                    "tofu-summary-ignored",
+                    &generated.provider_ignored,
+                    theme.warning_text(),
+                );
                 for r in &generated.summary {
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new(&r.address).monospace());
@@ -2907,6 +2924,7 @@ impl App {
                         &r.to_fill,
                         theme.text_secondary(),
                     );
+                    line(ui, "tofu-summary-ignored", &r.ignored, theme.warning_text());
                 }
             });
         close

@@ -187,3 +187,43 @@ impl Body {
             .push_str(&format!("{pad}{header} {{\n{}{pad}}}\n", inner.text));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    /// The layout `tofu fmt` 1.13 produced (`docs/opentofu/fmt-goldens/`), checked without
+    /// `tofu` installed.
+    #[test]
+    fn alignment_and_escapes_match_the_tofu_fmt_golden() {
+        let escaped = quoted("${v} %{ if x } \u{e9} \u{202e}");
+        let mut body = Body::new(1);
+        body.attributes(&pairs(&[
+            ("a", "1"),
+            ("bbbbbb", "2"),
+            ("cc", "[\n  \"x\",\n]"),
+            ("ddddddddd", "3"),
+            ("e", "4"),
+            ("ffff", "{ k = \"v\" }"),
+            ("m", "{\n  k = 1\n}"),
+            ("n", "5"),
+            ("escaped", &escaped),
+        ]));
+        body.comment("note");
+        body.attributes(&pairs(&[("o", "6")]));
+        let mut inner = Body::new(2);
+        inner.attributes(&pairs(&[("q", "1")]));
+        body.block("blk", &inner);
+        body.attributes(&pairs(&[("yy", "2")]));
+        assert_eq!(
+            format!("locals {{\n{}}}\n", body.text),
+            include_str!("../../../docs/opentofu/fmt-goldens/alignment.out.tofu")
+        );
+    }
+}

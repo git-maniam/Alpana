@@ -33,6 +33,9 @@
   directly, or through a companion that itself has a `parent` argument (AWS subnet groups). Lists
   start with the parent; further members are explicit. Types attached the other way round (Azure
   private endpoints, virtual network rules) are M-TOFU2.
+- **Untrusted data.** The generator writes only catalogue arguments and blocks and the catalogue's
+  provider arguments; other stored members are reported, not written. Kept text is the exception
+  and is flagged in the view.
 - **Versions.** OpenTofu `~> 1.13.0`; `aws` 6.75.0, `azurerm` 5.16.0, `google` 8.12.0.
 - **CLI.** Only the optional `tofu fmt -` (§13). No new third-party dependency.
 
