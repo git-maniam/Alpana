@@ -55,3 +55,28 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/azure
 | `azurerm_storage_account_customer_managed_key` | key_vault_key_id, storage_account_id | – |
 
 Types checked: 48. Missing: none.
+
+## Conditional rules in the catalogue (2026-12-18)
+
+Read from the provider documentation at the pinned tag. The schema does not express them.
+
+| Type | Names | Rule | Source |
+|---|---|---|---|
+| `azurerm_virtual_network` | `address_space` or `ip_address_pool` | exactly one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/virtual_network.html.markdown) |
+| `azurerm_subnet` | `address_prefixes` or `ip_address_pool` | exactly one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/subnet.html.markdown) |
+| `azurerm_application_gateway` | `backend_http_settings` or `backend` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/application_gateway.html.markdown) |
+| `azurerm_application_gateway` | `http_listener` or `listener` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/application_gateway.html.markdown) |
+| `azurerm_application_gateway` | `request_routing_rule` or `routing_rule` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/application_gateway.html.markdown) |
+| `azurerm_windows_virtual_machine` | `source_image_id` or `source_image_reference` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/windows_virtual_machine.html.markdown) |
+| `azurerm_linux_virtual_machine_scale_set` | `admin_password` or `admin_ssh_key` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/linux_virtual_machine_scale_set.html.markdown) |
+| `azurerm_linux_virtual_machine_scale_set` | `source_image_id` or `source_image_reference` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/linux_virtual_machine_scale_set.html.markdown) |
+| `azurerm_kubernetes_cluster` | `dns_prefix` or `dns_prefix_private_cluster` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/kubernetes_cluster.html.markdown) |
+| `azurerm_kubernetes_cluster` | `identity` or `service_principal` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/kubernetes_cluster.html.markdown) |
+| `azurerm_role_assignment` | `role_definition_name` or `role_definition_id` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/role_assignment.html.markdown) |
+| `azurerm_linux_virtual_machine` | `admin_password` or `admin_ssh_key` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/linux_virtual_machine.html.markdown) |
+| `azurerm_linux_virtual_machine` | `source_image_id` or `source_image_reference` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/linux_virtual_machine.html.markdown) |
+
+Not modelled, because they depend on another value or sit inside a block: rules worded "required
+when/unless/if" (MSSQL and PostgreSQL administrator settings, Cosmos DB staleness, identity IDs),
+`network` or `subnetwork` on a Compute Engine interface, the boot disk source, and firewall source
+ranges, tags or service accounts.

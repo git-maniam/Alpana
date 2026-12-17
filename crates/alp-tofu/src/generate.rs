@@ -26,6 +26,8 @@ pub struct Summary {
     pub key: Option<String>,
     /// Arguments the provider requires that have no value (`tofu.missing_argument`).
     pub missing: Vec<String>,
+    /// Alternatives of which only one is allowed and several are given (`tofu.conflict`).
+    pub conflicting: Vec<String>,
     /// Arguments worth filling that have no value.
     pub to_fill: Vec<String>,
     /// Stored arguments and blocks that are not in the catalogue, so are not written.
@@ -231,6 +233,7 @@ fn draft(
         address: format!("{}.{name}", spec.resource_type),
         key: key.map(str::to_owned),
         missing: Vec::new(),
+        conflicting: Vec::new(),
         to_fill: Vec::new(),
         ignored: Vec::new(),
     };
@@ -239,16 +242,20 @@ fn draft(
     // A rule that one of several names must be present, such as a load balancer's subnets.
     for rule in &spec.one_of {
         // Only what will be written counts.
-        let present = rule.iter().any(|n| {
+        let given = |n: &&String| {
             spec.field(n).is_some_and(|f| {
-                args.is_some_and(|a| a.contains_key(n)) || (f.parent && cx.parent_ref(f).is_some())
-            }) || (spec.blocks.iter().any(|b| &b.name == n)
-                && blocks.iter().any(|b| &b.block_type == n))
-        });
-        if !present {
-            let names = rule.join(" or ");
+                args.is_some_and(|a| a.contains_key(*n)) || (f.parent && cx.parent_ref(f).is_some())
+            }) || (spec.blocks.iter().any(|b| &&b.name == n)
+                && blocks.iter().any(|b| &&b.block_type == n))
+        };
+        let present = rule.names.iter().filter(given).count();
+        let names = rule.names.join(" or ");
+        if present == 0 {
             body.comment(&format!("TODO: {names}"));
             summary.missing.push(names);
+        } else if present > 1 && rule.exclusive {
+            body.comment(&format!("TODO: only one of {names}"));
+            summary.conflicting.push(names);
         }
     }
     static NONE: std::sync::LazyLock<indexmap::IndexMap<String, TofuValue>> =

@@ -203,7 +203,7 @@ fn both_security_group_directions_require_a_writable_peer() {
             panic!("{ty} must have one peer requirement");
         };
         assert_eq!(
-            peers,
+            peers.names,
             &[
                 "referenced_security_group_id",
                 "cidr_ipv4",
@@ -211,6 +211,6 @@ fn both_security_group_directions_require_a_writable_peer() {
                 "prefix_list_id"
             ]
         );
-        assert!(peers.iter().all(|name| rule.field(name).is_some()));
+        assert!(peers.names.iter().all(|name| rule.field(name).is_some()));
     }
 }

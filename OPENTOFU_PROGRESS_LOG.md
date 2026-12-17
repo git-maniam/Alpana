@@ -19,11 +19,22 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-Nothing.
+- Slice 2: Relation field on connections. Verify: `cargo test -p alp-tofu -p alp-sync -p alp-ui`.
+
+## T4 slices (one commit each)
+
+1. ~~Azure/GCP conditional rules (evidence and catalogue).~~ Done 2026-12-18.
+2. Relation field on connections, stored in `tofu.links`.
+3. Dependency relation (`depends_on`, `tofu.cycle`), all clouds.
+4. AWS Network and IAM relations with companions.
+5. Secret fix (D10, A7).
+6. Strict (A6, A16, S5).
+7. Azure and GCP IAM.
+8. S1–S3 goldens.
 
 ## Next action
 
-- Continue the conditional-field audit for Azure/GCP. Provider extras are restricted to supported settings in `trim.py`. Keep credentials out.
+- Provider extras are restricted to supported settings in `trim.py`. Keep credentials out.
 - Continue T4 relations, companions, Strict, diagnostics, secret fixes and the S1–S3 goldens. The new fields alone do not establish deployable diagrams.
 
 ## Done
@@ -55,6 +66,8 @@ Nothing.
 - `ALPANA_REQUIRE_TOFU=1 cargo xtask ci` passed with 2,222 passed, 23 ignored and no failures. The additional EC2 add/remove UI test passed separately. Oracle and preview assets skipped because the dependencies were absent. ARM64 release build passed.
 
 - Decimal fidelity: inspector numbers keep their typed digits through storage, fields and HCL (`input.rs` `keep_digits`; the writer accepts exponents). `cargo xtask ci` green (oracle and preview assets skipped).
+
+- Slice 1: documented alternatives for Azure and GCP (`one_of`, with `exclusive` reported as a conflict); not-modelled rules listed in the evidence files. Provider docs were read at the pinned tags.
 
 ## Choices made (owner may override)
 

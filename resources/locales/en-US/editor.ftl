@@ -89,6 +89,7 @@ tofu-summary-ignored = Stored, not generated: { $names }
 tofu-summary-title = Resources: { $count }
 tofu-summary-provider = Provider still needs: { $names }
 tofu-summary-missing = Required: { $names }
+tofu-summary-conflict = Only one allowed: { $names }
 tofu-summary-to-fill = To fill in: { $names }
 
 paste-redraw-title = Redraw the canvas from the new code?

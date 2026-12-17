@@ -82,6 +82,15 @@ impl Block {
     }
 }
 
+/// Names of which at least one is needed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// Arguments or blocks.
+    pub names: Vec<String>,
+    /// True when no two may be given together.
+    pub exclusive: bool,
+}
+
 /// One resource type.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resource {
@@ -95,8 +104,8 @@ pub struct Resource {
     pub fields: Vec<Field>,
     /// Nested blocks in output order.
     pub blocks: Vec<Block>,
-    /// Sets of names of which the provider needs at least one.
-    pub one_of: Vec<Vec<String>>,
+    /// Alternatives the provider's documentation states and its schema does not.
+    pub one_of: Vec<Choice>,
     /// Attributes other resources can refer to.
     pub attributes: BTreeSet<String>,
 }
@@ -295,6 +304,8 @@ struct BlockSpec {
 struct OneOf {
     names: Vec<String>,
     evidence: String,
+    #[serde(default)]
+    exclusive: bool,
 }
 
 #[derive(Deserialize)]
@@ -479,7 +490,14 @@ fn resource(
         container: spec.container,
         fields,
         blocks,
-        one_of: spec.one_of.iter().map(|r| r.names.clone()).collect(),
+        one_of: spec
+            .one_of
+            .iter()
+            .map(|r| Choice {
+                names: r.names.clone(),
+                exclusive: r.exclusive,
+            })
+            .collect(),
         attributes: schema.attributes.keys().cloned().collect(),
     }
 }

@@ -265,3 +265,20 @@ fn ec2_disk_controls_add_and_remove_an_instance() {
     h.run();
     assert!(!h.state().engine().tofu_generate().unwrap().files[3].contains("ebs_block_device {"));
 }
+
+#[test]
+fn documented_alternatives_are_asked_for_and_conflicts_reported() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group net(azure:10061-icon-service-virtual-networks)[Net]\n",
+    );
+    let target = "azure/azurerm_virtual_network/net";
+    let rule = "address_space or ip_address_pool".to_owned();
+    let generated = ed.engine().tofu_generate().unwrap();
+    assert!(generated.summary[0].missing.contains(&rule));
+    assert!(!generated.files[3].contains("ip_address_pool {"));
+    change(&mut ed, target, Some("address_space"), r#"["10.0.0.0/16"]"#);
+    change(&mut ed, target, Some("ip_address_pool.@add"), "0");
+    let generated = ed.engine().tofu_generate().unwrap();
+    assert!(generated.summary[0].conflicting.contains(&rule));
+    assert!(generated.files[3].contains("TODO: only one of address_space"));
+}

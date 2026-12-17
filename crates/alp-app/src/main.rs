@@ -2920,6 +2920,12 @@ impl App {
                     line(ui, "tofu-summary-missing", &r.missing, theme.warning_text());
                     line(
                         ui,
+                        "tofu-summary-conflict",
+                        &r.conflicting,
+                        theme.warning_text(),
+                    );
+                    line(
+                        ui,
                         "tofu-summary-to-fill",
                         &r.to_fill,
                         theme.text_secondary(),

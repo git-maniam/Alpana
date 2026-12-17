@@ -48,3 +48,17 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/googl
 | `google_compute_security_policy` | name | – |
 
 Types checked: 41. Missing: none.
+
+## Conditional rules in the catalogue (2026-12-18)
+
+Read from the provider documentation at the pinned tag. The schema does not express them.
+
+| Type | Names | Rule | Source |
+|---|---|---|---|
+| `google_sql_database_instance` | `settings` or `clone` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-google/v8.12.0/website/docs/r/sql_database_instance.html.markdown) |
+| `google_spanner_instance` | `num_nodes` or `processing_units` or `autoscaling_config` | exactly one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-google/v8.12.0/website/docs/r/spanner_instance.html.markdown) |
+
+Not modelled, because they depend on another value or sit inside a block: rules worded "required
+when/unless/if" (MSSQL and PostgreSQL administrator settings, Cosmos DB staleness, identity IDs),
+`network` or `subnetwork` on a Compute Engine interface, the boot disk source, and firewall source
+ranges, tags or service accounts.

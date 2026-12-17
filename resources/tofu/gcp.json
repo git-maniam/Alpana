@@ -173,6 +173,20 @@
             "version": "root_password_wo_version"
           }
         }
+      ],
+      "blocks": [
+        {
+          "name": "settings"
+        }
+      ],
+      "one_of": [
+        {
+          "names": [
+            "settings",
+            "clone"
+          ],
+          "evidence": "https://raw.githubusercontent.com/hashicorp/terraform-provider-google/v8.12.0/website/docs/r/sql_database_instance.html.markdown"
+        }
       ]
     },
     {
@@ -196,7 +210,23 @@
       "icons": [
         "gcp:cloud-spanner"
       ],
-      "args": []
+      "args": [],
+      "blocks": [
+        {
+          "name": "autoscaling_config"
+        }
+      ],
+      "one_of": [
+        {
+          "names": [
+            "num_nodes",
+            "processing_units",
+            "autoscaling_config"
+          ],
+          "evidence": "https://raw.githubusercontent.com/hashicorp/terraform-provider-google/v8.12.0/website/docs/r/spanner_instance.html.markdown",
+          "exclusive": true
+        }
+      ]
     },
     {
       "type": "google_bigtable_instance",
