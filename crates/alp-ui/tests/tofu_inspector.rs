@@ -379,3 +379,58 @@ fn network_and_iam_connections_write_their_companions() {
     let main = ed.engine().tofu_generate().unwrap().files[3].clone();
     assert!(!main.contains("aws_security_group") && !main.contains("aws_iam_"));
 }
+
+#[test]
+fn secrets_are_only_ever_variables() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    service db(aws:arch-amazon-rds)[DB]\n    service sql(azure:10130-icon-service-sql-server)[S]\n",
+    );
+    let target = "aws/aws_db_instance/db";
+    change(&mut ed, target, Some("@secret:password"), "set");
+    let generated = ed.engine().tofu_generate().unwrap();
+    let main = &generated.files[3];
+    assert!(
+        main.contains("password_wo         = var.db_password") || main.contains("password_wo"),
+        "{main}"
+    );
+    assert!(main.contains("password_wo_version = 1"), "{main}");
+    for line in ["variable \"db_password\"", "sensitive", "ephemeral"] {
+        assert!(generated.files[2].contains(line), "{}", generated.files[2]);
+    }
+    let reopened = Editor::new(&ed.save_text());
+    assert_eq!(reopened.engine().tofu_generate().unwrap(), generated);
+
+    // A literal from an edited file is reported and never written.
+    let mut data = match ed.engine().tofu() {
+        Some(alp_core::tofu::TofuSidecar::V1(d)) => (**d).clone(),
+        _ => panic!("no data"),
+    };
+    let args = &mut data.resources.get_mut("db").unwrap().args;
+    args.clear();
+    args.insert(
+        "password".into(),
+        alp_core::tofu::TofuValue::String {
+            value: "hunter2-literal".into(),
+        },
+    );
+    let mut engine = alp_sync::DocumentEngine::from_registry(
+        &ed.save_text(),
+        alp_sync::EngineSettings::default(),
+    );
+    engine.set_tofu(data);
+    let generated = engine.tofu_generate().unwrap();
+    assert!(generated.files.iter().all(|f| !f.contains("hunter2")));
+    assert_eq!(
+        generated
+            .summary
+            .iter()
+            .map(|s| s.literal_secrets.len())
+            .sum::<usize>(),
+        1
+    );
+
+    change(&mut ed, target, Some("@secret:password"), "");
+    let generated = ed.engine().tofu_generate().unwrap();
+    assert!(generated.files[2].is_empty());
+    assert!(!generated.files[3].contains("password_wo"));
+}

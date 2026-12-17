@@ -27,7 +27,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 2. ~~Relation field on connections, stored in `tofu.links`.~~ Done.
 3. ~~Dependency relation (`depends_on`, `tofu.cycle`), all clouds.~~ Done.
 4. ~~AWS Network and IAM relations with companions.~~ Done.
-5. Secret fix (D10, A7).
+5. ~~Secret fix (D10, A7).~~ Done for inspector-made values.
 6. Strict (A6, A16, S5).
 7. Azure and GCP IAM.
 8. S1–S3 goldens.
@@ -72,6 +72,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - Slices 2–3: Relation control on a selected connection (only relations that generate are offered, `alp-tofu/src/relations.rs`), `depends_on`, cycles refused at edit and left out with a note at generation.
 
 - Slice 4: AWS Network (security group per endpoint, ingress and egress rule) and IAM (role, instance profile, policy, attachment) in `alp-tofu/src/access.rs`; protocol, ports, actions and ARN suffixes are typed on the connection. `tofu validate` on the output reports only unfilled required values. Principals are EC2 and Lambda; Load-balancer target, Event trigger and Encryption key are not offered yet.
+
+- Slice 5: a secret argument offers "Use a secret variable" (write-only argument and version where the provider has one, else a sensitive variable); literal secrets in stored data are reported and never written. Nested-block secrets have no button. The A7 Problem for pasted literals waits for T5 (the reader).
 
 ## Choices made (owner may override)
 

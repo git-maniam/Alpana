@@ -32,6 +32,8 @@ pub struct Summary {
     pub conflicting: Vec<String>,
     /// Arguments worth filling that have no value.
     pub to_fill: Vec<String>,
+    /// Secrets stored as literal values, which are never written (D10).
+    pub literal_secrets: Vec<String>,
     /// Stored arguments and blocks that are not in the catalogue, so are not written.
     pub ignored: Vec<String>,
 }
@@ -169,7 +171,26 @@ fn members<'a>(
     let (needs, summary) = draft;
     let mut attrs: Vec<(String, TofuValue)> = Vec::new();
     for f in fields {
-        let stored = args.clone().find(|(k, _)| **k == f.name).map(|(_, v)| v);
+        let find = |name: &str| args.clone().find(|(k, _)| *k == name).map(|(_, v)| v);
+        let mut stored = find(&f.name);
+        if f.sensitive || f.secret.is_some() {
+            // A secret is only ever a reference to a variable.
+            if stored.is_some_and(|v| !matches!(v, TofuValue::Var { .. })) {
+                summary.literal_secrets.push(format!("{prefix}{}", f.name));
+                stored = None;
+            }
+            if let Some(secret) = &f.secret {
+                if let Some(var @ TofuValue::Var { .. }) = find(&secret.write_only) {
+                    let version = match find(&secret.version) {
+                        Some(v @ TofuValue::Number { .. }) => v.clone(),
+                        _ => TofuValue::Number { value: "1".into() },
+                    };
+                    attrs.push((secret.write_only.clone(), var.clone()));
+                    attrs.push((secret.version.clone(), version));
+                    continue;
+                }
+            }
+        }
         let replaced = !is_list(f)
             && cx
                 .attached_ref(f)
@@ -193,7 +214,13 @@ fn members<'a>(
         }
     }
     for (k, _) in args {
-        if !fields.iter().any(|f| &f.name == k) {
+        let known = fields.iter().any(|f| {
+            &f.name == k
+                || f.secret
+                    .as_ref()
+                    .is_some_and(|s| &s.write_only == k || &s.version == k)
+        });
+        if !known {
             summary.ignored.push(format!("{prefix}{}", shown(k)));
         }
     }
@@ -263,6 +290,7 @@ fn draft(
         missing: Vec::new(),
         conflicting: Vec::new(),
         to_fill: Vec::new(),
+        literal_secrets: Vec::new(),
         ignored: Vec::new(),
     };
     let args = stored.map(|r| &r.args);

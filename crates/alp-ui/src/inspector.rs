@@ -537,6 +537,25 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
                         continue;
                     }
                 }
+                if let Some(set) = field.secret {
+                    ui.label(&label).on_hover_text(&field.name);
+                    let (button, value) = if set {
+                        ("inspector-tofu-secret-remove", "")
+                    } else {
+                        ("inspector-tofu-secret-use", "set")
+                    };
+                    if set {
+                        ui.weak(tr("inspector-tofu-secret-set"));
+                    }
+                    if ui.button(tr(button)).clicked() {
+                        env.edits.push(InspectorEdit::Tofu {
+                            target: form.target.clone(),
+                            key: Some(format!("@secret:{}", field.name)),
+                            value: value.into(),
+                        });
+                    }
+                    continue;
+                }
                 ui.add_enabled_ui(field.editable, |ui| {
                     let caption = if field.inherited.is_some() {
                         "Additional IDs"

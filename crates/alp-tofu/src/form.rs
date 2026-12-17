@@ -3,7 +3,8 @@ use crate::{
     access, catalogue_for, hcl_name, input, relations, Block, Catalogue, Field, Resolution,
 };
 use alp_core::tofu::{
-    TofuBlock, TofuData, TofuLink, TofuResource, TofuValue, MAX_TOFU_LINKS, MAX_TOFU_RESOURCES,
+    TofuBlock, TofuData, TofuLink, TofuResource, TofuValue, TofuVariable, MAX_TOFU_LINKS,
+    MAX_TOFU_RESOURCES,
 };
 use indexmap::IndexMap;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +19,8 @@ pub struct TofuField {
     pub hint: String,
     pub editable: bool,
     pub inherited: Option<String>,
+    /// A secret, with whether it already reads a variable.
+    pub secret: Option<bool>,
     list: bool,
 }
 
@@ -82,7 +85,15 @@ fn rows(
         } else {
             field.value_type.as_str().unwrap_or("JSON")
         };
+        let secret = (field.sensitive || field.secret.is_some()).then(|| {
+            let holder = field.secret.as_ref().map(|s| s.write_only.as_str());
+            [Some(field.name.as_str()), holder]
+                .into_iter()
+                .flatten()
+                .any(|n| matches!(args.and_then(|a| a.get(n)), Some(TofuValue::Var { .. })))
+        });
         out.push(TofuField {
+            secret,
             name: format!("{prefix}{}", field.name),
             value: display.unwrap_or_default(),
             required: field.required,
@@ -155,6 +166,7 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                 hint: link_hint(name).into(),
                 editable: true,
                 inherited: None,
+                secret: None,
                 list: false,
             });
         }
@@ -226,6 +238,104 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
         controls,
         relation: None,
     })
+}
+
+/// Points a secret at a new variable (`text` is `set`), or takes it away (`text` is empty).
+/// The value itself is never asked for or stored.
+fn secret_edit(
+    r: &Resolution,
+    mut data: TofuData,
+    cat: &Catalogue,
+    ty: &str,
+    k: &str,
+    name: &str,
+    text: &str,
+) -> Result<TofuData, String> {
+    let stale = "The OpenTofu selection changed";
+    let m = r
+        .resources
+        .iter()
+        .find(|m| m.key == k && m.resource_type == ty)
+        .ok_or(stale)?;
+    let field = cat
+        .get(ty)
+        .and_then(|spec| spec.field(name))
+        .filter(|f| f.sensitive || f.secret.is_some())
+        .ok_or(stale)?;
+    let res = data
+        .resources
+        .entry(k.into())
+        .or_insert_with(|| TofuResource {
+            resource_type: ty.into(),
+            name: m.name.clone(),
+            ..Default::default()
+        });
+    let holder = field.secret.as_ref().map(|s| s.write_only.clone());
+    // Drop the literal and whatever the field used before.
+    let old: Vec<String> = [Some(name.to_owned()), holder.clone()]
+        .into_iter()
+        .flatten()
+        .filter_map(|n| match res.args.shift_remove(&n) {
+            Some(TofuValue::Var { name }) => Some(name),
+            _ => None,
+        })
+        .collect();
+    if let Some(secret) = &field.secret {
+        res.args.shift_remove(&secret.version);
+    }
+    if text.is_empty() {
+        for v in old {
+            if !data.resources.values().any(|r| uses(&r.args, &v)) {
+                data.variables.shift_remove(&v);
+            }
+        }
+        return Ok(data);
+    }
+    let base = format!("{}_{name}", res.name);
+    let mut variable = old.into_iter().next().unwrap_or_else(|| base.clone());
+    if !data.variables.contains_key(&variable) || variable == base {
+        let mut n = 1;
+        while data.variables.contains_key(&variable) && uses_any(&data, &variable) {
+            n += 1;
+            variable = format!("{base}_{n}");
+        }
+    }
+    let value = TofuValue::Var {
+        name: variable.clone(),
+    };
+    let res = data.resources.get_mut(k).ok_or(stale)?;
+    match &field.secret {
+        Some(secret) => {
+            res.args.insert(secret.write_only.clone(), value);
+            res.args.insert(
+                secret.version.clone(),
+                TofuValue::Number { value: "1".into() },
+            );
+        }
+        None => {
+            res.args.insert(name.to_owned(), value);
+        }
+    }
+    data.variables.insert(
+        variable,
+        TofuVariable {
+            variable_type: "string".into(),
+            ephemeral: field.secret.is_some(),
+            sensitive: true,
+            description: format!("{name} of {ty}.{}", res.name),
+            ..Default::default()
+        },
+    );
+    Ok(data)
+}
+
+fn uses(args: &Args, variable: &str) -> bool {
+    args.values()
+        .any(|v| matches!(v, TofuValue::Var { name } if name == variable))
+}
+
+fn uses_any(data: &TofuData, variable: &str) -> bool {
+    data.resources.values().any(|r| uses(&r.args, variable))
 }
 
 fn offered(r: &Resolution, cat: &Catalogue, source: &str, target: &str) -> Vec<String> {
@@ -499,6 +609,9 @@ pub fn edit(
             },
         );
         return Ok(data);
+    }
+    if let Some(field) = key.and_then(|k| k.strip_prefix("@secret:")) {
+        return secret_edit(r, data, cat, ty, k, field, text);
     }
     let m = r
         .resources
