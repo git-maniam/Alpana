@@ -31,3 +31,4 @@ __pycache__/
 
 # Oracle
 node_modules/
+.claude/settings.local.json
