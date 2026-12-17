@@ -1526,6 +1526,19 @@ impl DocumentEngine {
         self.push_sidecar_change(&before, None)
     }
 
+    /// [`Self::set_tofu`] joined to the commands of an open group (a redraw from OpenTofu).
+    pub(crate) fn set_tofu_in_group(&mut self, data: TofuData, group: u64) -> bool {
+        let before = self.sidecar.clone();
+        self.sidecar.tofu = data.into_sidecar();
+        let delta = SidecarDelta::diff(&before, &self.sidecar);
+        if delta.is_empty() {
+            return false;
+        }
+        self.push_entry(None, delta, Some((Origin::Command, group)), "");
+        self.revision += 1;
+        true
+    }
+
     /// What the diagram means in OpenTofu (CR-010), or `None` for a type that cannot describe
     /// infrastructure. Read-only: asking never changes the document.
     pub fn tofu_resolution(&self) -> Option<Resolution> {

@@ -1008,6 +1008,37 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
             drawn = stripped;
         }
     }
+    // An Azure grant writes the identity and the vault setting itself; stored copies would
+    // only move them.
+    let mut plain = drawn.clone();
+    for l in links
+        .iter()
+        .filter(|l| catalogue.cloud == "azure" && l.relation == relations::IAM)
+    {
+        if let Some(c) = plain.get_mut(&l.source) {
+            c.resource.blocks.retain(|b| {
+                b.block_type != "identity"
+                    || b.args.len() != 1
+                    || b.args.get("type") != Some(&text("SystemAssigned"))
+            });
+        }
+        if let Some(c) = plain.get_mut(&l.target) {
+            if c.resource.resource_type == "azurerm_key_vault" {
+                let on = TofuValue::Bool { value: true };
+                if c.resource.args.get("rbac_authorization_enabled") == Some(&on) {
+                    c.resource.args.shift_remove("rbac_authorization_enabled");
+                }
+            }
+        }
+    }
+    if let Some(generated) = regenerate(catalogue, &plain, &links, &provider) {
+        if written(&generated)
+            .iter()
+            .all(|(a, body)| expected.get(a) == Some(body))
+        {
+            drawn = plain;
+        }
+    }
     // Companions that need no connection, such as a subnet group.
     if let Some(generated) = regenerate(catalogue, &drawn, &links, &provider) {
         for (a, body) in written(&generated) {

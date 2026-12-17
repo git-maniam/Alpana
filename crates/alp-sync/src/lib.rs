@@ -16,6 +16,8 @@ pub mod python;
 pub mod python_parse;
 pub mod reconcile;
 pub mod sidecar;
+pub mod tofu_import;
+pub use alp_tofu::import::ImportError as TofuImportError;
 pub use alp_tofu::{
     catalogue_for, form as tofu_form, Catalogue, Code, Generated, Problem, Resolution, Summary,
     SECTIONS,

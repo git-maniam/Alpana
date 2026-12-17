@@ -1,0 +1,156 @@
+//! Redrawing from OpenTofu text (`docs/OPENTOFU.md` §12; A9, A10, A14, round trip).
+
+use alp_render::text::ApproxMeasurer;
+use alp_sync::tofu_import::{apply, review, ApplyError};
+use alp_sync::{DocumentEngine, EngineSettings};
+
+fn empty(cloud: &str) -> DocumentEngine {
+    let mut engine =
+        DocumentEngine::from_registry("architecture-beta\n", EngineSettings::default());
+    engine.set_preset(Some(cloud));
+    engine
+}
+
+fn redraw(engine: &mut DocumentEngine, text: &str) {
+    let reviewed = review(engine, text).unwrap();
+    apply(engine, &reviewed, &ApproxMeasurer).unwrap();
+}
+
+fn files(engine: &DocumentEngine) -> [String; 5] {
+    engine.tofu_generate().expect("generation").files
+}
+
+fn golden(name: &str) -> [String; 5] {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/opentofu/goldens")
+        .join(name);
+    ["versions", "providers", "variables", "main", "outputs"]
+        .map(|s| std::fs::read_to_string(dir.join(format!("{s}.tofu"))).unwrap())
+}
+
+#[test]
+fn the_examples_survive_a_round_trip_byte_for_byte() {
+    for (name, cloud) in [("s1", "aws"), ("s2", "azure"), ("s3", "gcp")] {
+        let expected = golden(name);
+        let mut engine = empty(cloud);
+        let before = engine.save_text();
+        redraw(&mut engine, &expected.join("\n"));
+        let got = files(&engine);
+        for (i, text) in got.iter().enumerate() {
+            assert_eq!(
+                text,
+                &expected[i],
+                "{name} file {i}\n{}",
+                engine.save_text()
+            );
+        }
+        let saved = engine.save_text();
+        let reopened = DocumentEngine::from_registry(&saved, EngineSettings::default());
+        assert_eq!(files(&reopened), got, "{name} reopened");
+
+        // A second redraw of the same text changes nothing and adds no undo step.
+        let revision = engine.revision();
+        redraw(&mut engine, &expected.join("\n"));
+        assert_eq!(engine.save_text(), saved, "{name} redrawn");
+        assert_eq!(engine.revision(), revision, "{name} revision");
+
+        engine.undo().expect("one step");
+        assert_eq!(engine.save_text(), before, "{name} undone");
+        assert!(!engine.can_undo() || engine.sidecar().tofu.is_none());
+    }
+}
+
+const MIXED: &str = r#"resource "aws_subnet" "app" {
+  vpc_id     = aws_vpc.main.id
+  cidr_block = "10.0.1.0/24"
+}
+
+# Keep this comment with the resource.
+resource "aws_instance" "workers" {
+  for_each = var.workers
+  user_data = <<-END
+    } // this is data
+  END
+}
+
+resource "aws_vpc" "main" {
+  cidr_block = "10.0.0.0/16"
+}
+
+module "audit" {
+  source = "./audit"
+}
+"#;
+
+#[test]
+fn mixed_input_exports_the_same_bytes_again() {
+    for text in [MIXED.to_owned(), MIXED.replace('\n', "\r\n")] {
+        let mut engine = empty("aws");
+        redraw(&mut engine, &text);
+        let first = files(&engine);
+        let start = text.find("# Keep").unwrap();
+        let end = text.find("resource \"aws_vpc\"").unwrap();
+        let worker = first[3].find(text[start..end].trim_end()).expect("worker");
+        let module = first[3].find("module \"audit\"").expect("module");
+        assert!(worker < module, "{}", first[3]);
+        assert_eq!(first[3].matches("module \"audit\"").count(), 1);
+
+        let all = first.join("\n");
+        let mut again = empty("aws");
+        redraw(&mut again, &all);
+        assert_eq!(files(&again), first);
+        redraw(&mut engine, &all);
+        assert_eq!(files(&engine), first);
+    }
+}
+
+#[test]
+fn a_stale_review_is_refused_and_a_fresh_one_keeps_positions() {
+    let mut engine = empty("aws");
+    let text = "resource \"aws_vpc\" \"main\" {\n  cidr_block = \"10.0.0.0/16\"\n}\n";
+    redraw(&mut engine, text);
+    let changed = text.replace("10.0.0.0/16", "10.1.0.0/16");
+    let stale = review(&engine, &changed).unwrap();
+    engine.set_preset(Some("azure"));
+    engine.set_preset(Some("aws"));
+    let saved = engine.save_text();
+    assert_eq!(
+        apply(&mut engine, &stale, &ApproxMeasurer),
+        Err(ApplyError::Stale)
+    );
+    assert_eq!(engine.save_text(), saved);
+    let geometry = engine.sidecar().positions.clone();
+    assert!(!geometry.is_empty());
+    redraw(&mut engine, &changed);
+    assert_eq!(engine.sidecar().positions, geometry);
+    assert!(files(&engine)[3].contains("10.1.0.0/16"));
+}
+
+#[test]
+fn imported_names_keep_their_spelling_behind_safe_ids() {
+    let text = "resource \"aws_lb\" \"LB\" {}\nresource \"aws_s3_bucket\" \"Logs\" {}\nresource \"aws_vpc\" \"my-vpc\" {}\nresource \"aws_subnet\" \"in\" {}\n";
+    let mut engine = empty("aws");
+    redraw(&mut engine, text);
+    assert!(!engine.has_errors(), "{}", engine.save_text());
+    let main = files(&engine)[3].clone();
+    for address in ["\"LB\"", "\"Logs\"", "\"my-vpc\"", "\"in\""] {
+        assert!(main.contains(address), "{main}");
+    }
+}
+
+#[test]
+fn removals_are_listed_and_diagram_only_items_stay() {
+    let mut engine = DocumentEngine::from_registry(
+        "architecture-beta\n    service note(server)[Note]\n",
+        EngineSettings::default(),
+    );
+    engine.set_preset(Some("aws"));
+    let two = "resource \"aws_vpc\" \"a\" {}\nresource \"aws_s3_bucket\" \"b\" {}\n";
+    redraw(&mut engine, two);
+    let reviewed = review(&engine, "resource \"aws_vpc\" \"a\" {}\n").unwrap();
+    assert_eq!(reviewed.removals, ["aws_s3_bucket.b"]);
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let saved = engine.save_text();
+    assert!(saved.contains("service note"), "{saved}");
+    assert!(!files(&engine)[3].contains("aws_s3_bucket"));
+}
