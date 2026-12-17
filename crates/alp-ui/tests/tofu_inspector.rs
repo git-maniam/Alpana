@@ -535,3 +535,58 @@ fn google_grants_never_widen_past_the_target() {
     };
     assert!(ed.apply_inspector_edit(edit).is_err());
 }
+
+#[test]
+fn targets_share_a_listener_and_group_and_leave_with_their_connections() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group net(aws:virtual-private-cloud-vpc)[Net]\n    service lb(aws:arch-elastic-load-balancing)[LB] in net\n    service a(aws:arch-amazon-ec2)[A] in net\n    service b(aws:arch-amazon-ec2)[B] in net\n    lb:R --> L:a\n    lb:B --> T:b\n",
+    );
+    let (a, b) = ("aws/link/lb→a#0", "aws/link/lb→b#0");
+    for link in [a, b] {
+        change(&mut ed, link, Some("@relation"), "target");
+        change(&mut ed, link, Some("listener_protocol"), "HTTPS");
+        change(&mut ed, link, Some("listener_port"), "443");
+        change(&mut ed, link, Some("target_protocol"), "HTTP");
+        change(&mut ed, link, Some("target_port"), "80");
+    }
+    let count = |main: &str, ty: &str| main.matches(&format!("resource \"{ty}\" ")).count();
+    let generated = ed.engine().tofu_generate().unwrap();
+    let main = &generated.files[3];
+    assert_eq!(count(main, "aws_lb_listener"), 1, "{main}");
+    assert_eq!(count(main, "aws_lb_target_group"), 1, "{main}");
+    assert_eq!(count(main, "aws_lb_target_group_attachment"), 2, "{main}");
+    assert_eq!(
+        count(main, "aws_vpc_security_group_ingress_rule"),
+        2,
+        "{main}"
+    );
+    assert_eq!(
+        count(main, "aws_vpc_security_group_egress_rule"),
+        2,
+        "{main}"
+    );
+    assert!(!main.contains("0.0.0.0/0"));
+    assert!(generated
+        .summary
+        .iter()
+        .any(|s| s.missing.iter().any(|m| m == "certificate_arn")));
+    assert!(generated
+        .summary
+        .iter()
+        .any(|s| s.to_fill.iter().any(|m| m == "client ingress rule")));
+    change(&mut ed, a, Some("listener_protocol"), "TCP");
+    assert!(ed
+        .engine()
+        .tofu_generate()
+        .unwrap()
+        .summary
+        .iter()
+        .any(|s| !s.conflicting.is_empty()));
+
+    change(&mut ed, a, Some("@relation"), "");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert_eq!(count(&main, "aws_lb_target_group_attachment"), 1, "{main}");
+    change(&mut ed, b, Some("@relation"), "");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(!main.contains("aws_lb_listener") && !main.contains("aws_lb_target_group"));
+}

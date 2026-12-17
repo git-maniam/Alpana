@@ -362,6 +362,8 @@ fn companions<'a>(
 /// A node that connections add companions to.
 struct Owner {
     resource_type: String,
+    /// `load_balancer_type` of a load balancer; `application` when not set.
+    kind: String,
     name: String,
     attach: BTreeMap<&'static str, String>,
     ancestors: Vec<(String, String)>,
@@ -382,14 +384,29 @@ fn derived<const N: usize>(
     args: [(&str, Option<TofuValue>); N],
     ancestors: &[(String, String)],
 ) -> Option<Draft> {
-    let spec = catalogue.get(resource_type)?;
     let stored = TofuResource {
-        args: args
-            .into_iter()
-            .filter_map(|(k, v)| Some((k.to_owned(), v?)))
-            .collect(),
+        args: present(args),
         ..Default::default()
     };
+    write_derived(catalogue, resource_type, name, stored, ancestors)
+}
+
+fn present<const N: usize>(
+    args: [(&str, Option<TofuValue>); N],
+) -> indexmap::IndexMap<String, TofuValue> {
+    args.into_iter()
+        .filter_map(|(k, v)| Some((k.to_owned(), v?)))
+        .collect()
+}
+
+fn write_derived(
+    catalogue: &Catalogue,
+    resource_type: &str,
+    name: &str,
+    stored: TofuResource,
+    ancestors: &[(String, String)],
+) -> Option<Draft> {
+    let spec = catalogue.get(resource_type)?;
     let cx = Context {
         ancestors: ancestors
             .iter()
@@ -446,7 +463,17 @@ fn connect(
         }
     }
     let mut rules = HashSet::new();
-    for link in &access.network {
+    let traffic = access.network.iter().map(|l| {
+        let from = access::port(l.args.get("from_port"));
+        let to = access::port(l.args.get("to_port")).or(from);
+        (*l, access::protocol(l.args.get("protocol")), from, to)
+    });
+    // A target connection also needs the rules: every supported protocol runs over TCP.
+    let forwarded = access.targets.iter().map(|l| {
+        let port = access::port(l.args.get("target_port"));
+        (*l, Some("tcp"), port, port)
+    });
+    for (link, protocol, from, to) in traffic.chain(forwarded) {
         let (Some(source), Some(target)) = (
             owners.get(link.source.as_str()),
             owners.get(link.target.as_str()),
@@ -456,9 +483,6 @@ fn connect(
         let (Some(from_sg), Some(to_sg)) = (group(source), group(target)) else {
             continue;
         };
-        let protocol = access::protocol(link.args.get("protocol"));
-        let from = access::port(link.args.get("from_port"));
-        let to = access::port(link.args.get("to_port")).or(from);
         let ordered = from.zip(to).is_none_or(|(a, b)| a <= b);
         let number = |p: Option<u16>| {
             p.filter(|_| ordered).map(|p| TofuValue::Number {
@@ -500,13 +524,15 @@ fn connect(
                 continue;
             };
             // The provider allows no ports for some protocols; TCP and UDP need them.
-            if from.is_none() || !ordered {
+            // A target connection reports its own port.
+            if (from.is_none() && link.relation == relations::NETWORK) || !ordered {
                 d.body.comment("TODO: from_port, to_port");
                 d.summary.missing.push("from_port, to_port".to_owned());
             }
             drafts.push(d);
         }
     }
+    forward(catalogue, access, owners, names, drafts);
     for (principal, links) in &access.grants {
         let Some(o) = owners.get(*principal).filter(|_| catalogue.cloud == "aws") else {
             continue;
@@ -803,6 +829,173 @@ fn grant_google(
                 ],
                 &[],
             ));
+        }
+    }
+}
+
+/// Listeners, target groups and attachments for the load-balancer target connections: one
+/// listener per load balancer and port, one group per listener and target port, one attachment
+/// per target.
+fn forward(
+    catalogue: &Catalogue,
+    access: &Access<'_>,
+    owners: &BTreeMap<String, Owner>,
+    names: &mut HashSet<(String, String)>,
+    drafts: &mut Vec<Draft>,
+) {
+    type Listeners<'a> = BTreeMap<(&'a str, Option<u16>), Vec<&'a alp_core::TofuLink>>;
+    let mut listeners: Listeners<'_> = BTreeMap::new();
+    for link in &access.targets {
+        let port = access::port(link.args.get("listener_port"));
+        listeners
+            .entry((link.source.as_str(), port))
+            .or_default()
+            .push(link);
+    }
+    let mut open = BTreeSet::new();
+    for ((lb_key, listener_port), links) in listeners {
+        let Some(lb) = owners.get(lb_key) else {
+            continue;
+        };
+        let lb_address = address(lb);
+        let typed = |name: &'static str| {
+            links.iter().find_map(|l| match l.args.get(name) {
+                Some(TofuValue::String { value }) => Some(value.as_str()),
+                _ => None,
+            })
+        };
+        let differ = |name: &str| {
+            links
+                .iter()
+                .any(|l| l.args.get(name) != links[0].args.get(name))
+        };
+        let protocol = typed("listener_protocol").filter(|p| access::is_lb_protocol(p));
+        let label = listener_port.map_or_else(|| lb.name.clone(), |p| format!("{}_{p}", lb.name));
+
+        // Target port and protocol decide the group; a listener forwards to one group.
+        let target_port = access::port(links[0].args.get("target_port"));
+        let target_protocol = typed("target_protocol").filter(|p| access::is_lb_protocol(p));
+        let group = unique(names, "aws_lb_target_group", &format!("{label}_tg"));
+        let vpc = std::iter::once(lb)
+            .chain(links.iter().filter_map(|l| owners.get(l.target.as_str())))
+            .flat_map(|o| &o.ancestors)
+            .find(|(t, _)| t == "aws_vpc")
+            .map(|(t, n)| reference(&format!("{t}.{n}"), "id"));
+        let number = |p: Option<u16>| {
+            p.map(|p| TofuValue::Number {
+                value: p.to_string(),
+            })
+        };
+        let has_vpc = vpc.is_some();
+        let Some(mut head) = derived(
+            catalogue,
+            "aws_lb_target_group",
+            &group,
+            [
+                ("vpc_id", vpc),
+                ("port", number(target_port)),
+                ("protocol", target_protocol.map(text)),
+            ],
+            &[],
+        ) else {
+            continue;
+        };
+        for (absent, what) in [
+            (!has_vpc, "vpc_id"),
+            (target_port.is_none(), "target_port"),
+            (target_protocol.is_none(), "target_protocol"),
+        ] {
+            if absent {
+                head.body.comment(&format!("TODO: {what}"));
+                head.summary.missing.push(what.to_owned());
+            }
+        }
+        if differ("target_port") || differ("target_protocol") {
+            head.summary
+                .conflicting
+                .push("target port or protocol on one listener".to_owned());
+        }
+        drafts.push(head);
+        let group_address = format!("aws_lb_target_group.{group}");
+
+        let listener = unique(names, "aws_lb_listener", &label);
+        let certificate = protocol
+            .filter(|p| access::needs_certificate(p))
+            .and_then(|_| typed("certificate_arn"));
+        let action = TofuBlock {
+            block_type: "default_action".to_owned(),
+            args: present([
+                ("type", Some(text("forward"))),
+                ("target_group_arn", Some(reference(&group_address, "arn"))),
+            ]),
+            ..Default::default()
+        };
+        let stored = TofuResource {
+            args: present([
+                ("load_balancer_arn", Some(reference(&lb_address, "arn"))),
+                ("port", number(listener_port)),
+                ("protocol", protocol.map(text)),
+                ("certificate_arn", certificate.map(text)),
+            ]),
+            blocks: vec![action],
+            ..Default::default()
+        };
+        if let Some(mut d) = write_derived(catalogue, "aws_lb_listener", &listener, stored, &[]) {
+            for (absent, what) in [
+                (listener_port.is_none(), "listener_port"),
+                (protocol.is_none(), "listener_protocol"),
+                (
+                    protocol.is_some_and(access::needs_certificate) && certificate.is_none(),
+                    "certificate_arn",
+                ),
+            ] {
+                if absent {
+                    d.body.comment(&format!("TODO: {what}"));
+                    d.summary.missing.push(what.to_owned());
+                }
+            }
+            if differ("listener_protocol") || differ("certificate_arn") {
+                d.summary
+                    .conflicting
+                    .push("protocol or certificate on one port".to_owned());
+            }
+            if protocol.is_some_and(|p| !access::fits(&lb.kind, p)) {
+                d.summary
+                    .conflicting
+                    .push("listener_protocol and load_balancer_type".to_owned());
+            }
+            drafts.push(d);
+        }
+
+        for link in &links {
+            let Some(target) = owners.get(link.target.as_str()) else {
+                continue;
+            };
+            let label = format!("{group}_{}", target.name);
+            let name = unique(names, "aws_lb_target_group_attachment", &label);
+            drafts.extend(derived(
+                catalogue,
+                "aws_lb_target_group_attachment",
+                &name,
+                [
+                    ("target_group_arn", Some(reference(&group_address, "arn"))),
+                    ("target_id", Some(reference(&address(target), "id"))),
+                    ("port", number(access::port(link.args.get("target_port")))),
+                ],
+                &[],
+            ));
+        }
+        open.insert(lb_key);
+    }
+    // Who may reach the load balancer is never guessed.
+    for lb in open.into_iter().filter_map(|k| owners.get(k)) {
+        let Some(group) = lb.attach.get("aws_security_group") else {
+            continue;
+        };
+        if let Some(d) = find(drafts, &format!("aws_security_group.{group}")) {
+            d.body
+                .comment("No client can connect yet: add an ingress rule for the callers.");
+            d.summary.to_fill.push("client ingress rule".to_owned());
         }
     }
 }
@@ -1177,6 +1370,10 @@ pub fn generate(
                     key.to_owned(),
                     Owner {
                         resource_type: spec.resource_type.clone(),
+                        kind: match stored.and_then(|r| r.args.get("load_balancer_type")) {
+                            Some(TofuValue::String { value }) => value.clone(),
+                            _ => "application".to_owned(),
+                        },
                         name: name.to_owned(),
                         attach: cx.attach.clone(),
                         ancestors: cx

@@ -5,7 +5,7 @@
 //! and `ec2.amazonaws.com` / `lambda.amazonaws.com` assume instance and function roles
 //! (`resources/r/security_group`, `iam_role`, `lambda_function` of the pinned provider docs).
 
-use crate::relations::{self, IAM, NETWORK};
+use crate::relations::{self, IAM, NETWORK, TARGET};
 use crate::resolve::Resolution;
 use crate::write::{quoted, Body};
 use alp_core::{TofuData, TofuLink, TofuValue};
@@ -34,6 +34,25 @@ pub(crate) fn is_action(a: &str) -> bool {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'*' | b'?'))
     };
     a == "*" || a.split_once(':').is_some_and(|(s, n)| word(s) && word(n))
+}
+
+/// A listener or target protocol this relation supports.
+pub(crate) fn is_lb_protocol(s: &str) -> bool {
+    matches!(s, "HTTP" | "HTTPS" | "TCP" | "TLS")
+}
+
+/// HTTPS and TLS listeners need a certificate.
+pub(crate) fn needs_certificate(protocol: &str) -> bool {
+    matches!(protocol, "HTTPS" | "TLS")
+}
+
+/// What the provider accepts for a load balancer of this type (`application` unless set).
+pub(crate) fn fits(load_balancer_type: &str, protocol: &str) -> bool {
+    match load_balancer_type {
+        "application" => matches!(protocol, "HTTP" | "HTTPS"),
+        "network" => matches!(protocol, "TCP" | "TLS"),
+        _ => false,
+    }
 }
 
 /// A role name as typed: one line, not empty.
@@ -76,6 +95,8 @@ pub(crate) fn is_suffix(s: &str) -> bool {
 #[derive(Default)]
 pub(crate) struct Access<'a> {
     pub network: Vec<&'a TofuLink>,
+    /// Load-balancer target connections.
+    pub targets: Vec<&'a TofuLink>,
     /// IAM connections by principal.
     pub grants: BTreeMap<&'a str, Vec<&'a TofuLink>>,
     /// Nodes that need a security group.
@@ -107,6 +128,10 @@ pub(crate) fn access<'a>(resolution: &'a Resolution, data: Option<&'a TofuData>)
             out.guarded.insert(&link.source);
             out.guarded.insert(&link.target);
             out.network.push(link);
+        } else if link.relation == TARGET {
+            out.guarded.insert(&link.source);
+            out.guarded.insert(&link.target);
+            out.targets.push(link);
         } else if link.relation == IAM {
             out.grants.entry(&link.source).or_default().push(link);
         }

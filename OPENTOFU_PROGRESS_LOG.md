@@ -36,12 +36,12 @@ Nothing.
 
 T4 is **not complete** against the spec. Remaining:
 
-- Load-balancer target (A-S1 uses Network, so no listener or target group is generated and the load balancer forwards nothing).
+- Load-balancer targets other than EC2 (Auto Scaling, Lambda, IP), health checks, and client ingress: a load balancer's security group has no rule for callers, on purpose (never default to a public CIDR).
 - Event trigger (A11 open).
 - Encryption key relations.
 - Network on Azure and GCP.
 - Google IAM for targets other than bucket and Cloud SQL.
-- A20: a second subnet for a load balancer or database can only be typed as an ID, not picked (the S1 golden uses a made-up ID; no listener or target group exists).
+- A20: a second subnet for a load balancer or database can only be typed as an ID, not picked (the S1 golden types a made-up second subnet ID, so it is a regression lock, not S1 acceptance).
 - Strict: no canvas markers, no Infrastructure Connectors palette section.
 - No S3 (GCP) Secret Manager secret version fed by the database variable.
 - Status bar error and warning chips do not count `tofu.*` entries; tofu diagnostics are recomputed every frame while Problems is open.
@@ -89,6 +89,8 @@ T4 is **not complete** against the spec. Remaining:
 - Slice 6: Strict toggle on the Diagram tab; palette shows only mappable icons and hides Other Shapes; Problems lists `tofu.*`; status chip counts excluded items. **Still owed:** markers on the canvas, the Infrastructure Connectors palette section, and a by-eye check.
 
 - Slices 7–8 (2026-12-18): Azure role assignment from a system-assigned identity (Key Vault gets RBAC), Google service account and project grant; S1–S3 goldens pass `tofu fmt` and `tofu validate` with the pinned providers. `secret_id`-style required names are now writable.
+
+- Load-balancer target (2026-12-18): `aws_lb` to `aws_instance` writes one listener per port, one target group, an attachment per target and the security group rules; S1 passes `tofu validate` by hand.
 
 ## Choices made (owner may override)
 

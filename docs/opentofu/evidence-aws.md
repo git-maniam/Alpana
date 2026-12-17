@@ -60,3 +60,12 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/aws` 
 | `aws_ec2_transit_gateway` | – | – |
 
 Types checked: 53. Missing: none.
+
+## Load-balancer target (2026-12-18)
+
+From the v6.75.0 docs of [aws_lb_listener](https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/lb_listener.html.markdown)
+and [aws_lb_target_group](https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/lb_target_group.html.markdown):
+a target group with `target_type` `instance` needs `port` and `vpc_id`; an application load balancer
+listens on `HTTP` or `HTTPS`, a network one on `TCP`, `TLS` and others; `HTTPS` needs a certificate.
+`ssl_policy` is left to its documented default. Not modelled: other target types, gateway load
+balancers, UDP and QUIC listeners, health checks, and client ingress rules.

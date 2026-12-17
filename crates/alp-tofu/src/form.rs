@@ -170,7 +170,10 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                     .and_then(|l| l.args.get(*name))
                     .and_then(input::display)
                     .unwrap_or_default(),
-                required: !matches!(*name, "to_port" | "arn_suffixes" | "account_id"),
+                required: !matches!(
+                    *name,
+                    "to_port" | "arn_suffixes" | "account_id" | "certificate_arn"
+                ),
                 hint: link_hint(name).into(),
                 editable: true,
                 inherited: None,
@@ -368,6 +371,13 @@ fn offered(r: &Resolution, cat: &Catalogue, source: &str, target: &str) -> Vec<S
 fn link_fields(cloud: &str, relation: &str) -> &'static [&'static str] {
     match (cloud, relation) {
         (_, relations::NETWORK) => &["protocol", "from_port", "to_port"],
+        (_, relations::TARGET) => &[
+            "listener_protocol",
+            "listener_port",
+            "certificate_arn",
+            "target_protocol",
+            "target_port",
+        ],
         ("aws", relations::IAM) => &["actions", "arn_suffixes"],
         ("azure", relations::IAM) => &["role"],
         // The grant is made on the whole project.
@@ -379,6 +389,8 @@ fn link_fields(cloud: &str, relation: &str) -> &'static [&'static str] {
 fn link_hint(name: &str) -> &'static str {
     match name {
         "protocol" => "tcp or udp",
+        "listener_protocol" | "target_protocol" => "HTTP, HTTPS, TCP or TLS",
+        "certificate_arn" => "Needed for HTTPS or TLS",
         "actions" => r#"["service:Action"]"#,
         "arn_suffixes" => r#"["", "/*"]"#,
         "role" => "Role name",
@@ -394,7 +406,8 @@ fn link_arg(args: &mut Args, name: &str, text: &str) -> Result<(), String> {
         return Ok(());
     }
     let value = match name {
-        "protocol" | "role" | "account_id" => TofuValue::String {
+        "protocol" | "role" | "account_id" | "listener_protocol" | "target_protocol"
+        | "certificate_arn" => TofuValue::String {
             value: text.to_owned(),
         },
         "actions" | "arn_suffixes" => {
@@ -410,6 +423,8 @@ fn link_arg(args: &mut Args, name: &str, text: &str) -> Result<(), String> {
         |keep: fn(&str) -> bool| matches!(&value, TofuValue::String { value } if keep(value));
     let good = match name {
         "role" => typed(access::is_role),
+        "listener_protocol" | "target_protocol" => typed(access::is_lb_protocol),
+        "certificate_arn" => typed(|s| s.starts_with("arn:") && access::is_role(s)),
         "account_id" => typed(access::is_account_id),
         "protocol" => access::protocol(Some(&value)).is_some(),
         "actions" => count(access::is_action),

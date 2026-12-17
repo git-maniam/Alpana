@@ -11,6 +11,8 @@ pub const DEPENDENCY: &str = "dependency";
 
 /// Traffic from the source to the target: security groups and rules.
 pub const NETWORK: &str = "network";
+/// A load balancer forwards to the target: listener, target group, attachment and rules.
+pub const TARGET: &str = "target";
 /// The source may act on the target: a role and its policy.
 pub const IAM: &str = "iam";
 
@@ -64,6 +66,10 @@ pub fn offered(catalogue: &Catalogue, source: &str, target: &str) -> Vec<&'stati
     };
     if guarded(source) && guarded(target) {
         out.push(NETWORK);
+    }
+    // Other targets need resources the catalogue does not have.
+    if source == "aws_lb" && target == "aws_instance" {
+        out.push(TARGET);
     }
     if matches!(source, "aws_instance" | "aws_lambda_function")
         && catalogue
