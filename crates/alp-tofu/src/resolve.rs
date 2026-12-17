@@ -76,6 +76,8 @@ pub struct Resolution {
     pub inherited: BTreeMap<String, BTreeMap<String, String>>,
     /// Connections a relation can be attached to: direct, with a resource at both ends.
     pub relatable: Vec<String>,
+    /// Written ends of each relatable connection.
+    pub ends: BTreeMap<String, (String, String)>,
     /// Problems in diagram order.
     pub problems: Vec<Problem>,
 }
@@ -219,6 +221,12 @@ pub fn resolve(
             !e.indirect && mapped.contains(e.from.as_str()) && mapped.contains(e.to.as_str())
         })
         .map(|e| e.key.clone())
+        .collect();
+    out.ends = graph
+        .edges
+        .iter()
+        .filter(|e| out.relatable.contains(&e.key))
+        .map(|e| (e.key.clone(), (e.from.clone(), e.to.clone())))
         .collect();
     for edge in &graph.edges {
         if !data.is_some_and(|d| d.links.contains_key(&edge.key)) {

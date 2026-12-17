@@ -6,9 +6,10 @@
 //! Anything else (a `provisioner`, `lifecycle`, `count`, ...) stays in the data and is reported.
 //! Kept declarations are the one exception: they are copied as they are, and counted.
 //!
-//! Relations (and the companions they need) and Strict exclusion are not generated yet.
+//! Of the relations, only dependency is generated; Strict exclusion is not applied yet.
 
 use crate::catalogue::{Block, Catalogue, Field, Resource};
+use crate::relations;
 use crate::resolve::{hcl_name, Resolution};
 use crate::write::{is_identifier, is_traversal, quoted, value, Body};
 use alp_core::{InfraGraph, TofuBlock, TofuData, TofuResource, TofuSidecar, TofuValue};
@@ -43,6 +44,8 @@ pub struct Generated {
     pub provider_missing: Vec<String>,
     /// Stored provider arguments that are not written.
     pub provider_ignored: Vec<String>,
+    /// Dependencies left out because they close a cycle, as `a → b → a` (`tofu.cycle`).
+    pub cycles: Vec<String>,
     /// Declarations copied unchecked from the stored data.
     pub kept: usize,
     /// One entry per resource block, in output order.
@@ -300,6 +303,58 @@ fn companions<'a>(
         })
         .map(|c| (c, "subnet_group"))
         .collect()
+}
+
+/// Writes `depends_on` for the dependency links, leaving out any that would close a cycle with
+/// the references already made.
+fn depend(
+    drafts: &mut [Draft],
+    resolution: &Resolution,
+    data: &TofuData,
+    cycles: &mut Vec<String>,
+) {
+    let address: HashMap<&str, String> = drafts
+        .iter()
+        .filter_map(|d| Some((d.summary.key.as_deref()?, d.summary.address.clone())))
+        .collect();
+    let mut needs: BTreeMap<String, BTreeSet<String>> = drafts
+        .iter()
+        .map(|d| (d.summary.address.clone(), d.needs.clone()))
+        .collect();
+    let mut added: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for link in relations::live(resolution, data).filter(|l| l.relation == relations::DEPENDENCY) {
+        let ends = address
+            .get(link.source.as_str())
+            .zip(address.get(link.target.as_str()));
+        let Some((source, target)) = ends else {
+            continue;
+        };
+        if let Some(cycle) = relations::cycle(&needs, source, target) {
+            cycles.push(cycle);
+        } else {
+            needs
+                .entry(source.clone())
+                .or_default()
+                .insert(target.clone());
+            added
+                .entry(source.clone())
+                .or_default()
+                .insert(target.clone());
+        }
+    }
+    for d in drafts {
+        let Some(targets) = added.remove(&d.summary.address) else {
+            continue;
+        };
+        d.needs.extend(targets.iter().cloned());
+        let targets: Vec<_> = targets.into_iter().collect();
+        let mut head = Body::new(1);
+        head.attributes(&[("depends_on".to_owned(), format!("[{}]", targets.join(", ")))]);
+        if !d.body.text.is_empty() {
+            head.text.push('\n');
+        }
+        d.body.text.insert_str(0, &head.text);
+    }
 }
 
 /// Emits the smallest `(type, name)` whose references have all been emitted, until none is left.
@@ -576,6 +631,9 @@ pub fn generate(
         drafts.push(draft(spec, name.to_owned(), key, stored, cx));
     });
     let mut out = Generated::default();
+    if let Some(data) = data {
+        depend(&mut drafts, resolution, data, &mut out.cycles);
+    }
     let mut main = Vec::new();
     for d in ordered(drafts) {
         main.push(format!(

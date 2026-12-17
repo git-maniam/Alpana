@@ -19,13 +19,13 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Slice 2: Relation field on connections. Verify: `cargo test -p alp-tofu -p alp-sync -p alp-ui`.
+- Slice 4: AWS Network and IAM relations with companions. Verify: `cargo test -p alp-tofu -p alp-sync -p alp-ui`.
 
 ## T4 slices (one commit each)
 
 1. ~~Azure/GCP conditional rules (evidence and catalogue).~~ Done 2026-12-18.
-2. Relation field on connections, stored in `tofu.links`.
-3. Dependency relation (`depends_on`, `tofu.cycle`), all clouds.
+2. ~~Relation field on connections, stored in `tofu.links`.~~ Done.
+3. ~~Dependency relation (`depends_on`, `tofu.cycle`), all clouds.~~ Done.
 4. AWS Network and IAM relations with companions.
 5. Secret fix (D10, A7).
 6. Strict (A6, A16, S5).
@@ -68,6 +68,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - Decimal fidelity: inspector numbers keep their typed digits through storage, fields and HCL (`input.rs` `keep_digits`; the writer accepts exponents). `cargo xtask ci` green (oracle and preview assets skipped).
 
 - Slice 1: documented alternatives for Azure and GCP (`one_of`, with `exclusive` reported as a conflict); not-modelled rules listed in the evidence files. Provider docs were read at the pinned tags.
+
+- Slices 2–3: Relation control on a selected connection (only relations that generate are offered, `alp-tofu/src/relations.rs`), `depends_on`, cycles refused at edit and left out with a note at generation.
 
 ## Choices made (owner may override)
 

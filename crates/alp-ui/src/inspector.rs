@@ -457,6 +457,34 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
         "OpenTofu",
         true,
         |ui| {
+            if let Some(link) = &form.relation {
+                let submit = |key: &str, value: &str| InspectorEdit::Tofu {
+                    target: form.target.clone(),
+                    key: Some(key.into()),
+                    value: value.into(),
+                };
+                let dependency = link.current.as_deref() == Some("dependency");
+                ui.label(tr("inspector-tofu-relation"));
+                if ui
+                    .radio(link.current.is_none(), tr("inspector-tofu-relation-none"))
+                    .clicked()
+                {
+                    env.edits.push(submit("@relation", ""));
+                }
+                if ui
+                    .radio(dependency, tr("inspector-tofu-relation-dependency"))
+                    .clicked()
+                {
+                    env.edits.push(submit("@relation", "dependency"));
+                }
+                if dependency {
+                    ui.monospace(format!("{} → {}", link.source, link.target));
+                    if ui.button(tr("inspector-tofu-relation-reverse")).clicked() {
+                        env.edits.push(submit("@reverse", ""));
+                    }
+                }
+                return;
+            }
             if !form.choices.is_empty() {
                 ui.label("Choose a resource type");
                 for ty in &form.choices {

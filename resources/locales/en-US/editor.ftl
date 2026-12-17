@@ -89,6 +89,11 @@ tofu-summary-ignored = Stored, not generated: { $names }
 tofu-summary-title = Resources: { $count }
 tofu-summary-provider = Provider still needs: { $names }
 tofu-summary-missing = Required: { $names }
+inspector-tofu-relation = Relation
+inspector-tofu-relation-none = None
+inspector-tofu-relation-dependency = Depends on
+inspector-tofu-relation-reverse = Reverse direction
+tofu-summary-cycle = Dependency cycle, not written: { $names }
 tofu-summary-conflict = Only one allowed: { $names }
 tofu-summary-to-fill = To fill in: { $names }
 

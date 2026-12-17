@@ -1,7 +1,10 @@
 //! The same schema drives the two inspector scopes and validates their edits.
-use crate::{catalogue_for, hcl_name, input, Block, Field, Resolution};
-use alp_core::tofu::{TofuBlock, TofuData, TofuResource, TofuValue, MAX_TOFU_RESOURCES};
+use crate::{catalogue_for, hcl_name, input, relations, Block, Field, Resolution};
+use alp_core::tofu::{
+    TofuBlock, TofuData, TofuLink, TofuResource, TofuValue, MAX_TOFU_LINKS, MAX_TOFU_RESOURCES,
+};
 use indexmap::IndexMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 type Args = IndexMap<String, TofuValue>;
 
@@ -22,6 +25,15 @@ pub struct TofuForm {
     pub fields: Vec<TofuField>,
     pub choices: Vec<String>,
     pub controls: Vec<BlockControl>,
+    /// Set for a connection, which has a relation in place of fields.
+    pub relation: Option<RelationForm>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RelationForm {
+    pub current: Option<String>,
+    pub source: String,
+    pub target: String,
 }
 
 #[derive(Clone, Debug)]
@@ -124,6 +136,21 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
     let mut fields = Vec::new();
     let mut choices = Vec::new();
     let mut controls = Vec::new();
+    if let Some((k, (from, to))) = key.and_then(|k| r.ends.get_key_value(k)) {
+        let link = data.and_then(|d| relations::live(r, d).find(|l| data_key(d, l) == Some(k)));
+        let (source, target) = link.map_or((from, to), |l| (&l.source, &l.target));
+        return Some(TofuForm {
+            target: format!("{cloud}/link/{k}"),
+            fields,
+            choices,
+            controls,
+            relation: Some(RelationForm {
+                current: link.map(|l| l.relation.clone()),
+                source: source.clone(),
+                target: target.clone(),
+            }),
+        });
+    }
     let target = if let Some(k) = key {
         if let Some(types) = r.choices.get(k) {
             choices.clone_from(types);
@@ -177,7 +204,77 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
         fields,
         choices,
         controls,
+        relation: None,
     })
+}
+
+fn data_key<'a>(data: &'a TofuData, link: &TofuLink) -> Option<&'a String> {
+    data.links
+        .iter()
+        .find_map(|(k, l)| std::ptr::eq(l, link).then_some(k))
+}
+
+/// `@relation` sets or (with no text) removes a connection's relation; `@reverse` swaps its ends.
+fn link_edit(
+    r: &Resolution,
+    mut data: TofuData,
+    k: &str,
+    key: Option<&str>,
+    text: &str,
+) -> Result<TofuData, String> {
+    let stale = "The OpenTofu selection changed";
+    let (from, to) = r.ends.get(k).ok_or(stale)?;
+    let current = relations::live(r, &data)
+        .find(|l| data_key(&data, l).map(String::as_str) == Some(k))
+        .cloned();
+    let (mut source, mut target) = current.as_ref().map_or((from.clone(), to.clone()), |l| {
+        (l.source.clone(), l.target.clone())
+    });
+    let relation = match key {
+        Some("@relation") if text.is_empty() => {
+            data.links.shift_remove(k);
+            return Ok(data);
+        }
+        Some("@relation") if relations::OFFERED.contains(&text) => text.to_owned(),
+        Some("@reverse") => {
+            std::mem::swap(&mut source, &mut target);
+            current.ok_or(stale)?.relation
+        }
+        _ => return Err(stale.into()),
+    };
+    if !data.links.contains_key(k)
+        && data.links.len() + data.unresolved_links.len() >= MAX_TOFU_LINKS
+    {
+        return Err("OpenTofu relation limit reached".into());
+    }
+    if relation == relations::DEPENDENCY {
+        let mut next: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for l in relations::live(r, &data) {
+            if l.relation == relations::DEPENDENCY
+                && data_key(&data, l).map(String::as_str) != Some(k)
+            {
+                next.entry(l.source.clone())
+                    .or_default()
+                    .insert(l.target.clone());
+            }
+        }
+        if source == target {
+            return Err("A resource cannot depend on itself".into());
+        }
+        if let Some(cycle) = relations::cycle(&next, &source, &target) {
+            return Err(format!("Dependency cycle: {cycle}"));
+        }
+    }
+    data.links.insert(
+        k.into(),
+        TofuLink {
+            relation,
+            source,
+            target,
+            ..Default::default()
+        },
+    );
+    Ok(data)
 }
 
 fn set(
@@ -244,6 +341,9 @@ pub fn edit(
         return Err(stale.into());
     }
     data.cloud = Some(cloud.into());
+    if let Some(k) = rest.strip_prefix("link/") {
+        return link_edit(r, data, k, key, text);
+    }
     if rest == "provider" {
         set(&mut data.provider, &cat.provider_fields, key, text, None)?;
         return Ok(data);

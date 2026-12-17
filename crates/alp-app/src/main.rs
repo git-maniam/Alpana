@@ -2914,6 +2914,12 @@ impl App {
                     &generated.provider_ignored,
                     theme.warning_text(),
                 );
+                line(
+                    ui,
+                    "tofu-summary-cycle",
+                    &generated.cycles,
+                    theme.warning_text(),
+                );
                 for r in &generated.summary {
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new(&r.address).monospace());

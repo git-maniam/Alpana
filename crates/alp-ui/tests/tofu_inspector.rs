@@ -282,3 +282,39 @@ fn documented_alternatives_are_asked_for_and_conflicts_reported() {
     assert!(generated.summary[0].conflicting.contains(&rule));
     assert!(generated.files[3].contains("TODO: only one of address_space"));
 }
+
+#[test]
+fn a_dependency_on_a_connection_writes_depends_on_and_refuses_cycles() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    service a(aws:arch-amazon-ec2)[A]\n    service b(aws:arch-amazon-ec2)[B]\n    a:R --> L:b\n    b:B --> T:a\n",
+    );
+    let first = "aws/link/a→b#0";
+    change(&mut ed, first, Some("@relation"), "dependency");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(main.contains("depends_on = [aws_instance.b]"), "{main}");
+    assert!(main.find("\"b\"") < main.find("\"a\""), "{main}");
+
+    // The second connection runs the other way, so depending along it closes a cycle.
+    let second = InspectorEdit::Tofu {
+        target: "aws/link/b→a#0".into(),
+        key: Some("@relation".into()),
+        value: "dependency".into(),
+    };
+    let before = ed.save_text();
+    assert!(ed.apply_inspector_edit(second).is_err());
+    assert_eq!(ed.save_text(), before);
+
+    change(&mut ed, first, Some("@reverse"), "");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(main.contains("depends_on = [aws_instance.a]"), "{main}");
+    ed.step_code_history(true).unwrap();
+    assert!(ed.engine().tofu_generate().unwrap().files[3].contains("depends_on = [aws_instance.b]"));
+
+    let reopened = Editor::new(&ed.save_text());
+    assert_eq!(
+        reopened.engine().tofu_generate().unwrap(),
+        ed.engine().tofu_generate().unwrap()
+    );
+    change(&mut ed, first, Some("@relation"), "");
+    assert!(!ed.engine().tofu_generate().unwrap().files[3].contains("depends_on"));
+}
