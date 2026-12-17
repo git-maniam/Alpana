@@ -288,6 +288,17 @@ pub trait DiagramKind: Send + Sync + 'static {
         PythonTarget::Unavailable
     }
 
+    /// The model as infrastructure (CR-010), with `preset` the chosen vendor preset. `None`
+    /// (the default) for types that cannot describe infrastructure.
+    fn infra_graph(
+        &self,
+        model: &dyn DiagramModel,
+        preset: Option<&str>,
+    ) -> Option<crate::InfraGraph> {
+        let _ = (model, preset);
+        None
+    }
+
     /// This type's text for a graph read from pasted Python (spec §9.9), or `None` when the type
     /// cannot be written from a plain node-and-edge graph (the default).
     fn import_graph(&self, graph: &crate::ImportGraph) -> Option<String> {

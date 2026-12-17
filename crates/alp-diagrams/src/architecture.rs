@@ -42,6 +42,7 @@ use alp_render::{Color, Prim, Scene, Stroke};
 use kurbo::{BezPath, Circle, Ellipse, RoundedRect, Shape};
 
 mod import;
+mod infra;
 mod assist;
 mod edits;
 mod layout;
@@ -122,6 +123,14 @@ impl DiagramKind for Architecture {
     }
     fn inspector_schema(&self) -> alp_core::schema::InspectorSchema {
         palette::inspector_schema()
+    }
+    fn infra_graph(
+        &self,
+        model: &dyn DiagramModel,
+        preset: Option<&str>,
+    ) -> Option<alp_core::InfraGraph> {
+        let m = model.as_any().downcast_ref::<model::Architecture>()?;
+        Some(infra::graph(m, preset))
     }
     fn palette_scope(&self, model: &dyn DiagramModel, preset: Option<&str>) -> Option<String> {
         let m = model.as_any().downcast_ref::<model::Architecture>()?;

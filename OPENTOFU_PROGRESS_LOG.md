@@ -12,7 +12,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Nothing. T2b-1 (AWS catalogue) is finished.
+- Slice T2b-2b: `alp_tofu::resolve` (cloud choice, implicit resources, HCL names, problem codes) and the engine query. Not fed into the Problems panel.
 
 ## Next action
 
@@ -27,6 +27,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - T2a: `tofu` in the layout sidecar (`alp-core/src/tofu.rs`, `DocumentEngine::{set_tofu, tofu, tofu_not_persisted}`), ADR-0029, tests in `alp-sync/tests/{tofu,pre_tofu_bytes}.rs`.
 
 - T2b-1: `crates/alp-tofu` catalogue; `resources/tofu/aws.json` (hand-written choices) + `aws.schema.json` (from `tools/tofu-schema/trim.py`). 31 drawable types, 21 companions.
+
+- T2b-2a: `alp_core::InfraGraph` and `DiagramKind::infra_graph` (Architecture only).
 
 ## Choices made (owner may override)
 

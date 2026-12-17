@@ -11,7 +11,8 @@ use alp_core::schema::{
     Field, FieldType, InspectorSchema, InspectorSection, Palette, PaletteAction, PaletteItem,
     PaletteSection,
 };
-use alp_icons::registry;
+use super::model::{Architecture, Icon};
+use alp_icons::{registry, Preset};
 use alp_render::{Color, Prim, Scene, Stroke};
 use kurbo::{Circle, Rect, Shape};
 use std::sync::OnceLock;
@@ -224,18 +225,17 @@ fn build_palette() -> Palette {
 
 use alp_core::PARENT_SEP as SEP;
 
-/// The vendor ("AWS", "Azure", "Google Cloud") the document works in: the preset stored in the
-/// layout block, else the vendor whose icons it uses most. `None` for a document with no vendor
-/// icons, which shows every vendor.
-pub fn scope_of(m: &super::model::Architecture, preset: Option<&str>) -> Option<String> {
+/// The preset the document works in: the one stored in the layout block, else that of the vendor
+/// whose icons it uses most (ties go to the earlier preset). `None` without vendor icons.
+pub fn preset_of(m: &Architecture, preset: Option<&str>) -> Option<&'static Preset> {
     let presets = alp_icons::presets();
     if let Some(p) = preset.and_then(|id| presets.iter().find(|p| p.id == id)) {
-        return Some(short_vendor(&p.name).to_owned());
+        return Some(p);
     }
     let mut counts = vec![0usize; presets.len()];
     let service_codes = m.services.iter().filter_map(|x| match x.icon.as_ref()? {
-        super::model::Icon::Code(c) => Some(c.as_str()),
-        super::model::Icon::Text(_) => None,
+        Icon::Code(c) => Some(c.as_str()),
+        Icon::Text(_) => None,
     });
     let group_codes = m.groups.iter().filter_map(|x| x.icon.as_deref());
     for code in service_codes.chain(group_codes) {
@@ -245,8 +245,16 @@ pub fn scope_of(m: &super::model::Architecture, preset: Option<&str>) -> Option<
             }
         }
     }
-    let (best, n) = counts.iter().enumerate().max_by_key(|(i, n)| (**n, std::cmp::Reverse(*i)))?;
-    (*n > 0).then(|| short_vendor(&presets[best].name).to_owned())
+    let (best, n) = counts
+        .iter()
+        .enumerate()
+        .max_by_key(|(i, n)| (**n, std::cmp::Reverse(*i)))?;
+    (*n > 0).then(|| &presets[best])
+}
+
+/// The vendor ("AWS", "Azure", "Google Cloud") of [`preset_of`]. `None` shows every vendor.
+pub fn scope_of(m: &Architecture, preset: Option<&str>) -> Option<String> {
+    preset_of(m, preset).map(|p| short_vendor(&p.name).to_owned())
 }
 
 /// The artwork of a tile: the icon alone on a square (the UI draws it in its own colours).
