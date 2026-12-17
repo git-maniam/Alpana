@@ -1,6 +1,6 @@
 //! Statements of a Mindmap: the header, nodes (a tree by indentation) and decorations.
 
-use crate::linedoc::ui::{as_text, field, item, palette, section};
+use crate::linedoc::ui::{as_text, branch_item, field, item, palette, section};
 use crate::linedoc::{Entry, Grammar, LineItem, LineModel, LineParse};
 use alp_core::layout::{ElementBehaviour, Geometry, LayoutOptions, SceneContext};
 use alp_core::model::{ModelCommand, PropValue};
@@ -309,6 +309,10 @@ impl Grammar for Mindmap {
         ]
     }
 
+    fn branches() -> bool {
+        true
+    }
+
     fn palette() -> Palette {
         let node = |id: &str, name: &str, shape: &str, hint: &str| {
             item(
@@ -323,9 +327,8 @@ impl Grammar for Mindmap {
                 ],
             )
         };
-        palette(vec![(
-            "Nodes",
-            vec![
+        palette(vec![
+            ("Nodes", vec![
                 node("node", "Node", "plain", "Text"),
                 node("node:square", "Square", "square", "id[Text]"),
                 node("node:rounded", "Rounded", "rounded", "id(Text)"),
@@ -333,8 +336,12 @@ impl Grammar for Mindmap {
                 node("node:bang", "Bang", "bang", "id))Text(("),
                 node("node:cloud", "Cloud", "cloud", "id)Text("),
                 node("node:hexagon", "Hexagon", "hexagon", "id{{Text}}"),
-            ],
-        )])
+            ]),
+            (
+                "Edges",
+                vec![branch_item("branch", "Branch", "indent under the parent")],
+            ),
+        ])
     }
 
     fn inspector() -> InspectorSchema {

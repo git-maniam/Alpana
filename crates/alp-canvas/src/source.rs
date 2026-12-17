@@ -253,6 +253,9 @@ pub struct ArmedEdge {
     pub label: String,
     /// Edge properties carried into new freehand/connected edges.
     pub props: Vec<(PropKey, PropValue)>,
+    /// Whether the connector may have a free end (an unattached draft). `false` for a
+    /// Hierarchy "Branch" (CR-008): it joins two nodes or adds a child, nothing else.
+    pub dangling: bool,
 }
 
 /// The payload of a palette drag, accepted by the canvas as an egui drag-and-drop payload.

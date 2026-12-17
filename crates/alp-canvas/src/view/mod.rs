@@ -1339,15 +1339,18 @@ impl CanvasView {
                     }
                 }
                 let from = self.connect_target_near(src, w);
-                let start_pt = from
-                    .and_then(|id| self.outline_anchor_toward(src, id, w))
-                    .unwrap_or_else(|| self.snap_point(w, mods));
-                return Drag::DrawConnector {
-                    edge,
-                    from,
-                    start_pt,
-                    cur: w,
-                };
+                // A branch must start on a node; elsewhere the press behaves as usual.
+                if edge.dangling || from.is_some() {
+                    let start_pt = from
+                        .and_then(|id| self.outline_anchor_toward(src, id, w))
+                        .unwrap_or_else(|| self.snap_point(w, mods));
+                    return Drag::DrawConnector {
+                        edge,
+                        from,
+                        start_pt,
+                        cur: w,
+                    };
+                }
             }
             // A connection handle.
             if let Some((id, side)) = self.handle_at(src, w) {
@@ -1705,6 +1708,31 @@ impl CanvasView {
                 cur,
             } => {
                 let to = self.connect_target_near(src, cur);
+                if !edge.dangling {
+                    match (from, to) {
+                        (Some(f), Some(t)) if f != t => {
+                            out.push(CanvasAction::Connect {
+                                from: f,
+                                to: t,
+                                at: cur,
+                            });
+                        }
+                        (Some(f), None) if src.editable() => {
+                            let p = ui
+                                .input(|i| i.pointer.latest_pos())
+                                .unwrap_or(rect.center());
+                            self.quick_add = Some(QuickAdd {
+                                from: f,
+                                at: cur,
+                                pos: p,
+                                query: String::new(),
+                                fresh: true,
+                            });
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
                 let end_pt = to
                     .and_then(|t| self.outline_anchor_toward(src, t, start_pt))
                     .unwrap_or_else(|| self.snap_point(cur, mods));

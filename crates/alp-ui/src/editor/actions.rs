@@ -539,6 +539,18 @@ impl Editor {
         at: Point,
     ) -> Result<ChangeReport, EditorError> {
         let (kind, props) = self.add_spec(item)?;
+        if self.is_hierarchy() {
+            // A Hierarchy connector is a branch: the new node is a child of `from` (CR-008).
+            let add = ModelCommand::AddElement {
+                kind,
+                id_hint: None,
+                props,
+                parent: Some(from),
+            };
+            let report = self.run(add, None, None)?;
+            self.open_label_editor(&report);
+            return Ok(report);
+        }
         let group = Some(self.next_group());
         let parent = self.engine.element(from).and_then(|e| e.parent);
         let add = ModelCommand::AddElement {
@@ -780,6 +792,11 @@ impl Editor {
         Ok(ChangeReport::default())
     }
 
+    /// Whether the open diagram's connector is a Branch (a line-document tree kind, CR-008).
+    fn is_hierarchy(&self) -> bool {
+        self.engine.kind().is_some_and(|k| k.branch_connector())
+    }
+
     pub(super) fn armed_edge_spec(&self, item: &str) -> Option<alp_canvas::ArmedEdge> {
         let palette_item = self.palette_item(item).ok()?;
         let PaletteAction::EdgeStyle { props } = palette_item.action else {
@@ -789,6 +806,7 @@ impl Editor {
             item: item.to_owned(),
             label: palette_item.name,
             props,
+            dangling: !self.is_hierarchy(),
         })
     }
 

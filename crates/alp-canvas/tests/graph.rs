@@ -1356,3 +1356,77 @@ fn a_click_on_a_slot_button_adds_from_the_palette_and_selects_nothing() {
         "a read-only canvas adds nothing"
     );
 }
+
+// --- the Branch connector of Hierarchy kinds (CR-008) --------------------------------------
+
+fn arm(h: &mut Harness<'_, St>, dangling: bool) {
+    h.state_mut().view.arm_edge(Some(alp_canvas::ArmedEdge {
+        item: "thick".into(),
+        label: "Branch".into(),
+        props: Vec::new(),
+        dangling,
+    }));
+    h.run();
+}
+
+#[test]
+fn a_branch_from_a_node_onto_another_node_connects_them() {
+    let mut h = setup();
+    arm(&mut h, false);
+    drag(&mut h, (80.0, 40.0), (80.0, 260.0), Modifiers::NONE);
+    assert!(
+        matches!(
+            take_log(&mut h)[..],
+            [CanvasAction::Connect { from: A, to: C, .. }]
+        ),
+        "one Connect A to C"
+    );
+}
+
+#[test]
+fn a_branch_from_a_node_to_blank_canvas_opens_quick_add_and_adds_a_child() {
+    let mut h = setup();
+    arm(&mut h, false);
+    drag(&mut h, (80.0, 40.0), (330.0, 330.0), Modifiers::NONE);
+    h.run();
+    assert!(h.state().view.quick_add_open());
+    assert!(take_log(&mut h).is_empty(), "no draft edge");
+    h.get_by_label("Decision").click();
+    h.run();
+    assert!(
+        matches!(
+            take_log(&mut h)[..],
+            [CanvasAction::ConnectToNew { from: A, .. }]
+        ),
+        "one ConnectToNew"
+    );
+}
+
+#[test]
+fn a_branch_from_blank_canvas_makes_nothing() {
+    let mut h = setup();
+    arm(&mut h, false);
+    drag(&mut h, (330.0, 330.0), (80.0, 260.0), Modifiers::NONE);
+    h.run();
+    assert!(!h.state().view.quick_add_open());
+    assert!(
+        !take_log(&mut h).iter().any(|a| matches!(
+            a,
+            CanvasAction::AddDraftEdge { .. } | CanvasAction::Connect { .. }
+        )),
+        "no draft and no connect"
+    );
+}
+
+#[test]
+fn a_dangling_arrow_from_blank_canvas_still_makes_a_draft() {
+    let mut h = setup();
+    arm(&mut h, true);
+    drag(&mut h, (330.0, 330.0), (500.0, 420.0), Modifiers::NONE);
+    assert!(
+        take_log(&mut h)
+            .iter()
+            .any(|a| matches!(a, CanvasAction::AddDraftEdge { .. })),
+        "a draft"
+    );
+}

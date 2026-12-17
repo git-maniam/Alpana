@@ -20,6 +20,17 @@ editor-foreign-no = No
 editor-foreign-refused = { $shape } cannot be added to a { $host } diagram: { $host } has no Python output, so a shape that is not Mermaid would be lost.
 editor-foreign-not-supported = This action is not available for shapes that are not Mermaid.
 
+composite-palette-connectors = Connectors
+composite-connector-line = Line
+composite-connector-arrow = Arrow
+composite-connector-double-arrow = Double arrow
+composite-connector-dotted-line = Dotted line
+composite-connector-dotted-arrow = Dotted arrow
+composite-connector-thick-line = Thick line
+composite-connector-thick-arrow = Thick arrow
+composite-connector-curved-line = Curved line
+composite-connector-curved-arrow = Curved arrow
+composite-hint-connector = drag from a shape or from empty canvas
 composite-palette-shapes = Shapes
 composite-palette-blocks = Diagram blocks › { $category }
 composite-palette-general = General

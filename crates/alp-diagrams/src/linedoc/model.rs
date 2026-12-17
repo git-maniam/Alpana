@@ -200,6 +200,36 @@ impl<G: Grammar> LineModel<G> {
         }
     }
 
+    /// Moves the subtree of `id` to the end of `parent`'s children (or the top level).
+    fn reparent_one(&mut self, id: ElementId, parent: Option<ElementId>) -> Result<(), ModelError> {
+        let i = self.index(id)?;
+        let (new_top, p_idx) = match parent {
+            Some(pid) => {
+                let pi = self.index(pid)?;
+                if pi >= i && pi < self.subtree_end(i) {
+                    return Err(ModelError::Invalid(
+                        "cannot move an element into itself".to_owned(),
+                    ));
+                }
+                (self.entries[pi].depth + 1, Some(pi))
+            }
+            None => (0, None),
+        };
+        let block_len = self.subtree_end(i) - i;
+        let end_target = match p_idx {
+            Some(pi) => self.subtree_end(pi),
+            None => self.entries.len(),
+        };
+        let at = if end_target > i {
+            end_target - block_len
+        } else {
+            end_target
+        };
+        let block = self.take_subtree(i);
+        self.insert_subtree(at, block, new_top);
+        Ok(())
+    }
+
     fn insert_subtree(&mut self, at: usize, mut block: Vec<Entry<G::Item>>, new_top: usize) {
         let old_top = block.first().map_or(0, |e| e.depth);
         for e in &mut block {
@@ -339,6 +369,32 @@ impl<G: Grammar> LineModel<G> {
                     Some(r) => Ok(r),
                 };
                 let (f, t) = (end(*from)?, end(*to)?);
+                if G::branches() {
+                    if f.1.is_some() || t.1.is_some() {
+                        return Err(ModelError::Invalid(
+                            "a branch connects whole nodes".to_owned(),
+                        ));
+                    }
+                    let (fi, ti) = (f.0, t.0);
+                    if fi == ti {
+                        return Err(ModelError::Invalid(
+                            "a node cannot branch to itself".to_owned(),
+                        ));
+                    }
+                    if fi > ti && fi < self.subtree_end(ti) {
+                        return Err(ModelError::Invalid(
+                            "that would make the node its own ancestor".to_owned(),
+                        ));
+                    }
+                    if self.parent_of(ti) == Some(fi) {
+                        return Err(ModelError::Invalid(
+                            "already a branch of this node".to_owned(),
+                        ));
+                    }
+                    G::can_branch(self, fi, ti).map_err(ModelError::Invalid)?;
+                    let (pid, cid) = (self.entries[fi].id, self.entries[ti].id);
+                    return self.reparent_one(cid, Some(pid));
+                }
                 let (item, depth) = G::connect(self, f, t, props).map_err(ModelError::Invalid)?;
                 let at = G::insert_index(self, &item, None);
                 let id = self.alloc_id();
@@ -402,31 +458,7 @@ impl<G: Grammar> LineModel<G> {
             }
             ModelCommand::Reparent { ids, parent } => {
                 for id in ids {
-                    let i = self.index(*id)?;
-                    let (new_top, p_idx) = match parent {
-                        Some(pid) => {
-                            let pi = self.index(*pid)?;
-                            if pi >= i && pi < self.subtree_end(i) {
-                                return Err(ModelError::Invalid(
-                                    "cannot move an element into itself".to_owned(),
-                                ));
-                            }
-                            (self.entries[pi].depth + 1, Some(pi))
-                        }
-                        None => (0, None),
-                    };
-                    let block_len = self.subtree_end(i) - i;
-                    let end_target = match p_idx {
-                        Some(pi) => self.subtree_end(pi),
-                        None => self.entries.len(),
-                    };
-                    let at = if end_target > i {
-                        end_target - block_len
-                    } else {
-                        end_target
-                    };
-                    let block = self.take_subtree(i);
-                    self.insert_subtree(at, block, new_top);
+                    self.reparent_one(*id, *parent)?;
                 }
             }
             ModelCommand::Batch(cmds) => {

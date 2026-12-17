@@ -1224,3 +1224,25 @@ fn mermaid_settings_is_disabled_only_with_foreign_shapes() {
         .is_none());
     assert!(!h.get_by_label("Layout: ELK").accesskit_node().is_disabled());
 }
+
+#[test]
+fn pinned_sections_ignore_the_search_and_stay_open() {
+    let mut panel = PalettePanel::new();
+    panel.set_pinned(1);
+    panel.set_search("zzz-no-match");
+    let mut h = palette_harness(panel);
+    let mut p = palette();
+    p.sections.reverse(); // Edges first, so it is the pinned section
+    h.state_mut().palette = p;
+    h.run();
+    assert_eq!(h.state().panel.pinned(), 1);
+    // The pinned items are still there, the filtered ones are not.
+    h.get_by_label("Arrow");
+    h.get_by_label("Dotted");
+    assert!(h.query_by_label("Rectangle").is_none());
+    click(&mut h, "Dotted");
+    assert_eq!(
+        h.state().events,
+        vec![PaletteEvent::EdgeStyle("dotted".into())]
+    );
+}

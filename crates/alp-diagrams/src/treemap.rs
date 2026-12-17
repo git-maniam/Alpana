@@ -7,7 +7,8 @@
 //! Canvas (DataChart, derived geometry): squarified layout (area is proportional to value). Drop
 //! a Leaf or Section (onto a section to nest it), edit name, value and class in the Inspector,
 //! drag a tile onto a section to move it, onto a tile to put it before that tile, and resize a
-//! leaf to rescale its value. Leaves cannot hold children.
+//! leaf to rescale its value. Leaves cannot hold children. The Branch connector moves a tile under
+//! a section, or adds a child to one from blank canvas; a leaf is refused as parent (CR-008).
 //! Unsupported: `valueFormat` and padding config are read by the renderer only.
 //! Gallery: hand-authored illustration
 use crate::linedoc::LineKind;

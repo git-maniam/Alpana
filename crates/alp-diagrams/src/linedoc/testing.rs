@@ -53,3 +53,22 @@ pub fn edit(kind: &dyn DiagramKind, src: &str, cmd: &ModelCommand) -> String {
         .expect("a minimal edit plan");
     apply_edits(src, &edits).expect("edits apply")
 }
+
+/// The error `cmd` is refused with, or `None` when it applies.
+pub fn refusal(kind: &dyn DiagramKind, src: &str, cmd: &ModelCommand) -> Option<String> {
+    let (mut m, _) = parse_doc(kind, src);
+    m.apply(cmd).err().map(|e| e.to_string())
+}
+
+/// Whether the palette has a "branch" edge item and its first section holds no edge item.
+pub fn has_branch_item(kind: &dyn DiagramKind) -> bool {
+    use alp_core::schema::PaletteAction;
+    let p = kind.palette();
+    let is_edge =
+        |i: &alp_core::schema::PaletteItem| matches!(i.action, PaletteAction::EdgeStyle { .. });
+    p.sections
+        .iter()
+        .flat_map(|s| &s.items)
+        .any(|i| i.id == "branch" && is_edge(i))
+        && !p.sections[0].items.iter().any(is_edge)
+}

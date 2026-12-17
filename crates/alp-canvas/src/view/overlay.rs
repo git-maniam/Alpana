@@ -358,10 +358,11 @@ impl CanvasView {
         let Some(edge) = self.armed_edge.as_ref() else {
             return;
         };
-        let label = format!(
-            "Drawing {} \u{2014} drag anywhere to draw or snap to shapes \u{00b7} Esc to exit",
-            edge.label
-        );
+        let label = if edge.dangling {
+            alp_i18n::tr_args("canvas-edge-draw-banner", &[("name", &edge.label)])
+        } else {
+            alp_i18n::tr_args("canvas-branch-draw-banner", &[("name", &edge.label)])
+        };
         let mut exit = false;
         let v = ui.visuals();
         egui::Area::new(egui::Id::unique("alp-edge-draw-banner"))

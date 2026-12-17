@@ -277,6 +277,12 @@ pub trait DiagramKind: Send + Sync + 'static {
         None
     }
 
+    /// Whether the type's connector is a Branch (CR-008): dragging it between two nodes
+    /// re-parents, and it never has a free end. Default: no.
+    fn branch_connector(&self) -> bool {
+        false
+    }
+
     /// The Python this type can generate (spec §9.8). Default: none.
     fn python_target(&self) -> PythonTarget {
         PythonTarget::Unavailable

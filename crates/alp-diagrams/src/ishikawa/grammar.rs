@@ -4,7 +4,7 @@
 //! categories; deeper lines are causes and sub-causes.
 
 use crate::linedoc::tree::drop_command;
-use crate::linedoc::ui::{as_text, field, item, palette, section};
+use crate::linedoc::ui::{as_text, branch_item, field, item, palette, section};
 use crate::linedoc::{Entry, Grammar, LineItem, LineModel, LineParse};
 use alp_core::layout::{ElementBehaviour, Geometry, LayoutOptions, SceneContext};
 use alp_core::model::{ModelCommand, PropValue};
@@ -140,8 +140,23 @@ impl Grammar for Ishikawa {
         ]
     }
 
+    fn branches() -> bool {
+        true
+    }
+
+    fn can_branch(doc: &LineModel<Self>, parent: usize, child: usize) -> Result<(), String> {
+        if parent == 1 {
+            return Err("nothing nests under the effect".to_owned());
+        }
+        if doc.entries[child].depth == 0 {
+            return Err("a category cannot be moved under another line".to_owned());
+        }
+        Ok(())
+    }
+
     fn palette() -> Palette {
-        palette(vec![(
+        palette(vec![
+            (
             "Fishbone",
             vec![
                 item(
@@ -161,7 +176,12 @@ impl Grammar for Ishikawa {
                     vec![],
                 ),
             ],
-        )])
+            ),
+            (
+                "Edges",
+                vec![branch_item("branch", "Branch", "indent under the parent")],
+            ),
+        ])
     }
 
     fn inspector() -> InspectorSchema {
@@ -228,6 +248,9 @@ impl Grammar for Ishikawa {
         // The first statement is the effect and holds no causes of its own.
         match doc.entries.get(1) {
             Some(e) if e.depth != 0 => Err("the effect must be the first line".to_owned()),
+            _ if doc.entries.get(2).is_some_and(|e| e.depth > 0) => {
+                Err("nothing nests under the effect".to_owned())
+            }
             _ => Ok(()),
         }
     }

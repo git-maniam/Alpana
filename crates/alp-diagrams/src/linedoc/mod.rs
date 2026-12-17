@@ -234,6 +234,16 @@ pub trait Grammar: Sized + 'static {
     ) -> Result<(Self::Item, usize), String> {
         Err("this diagram has no connectors".to_owned())
     }
+    /// Whether a `Connect` between two statements is a re-parent (a Hierarchy "Branch"
+    /// connector, CR-008) instead of an edge statement. Default: no.
+    fn branches() -> bool {
+        false
+    }
+    /// For a branching kind, whether statement `child` may move under statement `parent`.
+    /// The model has already refused self, cycles and no-ops.
+    fn can_branch(_doc: &LineModel<Self>, _parent: usize, _child: usize) -> Result<(), String> {
+        Ok(())
+    }
     /// Lets the kind handle a property edit that touches other statements (renaming a Wardley
     /// component renames it in every link). `None`: the statement's own `set` applies.
     fn set_hook(
@@ -363,6 +373,10 @@ impl<G: Grammar> DiagramKind for LineKind<G> {
     fn templates(&self) -> &'static [Template] {
         G::templates()
     }
+    fn branch_connector(&self) -> bool {
+        G::branches()
+    }
+
     fn palette(&self) -> Palette {
         G::palette()
     }

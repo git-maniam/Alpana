@@ -1,7 +1,7 @@
 //! Statements of a Tree View: the header and one row per file or folder.
 
 use crate::linedoc::tree::drop_command;
-use crate::linedoc::ui::{as_text, field, item, palette, section};
+use crate::linedoc::ui::{as_text, branch_item, field, item, palette, section};
 use crate::linedoc::{Entry, Grammar, LineItem, LineModel, LineParse};
 use alp_core::layout::{ElementBehaviour, Geometry, LayoutOptions, SceneContext};
 use alp_core::model::{ModelCommand, PropValue};
@@ -265,8 +265,21 @@ impl Grammar for Treeview {
         ]
     }
 
+    fn branches() -> bool {
+        true
+    }
+
+    fn can_branch(doc: &LineModel<Self>, parent: usize, _child: usize) -> Result<(), String> {
+        if holds_rows(doc, &doc.entries[parent]) {
+            Ok(())
+        } else {
+            Err("a file cannot hold other rows".to_owned())
+        }
+    }
+
     fn palette() -> Palette {
-        palette(vec![(
+        palette(vec![
+            (
             "Rows",
             vec![
                 item(
@@ -289,7 +302,12 @@ impl Grammar for Treeview {
                     ],
                 ),
             ],
-        )])
+            ),
+            (
+                "Edges",
+                vec![branch_item("branch", "Branch", "indent under the parent")],
+            ),
+        ])
     }
 
     fn inspector() -> InspectorSchema {
@@ -381,7 +399,7 @@ impl Grammar for Treeview {
     ) -> Option<ModelCommand> {
         let &(id, rect) = moved.first()?;
         drop_command(doc, &geometry.rects, id, rect.center(), |e| {
-            e.item.is_dir_name() || doc.index_of(e.id).is_some_and(|i| doc.subtree_end(i) > i + 1)
+            holds_rows(doc, e)
         })
     }
 
@@ -411,4 +429,9 @@ impl Grammar for Treeview {
             parent: Some(target.id),
         })
     }
+}
+
+/// Whether a row can hold children: a folder, or a row that already has some.
+fn holds_rows(doc: &LineModel<Treeview>, e: &Entry<TreeItem>) -> bool {
+    e.item.is_dir_name() || doc.index_of(e.id).is_some_and(|i| doc.subtree_end(i) > i + 1)
 }

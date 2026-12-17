@@ -97,3 +97,32 @@ fn highlight_and_description_toggle() {
     );
     assert_eq!(out, "treeView-beta\n    a.ts :::highlight ## entry\n");
 }
+
+fn branch(from: alp_core::ElementId, to: alp_core::ElementId) -> ModelCommand {
+    ModelCommand::Connect { from, to, props: vec![] }
+}
+
+#[test]
+fn branch_connect_moves_a_row_under_a_folder() {
+    let src = "treeView-beta\n    src/\n        index.ts\n    README.md\n";
+    let e = ids(src);
+    let out = edit(KIND, src, &branch(e[0], e[2]));
+    assert_eq!(out, "treeView-beta\n    src/\n        index.ts\n        README.md\n");
+}
+
+#[test]
+fn branch_is_refused_under_a_file_and_for_cycles() {
+    use crate::linedoc::testing::refusal;
+    let src = "treeView-beta\n    src/\n        lib/\n            a.ts\n    README.md\n    b.md\n";
+    let e = ids(src);
+    assert!(refusal(KIND, src, &branch(e[2], e[4])).unwrap().contains("file"));
+    assert!(refusal(KIND, src, &branch(e[1], e[0])).unwrap().contains("ancestor"));
+    assert!(refusal(KIND, src, &branch(e[0], e[0])).unwrap().contains("itself"));
+    assert!(refusal(KIND, src, &branch(e[0], e[1])).unwrap().contains("already"));
+}
+
+#[test]
+fn palette_has_a_branch_connector_after_the_rows() {
+    assert!(crate::linedoc::testing::has_branch_item(KIND));
+    assert_eq!(KIND.palette().sections[0].title, "Rows");
+}

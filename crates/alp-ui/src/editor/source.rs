@@ -581,9 +581,23 @@ fn other_palettes(current: Option<&str>) -> Vec<OtherPalette> {
             key: k.id().as_str().to_owned(),
             title: k.display_name().to_owned(),
             group: k.category().label().to_owned(),
-            palette: k.palette(),
+            palette: without_branch(k),
         })
         .collect()
+}
+
+/// The palette of `kind` for the "Other Shapes" list. A Hierarchy kind's Branch connector (CR-008)
+/// only joins existing nodes, so it is not offered from another type.
+fn without_branch(kind: &dyn DiagramKind) -> Palette {
+    let mut palette = kind.palette();
+    if kind.branch_connector() {
+        for s in &mut palette.sections {
+            s.items
+                .retain(|i| !matches!(i.action, PaletteAction::EdgeStyle { .. }));
+        }
+        palette.sections.retain(|s| !s.items.is_empty());
+    }
+    palette
 }
 
 /// The shapes of a kind as `(value, label)`: the palette items that create the kind of element

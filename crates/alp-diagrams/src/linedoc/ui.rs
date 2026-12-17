@@ -30,6 +30,19 @@ pub fn item(
     }
 }
 
+/// A palette item for the Hierarchy "Branch" connector (CR-008): arms edge drawing, no props.
+#[must_use]
+pub fn branch_item(id: &str, name: &str, hint: &str) -> PaletteItem {
+    PaletteItem {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        aliases: Vec::new(),
+        syntax_hint: hint.to_owned(),
+        icon_shape: id.to_owned(),
+        action: PaletteAction::EdgeStyle { props: vec![] },
+    }
+}
+
 /// A palette from `(title, items)` sections.
 #[must_use]
 pub fn palette(sections: Vec<(&str, Vec<PaletteItem>)>) -> Palette {
@@ -197,6 +210,22 @@ pub fn generic_icon(id: &str) -> alp_render::Scene {
         width: 1.5,
         dash: None,
     };
+    if id.contains("branch") {
+        // An S-curve between two dots.
+        let mut p = BezPath::new();
+        p.move_to((-7.0, 4.0));
+        p.curve_to((0.0, 4.0), (0.0, -4.0), (7.0, -4.0));
+        for c in [(-7.0, 4.0), (7.0, -4.0)] {
+            p.extend(kurbo::Circle::new(c, 1.6).to_path(0.1));
+        }
+        let mut s = alp_render::Scene::new();
+        s.push(Prim::Path {
+            path: p,
+            fill: None,
+            stroke: Some(stroke),
+        });
+        return s;
+    }
     // Item ids that name a shape get that shape; the rest are told apart by a hash.
     let pick = if id.contains("circle") || id.contains("set") || id.contains("anchor") {
         1

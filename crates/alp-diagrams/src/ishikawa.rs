@@ -6,7 +6,9 @@
 //! indentation) and causes and sub-causes (deeper lines); `%%` comments.
 //! Canvas (Hierarchy, derived geometry): a spine to the effect with categories as ribs above and
 //! below. Drop a Category or a Cause (onto a rib to attach it), edit text in the Inspector, drag a
-//! cause onto another line to nest it, a category onto another to reorder.
+//! cause onto another line to nest it, a category onto another to reorder. The Branch connector
+//! nests a cause under any line except the effect; categories cannot be moved under anything and
+//! nothing nests under the effect (CR-008).
 //! Unsupported: Mermaid documents no styling, classes or quoting for this type.
 //!
 //! Gallery: hand-authored illustration

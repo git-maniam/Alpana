@@ -1,7 +1,7 @@
 //! Statements of a Treemap: sections, valued leaves and `classDef` lines.
 
 use crate::linedoc::tree::drop_command;
-use crate::linedoc::ui::{as_num, as_text, field, item, num_text, palette, section};
+use crate::linedoc::ui::{as_num, as_text, branch_item, field, item, num_text, palette, section};
 use crate::linedoc::{Entry, Grammar, LineItem, LineModel, LineParse};
 use alp_core::layout::{ElementBehaviour, Geometry, LayoutOptions, SceneContext};
 use alp_core::model::{ModelCommand, PropValue};
@@ -234,8 +234,21 @@ impl Grammar for Treemap {
         ]
     }
 
+    fn branches() -> bool {
+        true
+    }
+
+    fn can_branch(doc: &LineModel<Self>, parent: usize, _child: usize) -> Result<(), String> {
+        if is_section(&doc.entries[parent]) {
+            Ok(())
+        } else {
+            Err("a leaf cannot hold other tiles".to_owned())
+        }
+    }
+
     fn palette() -> Palette {
-        palette(vec![(
+        palette(vec![
+            (
             "Tiles",
             vec![
                 item(
@@ -255,7 +268,12 @@ impl Grammar for Treemap {
                     vec![],
                 ),
             ],
-        )])
+            ),
+            (
+                "Edges",
+                vec![branch_item("branch", "Branch", "indent under the parent")],
+            ),
+        ])
     }
 
     fn inspector() -> InspectorSchema {
@@ -392,9 +410,7 @@ impl Grammar for Treemap {
                 value: PropValue::Num(n.max(0.0)),
             });
         }
-        drop_command(doc, &geometry.rects, id, rect.center(), |e| {
-            e.item.kind() == nk::SECTION
-        })
+        drop_command(doc, &geometry.rects, id, rect.center(), is_section)
     }
 
     fn slot_command(
@@ -419,4 +435,9 @@ impl Grammar for Treemap {
             parent: Some(target.id),
         })
     }
+}
+
+/// Whether a tile can hold other tiles: only a section can.
+fn is_section(e: &Entry<TreemapItem>) -> bool {
+    e.item.kind() == nk::SECTION
 }

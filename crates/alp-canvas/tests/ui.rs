@@ -364,6 +364,7 @@ fn hand_tool_moves_a_shape_while_an_edge_is_armed() {
         item: "thick".into(),
         label: "Thick arrow".into(),
         props: Vec::new(),
+        dangling: true,
     }));
     h.state_mut().view.tool = Tool::Hand;
     h.run();
@@ -381,6 +382,7 @@ fn armed_edge_select_draws_from_blank_and_moves_a_selected_shape() {
         item: "thick".into(),
         label: "Thick arrow".into(),
         props: Vec::new(),
+        dangling: true,
     }));
     h.run();
     let r0 = rect_of(&h, 0);

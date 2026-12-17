@@ -9,7 +9,9 @@
 //! Mermaid does.
 //! Canvas (Hierarchy, derived geometry): drop nodes from the Palette (onto a node to make a
 //! child), edit text and shape in the Inspector, drag a node onto another to re-parent it, drag
-//! it up or down among its siblings to reorder.
+//! it up or down among its siblings to reorder. The Branch connector (Edges) drags from a parent to
+//! another node to re-parent it, or to blank canvas to add a child; only indentation changes and
+//! no edge statement is written (CR-008).
 //! Unsupported: icon drawing, `colorBy` is read by the renderer only.
 //!
 //! Gallery: hand-authored illustration

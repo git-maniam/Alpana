@@ -68,3 +68,34 @@ fn negative_value_is_refused() {
         })
         .is_err());
 }
+
+fn branch(from: alp_core::ElementId, to: alp_core::ElementId) -> ModelCommand {
+    ModelCommand::Connect { from, to, props: vec![] }
+}
+
+#[test]
+fn branch_connect_moves_a_tile_under_a_section() {
+    let e = ids(SRC);
+    // Elements: Main, A, B, B1, C. Move C under Main.
+    let out = edit(KIND, SRC, &branch(e[0], e[4]));
+    assert_eq!(
+        out,
+        "treemap-beta\n    \"Main\"\n        \"A\": 20\n        \"B\":::important\n            \"B1\": 10\n        \"C\": 5\n    classDef important fill:#f96;\n"
+    );
+}
+
+#[test]
+fn branch_is_refused_under_a_leaf_and_for_cycles() {
+    use crate::linedoc::testing::refusal;
+    let e = ids(SRC);
+    assert!(refusal(KIND, SRC, &branch(e[1], e[4])).unwrap().contains("leaf"));
+    assert!(refusal(KIND, SRC, &branch(e[2], e[0])).unwrap().contains("ancestor"));
+    assert!(refusal(KIND, SRC, &branch(e[0], e[0])).unwrap().contains("itself"));
+    assert!(refusal(KIND, SRC, &branch(e[0], e[1])).unwrap().contains("already"));
+}
+
+#[test]
+fn palette_has_a_branch_connector_after_the_tiles() {
+    assert!(crate::linedoc::testing::has_branch_item(KIND));
+    assert_eq!(KIND.palette().sections[0].title, "Tiles");
+}

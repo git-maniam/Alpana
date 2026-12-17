@@ -108,3 +108,34 @@ fn corpus_icons_rename_root() {
     );
     assert!(out.contains("Root x"), "{out}");
 }
+
+fn branch(from: alp_core::ElementId, to: alp_core::ElementId) -> ModelCommand {
+    ModelCommand::Connect { from, to, props: vec![] }
+}
+
+#[test]
+fn branch_connect_moves_the_child_under_the_source() {
+    let src = "mindmap\n  root((R))\n    A\n      ::icon(x)\n      A1\n    B\n";
+    let e = ids(src);
+    let out = edit(KIND, src, &branch(e[3], e[1]));
+    assert_eq!(
+        out,
+        "mindmap\n  root((R))\n    B\n      A\n        ::icon(x)\n        A1\n"
+    );
+}
+
+#[test]
+fn branch_is_refused_for_cycles_self_and_no_ops() {
+    use crate::linedoc::testing::refusal;
+    let src = "mindmap\n  root((R))\n    A\n      A1\n    B\n";
+    let e = ids(src);
+    assert!(refusal(KIND, src, &branch(e[2], e[1])).unwrap().contains("ancestor"));
+    assert!(refusal(KIND, src, &branch(e[1], e[1])).unwrap().contains("itself"));
+    assert!(refusal(KIND, src, &branch(e[1], e[2])).unwrap().contains("already"));
+}
+
+#[test]
+fn palette_has_a_branch_connector_after_the_nodes() {
+    assert!(crate::linedoc::testing::has_branch_item(KIND));
+    assert_eq!(KIND.palette().sections[0].title, "Nodes");
+}

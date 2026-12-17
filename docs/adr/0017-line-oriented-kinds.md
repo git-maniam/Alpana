@@ -35,6 +35,10 @@ prints, how a command builds a new item, and what the canvas shows (layout, scen
   links whose component is gone), `check` (refuse a command and roll it back), `set_hook` and
   `set_part_hook` (a rename that rewrites other lines), `trailing` (a block's closing brace),
   `needs_more` (multi-line statements), `prefix` (tree-drawing characters), `outdent` (closing braces).
+- **Branch hooks (CR-008)**: a tree kind sets `Grammar::branches()` so that `Connect` is a re-parent
+  instead of an edge statement. The model refuses self, cycles and no-ops itself; `can_branch`
+  holds the kind's own parent rule (Tree View folders, Treemap sections, Ishikawa not the effect).
+  `DiagramKind::branch_connector()` tells the canvas that the connector has no free end.
 - Mermaid's own limits stay Mermaid's: C4 has no free positions, Venn is a ring layout, `horizontal`
   XY charts keep the keyword but are drawn vertically. A diagram feature Mermaid cannot carry is a
   job for the Diagram-as-Code (Python) route.

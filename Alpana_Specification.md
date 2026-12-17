@@ -409,7 +409,7 @@ Not every Mermaid diagram is a free graph. Each type declares one paradigm, whic
 |---|---|---|
 | **FreeGraph** | Nodes placed anywhere; edges drawn by the user between handles; containers (subgraphs/groups/namespaces/boundaries) by drag-in | Flowchart, Grid Layout, Swimlane, Class, State, ER, Requirement, Use Case, C4, Architecture, Agentflow, Block (column-constrained, see §12.21) |
 | **Structured** | Elements snap to semantic slots (lifelines, lanes, time axes, columns). Dragging reorders or moves an element between slots rather than placing it freely | Sequence, ZenUML, GitGraph, Gantt, Timeline, User Journey, Kanban, Event Modeling, Packet |
-| **Hierarchy** | Outline/tree editing: add child, add sibling, drag to re-parent; positions computed by a tree layout | Mindmap, Treemap, TreeView, Ishikawa |
+| **Hierarchy** | Outline/tree editing: add child, add sibling, drag to re-parent or draw a **Branch** connector (CR-008); positions computed by a tree layout | Mindmap, Treemap, TreeView, Ishikawa |
 | **DataChart** | Elements are data; direct manipulation changes values (drag a point, resize a bar, drag a slice boundary); a data grid in the inspector is the primary editor | Pie, XY Chart, Sankey, Radar, Quadrant Chart, Venn, Wardley, Cynefin |
 
 Every paradigm still uses the same infinite canvas (pan, zoom, select, copy/paste, undo) and the same two-way code sync.
@@ -420,6 +420,7 @@ Structured kinds compute every position from the model (`derived_geometry()`), s
 
 - All changes go through `Command` values (`AddElement`, `RemoveElements`, `MoveElements`, `ResizeElement`, `SetProperty`, `Connect`, `Reconnect`, `Reparent`, `Reorder`, `SetDiagramConfig`, `ReplaceSource`, `Batch(Vec<Command>)` and so on).
 - `apply` returns the inverse command; the `UndoStack` stores them. Undo/redo works across canvas and code edits: a code edit is recorded as one `ReplaceSource` per debounced burst (coalesced like a text editor's typing undo).
+- In a Hierarchy kind with a Branch connector (`DiagramKind::branch_connector()`, CR-008) `Connect { from, to }` is a `Reparent` of `to` under `from` (refused for self, cycles and no-ops), so no edge statement exists.
 - `CanvasAction::Connect { from, to, at }` carries the release point `at` in world coordinates, so a Structured kind can read the row or time from it. `Reorder { id, before }` also accepts a `before` that names a sibling of the same kind in another container (a Kanban card to another column, a Timeline period to another section); `Reparent` moves to the end of the container.
 - Drag operations coalesce into one undo step (mouse-down to mouse-up).
 - Undo history is per document, capped at 500 steps (configurable).
@@ -825,7 +826,7 @@ Panning has inertia on trackpads (follow system momentum events). The camera pos
 | Select | V | Default. Click selects; drag on empty canvas = marquee (touch-select; ⌥ = fully-enclosed only); ⇧-click toggles |
 | Hand | H | Pan only |
 | Shape | S | Places the armed palette item (last used if none) |
-| Connector | C | Drag from any element or draw freely on the canvas when an edge style is armed; endpoints snap-connect to shapes (CR-002) |
+| Connector | C | Drag from any element or draw freely on the canvas when an edge style is armed; endpoints snap-connect to shapes (CR-002). In Hierarchy types the armed **Branch** connector joins two existing nodes (re-parent) or adds a child, and has no free end (CR-008) |
 | Text | T | Places a text element where the type has one (flowchart `text` shape, notes) |
 
 **Shapes of other types (CR-004, ADR-0028).** Dropping a palette item from "Other Shapes" on a document that has content does not change its type when the type has Python: after "Adding <Shape> breaks Mermaid standards, but Python (Diagrams) code will still be available. Is that okay?" (Yes / No, No focused), the shape is kept in the layout block (`foreign`, `foreign_links`), the Mermaid text is untouched, and connectors to it are kept too. A type without Python (Sequence, Gantt, Pie, ...) refuses the drop with a message. A blank or header-only document, an edge style and insert-in-edge still switch the type (ADR-0013).
@@ -858,6 +859,7 @@ Esc always returns to Select and cancels any in-progress operation.
 - **Armed edge-draw mode & freehand connectors (CR-002):** Selecting any item from the `Edges` / relations palette category (`Arrow`, `Thick line`, `Dotted line`, etc.) visually arms Edge Drawing mode on the canvas (crosshair cursor + subtle canvas mode banner + highlighted palette item) and lets the user freely draw a connector anywhere on the canvas before snap-connecting either end to a shape:
   - Dragging from a shape or handle to another shape creates a valid Mermaid connection immediately.
   - Drawing onto empty canvas (one or both ends unattached) creates an editable, bendable **draft connector** on the canvas rather than blocking the user. While any draft connector remains unattached, the bottom status bar clears `"Valid Mermaid"` and surfaces an error chip/Problems entry, and the Code tab displays the Mermaid validity warning while keeping the canvas fully editable so the user can finish connecting both ends.
+  - In Hierarchy types (Mindmap, Tree View, Treemap, Ishikawa) the armed connector is **Branch** (CR-008): drag from a parent node onto another node to re-parent it, or onto blank canvas to open the shape list and add a child. It must start on a node, never makes a draft connector, and writes only indentation.
   - Snap-dragging the free end(s) onto shapes promotes the draft connector into a real Mermaid statement in the active style, clears the error, restores `"Valid Mermaid"`, and syncs the Code tab immediately.
 - **Edge routing on canvas:** orthogonal routing with rounded corners (radius 5 pt) by default, avoiding nodes; straight and curved options in Preferences. Users **MUST** be able to add, move, and remove waypoints by clicking/dragging on edge segments or bend handles (CR-001). The canvas route never changes the Mermaid output, because Mermaid lays out edges itself.
 - **Type-specific edges:** the edge palette and the inspector only offer edge kinds valid for the diagram (for example class relations, ER cardinalities, architecture port sides). Invalid connections (for example a use case `include` between two actors) are refused with a short tooltip explaining why.
@@ -1810,12 +1812,13 @@ C4Context
 
 **Syntax:** hierarchy by **indentation** (relative to previous lines; unclear indentation resolves to the nearest less-indented ancestor). Node shapes: `id[square]`, `id(rounded)`, `id((circle))`, `id))bang((`, `id)cloud(`, `id{{hexagon}}`, plain text = default shape. Icons on the next line `::icon(fa fa-book)`; classes `:::urgent large`; markdown strings ``id["`**bold**`"]``; `<br/>` breaks.
 
-**Palette:** Root, Child topic, Sibling topic, shapes (Square, Rounded, Circle, Bang, Cloud, Hexagon, Default), Icon, Class.
+**Palette:** Nodes (shapes), then Edges (**Branch**); Root, Child topic, Sibling topic, shapes (Square, Rounded, Circle, Bang, Cloud, Hexagon, Default), Icon, Class.
 
 **Canvas behaviour (Hierarchy):** Whimsical-style mind map editing.
 
 - Select a node: **Tab** adds a child, **Return** adds a sibling, **⇧Tab** promotes (outdent), ⌫ deletes the node and asks about children (default: delete subtree).
 - Drag a node onto another node → re-parent; between siblings → reorder (an insertion indicator shows the target).
+- **Branch connector (CR-008):** the palette's Edges section has **Branch**. Armed, drag from a parent to another node to re-parent it under the parent, or to blank canvas to pick a shape and add it as a child. Only indentation changes; a cycle is refused with a message.
 - Collapse/expand branches with the disclosure dot (canvas-only).
 - Layout: radial by default (matches cose-bilkent's look), tidy tree or left/right "logical" layout as canvas options; positions computed, but the user MAY drag a node to offset it (canvas-only offset, kept in the sidecar).
 - Serializer writes 2-space indentation per level (keeps the source indentation unit if the file had one).
@@ -2169,6 +2172,8 @@ data AddItem01 {
 
 **Canvas behaviour (Hierarchy):** nested rectangles sized by value (squarified layout). Tab/Return outline editing as in Mindmap; drag rectangles into other sections to re-parent; a side **outline panel** (tree) mirrors the hierarchy for easy drag-reordering. Values edited inline or in the inspector; section totals are computed.
 
+- **Branch connector (CR-008):** the Edges section has **Branch**; drag from a section onto a tile to move it in, or onto blank canvas to add a child. A leaf is refused as a parent ("a leaf cannot hold other tiles").
+
 **Config keys (`treemap`):** `useMaxWidth`, `padding` (10), `diagramPadding` (8), `showValues` (true), `nodeWidth` (100), `nodeHeight` (40), `borderWidth` (1), `valueFontSize` (12), `labelFontSize` (14), `valueFormat` (`,`; d3-format, plus `$0,0`, `$.2f`, `$,.2f`, `.1%` and similar).
 
 **Validation:** leaf values must be non-negative numbers; sections must not have values.
@@ -2225,6 +2230,8 @@ venn-beta
 **Palette:** Problem (head), Category (bone), Cause, Sub-cause.
 
 **Canvas behaviour (Hierarchy):** classic fishbone: head on the right, spine, category bones alternating above/below, causes as ribs. Outline editing (Tab = child cause, Return = sibling); drag causes between bones to re-parent. Layout computed.
+
+- **Branch connector (CR-008):** the Edges section has **Branch**; drag from a category or cause onto a cause to nest it, or onto blank canvas to add a child. Nothing nests under the effect and a category cannot be moved under anything; both are refused with a message.
 
 **Inspector:** label; diagram: problem text.
 
@@ -2324,6 +2331,8 @@ cynefin-beta
 **Palette:** Folder, File, Highlighted item, Description, Icon.
 
 **Canvas behaviour (Hierarchy):** a file-explorer-style tree with connector lines. Outline editing (Tab/Return/⇧Tab), drag to re-parent/reorder, collapse (canvas-only). "Paste a file tree" accepts `tree` command output and box-drawing text. Serializer keeps the input style (indentation vs box-drawing) of the file; new documents use indentation.
+
+- **Branch connector (CR-008):** the Edges section has **Branch**; drag from a folder (or a row with children) onto a row to move it in, or onto blank canvas to add a child. A file with no children is refused as a parent ("a file cannot hold other rows").
 
 **Config keys (`treeView`):** `rowIndent` (10), `paddingX` (5), `paddingY` (5), `lineThickness` (1), `showIcons` (false), `defaultIconPack` (''), `filenameIcons` (map), `extensionIcons` (map). Theme variables under `themeVariables.treeView`: `labelFontSize`, `labelColor`, `lineColor`, `iconColor`, `descriptionColor`, `highlightBg`, `highlightStroke`.
 
@@ -3153,7 +3162,8 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 | **CR-005** | **Preview moves into the Code tab** | Remove the top-level **Preview** tab beside Canvas and Code. Preview becomes a pane on the right side of the **Code** tab, next to the Mermaid or Python editor, and follows the chosen side: for Mermaid it shows Mermaid's own rendering, for Python the Render preview (§9.8). While the diagram holds foreign shapes (CR-004) Mermaid cannot draw it, so the pane shows no Mermaid rendering and says so, and only the Python preview is offered. The "shapes that are not Mermaid are not in this preview" and "Drawn by Mermaid's own library" notes are not shown in that case. | § 7.6, § 9.8, ADR-0022 **Done.** |
 | **CR-006** | **Mermaid Settings section in the inspector** | Settings that only change Mermaid's own rendering and not the Alpana canvas move out of Appearance into a separate, collapsed-by-default inspector section named **Mermaid Settings**: `layout`, the `elk`, `grid` and `layered` option objects, `handDrawnSeed`, `deterministicIds`/`deterministicIDSeed`, `maxTextSize`, `maxEdges`, `logLevel`, `themeCSS`, `htmlLabels`, `markdownAutoWrap`, `wrap`, `altFontFamily`, `darkMode`. The section shows a 💡 tip: "These settings change how Mermaid renders the diagram. They do not change the canvas." Appearance keeps Theme, Look, `themeVariables`, `fontFamily`, `fontSize` and the per-diagram canvas settings. **Order and state:** Mermaid Settings and Accessibility are the last two inspector sections, after all others, and both start collapsed. **Foreign shapes (CR-004):** while the diagram holds foreign shapes, Mermaid Settings is disabled (greyed, tooltip says why) just as the Code tab's Mermaid option is, and is enabled again when the last foreign shape is gone. | § 6.5, § 7.5 |
 | **CR-007** | **Auto-Adjust and Redraw Canvas buttons** | The header button **Auto Arrange** is renamed **Auto-Adjust** (same behaviour: re-lays out elements without a stored position and re-routes edges). A new button **Redraw Canvas** sits beside it and rebuilds the whole canvas from the code (full parse, reconcile as if the text had just been pasted, full layout). It first shows a confirmation: "Redraw Canvas will redraw everything from the code, so the positions of elements will change. Continue?" with Yes and No; only Yes redraws. The action is one undo step. For a diagram with foreign shapes (CR-004) the redraw rebuilds the Mermaid part and keeps the foreign shapes and their links. Redraw Canvas is enabled only for a Mermaid canvas with valid code; it is disabled for a `.alpdiag` canvas and while the code has errors. In the confirmation No is focused and Esc answers No. | § 8.5, § 7.6 |
-| **CR-008** | **Connector for Mindmap parenting** | The Mindmap palette gets an edge item (**Branch**) in its Edges section. Armed like any connector (CR-002: crosshair, HUD, Esc), the user drags from a parent node to another existing node, which re-parents it under the source, or from a parent to blank canvas, which opens the shape list and adds the chosen shape as a new child. Behind the scenes the edit is the existing parent/re-parent command, so the Mermaid text changes only by indentation (and a new line for a new child) and stays valid. Drawing a branch that would make a node its own ancestor is refused with a message. Drag-and-drop re-parenting keeps working. The branch lines drawn on the canvas stay as the tree layout draws them. The same item is offered for the other Hierarchy types (Tree View, Treemap, Ishikawa) where their re-parent command exists. | § 5.4, § 8.3, § 8.5, § 12.16 |
+| **CR-008** | **Branch connector for Hierarchy types** | The Mindmap, Tree View, Treemap and Ishikawa palettes get an edge item (**Branch**) in an `Edges` section placed after the shapes (so quick-add and double-click still offer shapes first). Armed like any connector (CR-002: crosshair, HUD, Esc), the user drags from a parent node to another existing node, which re-parents it under the source, or from a parent to blank canvas, which opens the shape list and adds the chosen shape as a new child. A branch must start on a node and never becomes an unattached draft; a drag from blank canvas does nothing. Behind the scenes `Connect` in these kinds is a `Reparent` (and a new child is one `AddElement` under the source), so the Mermaid text changes only by indentation (and one new line for a new child), no edge statement is written, and the document stays valid. Refused with a message: a node to itself, a node onto one of its own descendants ("that would make the node its own ancestor"), and a node already under that parent ("already a branch of this node"). Each kind adds its own drop rule: Tree View only a folder or a row that already has children can be the parent; Treemap only a section ("a leaf cannot hold other tiles"); Ishikawa nothing nests under the effect and a category cannot be moved under anything. Drag-and-drop re-parenting keeps working, and the tree lines on the canvas stay as the layout draws them. Choosing a palette item with one node selected adds it as a child of that node. The Branch item is not offered from the "Other Shapes" lists of other types. Dropping a foreign shape on these types keeps its existing behaviour (a foreign link). | § 5.4, § 5.5, § 8.3, § 8.5, § 12.16, § 12.27, § 12.29, § 12.32 |
+| **CR-009** | **Pinned connectors on the Free Hand canvas palette** | The Free Hand Canvas (`.alpdiag`) left palette shows a **Connectors** section pinned at the top, always visible and not hidden by search or by collapsing other sections: Line, Arrow, Double arrow, Dotted line, Dotted arrow, Thick line, Thick arrow, Curved line and Curved arrow. Clicking one arms edge drawing as in CR-002 (crosshair, HUD, `Esc` cancel); a connector can start and end on any shape, block or empty canvas, and snaps onto shapes. The style (line type, arrowheads, curved or straight) is stored in the `.alpdiag` link and written to the generated Python. | § 8.3, § 8.5, docs/DAC_SPEC.md |
 
 ---
 

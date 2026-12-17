@@ -7,7 +7,8 @@
 //! `## description` annotations (kept as written); `%%` comments.
 //! Canvas (Hierarchy, derived geometry): drop a File or Folder (onto a folder to nest it), rename
 //! and annotate in the Inspector, drag a row onto a folder to move it in, or onto a row to put it
-//! before that row.
+//! before that row. The Branch connector re-parents the same way (a folder or a row with children
+//! can be the parent) or adds a child from blank canvas (CR-008).
 //! Unsupported: icon drawing; config keys (`showIcons`, `rowIndent`…) are read by the renderer.
 //!
 //! Gallery: hand-authored illustration
