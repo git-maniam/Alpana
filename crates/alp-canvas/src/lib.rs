@@ -50,9 +50,34 @@ pub const DIAGRAM_FONT: &str = "alp-diagram";
 /// Font family registered for bold diagram labels.
 pub const DIAGRAM_FONT_BOLD: &str = "alp-diagram-bold";
 
-/// The font for diagram text at `px`: the [`DIAGRAM_FONT`] family when the app has registered
-/// it, otherwise the proportional family (tests and any app that loads no fonts).
+/// Font family registered for the `handDrawn` look (a hand-written system font, when one exists).
+pub const DIAGRAM_FONT_HAND: &str = "alp-diagram-hand";
+
+static HAND_LOOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the canvas whether the diagram on screen uses the `handDrawn` look; its text then uses
+/// [`DIAGRAM_FONT_HAND`] (painting and measuring alike) when the app registered it.
+pub fn set_hand_look(on: bool) {
+    HAND_LOOK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether diagram text uses the hand-written family: the look asks for it and it is registered.
+pub fn use_hand_font(hand_look: bool, registered: bool) -> bool {
+    hand_look && registered
+}
+
+/// The font for diagram text at `px`: the [`DIAGRAM_FONT_HAND`] family under the `handDrawn`
+/// look, else the [`DIAGRAM_FONT`] family when the app has registered it, otherwise the
+/// proportional family (tests and any app that loads no fonts).
 pub fn diagram_font(ctx: &egui::Context, px: f32) -> egui::FontId {
+    let hand = egui::FontFamily::Name(DIAGRAM_FONT_HAND.into());
+    let hand_registered = ctx.fonts(|f| f.families().contains(&hand));
+    if use_hand_font(
+        HAND_LOOK.load(std::sync::atomic::Ordering::Relaxed),
+        hand_registered,
+    ) {
+        return egui::FontId::new(px, hand);
+    }
     let family = egui::FontFamily::Name(DIAGRAM_FONT.into());
     let registered = ctx.fonts(|f| f.families().contains(&family));
     if registered {
@@ -69,6 +94,16 @@ pub fn diagram_font_weight(ctx: &egui::Context, px: f32, bold: bool) -> egui::Fo
         egui::FontId::new(px, family)
     } else {
         diagram_font(ctx, px)
+    }
+}
+
+#[cfg(test)]
+mod hand_font_tests {
+    #[test]
+    fn hand_font_needs_the_look_and_a_registered_face() {
+        assert!(super::use_hand_font(true, true));
+        assert!(!super::use_hand_font(true, false));
+        assert!(!super::use_hand_font(false, true));
     }
 }
 

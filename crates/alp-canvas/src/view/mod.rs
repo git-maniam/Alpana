@@ -1320,7 +1320,14 @@ impl CanvasView {
                 }
             }
             // Armed Edge-Draw mode (CR-002): drag anywhere to draw a freehand or snapped connector.
-            if let Some(edge) = self.armed_edge.clone() {
+            // A press on the body of an already-selected shape moves it instead (QA-024).
+            let on_selected = self.hit_at(src, w).is_some_and(|h| {
+                self.selection.contains(&h)
+                    && self
+                        .el(src, h)
+                        .is_some_and(|e| e.kind != ElementClass::Edge)
+            });
+            if let Some(edge) = self.armed_edge.clone().filter(|_| !on_selected) {
                 if let Some((id, side)) = self.handle_at(src, w) {
                     if let Some(e) = self.el(src, id) {
                         return Drag::DrawConnector {
@@ -1833,8 +1840,27 @@ impl CanvasView {
         // Start of a gesture.
         if resp.drag_started() {
             let middle = ui.input(|i| i.pointer.button_down(PointerButton::Middle));
-            if middle || space || self.tool == Tool::Hand {
+            if middle || space {
                 self.drag = Drag::Pan;
+            } else if self.tool == Tool::Hand {
+                // Hand: a press on an element selects and moves it, blank canvas pans (QA-024).
+                self.drag = Drag::Pan;
+                if let (Some(p), true) = (press, editable) {
+                    if self.hit_at(src, world(p)).is_some() {
+                        let armed = self.armed_edge.take();
+                        let d = self.begin_drag(src, world(p), mods, editable);
+                        self.armed_edge = armed;
+                        if !matches!(
+                            d,
+                            Drag::None
+                                | Drag::Marquee { .. }
+                                | Drag::Connect { .. }
+                                | Drag::DrawConnector { .. }
+                        ) {
+                            self.drag = d;
+                        }
+                    }
+                }
             } else if secondary && !primary {
                 self.drag = Drag::None;
             } else if let (Some(p), Tool::Select) = (press, self.tool) {
@@ -1959,8 +1985,9 @@ impl CanvasView {
                         parent: None,
                     });
                     self.last_placed = now;
-                } else if self.tool == Tool::Select {
+                } else if self.tool == Tool::Select || self.tool == Tool::Hand {
                     match self.hit_at(src, w) {
+                        None if self.tool == Tool::Hand => {}
                         Some(h) if mods.shift => {
                             self.bend_editing = None;
                             if let Some(i) = self.selection.iter().position(|x| *x == h) {
@@ -1990,8 +2017,8 @@ impl CanvasView {
         });
         let cursor = match &self.drag {
             Drag::Pan => egui::CursorIcon::Grabbing,
-            _ if space || self.tool == Tool::Hand => egui::CursorIcon::Grab,
             Drag::Move { .. } => egui::CursorIcon::Move,
+            _ if space || self.tool == Tool::Hand => egui::CursorIcon::Grab,
             Drag::Connect { .. }
             | Drag::EdgeEnd { .. }
             | Drag::DrawConnector { .. }

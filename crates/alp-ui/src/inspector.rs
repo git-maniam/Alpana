@@ -638,7 +638,7 @@ fn diagram_tab(
             let defaults = v12_defaults(config.kind_config_key);
             let enum_opts = |list: &[&str]| -> Vec<(String, String)> {
                 list.iter()
-                    .map(|s| ((*s).to_owned(), (*s).to_owned()))
+                    .map(|s| ((*s).to_owned(), display_option(s)))
                     .collect()
             };
             theme_field(
@@ -682,7 +682,7 @@ fn diagram_tab(
                     .valid_layouts
                     .iter()
                     .filter(|l| LAYOUTS.contains(&l.as_str()))
-                    .map(|l| (l.clone(), l.clone()))
+                    .map(|l| (l.clone(), display_option(l)))
                     .collect();
                 config_enum(
                     ui,
@@ -816,6 +816,31 @@ const CONTROL_H: f32 = 24.0;
 /// Height of the header of a section.
 const SECTION_H: f32 = 24.0;
 
+/// Display label of an inspector field: the Fluent `inspector-field-<key>` message when there is
+/// one (Proper Case for the Appearance fields), else the schema translation.
+pub(crate) fn display_field(key: &str) -> String {
+    let id = format!("inspector-field-{}", key.to_lowercase());
+    if alp_i18n::has_message(&id) {
+        tr(&id)
+    } else {
+        tr_schema(key)
+    }
+}
+
+/// Display name of a Mermaid drop-down value (`handDrawn` shows "Hand Drawn"). The Mermaid value
+/// itself is what the option stores; only this text changes.
+pub(crate) fn display_option(value: &str) -> String {
+    let id = format!(
+        "inspector-opt-{}",
+        value.to_lowercase().replace(['.', '_'], "-")
+    );
+    if alp_i18n::has_message(&id) {
+        tr(&id)
+    } else {
+        value.to_owned()
+    }
+}
+
 /// A labelled control. Side by side (84 pt right-aligned label column, 8 pt gap, 24 pt row)
 /// unless `stacked`, which puts the label above the control. `add` receives the label's id for
 /// `labelled_by`.
@@ -827,7 +852,7 @@ fn field_row<R>(
     stacked: bool,
     add: impl FnOnce(&mut Ui, Id) -> R,
 ) -> R {
-    let label = tr_schema(label);
+    let label = display_field(label);
     let help = help.map(tr_schema);
     let make_label = |ui: &mut Ui| {
         let l = ui.add(
@@ -1343,7 +1368,11 @@ fn combo(
         })
         .inner;
     r.response.widget_info(|| {
-        WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{name}: {shown}"))
+        WidgetInfo::labeled(
+            egui::Role::ComboBox,
+            true,
+            format!("{}: {shown}", display_field(name)),
+        )
     });
     let _ = label_id;
     chosen
@@ -1856,7 +1885,12 @@ fn config_enum(
         .or(default.as_ref())
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let shown = eff.clone().unwrap_or_default();
+    let shown = eff.clone().map_or_else(String::new, |e| {
+        options
+            .iter()
+            .find(|(v, _)| *v == e)
+            .map_or(e, |(_, l)| tr_schema(l))
+    });
     let id = env.base.with(("alp_insp_cfg_enum", &path));
     let theme = *env.theme;
     let picked = field_row(ui, &theme, label, None, false, |ui, label_id| {
@@ -1959,4 +1993,36 @@ fn config_text(
             finish,
         },
     );
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::*;
+
+    #[test]
+    fn appearance_labels_are_proper_case() {
+        assert_eq!(display_field("theme"), "Theme");
+        assert_eq!(display_field("look"), "Look");
+        assert_eq!(display_field("handDrawnSeed"), "Hand Draw Seed");
+        assert_eq!(display_field("layout"), "Layout");
+    }
+
+    #[test]
+    fn every_option_has_a_proper_case_name_and_keeps_its_mermaid_value() {
+        for v in THEMES.iter().chain(LOOKS).chain(LAYOUTS) {
+            let shown = display_option(v);
+            assert!(
+                shown.chars().next().is_some_and(char::is_uppercase),
+                "{v} shows as {shown}"
+            );
+        }
+        assert_eq!(display_option("handDrawn"), "Hand Drawn");
+        assert_eq!(display_option("elk.stress"), "ELK Stress");
+        // The stored value is the pair's first half, never the display text.
+        let opts: Vec<(String, String)> = LOOKS
+            .iter()
+            .map(|s| ((*s).to_owned(), display_option(s)))
+            .collect();
+        assert!(opts.contains(&("handDrawn".to_owned(), "Hand Drawn".to_owned())));
+    }
 }

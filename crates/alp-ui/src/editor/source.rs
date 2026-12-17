@@ -24,13 +24,15 @@ pub struct SourceCache {
     revision: Option<u64>,
     kind_id: Option<&'static str>,
     elements: Vec<CanvasElement>,
+    /// Routes of the connectors that touch a foreign shape (ADR-0028), by connector id.
+    foreign_routes: HashMap<ElementId, Vec<Point>>,
     /// The kind's whole palette; `palette` is it without the parents out of scope.
     full_palette: Palette,
     palette: Palette,
     schema: InspectorSchema,
     shapes: Vec<(String, String)>,
     others: Vec<OtherPalette>,
-    config: Option<EffectiveConfig>,
+    pub(super) config: Option<EffectiveConfig>,
     /// Whether the app is in the dark appearance: the Mermaid theme `dark` is the site default.
     dark: bool,
     /// Bumped when the appearance changes, so the canvas repaints its cached scenes.
@@ -50,6 +52,7 @@ impl SourceCache {
             revision: None,
             kind_id: None,
             elements: Vec::new(),
+            foreign_routes: HashMap::new(),
             full_palette: Palette::default(),
             palette: Palette::default(),
             schema: InspectorSchema::default(),
@@ -66,6 +69,7 @@ impl SourceCache {
         self.revision = None;
         self.kind_id = None;
         self.elements.clear();
+        self.foreign_routes.clear();
         self.config = None;
         self.palette = Palette::default();
         self.full_palette = Palette::default();
@@ -139,6 +143,8 @@ impl SourceCache {
         self.revision = Some(engine.revision());
         self.config = kind.map(|k| effective_config(engine.body(), k.defaults(), self.dark));
         self.elements = canvas_elements(engine);
+        self.foreign_routes.clear();
+        append_foreign(engine, &mut self.elements, &mut self.foreign_routes);
         // A nested palette ("AWS › Analytics") shows only the parent the document works in.
         let scope = kind
             .zip(engine.model())
@@ -273,6 +279,175 @@ fn canvas_elements(engine: &DocumentEngine) -> Vec<CanvasElement> {
     containers
 }
 
+/// Width and height of a new foreign shape (ADR-0028).
+pub(crate) const FOREIGN_SIZE: (f64, f64) = (80.0, 60.0);
+
+/// Where the straight line from the centre of `a` to the centre of `b` leaves `a`.
+fn leave(a: Rect, b: Rect) -> Point {
+    let (ca, cb) = (a.center(), b.center());
+    let (dx, dy) = (cb.x - ca.x, cb.y - ca.y);
+    if dx == 0.0 && dy == 0.0 {
+        return ca;
+    }
+    let tx = if dx == 0.0 {
+        f64::INFINITY
+    } else {
+        (a.width() / 2.0) / dx.abs()
+    };
+    let ty = if dy == 0.0 {
+        f64::INFINITY
+    } else {
+        (a.height() / 2.0) / dy.abs()
+    };
+    let t = tx.min(ty).min(1.0);
+    Point::new(ca.x + dx * t, ca.y + dy * t)
+}
+
+/// The straight route between two rectangles, edge to edge.
+fn link_route(a: Rect, b: Rect) -> Vec<Point> {
+    vec![leave(a, b), leave(b, a)]
+}
+
+/// The rectangle of a shape at one end of a foreign connector: a foreign shape or a model element.
+fn end_rect(
+    engine: &DocumentEngine,
+    id: ElementId,
+    preview: &HashMap<ElementId, Rect>,
+) -> Option<Rect> {
+    preview
+        .get(&id)
+        .copied()
+        .or_else(|| engine.foreign_shape(id).map(|f| f.rect))
+        .or_else(|| engine.geometry().rects.get(&id).copied())
+}
+
+/// Adds a node per foreign shape and an edge per foreign connector to the canvas elements.
+fn append_foreign(
+    engine: &DocumentEngine,
+    elements: &mut Vec<CanvasElement>,
+    routes: &mut HashMap<ElementId, Vec<Point>>,
+) {
+    let none = HashMap::new();
+    for (id, f) in engine.foreign() {
+        elements.push(CanvasElement {
+            id,
+            rect: f.rect,
+            kind: ElementClass::Node,
+            locked: false,
+            parent: None,
+            label: f.label.clone(),
+            ends: None,
+            behaviour: ElementBehaviour::NODE,
+        });
+    }
+    for (id, from, to, label) in engine.foreign_links() {
+        let (Some(a), Some(b)) = (end_rect(engine, from, &none), end_rect(engine, to, &none))
+        else {
+            continue;
+        };
+        let route = link_route(a, b);
+        let Some(rect) = bounding(&route) else {
+            continue;
+        };
+        routes.insert(id, route);
+        elements.push(CanvasElement {
+            id,
+            rect,
+            kind: ElementClass::Edge,
+            locked: false,
+            parent: None,
+            label: label.unwrap_or_default().to_owned(),
+            ends: Some((from, to)),
+            behaviour: ElementBehaviour::EDGE,
+        });
+    }
+}
+
+/// Draws the foreign shapes and connectors listed in `visible` into `scene`: the kind's own icon
+/// fitted above the label, inside a thin dashed outline. Strokes only, in the Mermaid theme's
+/// colours.
+fn foreign_scene(
+    engine: &DocumentEngine,
+    theme: &alp_render::mermaid_theme::Theme,
+    visible: &HashSet<ElementId>,
+    preview: &HashMap<ElementId, Rect>,
+    scene: &mut Scene,
+) {
+    use alp_render::{Prim, Stroke};
+    use kurbo::Shape;
+    for (id, f) in engine.foreign() {
+        if !visible.contains(&id) {
+            continue;
+        }
+        let r = preview.get(&id).copied().unwrap_or(f.rect);
+        let outline = kurbo::RoundedRect::from_rect(r, 6.0).to_path(0.1);
+        scene.push(Prim::Path {
+            path: outline,
+            fill: Some(theme.node_fill),
+            stroke: Some(Stroke {
+                color: theme.node_stroke,
+                width: 1.0,
+                dash: Some((4.0, 3.0)),
+            }),
+        });
+        let text = if f.label.is_empty() {
+            &f.name
+        } else {
+            &f.label
+        };
+        let label_h = 16.0_f64.min(r.height() / 3.0);
+        let icon_box = Rect::new(r.x0 + 6.0, r.y0 + 4.0, r.x1 - 6.0, r.y1 - label_h - 2.0);
+        if let Some(icon) = crate::editor::source::icon_of(&f.kind, &f.item) {
+            let fitted = icon.fitted(icon_box, theme.node_stroke, 1.5);
+            scene.prims.extend(fitted.prims);
+        }
+        scene.push(Prim::Text {
+            center: Point::new(r.center().x, r.y1 - label_h / 2.0 - 2.0),
+            text: text.clone(),
+            size: 12.0,
+            color: theme.text,
+            bold: false,
+        });
+    }
+    for (id, from, to, _) in engine.foreign_links() {
+        if !visible.contains(&id) {
+            continue;
+        }
+        let (Some(a), Some(b)) = (
+            end_rect(engine, from, preview),
+            end_rect(engine, to, preview),
+        ) else {
+            continue;
+        };
+        let route = link_route(a, b);
+        let mut path = kurbo::BezPath::new();
+        path.move_to(route[0]);
+        path.line_to(route[1]);
+        scene.push(Prim::Path {
+            path,
+            fill: None,
+            stroke: Some(Stroke {
+                color: theme.line,
+                width: theme.edge_width,
+                dash: Some((4.0, 3.0)),
+            }),
+        });
+    }
+}
+
+/// The stroke drawing of palette item `item` of the kind `kind`, if the kind draws one.
+pub(crate) fn icon_of(kind: &str, item: &str) -> Option<Scene> {
+    let k = alp_sync::convert::kind_named(kind)?;
+    let shape = k
+        .palette()
+        .sections
+        .into_iter()
+        .flat_map(|s| s.items)
+        .find(|i| i.id == item)?
+        .icon_shape;
+    k.icon_scene(&shape)
+}
+
 /// A [`CanvasSource`] reading a [`DocumentEngine`]. Built by [`SourceCache::source`].
 pub struct EngineSource<'a> {
     pub(super) engine: &'a DocumentEngine,
@@ -302,6 +477,7 @@ impl CanvasSource for EngineSource<'_> {
             .geometry()
             .routes
             .get(&edge)
+            .or_else(|| self.cache.foreign_routes.get(&edge))
             .map(Vec::as_slice)
             .filter(|r| r.len() >= 2)
     }
@@ -323,6 +499,9 @@ impl CanvasSource for EngineSource<'_> {
         };
         let mut scene = kind.build_scene(&**model, self.engine.geometry(), &cx);
         cx.apply_look(&mut scene);
+        if self.engine.has_foreign() {
+            foreign_scene(self.engine, &cx.theme(), &visible, preview, &mut scene);
+        }
         scene
     }
 
@@ -339,7 +518,12 @@ impl CanvasSource for EngineSource<'_> {
     }
 
     fn bounds(&self) -> Option<Rect> {
-        self.engine.geometry().bounds()
+        self.engine
+            .foreign()
+            .into_iter()
+            .map(|(_, f)| f.rect)
+            .chain(self.engine.geometry().bounds())
+            .reduce(|a, b| a.union(b))
     }
 
     fn drop_indicator(&self, moving: Option<ElementId>, at: Point) -> Option<(Point, Point)> {

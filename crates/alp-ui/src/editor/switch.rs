@@ -75,6 +75,71 @@ impl PendingTypeSwitch {
     }
 }
 
+/// A foreign shape waiting for the user's answer (ADR-0028).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingForeign {
+    /// Id of the kind the shape comes from.
+    pub kind_id: &'static str,
+    /// Display name of that kind.
+    pub kind: &'static str,
+    /// The palette item (its plain id in that kind).
+    pub item: String,
+    /// Display name of the shape ("Actor").
+    pub shape: String,
+    /// Where to put it.
+    pub at: Point,
+    /// A shape to connect it to, when the drop came from a connector's "add and connect".
+    pub connect_from: Option<alp_core::ElementId>,
+    focus_requested: bool,
+}
+
+impl PendingForeign {
+    /// The dialog's message.
+    #[must_use]
+    pub fn message(&self) -> String {
+        foreign_strings::message(&self.shape)
+    }
+}
+
+/// UI strings of the foreign-shape dialog (`editor.ftl`). Kind and shape names are never
+/// translated.
+pub mod foreign_strings {
+    use alp_i18n::{tr, tr_args};
+
+    /// Dialog title.
+    #[must_use]
+    pub fn title() -> String {
+        tr("editor-foreign-title")
+    }
+
+    /// The question for a shape called `shape`.
+    #[must_use]
+    pub fn message(shape: &str) -> String {
+        tr_args("editor-foreign-message", &[("shape", shape)])
+    }
+
+    /// The Yes button.
+    #[must_use]
+    pub fn yes() -> String {
+        tr("editor-foreign-yes")
+    }
+
+    /// The No button (the default).
+    #[must_use]
+    pub fn no() -> String {
+        tr("editor-foreign-no")
+    }
+
+    /// Why a document without Python cannot take a shape of another type.
+    #[must_use]
+    pub fn refused(host: &str, shape: &str) -> String {
+        tr_args(
+            "editor-foreign-refused",
+            &[("host", host), ("shape", shape)],
+        )
+    }
+}
+
 /// Where [`Editor::route_foreign`] sent an action.
 pub(super) enum Routed {
     /// An action on the current type's items (an id of the current type is made plain).
@@ -118,6 +183,95 @@ impl Editor {
     /// Answer "Cancel": nothing changes.
     pub fn cancel_type_switch(&mut self) {
         self.pending_switch = None;
+    }
+
+    /// The foreign shape waiting for confirmation, if any.
+    pub fn pending_foreign(&self) -> Option<&PendingForeign> {
+        self.pending_foreign.as_ref()
+    }
+
+    /// Answer "Yes": the shape is added to the canvas, the Mermaid stays as it is. `NothingToDo`
+    /// when nothing is pending.
+    pub fn confirm_foreign(&mut self) -> Result<ChangeReport, EditorError> {
+        let p = self
+            .pending_foreign
+            .take()
+            .ok_or(EditorError::NothingToDo)?;
+        let (w, h) = super::source::FOREIGN_SIZE;
+        let rect = kurbo::Rect::new(
+            p.at.x - w / 2.0,
+            p.at.y - h / 2.0,
+            p.at.x + w / 2.0,
+            p.at.y + h / 2.0,
+        );
+        let result = self
+            .engine
+            .add_foreign(p.kind_id, &p.item, "", rect)
+            .map_err(|_| EditorError::UnknownItem(p.item.clone()))
+            .map(|id| {
+                if let Some(from) = p.connect_from {
+                    self.engine.add_foreign_link(from, id, None);
+                }
+                self.view.set_selection(vec![id]);
+                self.view.editing_label = Some(id);
+                ChangeReport {
+                    geometry_changed: true,
+                    ..ChangeReport::default()
+                }
+            });
+        if let Err(e) = &result {
+            self.last_error = Some(e.to_string());
+        }
+        result
+    }
+
+    /// Answer "No": nothing changes.
+    pub fn cancel_foreign(&mut self) {
+        self.pending_foreign = None;
+    }
+
+    /// The modal question about a pending foreign shape. No has the focus; Esc and a click
+    /// outside answer No.
+    pub(super) fn foreign_dialog(&mut self, ui: &egui::Ui, theme: &Theme) {
+        let Some(pending) = self.pending_foreign.as_mut() else {
+            return;
+        };
+        let focus_no = !std::mem::replace(&mut pending.focus_requested, true);
+        let message = pending.message();
+        let mut answer: Option<bool> = None;
+        let modal = egui::Modal::new(egui::Id::unique("alp_foreign_shape")).show(ui.ctx(), |ui| {
+            ui.set_max_width(420.0);
+            ui.label(
+                egui::RichText::new(foreign_strings::title())
+                    .font(font(ui.ctx(), Role::Title))
+                    .color(theme.text_primary()),
+            );
+            ui.add_space(S3);
+            ui.label(egui::RichText::new(message).color(theme.text_primary()));
+            ui.add_space(S5);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if primary_button(ui, theme, &foreign_strings::yes()).clicked() {
+                    answer = Some(true);
+                }
+                let no = secondary_button(ui, theme, &foreign_strings::no());
+                if focus_no {
+                    no.request_focus();
+                }
+                if no.clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if answer.is_none() && modal.should_close() {
+            answer = Some(false);
+        }
+        match answer {
+            Some(true) => {
+                let _ = self.confirm_foreign();
+            }
+            Some(false) => self.cancel_foreign(),
+            None => {}
+        }
     }
 
     /// The type of the document, or the starter type of a blank one.
@@ -165,6 +319,44 @@ impl Editor {
         let blank = super::source::is_blank(&self.engine);
         if !blank && self.engine.has_errors() {
             return Routed::Done(Err(EngineError::ReadOnly.into()));
+        }
+        // A shape (not an edge style) dropped on a document that has content: it stays on the
+        // canvas next to the Mermaid when the host has Python, and is refused when it has none
+        // (ADR-0028). A blank or header-only document still just becomes the other type.
+        let shape_name = target
+            .palette()
+            .sections
+            .iter()
+            .flat_map(|s| &s.items)
+            .find(|i| i.id == plain && matches!(i.action, PaletteAction::AddElement { .. }))
+            .map(|i| i.name.clone());
+        if let (Some(shape), false) = (
+            shape_name,
+            blank || convert::is_header_only(self.engine.body()),
+        ) {
+            let place = match &action {
+                CanvasAction::AddFromPalette { at, .. } => Some((*at, None)),
+                CanvasAction::ConnectToNew { at, from, .. } => Some((*at, Some(*from))),
+                _ => None,
+            };
+            if let Some((at, connect_from)) = place {
+                if !current.is_some_and(|k| k.python_target().is_available()) {
+                    let host_name = current.map_or("this", |k| k.display_name());
+                    return Routed::Done(Err(EditorError::ForeignRefused(
+                        foreign_strings::refused(host_name, &shape),
+                    )));
+                }
+                self.pending_foreign = Some(PendingForeign {
+                    kind_id: target.id().as_str(),
+                    kind: target.display_name(),
+                    item: plain,
+                    shape,
+                    at,
+                    connect_from,
+                    focus_requested: false,
+                });
+                return Routed::Done(Ok(ChangeReport::default()));
+            }
         }
         let at = match &action {
             CanvasAction::AddFromPalette { at, .. } | CanvasAction::ConnectToNew { at, .. } => {

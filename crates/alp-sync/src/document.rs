@@ -30,8 +30,9 @@ use crate::reconcile::{match_elements, removed_ids};
 use crate::sidecar::{block_from_sidecar, sidecar_from_block, BlockExtras};
 use alp_core::kind::{DiagramKind, DiagramTypeId};
 use alp_core::{
-    DiagramModel, DraftEdge, ElementId, ElementRef, Geometry, LayoutOptions, LayoutSidecar,
-    ModelCommand, ModelError, PropKey, PropValue, SerializeStyle, StyleMap, DRAFT_EDGE_TAG,
+    DiagramModel, DraftEdge, ElementId, ElementRef, ForeignLink, ForeignShape, Geometry,
+    LayoutOptions, LayoutSidecar, ModelCommand, ModelError, PropKey, PropValue, SerializeStyle,
+    StyleMap, DRAFT_EDGE_TAG,
 };
 use alp_mermaid_common::diag::apply_edits;
 use alp_mermaid_common::preamble::{
@@ -280,6 +281,9 @@ impl TextDelta {
     }
 }
 
+/// Bit that tells the id of a foreign connector from the id of a foreign shape.
+const FOREIGN_LINK_BASE: u64 = 1 << 40;
+
 /// The parts of a sidecar other than positions and camera.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct SideRest {
@@ -289,6 +293,8 @@ struct SideRest {
     z: Vec<String>,
     preset: Option<String>,
     style: StyleMap,
+    foreign: IndexMap<String, ForeignShape>,
+    foreign_links: IndexMap<String, ForeignLink>,
 }
 
 impl SideRest {
@@ -300,6 +306,8 @@ impl SideRest {
             z: s.z.clone(),
             preset: s.preset.clone(),
             style: s.style.clone(),
+            foreign: s.foreign.clone(),
+            foreign_links: s.foreign_links.clone(),
         }
     }
 
@@ -310,6 +318,8 @@ impl SideRest {
         s.z = self.z;
         s.preset = self.preset;
         s.style = self.style;
+        s.foreign = self.foreign;
+        s.foreign_links = self.foreign_links;
     }
 }
 
@@ -417,6 +427,8 @@ fn same_content(a: &LayoutSidecar, b: &LayoutSidecar) -> bool {
         && a.z == b.z
         && a.preset == b.preset
         && a.style == b.style
+        && a.foreign == b.foreign
+        && a.foreign_links == b.foreign_links
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -450,6 +462,7 @@ pub struct DocumentEngine {
     geometry: Geometry,
     draft_edges: Vec<DraftEdge>,
     draft_seq: u64,
+    drop_foreign: bool,
     next_id: u64,
     revision: u64,
     /// Set while a command (not typed or pasted code) is committed: a relabeled node may grow.
@@ -516,6 +529,7 @@ impl DocumentEngine {
             geometry: Geometry::default(),
             draft_edges: Vec::new(),
             draft_seq: 0,
+            drop_foreign: false,
             next_id: 0,
             revision: 0,
             grow_relabeled: false,
@@ -695,6 +709,27 @@ impl DocumentEngine {
             _ => None,
         };
         self.commit_text(new_body, analysis, key, None, &*m, false, None)
+    }
+
+    /// [`DocumentEngine::replace_source`] for code that draws the whole diagram, such as Python
+    /// applied through the redraw dialog (ADR-0026): the shapes of other kinds become nodes of
+    /// the new text, so they are dropped from the layout block in the same undo step (ADR-0028).
+    pub fn replace_source_dropping_foreign(
+        &mut self,
+        new_body: String,
+        change: SourceChange,
+    ) -> ChangeReport {
+        self.drop_foreign = true;
+        let report = self.replace_source(new_body, change);
+        self.drop_foreign = false;
+        if self.has_foreign() {
+            // The text did not change, so no commit ran: clear them as a step of their own.
+            let before = self.sidecar.clone();
+            self.sidecar.foreign.clear();
+            self.sidecar.foreign_links.clear();
+            self.push_sidecar_change(&before, None);
+        }
+        report
     }
 
     fn open(
@@ -1455,6 +1490,238 @@ impl DocumentEngine {
         self.sidecar.preset.as_deref()
     }
 
+    // ---- foreign shapes (ADR-0028) ------------------------------------------------------------
+
+    /// The key a foreign shape or link has in the layout block (`fx3`), from its element id.
+    fn foreign_key_of(id: ElementId) -> String {
+        format!("fx{}", id.0 & !alp_core::FOREIGN_TAG)
+    }
+
+    /// The layout key an end of a foreign link has: a foreign key or a model element's key.
+    fn link_end_key(&self, id: ElementId) -> Option<String> {
+        if alp_core::is_foreign_id(id) {
+            let k = Self::foreign_key_of(id);
+            self.sidecar.foreign.contains_key(&k).then_some(k)
+        } else {
+            self.element(id).map(|e| e.layout_key.clone())
+        }
+    }
+
+    /// Shapes of other diagram kinds on this diagram, in the order they were added.
+    pub fn foreign(&self) -> Vec<(ElementId, &ForeignShape)> {
+        self.sidecar
+            .foreign
+            .iter()
+            .filter_map(|(k, f)| {
+                let n: u64 = k.strip_prefix("fx")?.parse().ok()?;
+                Some((alp_core::foreign_id(n), f))
+            })
+            .collect()
+    }
+
+    /// True while the diagram carries a shape of another kind: its Mermaid is then not the whole
+    /// drawing (ADR-0028).
+    pub fn has_foreign(&self) -> bool {
+        !self.sidecar.foreign.is_empty()
+    }
+
+    /// True when `id` is a foreign shape or foreign connector of this document.
+    pub fn foreign_exists(&self, id: ElementId) -> bool {
+        self.foreign_shape(id).is_some()
+            || (alp_core::is_foreign_id(id)
+                && self.sidecar.foreign_links.contains_key(&format!(
+                    "fl{}",
+                    (id.0 & !alp_core::FOREIGN_TAG) & !FOREIGN_LINK_BASE
+                )))
+    }
+
+    /// One foreign shape.
+    pub fn foreign_shape(&self, id: ElementId) -> Option<&ForeignShape> {
+        self.sidecar.foreign.get(&Self::foreign_key_of(id))
+    }
+
+    /// Connectors that touch a foreign shape: `(id, from, to, label)` with ends as element ids.
+    pub fn foreign_links(&self) -> Vec<(ElementId, ElementId, ElementId, Option<&str>)> {
+        let by_key: HashMap<&str, ElementId> = self
+            .elements
+            .iter()
+            .map(|e| (e.layout_key.as_str(), e.id))
+            .collect();
+        let end = |k: &str| -> Option<ElementId> {
+            match k.strip_prefix("fx").and_then(|n| n.parse::<u64>().ok()) {
+                Some(n) if self.sidecar.foreign.contains_key(k) => Some(alp_core::foreign_id(n)),
+                _ => by_key.get(k).copied(),
+            }
+        };
+        self.sidecar
+            .foreign_links
+            .iter()
+            .filter_map(|(k, l)| {
+                let n: u64 = k.strip_prefix("fl")?.parse().ok()?;
+                Some((
+                    alp_core::foreign_id(FOREIGN_LINK_BASE | n),
+                    end(&l.from)?,
+                    end(&l.to)?,
+                    l.label.as_deref(),
+                ))
+            })
+            .collect()
+    }
+
+    /// Place a shape of another diagram kind on the canvas. The Mermaid text and every other
+    /// element stay as they are. Fails when the kind or item is unknown or the limit is reached.
+    pub fn add_foreign(
+        &mut self,
+        kind: &str,
+        item: &str,
+        label: &str,
+        rect: Rect,
+    ) -> Result<ElementId, String> {
+        let k = crate::convert::kind_named(kind).ok_or_else(|| format!("unknown kind {kind}"))?;
+        let palette = k.palette();
+        let name = palette
+            .sections
+            .iter()
+            .flat_map(|s| &s.items)
+            .find(|i| i.id == item)
+            .map(|i| i.name.clone())
+            .ok_or_else(|| format!("unknown item {item}"))?;
+        if self.sidecar.foreign.len() >= crate::sidecar::MAX_FOREIGN {
+            return Err("too many shapes of other types".to_owned());
+        }
+        if !(rect.x0.is_finite()
+            && rect.y0.is_finite()
+            && rect.x1.is_finite()
+            && rect.y1.is_finite())
+        {
+            return Err("the position is not a number".to_owned());
+        }
+        let n = self
+            .sidecar
+            .foreign
+            .keys()
+            .filter_map(|k| k.strip_prefix("fx")?.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let before = self.sidecar.clone();
+        self.sidecar.foreign.insert(
+            format!("fx{n}"),
+            ForeignShape {
+                kind: kind.to_owned(),
+                item: item.to_owned(),
+                name,
+                label: label.chars().take(4096).collect(),
+                rect: rect.abs(),
+            },
+        );
+        self.push_sidecar_change(&before, None);
+        Ok(alp_core::foreign_id(n))
+    }
+
+    /// Remove a foreign shape and the connectors that end on it. Undoable as one step.
+    pub fn remove_foreign(&mut self, id: ElementId) -> ChangeReport {
+        let key = Self::foreign_key_of(id);
+        if !self.sidecar.foreign.contains_key(&key) {
+            return ChangeReport::default();
+        }
+        let before = self.sidecar.clone();
+        self.sidecar.foreign.shift_remove(&key);
+        self.sidecar
+            .foreign_links
+            .retain(|_, l| l.from != key && l.to != key);
+        self.push_sidecar_change(&before, None)
+    }
+
+    /// Move or resize foreign shapes. `coalesce` merges the steps of one drag.
+    pub fn set_foreign_rects(
+        &mut self,
+        rects: &[(ElementId, Rect)],
+        coalesce: Option<u64>,
+    ) -> ChangeReport {
+        let before = self.sidecar.clone();
+        for (id, r) in rects {
+            let ok = [r.x0, r.y0, r.x1, r.y1].iter().all(|n| n.is_finite());
+            if let (true, Some(f)) = (ok, self.sidecar.foreign.get_mut(&Self::foreign_key_of(*id)))
+            {
+                f.rect = r.abs();
+            }
+        }
+        self.push_sidecar_change(&before, coalesce)
+    }
+
+    /// Change the text of a foreign shape.
+    pub fn set_foreign_label(&mut self, id: ElementId, label: &str) -> ChangeReport {
+        let before = self.sidecar.clone();
+        if let Some(f) = self.sidecar.foreign.get_mut(&Self::foreign_key_of(id)) {
+            f.label = label.chars().take(4096).collect();
+        }
+        self.push_sidecar_change(&before, None)
+    }
+
+    /// Connect two shapes, at least one of them foreign. Returns the id of the connector, or
+    /// `None` when an end is unknown or neither end is foreign.
+    pub fn add_foreign_link(
+        &mut self,
+        from: ElementId,
+        to: ElementId,
+        label: Option<&str>,
+    ) -> Option<ElementId> {
+        if !alp_core::is_foreign_id(from) && !alp_core::is_foreign_id(to) {
+            return None;
+        }
+        let (a, b) = (self.link_end_key(from)?, self.link_end_key(to)?);
+        let n = self
+            .sidecar
+            .foreign_links
+            .keys()
+            .filter_map(|k| k.strip_prefix("fl")?.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let before = self.sidecar.clone();
+        self.sidecar.foreign_links.insert(
+            format!("fl{n}"),
+            ForeignLink {
+                from: a,
+                to: b,
+                label: label.map(str::to_owned),
+            },
+        );
+        self.push_sidecar_change(&before, None);
+        Some(alp_core::foreign_id(FOREIGN_LINK_BASE | n))
+    }
+
+    /// Remove one foreign connector.
+    pub fn remove_foreign_link(&mut self, id: ElementId) -> ChangeReport {
+        let key = format!("fl{}", (id.0 & !alp_core::FOREIGN_TAG) & !FOREIGN_LINK_BASE);
+        let before = self.sidecar.clone();
+        self.sidecar.foreign_links.shift_remove(&key);
+        self.push_sidecar_change(&before, None)
+    }
+
+    /// One warning per foreign shape, for the Problems panel.
+    pub fn foreign_diagnostics(&self) -> Vec<Diagnostic> {
+        self.sidecar
+            .foreign
+            .values()
+            .map(|f| {
+                let kind = crate::convert::kind_named(&f.kind)
+                    .map_or(f.kind.as_str(), |k| k.display_name());
+                Diagnostic {
+                    severity: Severity::Warning,
+                    span: 0..0,
+                    message: format!(
+                        "{} ({kind}) is not Mermaid; only Python includes it.",
+                        f.name
+                    ),
+                    code: "foreign-shape",
+                    fixes: Vec::new(),
+                }
+            })
+            .collect()
+    }
+
     fn push_sidecar_change(
         &mut self,
         before: &LayoutSidecar,
@@ -1711,6 +1978,7 @@ impl DocumentEngine {
             && self.sidecar.waypoints.is_empty()
             && self.sidecar.style.is_empty()
             && self.sidecar.preset.is_none()
+            && self.sidecar.foreign.is_empty()
         {
             return self.tail.clone();
         }
@@ -1828,12 +2096,18 @@ impl DocumentEngine {
             let old_sidecar = if self.model.is_some() && !same_kind {
                 LayoutSidecar {
                     camera: self.sidecar.camera,
+                    foreign: self.sidecar.foreign.clone(),
+                    foreign_links: self.sidecar.foreign_links.clone(),
                     ..LayoutSidecar::default()
                 }
             } else {
                 std::mem::take(&mut self.sidecar)
             };
             self.sidecar = rebuild_sidecar(&old_sidecar, old_for_match, &elements);
+            if self.drop_foreign {
+                self.sidecar.foreign.clear();
+                self.sidecar.foreign_links.clear();
+            }
         }
 
         self.index = elements
@@ -1951,6 +2225,10 @@ impl DocumentEngine {
                 for id in &missing {
                     if let Some(r) = laid.rects.get(id) {
                         placed.push((*id, sane(*r)));
+                    } else if let Some(at) = at.filter(|_| new_ids.contains(id)) {
+                        // An empty container has no members to enclose, so the layout gives it
+                        // no rectangle: draw a default box at the drop point.
+                        placed.push((*id, sane(Rect::from_center_size(at, (200.0, 120.0)))));
                     }
                 }
                 if let Some(at) = at {
@@ -2117,6 +2395,7 @@ fn rebuild_sidecar(
     let mut out = LayoutSidecar {
         camera: old.camera,
         preset: old.preset.clone(),
+        foreign: old.foreign.clone(),
         ..LayoutSidecar::default()
     };
     let mut key_map: HashMap<&str, &str> = HashMap::new();
@@ -2141,6 +2420,26 @@ fn rebuild_sidecar(
         }
         if let Some(st) = old.style.get(src) {
             out.style.insert(e.layout_key.clone(), st.clone());
+        }
+    }
+    // Links of foreign shapes follow the keys of the model elements they end on (ADR-0028).
+    for (k, l) in &old.foreign_links {
+        let map = |end: &str| -> Option<String> {
+            if old.foreign.contains_key(end) {
+                Some(end.to_owned())
+            } else {
+                key_map.get(end).map(|k| (*k).to_owned())
+            }
+        };
+        if let (Some(from), Some(to)) = (map(&l.from), map(&l.to)) {
+            out.foreign_links.insert(
+                k.clone(),
+                ForeignLink {
+                    from,
+                    to,
+                    label: l.label.clone(),
+                },
+            );
         }
     }
     let mut seen = HashSet::new();

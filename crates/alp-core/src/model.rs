@@ -266,6 +266,20 @@ pub fn is_draft_edge_id(id: ElementId) -> bool {
     (id.0 & DRAFT_EDGE_TAG) != 0
 }
 
+/// High bit marking foreign shapes (ADR-0028): shapes of another diagram kind stored in the
+/// layout sidecar, never in the Mermaid text.
+pub const FOREIGN_TAG: u64 = 1 << 61;
+
+/// True when `id` belongs to a foreign shape.
+pub fn is_foreign_id(id: ElementId) -> bool {
+    (id.0 & FOREIGN_TAG) != 0 && (id.0 & DRAFT_EDGE_TAG) == 0
+}
+
+/// The element id of the foreign shape stored under the key `fx<n>`.
+pub fn foreign_id(n: u64) -> ElementId {
+    ElementId(FOREIGN_TAG | n)
+}
+
 /// A freehand / partially attached connector on the canvas waiting for both ends to snap onto
 /// shapes before becoming valid Mermaid (CR-002).
 #[derive(Debug, Clone, PartialEq)]

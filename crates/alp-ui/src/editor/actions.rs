@@ -89,6 +89,12 @@ impl Editor {
         if self.engine.has_errors() {
             return Err(EngineError::ReadOnly.into());
         }
+        // Shapes of another kind live in the layout block, not in the model (ADR-0028): split
+        // them out before any model path sees their ids.
+        let action = match self.dispatch_foreign(action) {
+            super::switch::Routed::Own(a) => a,
+            super::switch::Routed::Done(r) => return r,
+        };
         match action {
             CanvasAction::SetRects(rects) => {
                 let r = self.engine.apply_layout(rects, None);
@@ -218,6 +224,177 @@ impl Editor {
         }
     }
 
+    // ---- foreign shapes (ADR-0028) ------------------------------------------------------------
+
+    /// Handle an action that names a foreign shape or connector, or a foreign palette item. An
+    /// action that names none is handed back unchanged. No foreign id leaves this function.
+    fn dispatch_foreign(&mut self, action: CanvasAction) -> super::switch::Routed {
+        use super::switch::Routed::{Done, Own};
+        let is_f = alp_core::is_foreign_id;
+        let refuse = || {
+            Done(Err(EditorError::ForeignRefused(alp_i18n::tr(
+                "editor-foreign-not-supported",
+            ))))
+        };
+        let ok = |r: ChangeReport| Done(Ok(r));
+        match action {
+            CanvasAction::SetRects(rects) if rects.iter().any(|(id, _)| is_f(*id)) => {
+                let (foreign, model): (Vec<_>, Vec<_>) =
+                    rects.into_iter().partition(|(id, _)| is_f(*id));
+                let key = Some(self.next_group());
+                let mut r = self.engine.set_foreign_rects(&foreign, key);
+                if !model.is_empty() {
+                    r = self.engine.apply_layout(model, key);
+                }
+                self.after_change(&r, false);
+                ok(ChangeReport {
+                    geometry_changed: true,
+                    ..r
+                })
+            }
+            CanvasAction::Delete(ids) if ids.iter().any(|id| is_f(*id)) => {
+                let (foreign, model): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| is_f(*id));
+                let mut any = false;
+                for id in foreign {
+                    if self.engine.foreign_shape(id).is_some() {
+                        self.engine.remove_foreign(id);
+                        any = true;
+                    } else if self.engine.foreign_exists(id) {
+                        self.engine.remove_foreign_link(id);
+                        any = true;
+                    }
+                }
+                let mut report = ChangeReport {
+                    geometry_changed: any,
+                    ..ChangeReport::default()
+                };
+                let model = self.existing(model);
+                if !model.is_empty() {
+                    let cmd = ModelCommand::RemoveElements {
+                        ids: model,
+                        keep_children: false,
+                    };
+                    match self.run(cmd, None, None) {
+                        Ok(r) => report = r,
+                        Err(e) => return Done(Err(e)),
+                    }
+                } else if !any {
+                    return Done(Err(EditorError::NothingToDo));
+                }
+                self.after_change(&report, false);
+                ok(report)
+            }
+            CanvasAction::Duplicate { ids, offset } if ids.iter().any(|id| is_f(*id)) => {
+                let (foreign, model): (Vec<_>, Vec<_>) = ids.into_iter().partition(|id| is_f(*id));
+                let mut copies = Vec::new();
+                for id in foreign {
+                    let Some(f) = self.engine.foreign_shape(id).cloned() else {
+                        continue;
+                    };
+                    if let Ok(n) =
+                        self.engine
+                            .add_foreign(&f.kind, &f.item, &f.label, f.rect + offset)
+                    {
+                        copies.push(n);
+                    }
+                }
+                let mut report = ChangeReport {
+                    geometry_changed: !copies.is_empty(),
+                    ..ChangeReport::default()
+                };
+                let model = self.existing(model);
+                if !model.is_empty() {
+                    match self.duplicate(model, offset) {
+                        Ok(r) => report = r,
+                        Err(e) => return Done(Err(e)),
+                    }
+                }
+                if !copies.is_empty() {
+                    self.view.set_selection(copies);
+                } else if !report.geometry_changed {
+                    return Done(Err(EditorError::NothingToDo));
+                }
+                ok(report)
+            }
+            CanvasAction::Connect { from, to, .. } if is_f(from) || is_f(to) => {
+                match self.engine.add_foreign_link(from, to, None) {
+                    Some(id) => {
+                        self.view.set_selection(vec![id]);
+                        ok(ChangeReport {
+                            geometry_changed: true,
+                            ..ChangeReport::default()
+                        })
+                    }
+                    None => Done(Err(EditorError::NothingToDo)),
+                }
+            }
+            CanvasAction::EditLabel { id, text } if is_f(id) => {
+                if self.engine.foreign_shape(id).is_none() {
+                    return Done(Err(EditorError::NothingToDo));
+                }
+                let r = self.engine.set_foreign_label(id, &text);
+                ok(r)
+            }
+            CanvasAction::PromoteDraftEdge { id, from, to, .. } if is_f(from) || is_f(to) => {
+                self.engine.remove_draft_edges(&[id]);
+                match self.engine.add_foreign_link(from, to, None) {
+                    Some(l) => {
+                        self.view.set_selection(vec![l]);
+                        ok(ChangeReport {
+                            geometry_changed: true,
+                            ..ChangeReport::default()
+                        })
+                    }
+                    None => Done(Err(EditorError::NothingToDo)),
+                }
+            }
+            CanvasAction::AddDraftEdge {
+                from,
+                to,
+                points,
+                style_item,
+                label,
+                props,
+            } if from.is_some_and(is_f) || to.is_some_and(is_f) => {
+                Own(CanvasAction::AddDraftEdge {
+                    from: from.filter(|i| !is_f(*i)),
+                    to: to.filter(|i| !is_f(*i)),
+                    points,
+                    style_item,
+                    label,
+                    props,
+                })
+            }
+            CanvasAction::UpdateDraftEdge {
+                id,
+                from,
+                to,
+                points,
+            } if from.is_some_and(is_f) || to.is_some_and(is_f) => {
+                Own(CanvasAction::UpdateDraftEdge {
+                    id,
+                    from: from.filter(|i| !is_f(*i)),
+                    to: to.filter(|i| !is_f(*i)),
+                    points,
+                })
+            }
+            CanvasAction::SetEdgeRoute { edge, .. } if is_f(edge) => ok(ChangeReport::default()),
+            CanvasAction::Reparent { ids, .. } if ids.iter().any(|i| is_f(*i)) => refuse(),
+            CanvasAction::Reparent {
+                parent: Some(p), ..
+            } if is_f(p) => refuse(),
+            CanvasAction::Reconnect { edge, to, .. } if is_f(edge) || is_f(to) => refuse(),
+            CanvasAction::InsertInEdge { edge, .. } if is_f(edge) => refuse(),
+            CanvasAction::ConnectToNew { from, item, at } if is_f(from) => {
+                Done(self.connect_foreign_to_new(from, &item, at))
+            }
+            CanvasAction::AddFromPalette {
+                parent: Some(p), ..
+            } if is_f(p) => refuse(),
+            other => Own(other),
+        }
+    }
+
     // ---- shared helpers -----------------------------------------------------------------------
 
     /// Apply one model command through the engine and follow its report.
@@ -244,11 +421,13 @@ impl Editor {
             self.view.selection.clone_from(&report.selection_hint);
         }
         let engine = &self.engine;
-        self.view.selection.retain(|i| engine.element(*i).is_some());
+        self.view
+            .selection
+            .retain(|i| engine.element(*i).is_some() || engine.foreign_exists(*i));
         if self
             .view
             .editing_label
-            .is_some_and(|i| engine.element(i).is_none())
+            .is_some_and(|i| engine.element(i).is_none() && !engine.foreign_exists(i))
         {
             self.view.editing_label = None;
         }
@@ -311,7 +490,9 @@ impl Editor {
     pub(super) fn abandon(&mut self, e: EditorError) -> EditorError {
         self.engine.undo();
         let engine = &self.engine;
-        self.view.selection.retain(|i| engine.element(*i).is_some());
+        self.view
+            .selection
+            .retain(|i| engine.element(*i).is_some() || engine.foreign_exists(*i));
         e
     }
 
@@ -373,6 +554,41 @@ impl Editor {
             }
             Err(e) => return Err(self.abandon(e)),
         }
+        self.after_change(&report, true);
+        self.open_label_editor(&report);
+        Ok(report)
+    }
+
+    /// Connect-to-new from a foreign shape: the target is a normal node of the host kind, linked
+    /// to the foreign shape by a foreign link (ADR-0028).
+    fn connect_foreign_to_new(
+        &mut self,
+        from: ElementId,
+        item: &str,
+        at: Point,
+    ) -> Result<ChangeReport, EditorError> {
+        if !self.engine.foreign_exists(from) {
+            return Err(EditorError::NothingToDo);
+        }
+        let (kind, props) = self.add_spec(item)?;
+        let group = Some(self.next_group());
+        let add = ModelCommand::AddElement {
+            kind,
+            id_hint: None,
+            props,
+            parent: None,
+        };
+        let mut report = self.run(add, Some(at), group)?;
+        if report.refused.is_some() {
+            return Ok(report);
+        }
+        let Some(to) = self.new_node(&report) else {
+            return Err(self.abandon(EditorError::NothingToDo));
+        };
+        if self.engine.add_foreign_link(from, to, None).is_none() {
+            return Err(self.abandon(EditorError::NothingToDo));
+        }
+        report.geometry_changed = true;
         self.after_change(&report, true);
         self.open_label_editor(&report);
         Ok(report)

@@ -2477,6 +2477,7 @@ impl CompositeView {
                         ignored: p.ignored.iter().take(50).cloned().collect(),
                         ignored_total: p.ignored_total,
                         becomes_flowchart: false,
+                        drops_foreign: 0,
                     },
                     graph: p.graph,
                 },

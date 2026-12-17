@@ -37,13 +37,20 @@ impl Editor {
         }
         // While the type-switch dialog is open nothing else edits the document; Esc cancels
         // before the canvas can take it.
-        let modal_open = self.pending_switch.is_some();
+        let modal_open = self.pending_switch.is_some() || self.pending_foreign.is_some();
         if modal_open && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.cancel_type_switch();
+            self.cancel_foreign();
         }
         // Refresh the cached palette and schema before the panels read them.
         self.cache.set_dark(theme.appearance.is_dark());
         self.cache.refresh(&self.engine);
+        alp_canvas::set_hand_look(
+            self.cache
+                .config
+                .as_ref()
+                .is_some_and(|c| c.look() == "handDrawn"),
+        );
         self.palette_panel.set_armed(self.view.armed.clone());
 
         let mut events = Vec::new();
@@ -142,6 +149,7 @@ impl Editor {
             let _ = self.apply_inspector_edit(edit);
         }
         self.type_switch_dialog(ui, theme);
+        self.foreign_dialog(ui, theme);
     }
 
     fn inspector_ui(&mut self, ui: &mut egui::Ui, theme: &Theme) -> Vec<InspectorEdit> {

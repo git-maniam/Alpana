@@ -3,7 +3,7 @@
 use alp_canvas::CanvasAction;
 use alp_core::schema::{Palette, PaletteAction, PaletteItem, PaletteSection};
 use alp_core::ElementKind;
-use alp_ui::editor::switch::strings;
+use alp_ui::editor::switch::{foreign_strings, strings};
 use alp_ui::editor::Editor;
 use alp_ui::palette::{foreign_item_id, OtherPalette, PaletteEvent, PalettePanel};
 use alp_ui::theme::{Appearance, Theme};
@@ -183,6 +183,25 @@ fn drop_class(h: &mut Harness<'_, Editor>) {
     h.run();
 }
 
+/// Drops the class item into the first connector: the one path that still switches the type of a
+/// document with content (ADR-0013; ADR-0028 keeps shapes of other types on the canvas).
+fn insert_class(h: &mut Harness<'_, Editor>) {
+    let edge = h
+        .state()
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.ends.is_some())
+        .expect("an edge")
+        .id;
+    let action = CanvasAction::InsertInEdge {
+        item: class_item(),
+        edge,
+    };
+    h.state_mut().dispatch(action).expect("routed");
+    h.run();
+}
+
 #[test]
 fn the_editor_lists_other_types_and_search_finds_their_items() {
     let mut h = editor_harness(FLOW);
@@ -205,7 +224,7 @@ fn the_editor_lists_other_types_and_search_finds_their_items() {
 #[test]
 fn cancel_leaves_the_document_untouched() {
     let mut h = editor_harness(FLOW);
-    drop_class(&mut h);
+    insert_class(&mut h);
     let p = h.state().pending_type_switch().expect("asks first").clone();
     assert_eq!(p.from, Some("Flowchart"));
     assert_eq!(p.to, "Class");
@@ -225,7 +244,7 @@ fn cancel_leaves_the_document_untouched() {
 #[test]
 fn escape_cancels() {
     let mut h = editor_harness(FLOW);
-    drop_class(&mut h);
+    insert_class(&mut h);
     assert!(h.state().pending_type_switch().is_some());
     h.key_press(egui::Key::Escape);
     h.run();
@@ -236,7 +255,7 @@ fn escape_cancels() {
 #[test]
 fn confirm_switches_keeps_the_body_as_comments_and_one_undo_restores_it() {
     let mut h = editor_harness(FLOW);
-    drop_class(&mut h);
+    insert_class(&mut h);
     h.get_by_label(&strings::confirm()).click();
     h.run();
     let ed = h.state();
@@ -313,4 +332,194 @@ fn an_edge_style_of_another_type_switches_and_becomes_the_default_connection() {
         ed.engine().elements().is_empty(),
         "no shape for an edge style"
     );
+}
+
+// ---- foreign shapes (ADR-0028) ---------------------------------------------------------------
+
+fn actor_item() -> String {
+    foreign_item_id("sequence", "part:actor")
+}
+
+fn drop_actor(h: &mut Harness<'_, Editor>) {
+    let action = CanvasAction::AddFromPalette {
+        item: actor_item(),
+        at: Point::new(200.0, 150.0),
+        parent: None,
+    };
+    h.state_mut().dispatch(action).expect("routed");
+    h.run();
+}
+
+#[test]
+fn a_sequence_actor_on_a_flowchart_asks_naming_the_shape() {
+    let mut h = editor_harness(FLOW);
+    drop_actor(&mut h);
+    assert!(h.state().pending_type_switch().is_none());
+    let p = h.state().pending_foreign().expect("asks first").clone();
+    assert_eq!(p.shape, "Actor");
+    assert_eq!(
+        p.message(),
+        "Adding Actor breaks Mermaid standards, but Python (Diagrams) code will still be available. Is that okay?"
+    );
+    assert!(h.query_by_label(&p.message()).is_some());
+    assert_eq!(h.state().source(), FLOW);
+}
+
+#[test]
+fn yes_keeps_every_element_and_the_mermaid_and_adds_one_shape() {
+    let mut h = editor_harness(FLOW);
+    let before = h.state().engine().elements().len();
+    drop_actor(&mut h);
+    h.get_by_label(&foreign_strings::yes()).click();
+    h.run();
+    let ed = h.state();
+    assert!(ed.pending_foreign().is_none());
+    assert_eq!(ed.source(), FLOW);
+    assert!(!ed.source().contains("%%"));
+    assert!(!ed.has_errors());
+    assert_eq!(ed.engine().elements().len(), before);
+    assert_eq!(ed.engine().foreign().len(), 1);
+    assert!(ed.engine().has_foreign());
+    assert_eq!(ed.engine().foreign_diagnostics().len(), 1);
+}
+
+#[test]
+fn no_and_escape_change_nothing() {
+    let mut h = editor_harness(FLOW);
+    drop_actor(&mut h);
+    h.get_by_label(&foreign_strings::no()).click();
+    h.run();
+    assert!(h.state().pending_foreign().is_none());
+    assert!(!h.state().engine().has_foreign());
+    assert!(!h.state().dirty());
+    drop_actor(&mut h);
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(h.state().pending_foreign().is_none());
+    assert!(!h.state().engine().has_foreign());
+    assert_eq!(h.state().source(), FLOW);
+}
+
+#[test]
+fn deleting_the_shape_restores_compliance_and_undo_brings_it_back() {
+    let mut h = editor_harness(FLOW);
+    drop_actor(&mut h);
+    h.get_by_label(&foreign_strings::yes()).click();
+    h.run();
+    let id = h.state().engine().foreign()[0].0;
+    h.state_mut()
+        .dispatch(CanvasAction::Delete(vec![id]))
+        .expect("deleted");
+    assert!(!h.state().engine().has_foreign());
+    h.state_mut().dispatch(CanvasAction::Undo).expect("undo");
+    assert!(h.state().engine().has_foreign());
+    assert_eq!(h.state().source(), FLOW);
+}
+
+#[test]
+fn a_host_without_python_refuses_the_drop() {
+    let mut h = editor_harness("sequenceDiagram\n    Alice->>Bob: Hi\n");
+    assert!(!h
+        .state()
+        .engine()
+        .kind()
+        .unwrap()
+        .python_target()
+        .is_available());
+    let action = CanvasAction::AddFromPalette {
+        item: foreign_item_id("class", "classifier:interface"),
+        at: Point::new(10.0, 10.0),
+        parent: None,
+    };
+    let err = h.state_mut().dispatch(action).expect_err("refused");
+    assert!(err.to_string().contains("no Python"), "{err}");
+    assert!(h.state().pending_foreign().is_none());
+    assert!(h.state().pending_type_switch().is_none());
+    assert!(!h.state().dirty());
+}
+
+#[test]
+fn foreign_shapes_move_relabel_and_connect_without_touching_the_mermaid() {
+    let mut h = editor_harness(FLOW);
+    drop_actor(&mut h);
+    h.get_by_label(&foreign_strings::yes()).click();
+    h.run();
+    let id = h.state().engine().foreign()[0].0;
+    let a = h.state().engine().elements()[0].id;
+    let moved = kurbo::Rect::new(300.0, 300.0, 380.0, 360.0);
+    h.state_mut()
+        .dispatch(CanvasAction::SetRects(vec![(id, moved)]))
+        .expect("moved");
+    h.state_mut()
+        .dispatch(CanvasAction::EditLabel {
+            id,
+            text: "Customer".into(),
+        })
+        .expect("relabelled");
+    h.state_mut()
+        .dispatch(CanvasAction::Connect {
+            from: a,
+            to: id,
+            at: Point::new(0.0, 0.0),
+        })
+        .expect("connected");
+    h.run();
+    let ed = h.state();
+    assert_eq!(ed.source(), FLOW);
+    let (_, f) = ed.engine().foreign()[0];
+    assert_eq!(f.rect, moved);
+    assert_eq!(f.label, "Customer");
+    assert_eq!(ed.engine().foreign_links().len(), 1);
+    // Model-only operations refuse a foreign shape instead of reaching the model.
+    let err = h
+        .state_mut()
+        .dispatch(CanvasAction::Reparent {
+            ids: vec![id],
+            parent: None,
+        })
+        .expect_err("refused");
+    assert!(err.to_string().contains("not Mermaid"), "{err}");
+}
+
+#[test]
+fn drawing_from_a_foreign_shape_to_blank_canvas_adds_a_node_and_a_foreign_link() {
+    // QA-022: the target is a host item; the link involves a foreign shape, so it is foreign.
+    let mut h = editor_harness(FLOW);
+    drop_actor(&mut h);
+    h.get_by_label(&foreign_strings::yes()).click();
+    h.run();
+    let id = h.state().engine().foreign()[0].0;
+    let before = h.state().engine().elements().len();
+    h.state_mut()
+        .dispatch(CanvasAction::ConnectToNew {
+            from: id,
+            item: "shape:diam".into(),
+            at: Point::new(400.0, 300.0),
+        })
+        .expect("connected");
+    h.run();
+    let ed = h.state();
+    assert_eq!(ed.engine().elements().len(), before + 1);
+    assert_eq!(ed.engine().foreign_links().len(), 1);
+    assert!(ed.source().contains("{"), "{}", ed.source());
+}
+
+#[test]
+fn drawing_from_a_model_shape_in_a_document_with_foreign_shapes_works() {
+    let mut h = editor_harness(FLOW);
+    drop_actor(&mut h);
+    h.get_by_label(&foreign_strings::yes()).click();
+    h.run();
+    let a = h.state().engine().elements()[0].id;
+    let before = h.state().engine().elements().len();
+    h.state_mut()
+        .dispatch(CanvasAction::ConnectToNew {
+            from: a,
+            item: "shape:diam".into(),
+            at: Point::new(400.0, 300.0),
+        })
+        .expect("connected");
+    // A new node and its edge.
+    assert_eq!(h.state().engine().elements().len(), before + 2);
+    assert!(h.state().engine().has_foreign());
 }

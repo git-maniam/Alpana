@@ -95,3 +95,16 @@ One corpus example per kind through the Preview tab. All 33 draw. Findings:
 - Event Modeling and User Journey emit `foreignObject` labels in places, so some labels are missing and the tab says so (decision 4).
 - Block shows a literal `&nbsp;` in a label (plain-SVG label path).
 - Large diagrams (C4, Swimlanes, Radar) ran past the window; the tab now has a Fit button (`ALPANA_PREVIEW_FIT=1` presses it once for screenshots).
+
+## Amendment (CR-005)
+
+The preview is no longer a third tab beside Canvas and Code, and ⌘3 is gone. It is a resizable pane
+at the right of the Code tab, next to the Mermaid or Python editor (`mermaid_preview_pane` in
+`alp-app`), open by default, hidden below about 640 pt of width and toggled by a **Preview**
+toggle or the pane's ✕. On the Mermaid side it is this ADR's renderer, unchanged, fed with the
+applied source; on the Python side it is the Render preview of ADR-0027. A document with shapes
+that are not Mermaid (ADR-0028) cannot be drawn by Mermaid, so the pane shows only a message and
+the Python preview, and the "not in this preview" and "Drawn by Mermaid's own library" notes do
+not appear then (the latter is a tooltip on an ⓘ otherwise). A Free Hand canvas has no Mermaid
+pane. `ALPANA_TAB=preview` is kept as an alias of `code`; `ALPANA_PREVIEW_FIT=1` presses Fit in the
+pane. The screenshot waits for the Mermaid drawing only while that pane is on screen.

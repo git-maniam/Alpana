@@ -1024,9 +1024,9 @@ fn appearance_theme_and_layout_only_valid_values() {
     let mut h = insp_harness(InspApp::new(&[]));
     h.run();
     // flowchart defaults: theme redux-color, look neo, layout elk.
-    h.get_by_label("theme: redux-color").click();
+    h.get_by_label("Theme: Redux Color").click();
     h.run();
-    h.get_by_label("forest").click();
+    h.get_by_label("Forest").click();
     h.run();
     assert_eq!(
         h.state().edits,
@@ -1036,15 +1036,15 @@ fn appearance_theme_and_layout_only_valid_values() {
         }]
     );
     h.state_mut().edits.clear();
-    h.get_by_label("layout: elk").click();
+    h.get_by_label("Layout: ELK").click();
     h.run();
-    assert!(h.query_by_label("dagre").is_some());
+    assert!(h.query_by_label("Dagre").is_some());
     assert!(
-        h.query_by_label("cose-bilkent").is_none(),
+        h.query_by_label("Cose Bilkent").is_none(),
         "invalid for this type"
     );
-    assert!(h.query_by_label("tidy-tree").is_none());
-    h.get_by_label("dagre").click();
+    assert!(h.query_by_label("Tidy Tree").is_none());
+    h.get_by_label("Dagre").click();
     h.run();
     assert_eq!(
         h.state().edits,
@@ -1060,7 +1060,7 @@ fn hand_drawn_seed_is_disabled_unless_look_is_hand_drawn() {
     let mut h0 = insp_harness(InspApp::new(&[]));
     h0.run();
     assert!(h0
-        .get_by_label("handDrawnSeed")
+        .get_by_label("Hand Draw Seed")
         .accesskit_node()
         .is_disabled());
 
@@ -1069,7 +1069,7 @@ fn hand_drawn_seed_is_disabled_unless_look_is_hand_drawn() {
     let mut h1 = insp_harness(app);
     h1.run();
     assert!(!h1
-        .get_by_label("handDrawnSeed")
+        .get_by_label("Hand Draw Seed")
         .accesskit_node()
         .is_disabled());
 }

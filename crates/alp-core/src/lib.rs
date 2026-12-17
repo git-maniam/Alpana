@@ -23,11 +23,13 @@ pub use kind::{
     Since, SyntaxStatus, Template,
 };
 pub use layout::{
-    no_styles, Geometry, LayoutOptions, LayoutSidecar, SceneContext, StyleMap, TextMeasurerRef,
+    no_styles, ForeignLink, ForeignShape, Geometry, LayoutOptions, LayoutSidecar, SceneContext,
+    StyleMap, TextMeasurerRef,
 };
 pub use model::{
-    is_draft_edge_id, DiagramModel, DraftEdge, EdgeEnd, ElementKind, ElementRef, ModelCommand,
-    ModelError, PropKey, PropValue, SerializeStyle, SpanMap, DRAFT_EDGE_TAG,
+    foreign_id, is_draft_edge_id, is_foreign_id, DiagramModel, DraftEdge, EdgeEnd, ElementKind,
+    ElementRef, ModelCommand, ModelError, PropKey, PropValue, SerializeStyle, SpanMap,
+    DRAFT_EDGE_TAG, FOREIGN_TAG,
 };
 pub use schema::{
     Field, FieldType, InspectorSchema, InspectorSection, Palette, PaletteAction, PaletteItem,

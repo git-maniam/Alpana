@@ -88,6 +88,72 @@ impl Scene {
         self.prims.is_empty()
     }
 
+    /// The path outlines of the scene, scaled to fit inside `rect` (aspect ratio kept, centred),
+    /// every one drawn as an outline of `color` with stroke width `width`. Text and icons are
+    /// left out: this is for the small stroke drawings of palette items. Empty when the scene has
+    /// no path or `rect` is degenerate.
+    pub fn fitted(&self, rect: Rect, color: Color, width: f64) -> Scene {
+        fn bounds(prims: &[Prim], acc: &mut Option<Rect>, depth: usize) {
+            if depth > 64 {
+                return;
+            }
+            for p in prims {
+                match p {
+                    Prim::Path { path, .. } => {
+                        let b = kurbo::Shape::bounding_box(path);
+                        if [b.x0, b.y0, b.x1, b.y1].iter().all(|n| n.is_finite()) {
+                            *acc = Some(acc.map_or(b, |a| a.union(b)));
+                        }
+                    }
+                    Prim::Group { children, .. } => bounds(children, acc, depth + 1),
+                    _ => {}
+                }
+            }
+        }
+        fn outline(p: &Prim, color: Color, width: f64, out: &mut Vec<Prim>, depth: usize) {
+            if depth > 64 {
+                return;
+            }
+            match p {
+                Prim::Path { path, .. } => out.push(Prim::Path {
+                    path: path.clone(),
+                    fill: None,
+                    stroke: Some(Stroke {
+                        color,
+                        width,
+                        dash: None,
+                    }),
+                }),
+                Prim::Group { children, .. } => {
+                    for c in children {
+                        outline(c, color, width, out, depth + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut b = None;
+        bounds(&self.prims, &mut b, 0);
+        let Some(b) = b else {
+            return Scene::new();
+        };
+        let (bw, bh) = (b.width().max(1e-6), b.height().max(1e-6));
+        let scale = (rect.width() / bw).min(rect.height() / bh);
+        if !scale.is_finite() || scale <= 0.0 {
+            return Scene::new();
+        }
+        let a = kurbo::Affine::translate(rect.center().to_vec2())
+            * kurbo::Affine::scale(scale)
+            * kurbo::Affine::translate(-b.center().to_vec2());
+        let mut flat = Vec::new();
+        for p in &self.prims {
+            outline(p, color, width / scale, &mut flat, 0);
+        }
+        Scene {
+            prims: flat.iter().map(|p| p.transformed(a)).collect(),
+        }
+    }
+
     /// A copy moved by `(dx, dy)` (world units). Used to place one scene inside another.
     pub fn translated(&self, dx: f64, dy: f64) -> Scene {
         Scene {
@@ -97,6 +163,72 @@ impl Scene {
 }
 
 impl Prim {
+    /// A copy under `a`, which is taken to be a scale and a translation. Sizes (text, stroke
+    /// widths) grow with the scale.
+    pub fn transformed(&self, a: kurbo::Affine) -> Prim {
+        let k = a.determinant().abs().sqrt();
+        match self {
+            Prim::Path { path, fill, stroke } => {
+                let mut path = path.clone();
+                path.apply_affine(a);
+                Prim::Path {
+                    path,
+                    fill: *fill,
+                    stroke: stroke.map(|s| Stroke {
+                        width: s.width * k,
+                        dash: s.dash.map(|(d, g)| (d * k, g * k)),
+                        ..s
+                    }),
+                }
+            }
+            Prim::Text {
+                center,
+                text,
+                size,
+                color,
+                bold,
+            } => Prim::Text {
+                center: a * *center,
+                text: text.clone(),
+                size: size * k,
+                color: *color,
+                bold: *bold,
+            },
+            Prim::RotatedText {
+                center,
+                text,
+                size,
+                color,
+                bold,
+                angle,
+            } => Prim::RotatedText {
+                center: a * *center,
+                text: text.clone(),
+                size: size * k,
+                color: *color,
+                bold: *bold,
+                angle: *angle,
+            },
+            Prim::Group { clip, children } => Prim::Group {
+                clip: clip.map(|r| a.transform_rect_bbox(r)),
+                children: children.iter().map(|c| c.transformed(a)).collect(),
+            },
+            Prim::Icon {
+                code,
+                rect,
+                dark,
+                tint,
+                plate,
+            } => Prim::Icon {
+                code: code.clone(),
+                rect: a.transform_rect_bbox(*rect),
+                dark: *dark,
+                tint: *tint,
+                plate: *plate,
+            },
+        }
+    }
+
     /// A copy moved by `(dx, dy)`.
     pub fn translated(&self, dx: f64, dy: f64) -> Prim {
         let by = kurbo::Vec2::new(dx, dy);
@@ -219,5 +351,42 @@ mod tests {
         assert_eq!(Lod::for_zoom(0.249), Lod::Bars);
         assert_eq!(Lod::for_zoom(0.08), Lod::Bars);
         assert_eq!(Lod::for_zoom(0.0799), Lod::Plain);
+    }
+}
+
+#[cfg(test)]
+mod fitted_tests {
+    use super::*;
+
+    #[test]
+    fn fitted_scales_into_the_rect_and_keeps_the_width() {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.line_to((10.0, 0.0));
+        path.line_to((10.0, 5.0));
+        let mut scene = Scene::new();
+        scene.push(Prim::Path {
+            path,
+            fill: None,
+            stroke: None,
+        });
+        scene.push(Prim::Text {
+            center: Point::new(1.0, 1.0),
+            text: "x".into(),
+            size: 4.0,
+            color: Color(0, 0, 0, 255),
+            bold: false,
+        });
+        let r = Rect::new(100.0, 100.0, 120.0, 120.0);
+        let out = scene.fitted(r, Color(1, 2, 3, 255), 1.5);
+        assert_eq!(out.len(), 1);
+        let Prim::Path { path, stroke, .. } = &out.prims[0] else {
+            panic!("path");
+        };
+        let b = kurbo::Shape::bounding_box(path);
+        assert!((b.width() - 20.0).abs() < 1e-9);
+        assert!((b.center().x - 110.0).abs() < 1e-9);
+        assert!((stroke.unwrap().width - 1.5).abs() < 1e-9);
+        assert!(Scene::new().fitted(r, Color(0, 0, 0, 255), 1.0).is_empty());
     }
 }

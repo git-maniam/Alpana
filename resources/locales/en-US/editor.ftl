@@ -13,6 +13,13 @@ editor-switch-from = This diagram is of type { $from }.
 editor-switch-from-none = This diagram has no type yet.
 editor-switch-message = { $current } Adding { $to } shapes changes the diagram type to { $to }. Your current content is kept as comments below the new header.
 
+editor-foreign-title = Add a shape that is not Mermaid?
+editor-foreign-message = Adding { $shape } breaks Mermaid standards, but Python (Diagrams) code will still be available. Is that okay?
+editor-foreign-yes = Yes
+editor-foreign-no = No
+editor-foreign-refused = { $shape } cannot be added to a { $host } diagram: { $host } has no Python output, so a shape that is not Mermaid would be lost.
+editor-foreign-not-supported = This action is not available for shapes that are not Mermaid.
+
 composite-palette-shapes = Shapes
 composite-palette-blocks = Diagram blocks › { $category }
 composite-palette-general = General
@@ -47,10 +54,15 @@ preview-no-graphviz = Render preview needs graphviz. Install it with: brew insta
 preview-timeout = The renderer was stopped after { $seconds } seconds.
 preview-failed = The renderer failed: { $message }
 code-preview-edited-note = The preview draws the generated program, not your edits.
+code-preview-toggle = Preview
+code-preview-show-hint = The window is too narrow for the preview. Make it wider to show it.
+code-preview-mermaid-foreign = Mermaid cannot draw this diagram: it has shapes that are not Mermaid. Only the Python preview is available.
+code-preview-python-unavailable = This diagram has no Python output to preview.
 composite-python-readonly = Generated Python. Edit it or paste Python here to redraw the canvas, or select a diagram block to edit its Mermaid code.
 
 code-toggle-mermaid = Mermaid
 code-toggle-python = Python
+code-toggle-mermaid-foreign-hint = A shape on the canvas is not Mermaid, so only the Python code shows everything. Delete that shape to use Mermaid again.
 code-toggle-fixed-hint = A Free Hand Canvas has Python code only
 code-python-readonly = Generated Python. Edit it or paste Python here to redraw the diagram, or edit the diagram on the canvas or in the Mermaid code.
 code-python-last-valid = # Generated from the last valid diagram (the Mermaid code has errors).
@@ -60,6 +72,11 @@ paste-redraw-title = Redraw the canvas from the new code?
 paste-redraw = Redraw
 paste-keep = Keep old code
 paste-becomes-flowchart = The document becomes a flowchart.
+paste-drops-foreign =
+    { $count ->
+        [one] { $count } shape that is not Mermaid becomes a node of the new drawing.
+       *[other] { $count } shapes that are not Mermaid become nodes of the new drawing.
+    }
 paste-count-nodes =
     { $count ->
         [one] { $count } node

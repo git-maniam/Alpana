@@ -177,9 +177,45 @@ pub struct LayoutBlock {
     /// `"a→b#0": {"line": "dotted", "curve": "curved"}`). Never part of the Mermaid text.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub style: IndexMap<String, IndexMap<String, String>>,
+    /// Shapes of another diagram kind placed on this diagram, by key (ADR-0028). Untrusted:
+    /// the reader validates them.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub foreign: IndexMap<String, ForeignEntry>,
+    /// Connectors with a foreign shape at one end, by key (ADR-0028).
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub foreign_links: IndexMap<String, ForeignLinkEntry>,
     /// Unknown top-level fields, preserved on write.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
+}
+
+/// One foreign shape in the block (ADR-0028).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ForeignEntry {
+    /// Diagram kind id the shape comes from.
+    pub kind: String,
+    /// Palette item id inside that kind.
+    pub item: String,
+    /// Display name.
+    #[serde(default)]
+    pub name: String,
+    /// Text on the shape.
+    #[serde(default)]
+    pub label: String,
+    /// `[x, y, width, height]`.
+    pub rect: [f64; 4],
+}
+
+/// One connector that touches a foreign shape (ADR-0028).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ForeignLinkEntry {
+    /// Source key.
+    pub from: String,
+    /// Target key.
+    pub to: String,
+    /// Optional text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 fn default_version() -> u32 {
@@ -202,6 +238,8 @@ impl LayoutBlock {
             z: Vec::new(),
             preset: None,
             style: IndexMap::new(),
+            foreign: IndexMap::new(),
+            foreign_links: IndexMap::new(),
             extra: BTreeMap::new(),
         }
     }
@@ -243,6 +281,9 @@ fn sanitized(b: &LayoutBlock) -> LayoutBlock {
         c.x = fin(c.x);
         c.y = fin(c.y);
         c.zoom = fin(c.zoom);
+    }
+    for f in b.foreign.values_mut() {
+        f.rect.iter_mut().for_each(|n| *n = fin(*n));
     }
     for e in b.pos.values_mut() {
         match e {

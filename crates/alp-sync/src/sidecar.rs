@@ -5,8 +5,10 @@
 //! writer's `$schema`). Those are kept in [`BlockExtras`] and written back unchanged, so a file
 //! written by a newer Alpana loses nothing when an older one saves it.
 
-use alp_core::LayoutSidecar;
-use alp_io::layout_block::{Camera, EdgeRoute, LayoutBlock, PosEntry};
+use alp_core::{ForeignLink, ForeignShape, LayoutSidecar};
+use alp_io::layout_block::{
+    Camera, EdgeRoute, ForeignEntry, ForeignLinkEntry, LayoutBlock, PosEntry,
+};
 use indexmap::IndexMap;
 use kurbo::{Point, Rect};
 use serde_json::Value;
@@ -23,6 +25,35 @@ pub struct BlockExtras {
     pub unknown_pos: IndexMap<String, Value>,
     /// Label position along a manual route, by edge key.
     pub label_t: IndexMap<String, f64>,
+}
+
+/// Most foreign shapes read from one block (ADR-0028).
+pub const MAX_FOREIGN: usize = 2000;
+/// Longest label of a foreign shape or link, in bytes.
+pub const MAX_FOREIGN_LABEL: usize = 64 * 1024;
+
+/// A foreign entry is valid when its kind is registered, the item is in that kind's palette,
+/// the label is short and the rectangle is finite. The block is untrusted (ADR-0028).
+fn valid_foreign(f: &ForeignEntry) -> Option<ForeignShape> {
+    let kind = crate::convert::kind_named(&f.kind)?;
+    let palette = kind.palette();
+    let item = palette
+        .sections
+        .iter()
+        .flat_map(|s| &s.items)
+        .find(|i| i.id == f.item)?;
+    if f.label.len() > MAX_FOREIGN_LABEL || f.rect.iter().any(|n| !n.is_finite()) {
+        return None;
+    }
+    let [x, y, w, h] = f.rect;
+    Some(ForeignShape {
+        kind: f.kind.clone(),
+        item: f.item.clone(),
+        // The name always comes from the palette, never from the file.
+        name: item.name.clone(),
+        label: f.label.clone(),
+        rect: Rect::new(x, y, x + w.max(0.0), y + h.max(0.0)),
+    })
 }
 
 /// The writer name stamped into blocks.
@@ -67,6 +98,32 @@ pub fn sidecar_from_block(block: &LayoutBlock) -> (LayoutSidecar, BlockExtras) {
     sc.preset = block.preset.clone();
     sc.style = block.style.clone();
     sc.camera = block.camera.map(|c| (Point::new(c.x, c.y), c.zoom));
+    for (key, f) in block.foreign.iter().take(MAX_FOREIGN) {
+        if let Some(shape) = valid_foreign(f) {
+            sc.foreign.insert(key.clone(), shape);
+        }
+    }
+    for (key, l) in &block.foreign_links {
+        let known = |k: &str| sc.foreign.contains_key(k) || block.pos.contains_key(k);
+        let touches_foreign = sc.foreign.contains_key(&l.from) || sc.foreign.contains_key(&l.to);
+        if touches_foreign
+            && known(&l.from)
+            && known(&l.to)
+            && l.label
+                .as_ref()
+                .is_none_or(|t| t.len() <= MAX_FOREIGN_LABEL)
+            && sc.foreign_links.len() < MAX_FOREIGN * 4
+        {
+            sc.foreign_links.insert(
+                key.clone(),
+                ForeignLink {
+                    from: l.from.clone(),
+                    to: l.to.clone(),
+                    label: l.label.clone(),
+                },
+            );
+        }
+    }
     (sc, ex)
 }
 
@@ -173,6 +230,29 @@ pub fn block_from_sidecar(
         y: p.y,
         zoom,
     });
+    // Foreign shapes are not in the model, so the key filter does not apply to them.
+    for (key, f) in &sidecar.foreign {
+        block.foreign.insert(
+            key.clone(),
+            ForeignEntry {
+                kind: f.kind.clone(),
+                item: f.item.clone(),
+                name: f.name.clone(),
+                label: f.label.clone(),
+                rect: [f.rect.x0, f.rect.y0, f.rect.width(), f.rect.height()],
+            },
+        );
+    }
+    for (key, l) in &sidecar.foreign_links {
+        block.foreign_links.insert(
+            key.clone(),
+            ForeignLinkEntry {
+                from: l.from.clone(),
+                to: l.to.clone(),
+                label: l.label.clone(),
+            },
+        );
+    }
     block.stamp(body);
     block
 }

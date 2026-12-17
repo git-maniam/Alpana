@@ -160,6 +160,41 @@ pub struct LayoutSidecar {
     pub preset: Option<String>,
     /// Canvas-only presentation by layout key (spec `docs/ENTERPRISE_HLD_SPEC.md` §5).
     pub style: StyleMap,
+    /// Shapes of another diagram kind placed on this diagram, by key `fx1`, `fx2`, ... (ADR-0028).
+    #[serde(default)]
+    pub foreign: IndexMap<String, ForeignShape>,
+    /// Connectors that have a foreign shape at one end, by key `fl1`, ... (ADR-0028).
+    #[serde(default)]
+    pub foreign_links: IndexMap<String, ForeignLink>,
+}
+
+/// A shape of another diagram kind placed on a diagram that is not that kind (ADR-0028). It lives
+/// only in the layout block, so the Mermaid text stays valid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ForeignShape {
+    /// Id of the diagram kind the shape comes from (`sequence`).
+    pub kind: String,
+    /// Palette item id inside that kind (`actor`).
+    pub item: String,
+    /// Display name of the shape (`Actor`).
+    pub name: String,
+    /// Text drawn on the shape.
+    pub label: String,
+    /// Where it sits.
+    pub rect: Rect,
+}
+
+/// A connector between two shapes, at least one of them foreign (ADR-0028). Ends are model
+/// element keys (layout keys) or foreign keys (`fx1`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ForeignLink {
+    /// Source key.
+    pub from: String,
+    /// Target key.
+    pub to: String,
+    /// Optional text on the connector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// Canvas-only presentation: layout key → property → value. The diagram type reads what it knows;

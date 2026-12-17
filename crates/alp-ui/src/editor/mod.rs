@@ -26,7 +26,7 @@ use std::sync::Arc;
 use crate::inspector::InspectorPanel;
 use crate::palette::PalettePanel;
 pub use source::{EngineSource, SourceCache};
-pub use switch::PendingTypeSwitch;
+pub use switch::{PendingForeign, PendingTypeSwitch};
 
 /// Why [`Editor::dispatch`] did nothing.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +37,9 @@ pub enum EditorError {
     UnknownItem(String),
     /// The action needs elements that no longer exist.
     NothingToDo,
+    /// A shape or connector of another kind cannot take part in this action (ADR-0028), or the
+    /// document's type has no Python for such a shape; carries the message to show.
+    ForeignRefused(String),
 }
 
 impl std::fmt::Display for EditorError {
@@ -51,6 +54,7 @@ impl std::fmt::Display for EditorError {
                 )
             }
             EditorError::NothingToDo => write!(f, "{}", tr("editor-error-nothing-to-do")),
+            EditorError::ForeignRefused(m) => write!(f, "{m}"),
         }
     }
 }
@@ -81,6 +85,8 @@ pub struct Editor {
     pub(crate) reveal: Option<(ElementId, Range<usize>)>,
     /// A type switch waiting for the user's answer (ADR-0013).
     pub(crate) pending_switch: Option<PendingTypeSwitch>,
+    /// A foreign shape waiting for the user's answer (ADR-0028).
+    pub(crate) pending_foreign: Option<PendingForeign>,
     /// The message of the last refused action, shown in the status bar. Cleared by the next
     /// action that succeeds.
     pub last_error: Option<String>,
@@ -131,6 +137,7 @@ impl Editor {
             view_size: (800.0, 600.0),
             reveal: None,
             pending_switch: None,
+            pending_foreign: None,
             last_error: None,
             show_palette: true,
             show_inspector: true,
@@ -163,6 +170,7 @@ impl Editor {
         self.view.arm_edge(None);
         self.reveal = None;
         self.pending_switch = None;
+        self.pending_foreign = None;
         self.last_error = None;
         self.view.request_fit_all();
     }
@@ -198,6 +206,20 @@ impl Editor {
         if change == SourceChange::Open {
             self.view.selection.clear();
         }
+        self.after_change(&report, false);
+        report
+    }
+
+    /// [`Editor::set_source`] for code that redraws the whole diagram: shapes of other kinds are
+    /// dropped in the same undo step (ADR-0028).
+    pub fn set_source_dropping_foreign(
+        &mut self,
+        text: &str,
+        change: SourceChange,
+    ) -> ChangeReport {
+        let report = self
+            .engine
+            .replace_source_dropping_foreign(text.to_owned(), change);
         self.after_change(&report, false);
         report
     }

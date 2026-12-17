@@ -337,11 +337,65 @@ fn hand_tool_drag_pans() {
     h.run();
     let rev0 = h.state().src.doc().rev();
     let o0 = h.state().view.camera.origin;
-    drag(&mut h, (80.0, 40.0), (60.0, 90.0), Modifiers::NONE);
+    drag(&mut h, (600.0, 500.0), (580.0, 550.0), Modifiers::NONE);
     let st = h.state();
     assert_eq!(st.src.doc().rev(), rev0);
     assert!((st.view.camera.origin.x - (o0.x + 20.0)).abs() < 1.0);
     assert!((st.view.camera.origin.y - (o0.y - 50.0)).abs() < 1.0);
+}
+
+#[test]
+fn hand_tool_drag_on_a_shape_selects_and_moves_it() {
+    let mut h = setup();
+    h.state_mut().view.tool = Tool::Hand;
+    h.run();
+    let r0 = rect_of(&h, 0);
+    let o0 = h.state().view.camera.origin;
+    drag(&mut h, (80.0, 40.0), (130.0, 70.0), Modifiers::NONE);
+    assert_eq!(rect_of(&h, 0), r0 + kurbo::Vec2::new(50.0, 30.0));
+    assert_eq!(h.state().view.selection, vec![id(&h, 0)]);
+    assert_eq!(h.state().view.camera.origin, o0, "the canvas did not pan");
+}
+
+#[test]
+fn hand_tool_moves_a_shape_while_an_edge_is_armed() {
+    let mut h = setup();
+    h.state_mut().view.arm_edge(Some(alp_canvas::ArmedEdge {
+        item: "thick".into(),
+        label: "Thick arrow".into(),
+        props: Vec::new(),
+    }));
+    h.state_mut().view.tool = Tool::Hand;
+    h.run();
+    let r0 = rect_of(&h, 0);
+    drag(&mut h, (80.0, 40.0), (130.0, 70.0), Modifiers::NONE);
+    assert_eq!(rect_of(&h, 0), r0 + kurbo::Vec2::new(50.0, 30.0));
+    assert!(h.state().view.armed_edge.is_some(), "still armed");
+}
+
+#[test]
+fn armed_edge_select_draws_from_blank_and_moves_a_selected_shape() {
+    let mut h = setup();
+    click(&mut h, (80.0, 40.0), Modifiers::NONE);
+    h.state_mut().view.arm_edge(Some(alp_canvas::ArmedEdge {
+        item: "thick".into(),
+        label: "Thick arrow".into(),
+        props: Vec::new(),
+    }));
+    h.run();
+    let r0 = rect_of(&h, 0);
+    drag(&mut h, (80.0, 40.0), (110.0, 60.0), Modifiers::NONE);
+    assert_eq!(rect_of(&h, 0), r0 + kurbo::Vec2::new(30.0, 20.0));
+    h.state_mut().log.clear();
+    drag(&mut h, (600.0, 500.0), (700.0, 560.0), Modifiers::NONE);
+    assert!(
+        h.state()
+            .log
+            .iter()
+            .any(|a| matches!(a, CanvasAction::AddDraftEdge { .. })),
+        "{:?}",
+        h.state().log
+    );
 }
 
 #[test]

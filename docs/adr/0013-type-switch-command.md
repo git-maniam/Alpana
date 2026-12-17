@@ -42,3 +42,7 @@ diagram type, after a confirmation.
 - A header alone is not always a diagram Mermaid renders (an empty `classDiagram` is a parse
   error in Mermaid 12.3); the shape added in the same step makes the result render. The oracle
   test in `alp-sync/tests/convert.rs` checks that.
+- Amended by ADR-0028: dropping a shape of another type on a document that has content and whose
+  type has Python no longer switches the type; the shape stays on the canvas as a foreign shape and
+  the Mermaid is untouched. The switch remains for blank and header-only documents, edge styles and
+  insert-in-edge.

@@ -176,7 +176,6 @@ struct Ids {
     problems: MenuId,
     canvas: MenuId,
     code: MenuId,
-    preview: MenuId,
     arrange: MenuId,
     format: MenuId,
     fit: MenuId,
@@ -185,21 +184,69 @@ struct Ids {
     zoom_100: MenuId,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Canvas,
     Code,
-    /// Mermaid's own drawing of the text, off-screen WebKit rasterised in egui (ADR-0022).
-    Preview,
 }
 
-/// Dev switch `ALPANA_TAB=code|preview` (anything else leaves the canvas).
+/// Dev switch `ALPANA_TAB=code|preview` (anything else leaves the canvas). `preview` is an alias
+/// of `code`: the preview is a pane of the Code tab, open by default (CR-005).
 fn tab_from_env() -> Option<Tab> {
-    match std::env::var("ALPANA_TAB").ok()?.as_str() {
-        "code" => Some(Tab::Code),
-        "preview" => Some(Tab::Preview),
+    tab_from_name(std::env::var("ALPANA_TAB").ok()?.as_str())
+}
+
+fn tab_from_name(name: &str) -> Option<Tab> {
+    match name {
+        "code" | "preview" => Some(Tab::Code),
         _ => None,
     }
+}
+
+/// The labels of the two tabs in the band (Canvas and Code; the preview is a pane of Code).
+fn band_tab_labels() -> [(Option<ToolIcon>, &'static str); 2] {
+    [(None, "Canvas"), (None, "Code")]
+}
+
+/// What the preview pane of the Code tab shows (CR-005).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PreviewSide {
+    /// Mermaid's own drawing.
+    Mermaid,
+    /// Mermaid cannot draw a document with foreign shapes: the message only.
+    MermaidForeign,
+    /// The Render preview of the generated Python.
+    Python,
+    /// Python is selected but this document has no Python output.
+    PythonUnavailable,
+}
+
+fn code_preview_side(has_foreign: bool, lang: CodeLang, python_available: bool) -> PreviewSide {
+    match (lang, has_foreign, python_available) {
+        (CodeLang::Mermaid, true, _) => PreviewSide::MermaidForeign,
+        (CodeLang::Mermaid, false, _) => PreviewSide::Mermaid,
+        (CodeLang::Python, _, true) => PreviewSide::Python,
+        (CodeLang::Python, _, false) => PreviewSide::PythonUnavailable,
+    }
+}
+
+/// Narrowest Code tab (points) that still shows the preview pane beside the editor.
+const PREVIEW_MIN_WIDTH: f32 = 640.0;
+
+fn pane_fits(width: f32) -> bool {
+    width >= PREVIEW_MIN_WIDTH
+}
+
+/// Whether a screenshot waits for the Mermaid preview: only when that pane is on screen.
+fn hold_for_mermaid_preview(
+    tab: Tab,
+    lang: CodeLang,
+    open: bool,
+    has_foreign: bool,
+    drawn: bool,
+    pending: bool,
+) -> bool {
+    tab == Tab::Code && lang == CodeLang::Mermaid && open && !has_foreign && drawn && pending
 }
 
 /// An open `.alpdiag` canvas (`docs/DAC_SPEC.md`). It lives beside the plain editor of its tab,
@@ -324,6 +371,15 @@ struct Doc {
     py_layouter: alp_ui::python_highlight::PythonLayouter,
     /// Pasted code waiting for the answer to the redraw dialog.
     pending_paste: Option<PendingPaste>,
+    /// The preview pane at the right of the Code tab is shown (CR-005). Not cleared when the
+    /// window is too narrow for it.
+    preview_open: bool,
+    /// Press Fit in the Mermaid pane as soon as there is a drawing (dev switch
+    /// `ALPANA_PREVIEW_FIT`).
+    preview_fit_pending: bool,
+    /// The Mermaid preview pane was drawn this frame (the screenshot waits only for a pane
+    /// that exists).
+    preview_drawn: bool,
 }
 
 impl Doc {
@@ -352,6 +408,9 @@ impl Doc {
             python_preview: alp_ui::python_preview::PythonPreview::default(),
             py_layouter: alp_ui::python_highlight::PythonLayouter::default(),
             pending_paste: None,
+            preview_open: true,
+            preview_fit_pending: std::env::var_os("ALPANA_PREVIEW_FIT").is_some(),
+            preview_drawn: false,
         }
     }
 
@@ -406,7 +465,8 @@ impl Doc {
                     let current = self.editor.engine().kind();
                     match alp_sync::convert::import_from_graph(&source, graph, current) {
                         Some((_, text)) => {
-                            self.editor.set_source(&text, SourceChange::Paste);
+                            self.editor
+                                .set_source_dropping_foreign(&text, SourceChange::Paste);
                             self.python = None;
                             self.sync_buffer();
                             return PasteOutcome::Redrawn;
@@ -582,9 +642,8 @@ struct App {
     serial: u64,
     problems: ProblemsPanel,
     show_problems: bool,
-    /// The Preview tab's renderer, shared by all documents.
+    /// The Code tab preview pane's Mermaid renderer, shared by all documents.
     preview: preview::Preview,
-    preview_fit_once: bool,
     appearance: AppearancePreference,
     prefs: Prefs,
     status: String,
@@ -679,11 +738,6 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         true,
         accel(Modifiers::META, Code::Digit2),
     );
-    let preview = MenuItem::new(
-        alp_i18n::tr("menu-preview"),
-        true,
-        accel(Modifiers::META, Code::Digit3),
-    );
     let problems = MenuItem::new(
         alp_i18n::tr("menu-problems"),
         true,
@@ -725,7 +779,6 @@ fn build_menu() -> (Menu, Ids, Submenu) {
     let _ = view.append_items(&[
         &canvas,
         &code,
-        &preview,
         &PredefinedMenuItem::separator(),
         &zoom_in,
         &zoom_out,
@@ -766,7 +819,6 @@ fn build_menu() -> (Menu, Ids, Submenu) {
         problems: problems.id().clone(),
         canvas: canvas.id().clone(),
         code: code.id().clone(),
-        preview: preview.id().clone(),
         arrange: arrange.id().clone(),
         format: format.id().clone(),
         fit: fit.id().clone(),
@@ -1265,13 +1317,26 @@ impl App {
             if ui.button("SVG image").clicked() {
                 selected = Some(ExportFormat::Svg);
             }
-            if ui.button("Mermaid + icon packs").clicked() {
+            // Shapes of other types are not Mermaid (ADR-0028): Mermaid and Markdown export wait
+            // until they are gone.
+            let foreign = self.doc.diagram.is_none() && self.doc.editor.engine().has_foreign();
+            let hint = alp_i18n::tr("export-foreign-hint");
+            if ui
+                .add_enabled(!foreign, egui::Button::new("Mermaid + icon packs"))
+                .on_disabled_hover_text(&hint)
+                .clicked()
+            {
                 selected = Some(ExportFormat::Mermaid);
             }
             if ui.button(alp_i18n::tr("export-pdf")).clicked() {
                 selected = Some(ExportFormat::Pdf);
             }
-            if self.doc.diagram.is_none() && ui.button(alp_i18n::tr("export-markdown")).clicked() {
+            if self.doc.diagram.is_none()
+                && ui
+                    .add_enabled(!foreign, egui::Button::new(alp_i18n::tr("export-markdown")))
+                    .on_disabled_hover_text(&hint)
+                    .clicked()
+            {
                 selected = Some(ExportFormat::Markdown);
             }
             let python = match (&self.doc.diagram, self.doc.editor.engine().kind()) {
@@ -1336,14 +1401,14 @@ impl App {
         }
         if format == ExportFormat::Python && self.doc.diagram.is_none() {
             let engine = self.doc.editor.engine();
-            let (Some(kind), Some(model)) = (engine.kind(), engine.model()) else {
+            let (Some(_), Some(_)) = (engine.kind(), engine.model()) else {
                 self.status = alp_i18n::tr_args(
                     "export-failed",
                     &[("reason", &alp_i18n::tr("code-python-no-model"))],
                 );
                 return;
             };
-            let code = alp_sync::python::for_model(kind, &**model);
+            let code = alp_sync::python::for_document(engine);
             self.status = match write_export_atomic(&p, |file| file.write_all(code.as_bytes())) {
                 Ok(()) => alp_i18n::tr_args("export-done", &[("path", &p.display().to_string())]),
                 Err(e) => alp_i18n::tr_args("export-failed", &[("reason", &e.to_string())]),
@@ -1685,6 +1750,15 @@ const BAND_LEFT: f32 = 78.0;
 /// Right margin of the band (see `band_frame`).
 const BAND_RIGHT: f32 = 12.0;
 
+/// The validity chip's text: a diagram that holds shapes that are not Mermaid is not Mermaid.
+fn validity_text(has_foreign: bool) -> &'static str {
+    if has_foreign {
+        "Not Mermaid: Python only"
+    } else {
+        "Valid Mermaid"
+    }
+}
+
 /// The glyph in front of a status bar chip.
 #[derive(Clone, Copy)]
 enum ChipGlyph {
@@ -1914,34 +1988,24 @@ impl App {
         }
         ui.add_space(16.0);
         let before = self.doc.tab;
-        // The Preview tab draws Mermaid text, so a Free Hand canvas does not get one.
-        let has_preview = self.doc.diagram.is_none();
-        let preview_label = alp_i18n::tr("preview-tab-title");
-        let all_tabs = [
-            (None, "Canvas"),
-            (None, "Code"),
-            (None, preview_label.as_str()),
-        ];
-        let tabs = &all_tabs[..if has_preview { 3 } else { 2 }];
+        let tabs = band_tab_labels();
         let selected = match self.doc.tab {
             Tab::Canvas => 0,
             Tab::Code => 1,
-            Tab::Preview => 2,
         };
-        let hues = [theme.accent(), theme.accent(), theme.accent()];
+        let hues = [theme.accent(), theme.accent()];
         match bindu_tabs_hued(
             ui,
             theme,
             Surface::Band,
             "tabs",
-            tabs,
+            &tabs,
             selected,
             false,
             &hues,
         ) {
             Some(0) => self.doc.tab = Tab::Canvas,
-            Some(1) => self.doc.tab = Tab::Code,
-            Some(_) => self.doc.tab = Tab::Preview,
+            Some(_) => self.doc.tab = Tab::Code,
             None => {}
         }
         if before == Tab::Code && self.doc.tab != Tab::Code {
@@ -2154,13 +2218,14 @@ impl App {
                                 let tip = "Toggle Problems (\u{21e7}\u{2318}E)";
                                 // Right to left: Sides::show right closure runs right-to-left.
                                 if errors == 0 && warnings == 0 {
-                                    let chip = status_chip(
-                                        ui,
-                                        theme,
-                                        ChipGlyph::Check,
-                                        "Valid Mermaid",
-                                        tip,
-                                    );
+                                    let foreign = self.doc.editor.engine().has_foreign();
+                                    let glyph = if foreign {
+                                        ChipGlyph::Severity(Severity::Warning)
+                                    } else {
+                                        ChipGlyph::Check
+                                    };
+                                    let chip =
+                                        status_chip(ui, theme, glyph, validity_text(foreign), tip);
                                     toggle |= chip.clicked();
                                 }
                                 if warnings > 0 {
@@ -2258,6 +2323,7 @@ impl App {
             .show(ui, |ui| {
                 let mut diags = self.doc.editor.engine().analysis().diagnostics.clone();
                 diags.extend(self.doc.editor.engine().draft_diagnostics());
+                diags.extend(self.doc.editor.engine().foreign_diagnostics());
                 let (action, close) =
                     self.problems
                         .show_with_header(ui, &diags, self.doc.editor.source());
@@ -2302,10 +2368,6 @@ impl App {
                 }
                 ctx.request_repaint();
             }
-            Tab::Preview => {
-                self.flush_code();
-                ctx.request_repaint();
-            }
             Tab::Canvas => {
                 let moved = std::mem::take(&mut self.doc.caret_moved);
                 if let (true, Some(caret)) = (moved, self.doc.caret) {
@@ -2320,20 +2382,26 @@ impl App {
 
     /// The Mermaid / Python toggle at the top of the Code tab. `fixed` greys it out on Python
     /// (the Free Hand Canvas has no other code view).
-    fn code_lang_toggle(&mut self, ui: &mut egui::Ui, fixed: bool) {
-        if fixed {
+    fn code_lang_toggle(&mut self, ui: &mut egui::Ui, fixed: bool, mermaid_blocked: bool) {
+        if fixed || mermaid_blocked {
             self.doc.code_lang = CodeLang::Python;
         }
+        let width = ui.available_width();
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(12, 6))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.add_enabled_ui(!fixed, |ui| {
+                    // With a shape that is not Mermaid on the canvas only Python holds everything
+                    // (ADR-0028): the Mermaid option is off and says why.
+                    ui.add_enabled_ui(!fixed && !mermaid_blocked, |ui| {
                         ui.selectable_value(
                             &mut self.doc.code_lang,
                             CodeLang::Mermaid,
                             alp_i18n::tr("code-toggle-mermaid"),
-                        );
+                        )
+                        .on_disabled_hover_text(alp_i18n::tr("code-toggle-mermaid-foreign-hint"));
+                    });
+                    ui.add_enabled_ui(!fixed, |ui| {
                         ui.selectable_value(
                             &mut self.doc.code_lang,
                             CodeLang::Python,
@@ -2342,8 +2410,49 @@ impl App {
                     })
                     .response
                     .on_disabled_hover_text(alp_i18n::tr("code-toggle-fixed-hint"));
+                    if !fixed {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let fits = pane_fits(width);
+                            let r = ui.selectable_label(
+                                self.doc.preview_open,
+                                alp_i18n::tr("code-preview-toggle"),
+                            );
+                            if r.clicked() {
+                                self.doc.preview_open = !self.doc.preview_open;
+                            }
+                            if !fits && self.doc.preview_open {
+                                r.on_hover_text(alp_i18n::tr("code-preview-show-hint"));
+                            }
+                        });
+                    }
                 });
             });
+    }
+
+    /// Start a Render preview of the program generated from the document (ADR-0027); it draws
+    /// what the model generates, never the text in the editor.
+    fn start_python_render(&mut self) {
+        let engine = self.doc.editor.engine();
+        let revision = engine.revision();
+        if let Some(program) = alp_sync::python::program_for_document(engine) {
+            self.doc.python_preview.start(revision, move || {
+                let runtime = alp_dac::render::find_runtime()?;
+                alp_dac::render::render_generated_python(
+                    &program,
+                    &runtime,
+                    alp_dac::render::TIMEOUT,
+                )
+            });
+        }
+    }
+
+    /// Whether the document has a Python program the preview can draw.
+    fn python_available(&self) -> bool {
+        let engine = self.doc.editor.engine();
+        engine
+            .kind()
+            .is_some_and(|k| k.python_target().is_available())
+            && engine.model().is_some()
     }
 
     /// The Python side of the Code tab: the program generated from the last valid model, which
@@ -2359,8 +2468,8 @@ impl App {
         let mut pane = self.doc.python.take();
         if pane.as_ref().is_none_or(|p| p.key != key && !p.edited()) {
             let generated = match (engine.kind(), engine.model()) {
-                (Some(kind), Some(model)) => {
-                    let code = alp_sync::python::for_model(kind, &**model);
+                (Some(_), Some(_)) => {
+                    let code = alp_sync::python::for_document(engine);
                     if engine.has_errors() {
                         format!("{}\n{code}", alp_i18n::tr("code-python-last-valid"))
                     } else {
@@ -2379,26 +2488,9 @@ impl App {
         let mut apply = false;
         let mut discard = false;
         let mut paste: Option<String> = None;
-        // The preview draws what the model generates, never the text in the pane (ADR-0027).
-        let previewable = engine
-            .kind()
-            .is_some_and(|k| k.python_target().is_available())
-            && engine.model().is_some();
-        let revision = engine.revision();
-        let mut start_render = false;
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(12, 0))
             .show(ui, |ui| {
-                if previewable {
-                    start_render = self.doc.python_preview.controls(ui, revision);
-                    if pane.edited() {
-                        ui.label(
-                            egui::RichText::new(alp_i18n::tr("code-preview-edited-note"))
-                                .color(theme.text_secondary()),
-                        );
-                    }
-                    self.doc.python_preview.image_panel(ui);
-                }
                 if pane.edited() {
                     ui.horizontal(|ui| {
                         ui.label(
@@ -2440,20 +2532,6 @@ impl App {
         if apply {
             paste = Some(pane.generated.clone());
         }
-        if start_render {
-            if let (Some(kind), Some(model)) = (engine.kind(), engine.model()) {
-                if let Some(program) = alp_sync::python::program_for_model(kind, &**model) {
-                    self.doc.python_preview.start(revision, move || {
-                        let runtime = alp_dac::render::find_runtime()?;
-                        alp_dac::render::render_generated_python(
-                            &program,
-                            &runtime,
-                            alp_dac::render::TIMEOUT,
-                        )
-                    });
-                }
-            }
-        }
         let text = pane.text.clone();
         self.doc.python = Some(pane);
         if let Some(prev) = paste {
@@ -2485,6 +2563,7 @@ impl App {
                                 ignored: p.ignored.iter().take(50).cloned().collect(),
                                 ignored_total: p.ignored_total,
                                 becomes_flowchart,
+                                drops_foreign: self.doc.editor.engine().foreign().len(),
                             },
                             Some(p.graph),
                         )
@@ -2539,35 +2618,86 @@ impl App {
         }
     }
 
-    /// The Preview tab: Mermaid's own drawing of the document, scrollable, with a zoom bar.
-    fn preview_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+    /// The ✕ in a preview pane's header; `true` when pressed.
+    fn pane_close_button(ui: &mut egui::Ui) -> bool {
+        ui.small_button("\u{2715}")
+            .on_hover_text(alp_i18n::tr("code-preview-toggle"))
+            .clicked()
+    }
+
+    /// The preview pane at the right of the Code tab (CR-005): resizable, hidden for good only
+    /// by the toggle or its ✕ (a narrow window hides it without closing it).
+    fn preview_panel(&mut self, ui: &mut egui::Ui, theme: &Theme, side: PreviewSide) {
+        let avail = ui.available_width();
+        let python_side = matches!(side, PreviewSide::Python | PreviewSide::PythonUnavailable);
+        let id = if python_side {
+            "code_preview_pane_python"
+        } else {
+            "code_preview_pane_mermaid"
+        };
+        let mut close = false;
+        egui::Panel::right(id)
+            .resizable(true)
+            .default_size((avail * 0.4).clamp(280.0, 520.0))
+            .size_range(240.0..=(avail * 0.7).max(240.0))
+            .frame(
+                egui::Frame::new()
+                    .fill(theme.panel_bg())
+                    .inner_margin(egui::Margin::symmetric(10, 6)),
+            )
+            .show(ui, |ui| {
+                close = match side {
+                    PreviewSide::Mermaid | PreviewSide::MermaidForeign => {
+                        self.mermaid_preview_pane(ui, theme)
+                    }
+                    PreviewSide::Python | PreviewSide::PythonUnavailable => {
+                        self.python_preview_pane(ui, theme)
+                    }
+                };
+            });
+        if close {
+            self.doc.preview_open = false;
+        }
+    }
+
+    /// The Mermaid side of the preview pane: Mermaid's own drawing of the applied text,
+    /// scrollable, with a zoom bar. A document with shapes that are not Mermaid cannot be drawn,
+    /// so it gets the message only. Returns `true` when ✕ was pressed.
+    fn mermaid_preview_pane(&mut self, ui: &mut egui::Ui, theme: &Theme) -> bool {
+        let mut close = false;
+        let foreign = self.doc.editor.engine().has_foreign();
+        ui.horizontal(|ui| {
+            if !foreign {
+                ui.label(egui::RichText::new("\u{24D8}").color(theme.text_secondary()))
+                    .on_hover_text(alp_i18n::tr("preview-tab-caption"));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close = Self::pane_close_button(ui);
+            });
+        });
+        if foreign {
+            ui.colored_label(theme.accent(), alp_i18n::tr("code-preview-mermaid-foreign"));
+            return close;
+        }
+        self.doc.preview_drawn = true;
+        // The applied source, not the buffer: the pane follows the document, not half-typed text.
         let text = self.doc.editor.source().to_owned();
         self.preview.set_source(&text);
         self.preview.tick(ui.ctx());
         let mut fit = false;
-        egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(12, 6))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(alp_i18n::tr("preview-tab-caption"))
-                            .color(theme.band_text_muted()),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("+").clicked() {
-                            self.preview.zoom = (self.preview.zoom * 1.25).min(preview::MAX_ZOOM);
-                        }
-                        ui.label(format!("{:.0}%", self.preview.zoom * 100.0));
-                        if ui.button("\u{2212}").clicked() {
-                            self.preview.zoom = (self.preview.zoom / 1.25).max(preview::MIN_ZOOM);
-                        }
-                        if ui.button("1:1").clicked() {
-                            self.preview.zoom = 1.0;
-                        }
-                        fit = ui.button(alp_i18n::tr("preview-tab-fit")).clicked();
-                    });
-                });
-            });
+        ui.horizontal_wrapped(|ui| {
+            if ui.small_button("\u{2212}").clicked() {
+                self.preview.zoom = (self.preview.zoom / 1.25).max(preview::MIN_ZOOM);
+            }
+            ui.label(format!("{:.0}%", self.preview.zoom * 100.0));
+            if ui.small_button("+").clicked() {
+                self.preview.zoom = (self.preview.zoom * 1.25).min(preview::MAX_ZOOM);
+            }
+            if ui.small_button("1:1").clicked() {
+                self.preview.zoom = 1.0;
+            }
+            fit = ui.small_button(alp_i18n::tr("preview-tab-fit")).clicked();
+        });
         if let Some(n) = &self.preview.notice {
             let msg = match n {
                 preview::Notice::Error(e) => alp_i18n::tr_args(n.key(), &[("error", e)]),
@@ -2576,7 +2706,9 @@ impl App {
             ui.colored_label(theme.accent(), msg);
         }
         // Dev switch `ALPANA_PREVIEW_FIT=1`: press Fit once, as soon as there is a drawing.
-        if self.preview.drawing_size().is_some() && std::mem::take(&mut self.preview_fit_once) {
+        if self.preview.drawing_size().is_some()
+            && std::mem::take(&mut self.doc.preview_fit_pending)
+        {
             fit = true;
         }
         if fit {
@@ -2592,6 +2724,42 @@ impl App {
                 ui.image((tex.id(), size));
             }
         });
+        close
+    }
+
+    /// The Python side of the preview pane: the Render preview of the generated program, with
+    /// the note that Mermaid cannot draw the document when it has foreign shapes. Returns `true`
+    /// when ✕ was pressed.
+    fn python_preview_pane(&mut self, ui: &mut egui::Ui, theme: &Theme) -> bool {
+        let mut close = false;
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close = Self::pane_close_button(ui);
+            });
+        });
+        if self.doc.editor.engine().has_foreign() {
+            ui.colored_label(theme.accent(), alp_i18n::tr("code-preview-mermaid-foreign"));
+        }
+        if !self.python_available() {
+            ui.label(
+                egui::RichText::new(alp_i18n::tr("code-preview-python-unavailable"))
+                    .color(theme.text_secondary()),
+            );
+            return close;
+        }
+        let revision = self.doc.editor.engine().revision();
+        let start = self.doc.python_preview.controls(ui, revision);
+        if self.doc.python.as_ref().is_some_and(PythonPane::edited) {
+            ui.label(
+                egui::RichText::new(alp_i18n::tr("code-preview-edited-note"))
+                    .color(theme.text_secondary()),
+            );
+        }
+        self.doc.python_preview.image(ui);
+        if start {
+            self.start_python_render();
+        }
+        close
     }
 
     fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
@@ -2604,14 +2772,20 @@ impl App {
                 .as_ref()
                 .is_some_and(|d| d.view.has_selected_block());
             if !block_selected {
-                self.code_lang_toggle(ui, true);
+                self.code_lang_toggle(ui, true, false);
             }
             if let Some(d) = self.doc.diagram.as_mut() {
                 d.view.code_ui(ui, theme);
             }
             return;
         }
-        self.code_lang_toggle(ui, false);
+        let blocked = self.doc.editor.engine().has_foreign();
+        self.doc.preview_drawn = false;
+        self.code_lang_toggle(ui, false, blocked);
+        if self.doc.preview_open && pane_fits(ui.available_width()) {
+            let side = code_preview_side(blocked, self.doc.code_lang, self.python_available());
+            self.preview_panel(ui, theme, side);
+        }
         if self.doc.code_lang == CodeLang::Python {
             self.python_view(ui, theme);
             return;
@@ -2883,7 +3057,14 @@ impl eframe::App for App {
                     .as_ref()
                     .is_some_and(|d| d.view.preview_pending())
                 || self.doc.python_preview.pending()
-                || (self.doc.tab == Tab::Preview && self.preview.pending());
+                || hold_for_mermaid_preview(
+                    self.doc.tab,
+                    self.doc.code_lang,
+                    self.doc.preview_open,
+                    self.doc.editor.engine().has_foreign(),
+                    self.doc.preview_drawn,
+                    self.preview.pending(),
+                );
             shot.tick(ctx, hold);
         }
         while let Ok(ev) = self.menu_rx.try_recv() {
@@ -2920,10 +3101,6 @@ impl eframe::App for App {
                 self.doc.tab = Tab::Canvas;
             } else if ev.id == self.ids.code {
                 self.doc.tab = Tab::Code;
-            } else if ev.id == self.ids.preview {
-                if self.doc.diagram.is_none() {
-                    self.doc.tab = Tab::Preview;
-                }
             } else if ev.id == self.ids.fit {
                 self.doc.view().request_fit_all();
             } else if ev.id == self.ids.zoom_in {
@@ -3008,7 +3185,6 @@ impl eframe::App for App {
         let central = match self.doc.tab {
             Tab::Canvas => egui::Frame::NONE,
             Tab::Code => egui::Frame::new().fill(theme.editor_bg()),
-            Tab::Preview => egui::Frame::new().fill(theme.editor_bg()),
         };
         egui::CentralPanel::default()
             .frame(central)
@@ -3027,11 +3203,19 @@ impl eframe::App for App {
                     }
                 }
                 Tab::Code => self.code_tab(ui, &theme),
-                Tab::Preview => self.preview_tab(ui, &theme),
             });
         self.on_tab_switch(&ctx);
     }
 }
+
+/// Hand-written macOS fonts for the `handDrawn` look, in order of preference.
+const HAND_FONTS: &[&str] = &[
+    "/System/Library/Fonts/Supplemental/Chalkboard.ttc",
+    "/System/Library/Fonts/Supplemental/Comic Sans MS.ttf",
+    "/System/Library/Fonts/Supplemental/Bradley Hand Bold.ttf",
+    "/System/Library/Fonts/Noteworthy.ttc",
+    "/System/Library/Fonts/Supplemental/Noteworthy.ttc",
+];
 
 /// System fonts are loaded at runtime from /System/Library/Fonts, never bundled; egui's built-in
 /// fonts remain as fallback for glyphs they lack.
@@ -3114,6 +3298,20 @@ fn load_fonts(ctx: &egui::Context) {
         fonts
             .families
             .insert(FontFamily::Name(alp_canvas::DIAGRAM_FONT.into()), stack);
+    }
+    // The `handDrawn` look uses the first hand-written system font found; none means the normal
+    // diagram font stays in use.
+    for path in HAND_FONTS {
+        if let Some(bytes) = read(path) {
+            register(&mut fonts, "Hand", FontData::from_blob(bytes, 0));
+            let mut stack = vec!["Hand".to_owned()];
+            stack.extend(fallback.iter().cloned());
+            fonts.families.insert(
+                FontFamily::Name(alp_canvas::DIAGRAM_FONT_HAND.into()),
+                stack,
+            );
+            break;
+        }
     }
     if let Some(bytes) = read("/System/Library/Fonts/Supplemental/Trebuchet MS Bold.ttf") {
         register(
@@ -3251,7 +3449,6 @@ fn main() -> eframe::Result<()> {
                 // Dev switch next to ALPANA_TAB: open the Problems dock (for screenshots).
                 show_problems: std::env::var_os("ALPANA_PROBLEMS").is_some(),
                 preview: preview::Preview::default(),
-                preview_fit_once: std::env::var_os("ALPANA_PREVIEW_FIT").is_some(),
                 appearance,
                 prefs,
                 status: String::new(),
@@ -3414,6 +3611,49 @@ fn document_file_stem(doc_path: Option<&Path>, title: Option<&str>, fallback: &s
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_preview_is_a_code_tab_pane_not_a_tab() {
+        use super::*;
+        assert_eq!(band_tab_labels().len(), 2);
+        assert_eq!(tab_from_name("preview"), Some(Tab::Code));
+        assert_eq!(tab_from_name("code"), Some(Tab::Code));
+        assert_eq!(tab_from_name("canvas"), None);
+    }
+
+    #[test]
+    fn the_pane_follows_the_side_and_foreign_shapes() {
+        use super::{code_preview_side as side, CodeLang as L, PreviewSide as P};
+        assert_eq!(side(false, L::Mermaid, true), P::Mermaid);
+        assert_eq!(side(true, L::Mermaid, true), P::MermaidForeign);
+        assert_eq!(side(true, L::Python, true), P::Python);
+        assert_eq!(side(false, L::Python, false), P::PythonUnavailable);
+        assert!(super::pane_fits(640.0) && !super::pane_fits(639.0));
+    }
+
+    #[test]
+    fn the_screenshot_waits_only_for_a_mermaid_pane_that_is_on_screen() {
+        use super::{
+            hold_for_mermaid_preview as hold,
+            CodeLang::{Mermaid, Python},
+            Tab,
+        };
+        assert!(hold(Tab::Code, Mermaid, true, false, true, true));
+        assert!(!hold(Tab::Canvas, Mermaid, true, false, true, true));
+        assert!(!hold(Tab::Code, Python, true, false, true, true));
+        assert!(!hold(Tab::Code, Mermaid, false, false, true, true));
+        assert!(!hold(Tab::Code, Mermaid, true, true, true, true));
+        assert!(!hold(Tab::Code, Mermaid, true, false, false, true));
+        assert!(!hold(Tab::Code, Mermaid, true, false, true, false));
+    }
+
+    #[test]
+    fn the_foreign_message_replaces_the_mermaid_notes() {
+        let msg = alp_i18n::tr("code-preview-mermaid-foreign");
+        assert!(msg.contains("Mermaid cannot draw"), "{msg}");
+        assert!(!msg.contains("Drawn by Mermaid"));
+        assert!(!msg.contains("not in this preview"));
+    }
+
     #[test]
     fn export_extensions_are_explicit_and_unknown_formats_are_rejected() {
         use super::{export_path, ExportFormat};
@@ -3689,6 +3929,35 @@ mod tests {
         });
         *doc = app_doc;
         before
+    }
+
+    #[test]
+    fn validity_text_reports_foreign_shapes() {
+        assert_eq!(validity_text(false), "Valid Mermaid");
+        assert_eq!(validity_text(true), "Not Mermaid: Python only");
+    }
+
+    #[test]
+    fn redrawing_from_python_drops_foreign_shapes_in_the_same_undo_step() {
+        let mut d = doc("flowchart TD\n    a --> b\n");
+        d.editor
+            .dispatch(alp_canvas::CanvasAction::AddFromPalette {
+                item: alp_ui::palette::foreign_item_id("sequence", "part:actor"),
+                at: kurbo::Point::new(50.0, 50.0),
+                parent: None,
+            })
+            .expect("asks");
+        d.editor.confirm_foreign().expect("added");
+        assert!(d.editor.engine().has_foreign());
+        paste_python(
+            &mut d,
+            "from graphviz import Digraph\ng = Digraph('d')\ng.node('x', label='X')\ng.node('y', label='Y')\ng.edge('x', 'y')\n",
+        );
+        assert_eq!(d.resolve_paste(true), PasteOutcome::Redrawn);
+        assert!(!d.editor.engine().has_foreign());
+        d.editor.step_code_history(true).expect("undo");
+        assert!(d.editor.engine().has_foreign(), "one step brings both back");
+        assert!(d.editor.source().contains("a --> b"));
     }
 
     #[test]

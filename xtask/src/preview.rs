@@ -1,4 +1,4 @@
-//! Preview tab assets (ADR-0022, decision 7): the two Mermaid script files are checked against
+//! Code tab preview assets (ADR-0022, decision 7): the two Mermaid script files are checked against
 //! `resources/preview/assets.sha256` and copied into `Contents/Resources/preview/`.
 
 use super::root;
@@ -93,7 +93,7 @@ pub fn bundle_into(res: &std::path::Path) -> Result<(), String> {
     let dest = res.join("preview");
     std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
     let mut notices = String::from(
-        "# Third-party software in the Preview tab\n\nBoth packages are MIT licensed and are loaded only into the off-screen preview web view.\n\n",
+        "# Third-party software in the Code tab preview\n\nBoth packages are MIT licensed and are loaded only into the off-screen preview web view.\n\n",
     );
     for (name, path, pkg) in &files {
         std::fs::copy(path, dest.join(name)).map_err(|e| e.to_string())?;

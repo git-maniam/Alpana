@@ -23,6 +23,8 @@ pub enum Review {
         ignored_total: usize,
         /// The document changes type (a Python program is drawn as a Flowchart).
         becomes_flowchart: bool,
+        /// Shapes of other diagram types on the canvas that the new drawing replaces (ADR-0028).
+        drops_foreign: usize,
     },
     /// Mermaid text.
     Mermaid {
@@ -68,6 +70,7 @@ pub fn show(ctx: &Context, review: &Review) -> Option<Answer> {
                 ignored,
                 ignored_total,
                 becomes_flowchart,
+                drops_foreign,
             } => {
                 ui.label(format!(
                     "{}, {}, {}",
@@ -77,6 +80,9 @@ pub fn show(ctx: &Context, review: &Review) -> Option<Answer> {
                 ));
                 if *becomes_flowchart {
                     ui.label(tr("paste-becomes-flowchart"));
+                }
+                if *drops_foreign > 0 {
+                    ui.label(tr_count("paste-drops-foreign", *drops_foreign));
                 }
                 if *ignored_total > 0 {
                     ui.add_space(4.0);

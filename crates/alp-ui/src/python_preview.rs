@@ -182,21 +182,27 @@ impl PythonPreview {
         start
     }
 
+    /// The image in a scroll area of the caller's `ui`, scaled down to the width. Draws nothing
+    /// before the first render.
+    pub fn image(&self, ui: &mut egui::Ui) {
+        let Some(texture) = &self.texture else { return };
+        egui::ScrollArea::both().show(ui, |ui| {
+            let width = ui.available_width().max(100.0);
+            let size = texture.resolution_vec2();
+            let scale = (width / size.x).min(1.0);
+            ui.image(egui::load::SizedTexture::new(texture.id(), size * scale));
+        });
+    }
+
     /// The image, in a resizable panel on the right. Call before the central content.
     pub fn image_panel(&self, ui: &mut egui::Ui) {
-        let Some(texture) = &self.texture else { return };
-        let texture = texture.clone();
+        if self.texture.is_none() {
+            return;
+        }
         egui::Panel::right("alp_preview_image")
             .resizable(true)
             .default_size(360.0)
-            .show(ui, |ui| {
-                egui::ScrollArea::both().show(ui, |ui| {
-                    let width = ui.available_width().max(100.0);
-                    let size = texture.resolution_vec2();
-                    let scale = (width / size.x).min(1.0);
-                    ui.image(egui::load::SizedTexture::new(texture.id(), size * scale));
-                });
-            });
+            .show(ui, |ui| self.image(ui));
     }
 
     /// The pixel size of the shown image, for tests.
@@ -279,6 +285,17 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(100));
         p.poll(&ctx);
         assert!(!p.pending() && !p.has_image());
+    }
+
+    #[test]
+    fn image_with_no_texture_draws_nothing() {
+        let p = PythonPreview::default();
+        let mut harness = egui_kittest::Harness::new_ui(|ui| {
+            p.image(ui);
+            p.image_panel(ui);
+        });
+        harness.run();
+        assert!(!p.has_image());
     }
 
     #[test]

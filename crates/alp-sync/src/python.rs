@@ -38,6 +38,64 @@ pub fn for_model(kind: &dyn DiagramKind, model: &dyn DiagramModel) -> String {
     )
 }
 
+/// The program for a whole document: its model plus the shapes of other kinds stored in its
+/// layout block (ADR-0028), each as a node, and the connectors that touch them as edges.
+/// `None` for a type that has no Python or while the document has no valid model.
+#[must_use]
+pub fn program_for_document(engine: &crate::DocumentEngine) -> Option<GeneratedProgram> {
+    let kind = engine.kind()?;
+    let model = engine.model()?;
+    let target = match kind.python_target() {
+        PythonTarget::Unavailable => return None,
+        PythonTarget::Diagrams => GraphTarget::Diagrams,
+        PythonTarget::Graphviz => GraphTarget::Graphviz,
+    };
+    let (mut spec, node_at) =
+        spec_with_index(&**model, kind.paradigm() == EditingParadigm::Hierarchy);
+    let mut foreign_at: HashMap<String, usize> = HashMap::new();
+    for (key, f) in &engine.sidecar().foreign {
+        foreign_at.insert(key.clone(), spec.nodes.len());
+        spec.nodes.push(SpecNode {
+            key: None,
+            label: if f.label.is_empty() {
+                f.name.clone()
+            } else {
+                f.label.clone()
+            },
+            lines: Vec::new(),
+            icon: None,
+            cluster: None,
+        });
+    }
+    let by_key: HashMap<&str, ElementId> = engine
+        .elements()
+        .iter()
+        .map(|e| (e.layout_key.as_str(), e.id))
+        .collect();
+    let end = |k: &str| {
+        foreign_at
+            .get(k)
+            .copied()
+            .or_else(|| node_at.get(by_key.get(k)?).copied())
+    };
+    for l in engine.sidecar().foreign_links.values() {
+        if let (Some(a), Some(b)) = (end(&l.from), end(&l.to)) {
+            spec.edges.push((a, b, l.label.clone().unwrap_or_default()));
+        }
+    }
+    Some(graph_program(&spec, target))
+}
+
+/// The Python of a document, or a comment saying why there is none.
+#[must_use]
+pub fn for_document(engine: &crate::DocumentEngine) -> String {
+    match (engine.kind(), program_for_document(engine)) {
+        (_, Some(p)) => p.as_str().to_owned(),
+        (Some(k), None) => unavailable(k.display_name()),
+        (None, None) => String::new(),
+    }
+}
+
 /// The comment shown for a type that has no Python.
 #[must_use]
 pub fn unavailable(name: &str) -> String {
@@ -50,6 +108,11 @@ pub fn unavailable(name: &str) -> String {
 /// Nodes, clusters and edges of a model, in source order. `tree`: the type is an outline (Mindmap,
 /// Tree View): every element is then a node, joined to its parent by an edge, read left to right.
 fn spec_from_model(model: &dyn DiagramModel, tree: bool) -> GraphSpec {
+    spec_with_index(model, tree).0
+}
+
+/// [`spec_from_model`] and the node index of each element.
+fn spec_with_index(model: &dyn DiagramModel, tree: bool) -> (GraphSpec, HashMap<ElementId, usize>) {
     let text = |id, key: &str| match model.property(id, key) {
         Some(PropValue::Str(s)) => Some(s),
         _ => None,
@@ -137,7 +200,7 @@ fn spec_from_model(model: &dyn DiagramModel, tree: bool) -> GraphSpec {
         .enumerate()
         .map(|(i, (id, _, _))| (*id, i))
         .collect();
-    GraphSpec {
+    let spec = GraphSpec {
         direction,
         nodes: nodes
             .into_iter()
@@ -158,5 +221,6 @@ fn spec_from_model(model: &dyn DiagramModel, tree: bool) -> GraphSpec {
             .into_iter()
             .filter_map(|(a, b, t)| Some((*node_at.get(&a)?, *node_at.get(&b)?, t)))
             .collect(),
-    }
+    };
+    (spec, node_at)
 }

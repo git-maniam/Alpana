@@ -37,6 +37,27 @@ pub fn geom_of(n: &Node) -> ShapeGeom {
     shapes::lookup(&n.shape).map_or(ShapeGeom::Rect, |d| d.geom)
 }
 
+/// Widest a node label runs on one line before it is split in two.
+const WRAP_WIDTH: f64 = 160.0;
+
+/// The label of a node as drawn: a long single line is split in two at the space nearest its
+/// middle, so the shape stays small. Labels that already have line breaks are left alone.
+fn node_label(n: &Node, m: &dyn TextMeasurer) -> String {
+    let text = display_text(n.display_text());
+    if text.contains('\n') || m.measure(&text, FONT, false).width <= WRAP_WIDTH {
+        return text;
+    }
+    let mid = text.len() / 2;
+    let split = text
+        .match_indices(' ')
+        .map(|(i, _)| i)
+        .min_by_key(|&i| i.abs_diff(mid));
+    match split {
+        Some(i) => format!("{}\n{}", &text[..i], &text[i + 1..]),
+        None => text,
+    }
+}
+
 /// Size a node needs for its label.
 pub fn node_size(n: &Node, m: &dyn TextMeasurer) -> Size {
     let geom = geom_of(n);
@@ -44,7 +65,8 @@ pub fn node_size(n: &Node, m: &dyn TextMeasurer) -> Size {
     let text = if hides {
         Size::ZERO
     } else {
-        m.measure(&display_text(n.display_text()), FONT, false)
+        let t = node_label(n, m);
+        m.measure(&t, FONT, false)
     };
     let mut s = shape_paths::node_size(geom, text);
     for (key, horizontal) in [("w", true), ("h", false)] {
@@ -304,7 +326,7 @@ pub fn build_scene(
     for n in f.nodes.values() {
         if visible(n.eid) {
             if let Some(r) = rect_of(n.eid) {
-                scene_node(&mut scene, f, n, r, &theme, cx.lod);
+                scene_node(&mut scene, f, n, r, &theme, cx.lod, cx.measurer);
                 if let (Some(badges), Lod::Full) = (hooks.node_badges, cx.lod) {
                     for p in badge_prims(&badges(f, n), r, &theme) {
                         scene.push(p);
@@ -438,7 +460,15 @@ fn scene_subgraph(
     }
 }
 
-fn scene_node(scene: &mut Scene, f: &GraphModel, n: &Node, r: Rect, t: &Theme, lod: Lod) {
+fn scene_node(
+    scene: &mut Scene,
+    f: &GraphModel,
+    n: &Node,
+    r: Rect,
+    t: &Theme,
+    lod: Lod,
+    measurer: &dyn TextMeasurer,
+) {
     let css = css_for(f, &n.name, &f.effective_classes(&n.name));
     let fill = css.fill.or(Some(t.node_fill));
     let stroke_color = css.stroke.or(Some(t.node_stroke));
@@ -485,7 +515,7 @@ fn scene_node(scene: &mut Scene, f: &GraphModel, n: &Node, r: Rect, t: &Theme, l
     if hides {
         return;
     }
-    let text = display_text(n.display_text());
+    let text = node_label(n, measurer);
     let color = css.color.or(Some(t.text)).unwrap_or(t.text);
     let area = shape_paths::label_rect(geom, r);
     if lod == Lod::Full {
