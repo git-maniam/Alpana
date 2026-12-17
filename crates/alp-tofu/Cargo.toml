@@ -1,0 +1,18 @@
+[package]
+name = "alp-tofu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Must never depend on alp-diagrams (docs/adr/0029-opentofu.md).
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+alp-icons = { version = "0.1.0", path = "../alp-icons", default-features = false }

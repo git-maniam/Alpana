@@ -361,6 +361,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "alp-tofu"
+version = "0.1.0"
+dependencies = [
+ "alp-icons",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "alp-ui"
 version = "0.1.0"
 dependencies = [

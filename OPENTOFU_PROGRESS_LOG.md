@@ -12,11 +12,12 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Nothing. T2a is finished (commit "OpenTofu sidecar data").
+- Nothing. T2b-1 (AWS catalogue) is finished.
 
 ## Next action
 
-- T2b: new crate `alp-tofu` with the catalogue loader and validator, `resources/tofu/aws.json` first, container list in `resources/icon-packs/presets/*.json` and `architecture/palette.rs`, capability method on `DiagramKind`. Then A18 (below), A1, A15, A21–A23.
+- T2b-2: capability method on `DiagramKind` (implemented in `architecture.rs`) returning nodes, parents, icons and edge keys; then A18 (type mismatch), A1, A22, A23 and the A21 check in `cargo xtask ci`.
+- T2b-3: Azure and GCP catalogues and their container list in `resources/icon-packs/presets/*.json` (A15).
 
 ## Done
 
@@ -24,6 +25,15 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - T1a schema evidence (next commit): `docs/opentofu/evidence-{aws,azurerm,google}.md`, `tools/tofu-schema/evidence.py`, fmt goldens; spec §8 alignment rule corrected, §17.2 note. `tofu console` confirmed the A12 escapes; duplicate `required_providers` is rejected.
 
 - T2a: `tofu` in the layout sidecar (`alp-core/src/tofu.rs`, `DocumentEngine::{set_tofu, tofu, tofu_not_persisted}`), ADR-0029, tests in `alp-sync/tests/{tofu,pre_tofu_bytes}.rs`.
+
+- T2b-1: `crates/alp-tofu` catalogue; `resources/tofu/aws.json` (hand-written choices) + `aws.schema.json` (from `tools/tofu-schema/trim.py`). 31 drawable types, 21 companions.
+
+## Choices made (owner may override)
+
+- `aws_launch_template` is a companion; the Auto Scaling icon means `aws_autoscaling_group`.
+- `aws_route53_record` is a companion; both Route 53 icons mean the zone (the starter uses one).
+- ECS icon asks cluster or service; the two IAM icons ask role or policy.
+- Common icons without a type (Fargate, Cognito, CloudWatch, Kinesis, Redshift, SageMaker) stay unmapped, so Strict hides them.
 
 ## Deferred (owner step)
 
@@ -33,6 +43,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - Older-build preservation relies on the block's unknown-field map; not run against an old binary.
 
 ## Blocked
+
+- Relations (§11 tuples), and the security-group pairing, are not in the catalogue yet: they need provider documentation (§17.2) before T4.
 
 - Not in the provider schema, needs docs before T4 goldens (§17.2): conflict/paired-argument rules, built-in role names, subnet-count rules, AKS identity for Key Vault.
 

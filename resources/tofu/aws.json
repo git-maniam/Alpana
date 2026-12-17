@@ -1,0 +1,438 @@
+{
+  "cloud": "aws",
+  "provider": {
+    "source": "hashicorp/aws",
+    "version": "6.75.0",
+    "args": [{ "name": "region", "asked": true }]
+  },
+  "resources": [
+    {
+      "type": "aws_vpc",
+      "icons": ["aws:virtual-private-cloud-vpc", "aws:arch-amazon-virtual-private-cloud"],
+      "container": true,
+      "args": [{ "name": "cidr_block", "asked": true, "check": "cidr" }]
+    },
+    {
+      "type": "aws_subnet",
+      "icons": ["aws:private-subnet", "aws:public-subnet"],
+      "container": true,
+      "args": [
+        { "name": "vpc_id", "ref": ["aws_vpc.id"], "parent": true },
+        { "name": "cidr_block", "asked": true, "check": "cidr" },
+        { "name": "availability_zone", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_internet_gateway",
+      "icons": ["aws:res-amazon-vpc-internet-gateway"],
+      "args": [{ "name": "vpc_id", "ref": ["aws_vpc.id"], "parent": true }]
+    },
+    {
+      "type": "aws_nat_gateway",
+      "icons": ["aws:res-amazon-vpc-nat-gateway"],
+      "args": [
+        { "name": "subnet_id", "ref": ["aws_subnet.id"], "parent": true },
+        { "name": "allocation_id", "ref": ["aws_eip.allocation_id"], "asked": true }
+      ]
+    },
+    {
+      "type": "aws_eip",
+      "icons": ["aws:res-amazon-ec2-elastic-ip-address"],
+      "args": [{ "name": "domain", "asked": true }]
+    },
+    {
+      "type": "aws_route_table",
+      "args": [{ "name": "vpc_id", "ref": ["aws_vpc.id"], "parent": true }]
+    },
+    {
+      "type": "aws_route_table_association",
+      "args": [
+        { "name": "route_table_id", "ref": ["aws_route_table.id"] },
+        { "name": "subnet_id", "ref": ["aws_subnet.id"] }
+      ]
+    },
+    {
+      "type": "aws_security_group",
+      "args": [
+        { "name": "vpc_id", "ref": ["aws_vpc.id"], "parent": true },
+        { "name": "name", "check": "name" }
+      ]
+    },
+    {
+      "type": "aws_vpc_security_group_ingress_rule",
+      "args": [
+        { "name": "security_group_id", "ref": ["aws_security_group.id"] },
+        { "name": "referenced_security_group_id", "ref": ["aws_security_group.id"] },
+        { "name": "cidr_ipv4", "check": "cidr" },
+        { "name": "ip_protocol" },
+        { "name": "from_port", "check": "port" },
+        { "name": "to_port", "check": "port" }
+      ]
+    },
+    {
+      "type": "aws_vpc_security_group_egress_rule",
+      "args": [
+        { "name": "security_group_id", "ref": ["aws_security_group.id"] },
+        { "name": "referenced_security_group_id", "ref": ["aws_security_group.id"] },
+        { "name": "cidr_ipv4", "check": "cidr" },
+        { "name": "ip_protocol" },
+        { "name": "from_port", "check": "port" },
+        { "name": "to_port", "check": "port" }
+      ]
+    },
+    {
+      "type": "aws_lb",
+      "icons": ["aws:arch-elastic-load-balancing"],
+      "args": [
+        { "name": "subnets", "ref": ["aws_subnet.id"], "parent": true, "asked": true },
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "internal", "asked": true },
+        { "name": "load_balancer_type", "asked": true },
+        { "name": "security_groups", "ref": ["aws_security_group.id"] }
+      ],
+      "one_of": [
+        {
+          "names": ["subnets", "subnet_mapping"],
+          "evidence": "https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/lb.html.markdown"
+        }
+      ]
+    },
+    {
+      "type": "aws_lb_target_group",
+      "args": [
+        { "name": "vpc_id", "ref": ["aws_vpc.id"] },
+        { "name": "port", "check": "port" },
+        { "name": "protocol" }
+      ]
+    },
+    {
+      "type": "aws_lb_target_group_attachment",
+      "args": [
+        { "name": "target_group_arn", "ref": ["aws_lb_target_group.arn"] },
+        { "name": "target_id", "ref": ["aws_instance.id"] },
+        { "name": "port", "check": "port" }
+      ]
+    },
+    {
+      "type": "aws_lb_listener",
+      "args": [
+        { "name": "load_balancer_arn", "ref": ["aws_lb.arn"] },
+        { "name": "port", "check": "port" },
+        { "name": "protocol" }
+      ],
+      "blocks": [
+        {
+          "name": "default_action",
+          "args": [{ "name": "type" }, { "name": "target_group_arn", "ref": ["aws_lb_target_group.arn"] }]
+        }
+      ]
+    },
+    {
+      "type": "aws_instance",
+      "icons": ["aws:arch-amazon-ec2"],
+      "args": [
+        { "name": "subnet_id", "ref": ["aws_subnet.id"], "parent": true },
+        { "name": "ami", "asked": true },
+        { "name": "instance_type", "asked": true },
+        { "name": "vpc_security_group_ids", "ref": ["aws_security_group.id"] },
+        { "name": "iam_instance_profile", "ref": ["aws_iam_instance_profile.name"] }
+      ]
+    },
+    {
+      "type": "aws_launch_template",
+      "args": [
+        { "name": "image_id", "asked": true },
+        { "name": "instance_type", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_autoscaling_group",
+      "icons": ["aws:arch-amazon-ec2-auto-scaling"],
+      "args": [
+        { "name": "vpc_zone_identifier", "ref": ["aws_subnet.id"], "parent": true },
+        { "name": "min_size", "asked": true },
+        { "name": "max_size", "asked": true }
+      ],
+      "blocks": [
+        { "name": "launch_template", "args": [{ "name": "id", "ref": ["aws_launch_template.id"] }] }
+      ]
+    },
+    {
+      "type": "aws_lambda_function",
+      "icons": ["aws:arch-aws-lambda"],
+      "args": [
+        { "name": "function_name", "asked": true, "check": "name" },
+        { "name": "role", "ref": ["aws_iam_role.arn"], "asked": true },
+        { "name": "runtime", "asked": true },
+        { "name": "handler", "asked": true },
+        { "name": "filename", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_lambda_permission",
+      "args": [
+        { "name": "function_name", "ref": ["aws_lambda_function.function_name"] },
+        { "name": "action" },
+        { "name": "principal" },
+        { "name": "source_arn" }
+      ]
+    },
+    {
+      "type": "aws_lambda_event_source_mapping",
+      "args": [
+        { "name": "function_name", "ref": ["aws_lambda_function.arn"] },
+        { "name": "event_source_arn", "ref": ["aws_sqs_queue.arn", "aws_dynamodb_table.stream_arn"] }
+      ]
+    },
+    {
+      "type": "aws_ecs_cluster",
+      "icons": ["aws:arch-amazon-elastic-container-service"],
+      "args": [{ "name": "name", "asked": true, "check": "name" }]
+    },
+    {
+      "type": "aws_ecs_service",
+      "icons": ["aws:arch-amazon-elastic-container-service"],
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "cluster", "ref": ["aws_ecs_cluster.id"], "asked": true },
+        { "name": "task_definition", "ref": ["aws_ecs_task_definition.arn"] },
+        { "name": "desired_count", "asked": true },
+        { "name": "launch_type", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_ecs_task_definition",
+      "args": [{ "name": "family" }, { "name": "container_definitions" }]
+    },
+    {
+      "type": "aws_eks_cluster",
+      "icons": ["aws:arch-amazon-elastic-kubernetes-service"],
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "role_arn", "ref": ["aws_iam_role.arn"], "asked": true }
+      ],
+      "blocks": [
+        {
+          "name": "vpc_config",
+          "args": [{ "name": "subnet_ids", "ref": ["aws_subnet.id"], "parent": true, "asked": true }]
+        }
+      ]
+    },
+    {
+      "type": "aws_db_subnet_group",
+      "args": [{ "name": "subnet_ids", "ref": ["aws_subnet.id"] }]
+    },
+    {
+      "type": "aws_db_instance",
+      "icons": ["aws:arch-amazon-rds"],
+      "args": [
+        { "name": "db_subnet_group_name", "ref": ["aws_db_subnet_group.name"] },
+        { "name": "engine", "asked": true },
+        { "name": "instance_class", "asked": true },
+        { "name": "allocated_storage", "asked": true },
+        { "name": "username", "asked": true },
+        {
+          "name": "password",
+          "asked": true,
+          "secret": { "write_only": "password_wo", "version": "password_wo_version" }
+        },
+        { "name": "vpc_security_group_ids", "ref": ["aws_security_group.id"] }
+      ]
+    },
+    {
+      "type": "aws_rds_cluster",
+      "icons": ["aws:arch-amazon-aurora"],
+      "args": [
+        { "name": "db_subnet_group_name", "ref": ["aws_db_subnet_group.name"] },
+        { "name": "engine", "asked": true },
+        { "name": "master_username", "asked": true },
+        {
+          "name": "master_password",
+          "asked": true,
+          "secret": { "write_only": "master_password_wo", "version": "master_password_wo_version" }
+        },
+        { "name": "vpc_security_group_ids", "ref": ["aws_security_group.id"] }
+      ]
+    },
+    {
+      "type": "aws_dynamodb_table",
+      "icons": ["aws:arch-amazon-dynamodb"],
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "hash_key", "asked": true },
+        { "name": "billing_mode", "asked": true }
+      ],
+      "blocks": [{ "name": "attribute", "args": [{ "name": "name", "asked": true }, { "name": "type", "asked": true }] }]
+    },
+    {
+      "type": "aws_elasticache_replication_group",
+      "icons": ["aws:arch-amazon-elasticache"],
+      "args": [
+        { "name": "replication_group_id", "asked": true, "check": "name" },
+        { "name": "description", "asked": true },
+        { "name": "node_type", "asked": true },
+        {
+          "name": "auth_token",
+          "secret": { "write_only": "auth_token_wo", "version": "auth_token_wo_version" }
+        },
+        { "name": "security_group_ids", "ref": ["aws_security_group.id"] }
+      ]
+    },
+    {
+      "type": "aws_s3_bucket",
+      "icons": ["aws:arch-amazon-simple-storage-service"],
+      "args": [{ "name": "bucket", "asked": true, "check": "name" }]
+    },
+    {
+      "type": "aws_s3_bucket_server_side_encryption_configuration",
+      "args": [{ "name": "bucket", "ref": ["aws_s3_bucket.id"] }]
+    },
+    {
+      "type": "aws_s3_bucket_notification",
+      "args": [{ "name": "bucket", "ref": ["aws_s3_bucket.id"] }]
+    },
+    {
+      "type": "aws_cloudfront_distribution",
+      "icons": ["aws:arch-amazon-cloudfront"],
+      "args": [{ "name": "enabled", "asked": true }]
+    },
+    {
+      "type": "aws_route53_zone",
+      "icons": ["aws:arch-amazon-route-53", "aws:res-amazon-route-53-hosted-zone"],
+      "args": [{ "name": "name", "asked": true }]
+    },
+    {
+      "type": "aws_route53_record",
+      "args": [
+        { "name": "zone_id", "ref": ["aws_route53_zone.zone_id"] },
+        { "name": "name" },
+        { "name": "type" },
+        { "name": "ttl" },
+        { "name": "records" }
+      ]
+    },
+    {
+      "type": "aws_wafv2_web_acl",
+      "icons": ["aws:arch-aws-waf"],
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "scope", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_acm_certificate",
+      "icons": ["aws:arch-aws-certificate-manager"],
+      "args": [
+        { "name": "domain_name", "asked": true },
+        { "name": "validation_method", "asked": true },
+        {
+          "name": "private_key",
+          "secret": { "write_only": "private_key_wo", "version": "private_key_wo_version" }
+        }
+      ]
+    },
+    {
+      "type": "aws_apigatewayv2_api",
+      "icons": ["aws:arch-amazon-api-gateway"],
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "protocol_type", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_sqs_queue",
+      "icons": ["aws:arch-amazon-simple-queue-service"],
+      "args": [{ "name": "name", "asked": true, "check": "name" }]
+    },
+    {
+      "type": "aws_sns_topic",
+      "icons": ["aws:arch-amazon-simple-notification-service"],
+      "args": [{ "name": "name", "asked": true, "check": "name" }]
+    },
+    {
+      "type": "aws_sns_topic_subscription",
+      "args": [
+        { "name": "topic_arn", "ref": ["aws_sns_topic.arn"] },
+        { "name": "protocol" },
+        { "name": "endpoint", "ref": ["aws_sqs_queue.arn", "aws_lambda_function.arn"] }
+      ]
+    },
+    {
+      "type": "aws_cloudwatch_event_rule",
+      "icons": ["aws:arch-amazon-eventbridge"],
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "event_pattern", "asked": true },
+        { "name": "schedule_expression", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_cloudwatch_event_target",
+      "args": [
+        { "name": "rule", "ref": ["aws_cloudwatch_event_rule.name"] },
+        { "name": "arn", "ref": ["aws_lambda_function.arn", "aws_sqs_queue.arn", "aws_sns_topic.arn"] }
+      ]
+    },
+    {
+      "type": "aws_sfn_state_machine",
+      "icons": ["aws:arch-aws-step-functions"],
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "role_arn", "ref": ["aws_iam_role.arn"], "asked": true },
+        { "name": "definition", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_iam_role",
+      "icons": ["aws:res-aws-identity-access-management-role", "aws:arch-aws-identity-and-access-management"],
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "assume_role_policy", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_iam_policy",
+      "icons": ["aws:res-aws-identity-access-management-role", "aws:arch-aws-identity-and-access-management"],
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "policy", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_iam_role_policy_attachment",
+      "args": [
+        { "name": "role", "ref": ["aws_iam_role.name"] },
+        { "name": "policy_arn", "ref": ["aws_iam_policy.arn"] }
+      ]
+    },
+    {
+      "type": "aws_iam_instance_profile",
+      "args": [{ "name": "role", "ref": ["aws_iam_role.name"] }]
+    },
+    {
+      "type": "aws_kms_key",
+      "icons": ["aws:arch-aws-key-management-service"],
+      "args": [{ "name": "description", "asked": true }]
+    },
+    {
+      "type": "aws_secretsmanager_secret",
+      "icons": ["aws:arch-aws-secrets-manager"],
+      "args": [{ "name": "name", "asked": true, "check": "name" }]
+    },
+    {
+      "type": "aws_secretsmanager_secret_version",
+      "args": [
+        { "name": "secret_id", "ref": ["aws_secretsmanager_secret.id"] },
+        {
+          "name": "secret_string",
+          "secret": { "write_only": "secret_string_wo", "version": "secret_string_wo_version" }
+        }
+      ]
+    },
+    {
+      "type": "aws_ec2_transit_gateway",
+      "icons": ["aws:arch-aws-transit-gateway"],
+      "args": [{ "name": "description", "asked": true }]
+    }
+  ]
+}
