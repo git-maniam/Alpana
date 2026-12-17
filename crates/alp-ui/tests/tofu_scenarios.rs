@@ -195,3 +195,18 @@ fn s3_google_cloud_run_with_cloud_sql() {
     );
     check("s3", &ed);
 }
+
+/// Offline; `tofu validate` needs the providers and stays a manual step.
+#[test]
+fn goldens_are_tofu_fmt_clean() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/opentofu/goldens");
+    let status = std::process::Command::new("tofu")
+        .args(["fmt", "-check", "-recursive"])
+        .arg(&dir)
+        .status();
+    match status {
+        Ok(status) => assert!(status.success(), "goldens are not tofu fmt clean"),
+        Err(e) if std::env::var_os("ALPANA_REQUIRE_TOFU").is_none() => eprintln!("SKIP: {e}"),
+        Err(e) => panic!("tofu: {e}"),
+    }
+}

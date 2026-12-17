@@ -754,11 +754,17 @@ fn grant_google(
         ) else {
             continue;
         };
+        // `(bucket address, role)`; no bucket means the project.
         let mut roles = BTreeSet::new();
         for link in links {
+            let Some(target) = owners.get(link.target.as_str()) else {
+                continue;
+            };
             match role(link) {
                 Some(r) => {
-                    roles.insert(r);
+                    let bucket =
+                        (target.resource_type == "google_storage_bucket").then(|| address(target));
+                    roles.insert((bucket, r));
                 }
                 None => {
                     head.body.comment("TODO: role on the connection");
@@ -767,7 +773,23 @@ fn grant_google(
             }
         }
         drafts.push(head);
-        for role in roles {
+        for (bucket, role) in roles {
+            if let Some(bucket) = bucket {
+                let base = format!("{}_bucket_grant", source.name);
+                let name = unique(names, "google_storage_bucket_iam_member", &base);
+                drafts.extend(derived(
+                    catalogue,
+                    "google_storage_bucket_iam_member",
+                    &name,
+                    [
+                        ("bucket", Some(reference(&bucket, "name"))),
+                        ("role", Some(text(role))),
+                        ("member", Some(reference(&account_address, "member"))),
+                    ],
+                    &[],
+                ));
+                continue;
+            }
             let base = format!("{}_grant", source.name);
             let name = unique(names, "google_project_iam_member", &base);
             drafts.extend(derived(

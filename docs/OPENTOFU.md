@@ -426,6 +426,8 @@ The catalogue maps (source type, target type, relation) to resources and argumen
 | Data flow | Mermaid only; refused in Strict | same | same |
 | Containment (groups) | VPC and subnet references | resource group, VNet, subnet | network and subnetwork |
 
+Google IAM is offered only where the grant is documented at that level: a bucket (bucket IAM member) or Cloud SQL (project IAM member).
+
 Containment uses Architecture parent membership. Other relations use ordinary edges between `service` or `junction` endpoints (`architecture/edits.rs` forbids edges terminating directly on a `group` ID; edges never target a group directly) with labels such as `tcp/443`. Labels are presentation only. A free edge with that label never authorises a firewall rule.
 
 - Define each supported tuple with direction, typed inputs, prerequisites, exact output arguments, companion ownership and inverse recognition fixture. Network runs from initiator (`tofu.links[k].source`) to destination (`target`) and requires protocol and applicable port range (TCP/UDP 1–65535, start ≤ end). IAM runs from principal (`source`) to resource (`target`) and requires an explicit grant. A Dependency A → B adds B to A’s `depends_on`. Reject self-dependencies and cycles with a path.
@@ -474,6 +476,16 @@ A review must highlight a transition from a drawn resource to a kept declaration
 - Availability follows the preset (`alp_icons::presets`), not the kind, unlike `DiagramKind::python_target`.
 - `CodeLang::OpenTofu` and `ExportFormat::OpenTofu` (`crates/alp-app/src/main.rs`); `hcl_highlight.rs` beside `python_highlight.rs`.
 - ADR-0029 at implementation start. Prefer no new third-party dependencies; any must support macOS 12.
+
+### Implementation status (2026-12-18)
+
+- T4 is **not complete**. Slices 1–8 are done (see [OPENTOFU_PROGRESS_LOG.md](../OPENTOFU_PROGRESS_LOG.md)).
+- Done: Azure and GCP "one of" rules (exclusive alternatives reported as a conflict).
+- Done: relations on a selected connection. Depends on (all clouds, `depends_on`, cycles refused). AWS Network (security group per end, ingress and egress rule). AWS IAM (role, instance profile, policy, attachment; actions and ARN suffixes typed by the user; principals EC2 and Lambda). Azure IAM (role assignment from a system-assigned identity, scoped to the target; Key Vault gets `rbac_authorization_enabled`; principals VM, AKS, web app, function app). Google IAM (service account; principals Compute Engine and Cloud Run; offered for a Storage bucket target, granted on the bucket, or a Cloud SQL target, granted on the whole project with a warning in the inspector).
+- Done: secrets are only written as variables. Strict toggle on the Diagram tab with filtered palette, `tofu.*` Problems entries and a status chip. Azure resources follow their containing resource group, and AKS its subnet, by reference.
+- Done: S1–S3 example goldens in `docs/opentofu/goldens/`. `tofu validate` passed by hand with the earlier S1–S3 versions; a test checks `tofu fmt`.
+- Remaining for T4: Load-balancer target; Event trigger (A11 open); Encryption key; Network on Azure and GCP; Google IAM for targets other than bucket and Cloud SQL; a second subnet can only be typed as an ID, not picked (A20 open; the S1 golden uses a made-up ID, and no listener or target group exists); no canvas markers and no Infrastructure Connectors palette section under Strict; no S3 (GCP) secret version; status bar error and warning chips do not count `tofu.*` entries, and tofu diagnostics are recomputed every frame while Problems is open; new inspector controls not yet checked by eye.
+- After T4: T5 reader, T6 export, T7.
 
 ## 15. Milestones
 

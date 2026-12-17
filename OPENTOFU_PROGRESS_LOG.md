@@ -2,7 +2,7 @@
 
 Spec: [docs/OPENTOFU.md](docs/OPENTOFU.md) (§15 milestones, §17 open evidence, §20 plan).
 
-## Bookmark (2026-12-18, T4 slices 1–8 done; see Next action)
+## Bookmark (2026-12-18, T4 slices 1-8 done, T4 not complete)
 
 - Codex's forms work is committed in `9c40c61`. Baseline `f6673f5` includes the initial AWS region control. Ravi confirmed he authored `3779b3f`.
 - **Read [§5.1](docs/OPENTOFU.md#51-element-and-diagram-opentofu-forms-owner-requirement-t4) and A27–A30 first.** Ravi wants the same Element and Diagram OpenTofu forms on AWS, Azure and GCP. Extra JSON arguments must become editable fields and generate typed HCL. Do not revert to an AWS-only region control.
@@ -34,15 +34,17 @@ Nothing.
 
 ## Next action
 
-T4 is **not complete** against the spec. The eight slices are done; these remain:
+T4 is **not complete** against the spec. Remaining:
 
-- Relations not built: Load-balancer target (A-S1 uses Network, so no listener or target group is
-  generated and the load balancer forwards nothing), Event trigger (so A11 is open), Encryption key,
-  and Network on Azure and GCP.
-- IAM principals are EC2, Lambda, Azure VM, AKS and web/function app, Compute Engine and Cloud Run.
-- A20: a second subnet for a load balancer or database can only be typed as an ID, not picked.
+- Load-balancer target (A-S1 uses Network, so no listener or target group is generated and the load balancer forwards nothing).
+- Event trigger (A11 open).
+- Encryption key relations.
+- Network on Azure and GCP.
+- Google IAM for targets other than bucket and Cloud SQL.
+- A20: a second subnet for a load balancer or database can only be typed as an ID, not picked (the S1 golden uses a made-up ID; no listener or target group exists).
 - Strict: no canvas markers, no Infrastructure Connectors palette section.
-- S3 has no Secret Manager secret version fed by the database variable.
+- No S3 (GCP) Secret Manager secret version fed by the database variable.
+- Status bar error and warning chips do not count `tofu.*` entries; tofu diagnostics are recomputed every frame while Problems is open.
 - The new inspector controls have not been checked by eye.
 - After T4: T5 (read OpenTofu, including the A7 fix for pasted literals), T6 (export), T7.
 
@@ -90,6 +92,7 @@ T4 is **not complete** against the spec. The eight slices are done; these remain
 
 ## Choices made (owner may override)
 
+- Google IAM is offered only for a Storage bucket target (granted on the bucket) or a Cloud SQL target (granted on the whole project, with a warning in the inspector).
 - Azure resources follow their containing resource group, and AKS its subnet, by reference.
 - `tofu.*` entries appear in Problems only once a diagram has OpenTofu data, and excluded items only with Strict on, so opening an existing vendor diagram warns about nothing.
 - IAM actions and ports are always typed; nothing is derived from labels.

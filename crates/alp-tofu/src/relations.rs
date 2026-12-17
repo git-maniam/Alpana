@@ -40,7 +40,14 @@ pub fn offered(catalogue: &Catalogue, source: &str, target: &str) -> Vec<&'stati
             return out;
         }
         "gcp" => {
-            if GCP_PRINCIPALS.contains(&source) {
+            // Only where the grant can be limited to the bucket, or where the project is the
+            // documented level (Cloud SQL). Never widen another target to the whole project.
+            if GCP_PRINCIPALS.contains(&source)
+                && matches!(
+                    target,
+                    "google_storage_bucket" | "google_sql_database_instance"
+                )
+            {
                 out.push(IAM);
             }
             return out;

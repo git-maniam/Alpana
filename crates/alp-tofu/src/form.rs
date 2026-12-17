@@ -41,6 +41,8 @@ pub struct RelationForm {
     pub current: Option<String>,
     pub source: String,
     pub target: String,
+    /// The grant covers the whole project, not only the target.
+    pub project_wide: bool,
     /// Relations the two resource types allow.
     pub options: Vec<String>,
 }
@@ -186,6 +188,11 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                 current: link.map(|l| l.relation.clone()),
                 source: source.clone(),
                 target: target.clone(),
+                project_wide: cloud == "gcp"
+                    && link.is_some_and(|l| l.relation == relations::IAM)
+                    && r.resources
+                        .iter()
+                        .any(|m| m.key == *target && m.resource_type != "google_storage_bucket"),
                 options,
             }),
         });

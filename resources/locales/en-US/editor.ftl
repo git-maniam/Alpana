@@ -96,6 +96,7 @@ tofu-summary-literal-secret = Secret typed as text, not written: { $names }
 inspector-tofu-strict = Strictly align with OpenTofu
 status-tofu-excluded = Not in OpenTofu: { $count }
 inspector-tofu-relation = Relation
+inspector-tofu-project-wide = This role applies to the whole project, not only the target.
 inspector-tofu-relation-none = None
 inspector-tofu-relation-dependency = Depends on
 inspector-tofu-relation-network = Network traffic

@@ -511,3 +511,27 @@ fn azure_and_google_grants_use_the_principals_identity() {
     };
     assert!(ed.apply_inspector_edit(edit).is_err());
 }
+
+#[test]
+fn google_grants_never_widen_past_the_target() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    service run(gcp:cloud-run)[Run]\n    service files(gcp:cloud-storage)[Files]\n    service topic(gcp:pubsub)[Topic]\n    run:R --> L:files\n    run:B --> T:topic\n",
+    );
+    let link = "gcp/link/run→files#0";
+    change(&mut ed, link, Some("@relation"), "iam");
+    change(&mut ed, link, Some("role"), "roles/storage.objectViewer");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(main.contains("google_storage_bucket_iam_member"), "{main}");
+    assert!(
+        main.contains("bucket = google_storage_bucket.files.name"),
+        "{main}"
+    );
+    assert!(!main.contains("google_project_iam_member"), "{main}");
+    // A target without a narrower grant is not offered IAM at all.
+    let edit = InspectorEdit::Tofu {
+        target: "gcp/link/run→topic#0".into(),
+        key: Some("@relation".into()),
+        value: "iam".into(),
+    };
+    assert!(ed.apply_inspector_edit(edit).is_err());
+}

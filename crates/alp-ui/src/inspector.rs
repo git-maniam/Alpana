@@ -489,6 +489,9 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
                 }
                 if link.current.is_some() {
                     ui.monospace(format!("{} → {}", link.source, link.target));
+                    if link.project_wide {
+                        ui.colored_label(theme.warning_text(), tr("inspector-tofu-project-wide"));
+                    }
                     if ui.button(tr("inspector-tofu-relation-reverse")).clicked() {
                         env.edits.push(submit("@reverse", ""));
                     }
