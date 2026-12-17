@@ -6,8 +6,9 @@
 //! Anything else (a `provisioner`, `lifecycle`, `count`, ...) stays in the data and is reported.
 //! Kept declarations are the one exception: they are copied as they are, and counted.
 //!
-//! Of the relations, only dependency is generated; Strict exclusion is not applied yet.
+//! Strict exclusion is not applied yet.
 
+use crate::access::{self, Access};
 use crate::catalogue::{Block, Catalogue, Field, Resource};
 use crate::relations;
 use crate::resolve::{hcl_name, Resolution};
@@ -67,6 +68,8 @@ struct Context<'a> {
     ancestors: Vec<(&'a str, &'a str)>,
     /// Companions that hold this node's parent, by type.
     via: BTreeMap<String, String>,
+    /// Companions its connections give it (a security group, a role), by type.
+    attach: BTreeMap<&'static str, String>,
 }
 
 impl Context<'_> {
@@ -88,6 +91,18 @@ impl Context<'_> {
         }
         None
     }
+
+    /// The reference that a connection gives a field, if any.
+    fn attached_ref(&self, field: &Field) -> Option<TofuValue> {
+        field.refs.iter().find_map(|target| {
+            let (t, attribute) = target.split_once('.')?;
+            let name = self.attach.get(t)?;
+            Some(TofuValue::Ref {
+                address: format!("{t}.{name}"),
+                path: attribute.to_owned(),
+            })
+        })
+    }
 }
 
 pub(crate) fn is_list(field: &Field) -> bool {
@@ -97,10 +112,10 @@ pub(crate) fn is_list(field: &Field) -> bool {
     )
 }
 
-/// The value of a catalogue field: containment first, then the stored value.
+/// The value of a catalogue field: containment or connections first, then the stored value.
 fn field_value(field: &Field, stored: Option<&TofuValue>, cx: &Context<'_>) -> Option<TofuValue> {
     let parent = field.parent.then(|| cx.parent_ref(field)).flatten();
-    match parent {
+    match parent.or_else(|| cx.attached_ref(field)) {
         None => stored.cloned(),
         Some(first) if is_list(field) => {
             let mut items = vec![first];
@@ -155,6 +170,15 @@ fn members<'a>(
     let mut attrs: Vec<(String, TofuValue)> = Vec::new();
     for f in fields {
         let stored = args.clone().find(|(k, _)| **k == f.name).map(|(_, v)| v);
+        let replaced = !is_list(f)
+            && cx
+                .attached_ref(f)
+                .is_some_and(|r| stored.is_some_and(|s| *s != r));
+        if replaced {
+            summary
+                .conflicting
+                .push(format!("{prefix}{} and its connection", f.name));
+        }
         match field_value(f, stored, cx) {
             Some(v) => attrs.push((f.name.clone(), v)),
             None => {
@@ -197,6 +221,7 @@ fn members<'a>(
         let detached = Context {
             ancestors: Vec::new(),
             via: BTreeMap::new(),
+            attach: BTreeMap::new(),
         };
         for (ordinal, stored) in found.into_iter().enumerate() {
             let mut inner = Body::new(depth + 1);
@@ -303,6 +328,228 @@ fn companions<'a>(
         })
         .map(|c| (c, "subnet_group"))
         .collect()
+}
+
+/// A node that connections add companions to.
+struct Owner {
+    resource_type: String,
+    name: String,
+    attach: BTreeMap<&'static str, String>,
+    ancestors: Vec<(String, String)>,
+}
+
+fn reference(address: &str, path: &str) -> TofuValue {
+    TofuValue::Ref {
+        address: address.to_owned(),
+        path: path.to_owned(),
+    }
+}
+
+/// A companion written from arguments the app derived.
+fn derived<const N: usize>(
+    catalogue: &Catalogue,
+    resource_type: &str,
+    name: &str,
+    args: [(&str, Option<TofuValue>); N],
+    ancestors: &[(String, String)],
+) -> Option<Draft> {
+    let spec = catalogue.get(resource_type)?;
+    let stored = TofuResource {
+        args: args
+            .into_iter()
+            .filter_map(|(k, v)| Some((k.to_owned(), v?)))
+            .collect(),
+        ..Default::default()
+    };
+    let cx = Context {
+        ancestors: ancestors
+            .iter()
+            .map(|(t, n)| (t.as_str(), n.as_str()))
+            .collect(),
+        via: BTreeMap::new(),
+        attach: BTreeMap::new(),
+    };
+    Some(draft(spec, name.to_owned(), None, Some(&stored), &cx))
+}
+
+/// Writes an argument the app formats itself, after those already there.
+fn append(d: &mut Draft, name: &str, expression: String) {
+    d.summary.missing.retain(|m| m != name);
+    d.body.text = d.body.text.replace(&format!("  # TODO: {name}\n"), "");
+    d.body.attributes(&[(name.to_owned(), expression)]);
+}
+
+/// The security groups, rules, roles and policies of the connections.
+fn connect(
+    catalogue: &Catalogue,
+    access: &Access<'_>,
+    owners: &BTreeMap<String, Owner>,
+    names: &mut HashSet<(String, String)>,
+    drafts: &mut Vec<Draft>,
+) {
+    let group = |o: &Owner| {
+        let name = o.attach.get("aws_security_group")?;
+        Some(format!("aws_security_group.{name}"))
+    };
+    for o in access.guarded.iter().filter_map(|k| owners.get(*k)) {
+        if let Some(name) = o.attach.get("aws_security_group") {
+            drafts.extend(derived(
+                catalogue,
+                "aws_security_group",
+                name,
+                [],
+                &o.ancestors,
+            ));
+        }
+    }
+    let mut rules = HashSet::new();
+    for link in &access.network {
+        let (Some(source), Some(target)) = (
+            owners.get(link.source.as_str()),
+            owners.get(link.target.as_str()),
+        ) else {
+            continue;
+        };
+        let (Some(from_sg), Some(to_sg)) = (group(source), group(target)) else {
+            continue;
+        };
+        let protocol = access::protocol(link.args.get("protocol"));
+        let from = access::port(link.args.get("from_port"));
+        let to = access::port(link.args.get("to_port")).or(from);
+        let ordered = from.zip(to).is_none_or(|(a, b)| a <= b);
+        let number = |p: Option<u16>| {
+            p.filter(|_| ordered).map(|p| TofuValue::Number {
+                value: p.to_string(),
+            })
+        };
+        for (direction, own, peer, label) in [
+            (
+                "ingress",
+                &to_sg,
+                &from_sg,
+                format!("{}_from_{}", target.name, source.name),
+            ),
+            (
+                "egress",
+                &from_sg,
+                &to_sg,
+                format!("{}_to_{}", source.name, target.name),
+            ),
+        ] {
+            if !rules.insert((own.clone(), peer.clone(), direction, protocol, from, to)) {
+                continue;
+            }
+            let resource_type = format!("aws_vpc_security_group_{direction}_rule");
+            let name = unique(names, &resource_type, &label);
+            let args = [
+                ("security_group_id", Some(reference(own, "id"))),
+                ("referenced_security_group_id", Some(reference(peer, "id"))),
+                (
+                    "ip_protocol",
+                    protocol.map(|p| TofuValue::String {
+                        value: p.to_owned(),
+                    }),
+                ),
+                ("from_port", number(from)),
+                ("to_port", number(to)),
+            ];
+            let Some(mut d) = derived(catalogue, &resource_type, &name, args, &[]) else {
+                continue;
+            };
+            // The provider allows no ports for some protocols; TCP and UDP need them.
+            if from.is_none() || !ordered {
+                d.body.comment("TODO: from_port, to_port");
+                d.summary.missing.push("from_port, to_port".to_owned());
+            }
+            drafts.push(d);
+        }
+    }
+    for (principal, links) in &access.grants {
+        let Some(o) = owners.get(*principal) else {
+            continue;
+        };
+        let Some(role) = o.attach.get("aws_iam_role") else {
+            continue;
+        };
+        let role_address = format!("aws_iam_role.{role}");
+        let service = if o.resource_type == "aws_lambda_function" {
+            "lambda.amazonaws.com"
+        } else {
+            "ec2.amazonaws.com"
+        };
+        let Some(mut head) = derived(catalogue, "aws_iam_role", role, [], &[]) else {
+            continue;
+        };
+        append(&mut head, "assume_role_policy", access::assume(service));
+        // One statement per target, with the actions of every connection to it.
+        let mut targets: BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)> = BTreeMap::new();
+        for link in links {
+            let Some(target) = owners.get(link.target.as_str()) else {
+                continue;
+            };
+            let actions = access::strings(link.args.get("actions"), access::is_action);
+            if actions.is_empty() {
+                head.summary
+                    .missing
+                    .push(format!("actions on {}", target.name));
+                head.body
+                    .comment(&format!("TODO: actions on {}", target.name));
+                continue;
+            }
+            let entry = targets
+                .entry(format!("{}.{}", target.resource_type, target.name))
+                .or_default();
+            entry.0.extend(actions.into_iter().map(str::to_owned));
+            let suffixes = access::strings(link.args.get("arn_suffixes"), access::is_suffix);
+            if suffixes.is_empty() {
+                entry.1.insert(String::new());
+            } else {
+                entry.1.extend(suffixes.into_iter().map(str::to_owned));
+            }
+        }
+        drafts.push(head);
+        if let Some(profile) = o.attach.get("aws_iam_instance_profile") {
+            drafts.extend(derived(
+                catalogue,
+                "aws_iam_instance_profile",
+                profile,
+                [("role", Some(reference(&role_address, "name")))],
+                &[],
+            ));
+        }
+        if targets.is_empty() {
+            continue;
+        }
+        let policy = unique(names, "aws_iam_policy", &format!("{}_policy", o.name));
+        let Some(mut body) = derived(catalogue, "aws_iam_policy", &policy, [], &[]) else {
+            continue;
+        };
+        body.needs.extend(targets.keys().cloned());
+        let grants: Vec<_> = targets
+            .into_iter()
+            .map(|(a, (actions, suffixes))| {
+                (
+                    a,
+                    actions.into_iter().collect(),
+                    suffixes.into_iter().collect(),
+                )
+            })
+            .collect();
+        append(&mut body, "policy", access::policy(&grants));
+        drafts.push(body);
+        let attachment = unique(names, "aws_iam_role_policy_attachment", &policy);
+        let policy_address = format!("aws_iam_policy.{policy}");
+        drafts.extend(derived(
+            catalogue,
+            "aws_iam_role_policy_attachment",
+            &attachment,
+            [
+                ("role", Some(reference(&role_address, "name"))),
+                ("policy_arn", Some(reference(&policy_address, "arn"))),
+            ],
+            &[],
+        ));
+    }
 }
 
 /// Writes `depends_on` for the dependency links, leaving out any that would close a cycle with
@@ -502,8 +749,9 @@ fn visit_resources(
     graph: &InfraGraph,
     resolution: &Resolution,
     catalogue: &Catalogue,
+    access: &Access<'_>,
     mut visit: impl FnMut(&Resource, &str, Option<&str>, &Context<'_>),
-) {
+) -> HashSet<(String, String)> {
     let mapped: HashMap<&str, (&str, String)> = resolution
         .resources
         .iter()
@@ -546,24 +794,50 @@ fn visit_resources(
         let mut cx = Context {
             ancestors,
             via: BTreeMap::new(),
+            attach: BTreeMap::new(),
         };
-        for (companion, role) in companions(catalogue, spec, &cx) {
-            let base = format!("{name}_{role}");
-            let mut own = base.clone();
-            let mut n = 1;
-            while !names.insert((companion.resource_type.clone(), own.clone())) {
-                n += 1;
-                own = format!("{base}_{n}");
+        let key = m.key.as_str();
+        if access.guarded.contains(key) {
+            let own = unique(&mut names, "aws_security_group", &format!("{name}_sg"));
+            cx.attach.insert("aws_security_group", own);
+        }
+        if access.grants.contains_key(key) {
+            let role = unique(&mut names, "aws_iam_role", &format!("{name}_role"));
+            cx.attach.insert("aws_iam_role", role);
+            if m.resource_type == "aws_instance" {
+                let profile = format!("{name}_profile");
+                let own = unique(&mut names, "aws_iam_instance_profile", &profile);
+                cx.attach.insert("aws_iam_instance_profile", own);
             }
+        }
+        for (companion, role) in companions(catalogue, spec, &cx) {
+            let own = unique(
+                &mut names,
+                &companion.resource_type,
+                &format!("{name}_{role}"),
+            );
             let inner = Context {
                 ancestors: cx.ancestors.clone(),
                 via: BTreeMap::new(),
+                attach: BTreeMap::new(),
             };
             visit(companion, &own, None, &inner);
             cx.via.insert(companion.resource_type.clone(), own);
         }
         visit(spec, name, Some(&m.key), &cx);
     }
+    names
+}
+
+/// `base`, or `base_2` and so on until no resource of the type has it.
+fn unique(names: &mut HashSet<(String, String)>, resource_type: &str, base: &str) -> String {
+    let mut own = base.to_owned();
+    let mut n = 1;
+    while !names.insert((resource_type.to_owned(), own.clone())) {
+        n += 1;
+        own = format!("{base}_{n}");
+    }
+    own
 }
 
 pub(crate) fn inherited(
@@ -599,7 +873,8 @@ pub(crate) fn inherited(
         }
     }
     let mut result = BTreeMap::new();
-    visit_resources(graph, resolution, catalogue, |spec, _, key, cx| {
+    let none = Access::default();
+    visit_resources(graph, resolution, catalogue, &none, |spec, _, key, cx| {
         if let Some(key) = key.filter(|_| !cx.ancestors.is_empty()) {
             let mut refs = BTreeMap::new();
             collect(&mut refs, "", &spec.fields, &spec.blocks, cx);
@@ -626,10 +901,35 @@ pub fn generate(
         _ => None,
     };
     let mut drafts = Vec::new();
-    visit_resources(graph, resolution, catalogue, |spec, name, key, cx| {
-        let stored = key.and_then(|k| data?.resources.get(k));
-        drafts.push(draft(spec, name.to_owned(), key, stored, cx));
-    });
+    let access = access::access(resolution, data);
+    // What each connected node was given, with the address of the node.
+    let mut owners: BTreeMap<String, Owner> = BTreeMap::new();
+    let mut names = visit_resources(
+        graph,
+        resolution,
+        catalogue,
+        &access,
+        |spec, name, key, cx| {
+            let stored = key.and_then(|k| data?.resources.get(k));
+            drafts.push(draft(spec, name.to_owned(), key, stored, cx));
+            if let Some(key) = key {
+                owners.insert(
+                    key.to_owned(),
+                    Owner {
+                        resource_type: spec.resource_type.clone(),
+                        name: name.to_owned(),
+                        attach: cx.attach.clone(),
+                        ancestors: cx
+                            .ancestors
+                            .iter()
+                            .map(|(t, n)| ((*t).to_owned(), (*n).to_owned()))
+                            .collect(),
+                    },
+                );
+            }
+        },
+    );
+    connect(catalogue, &access, &owners, &mut names, &mut drafts);
     let mut out = Generated::default();
     if let Some(data) = data {
         depend(&mut drafts, resolution, data, &mut out.cycles);

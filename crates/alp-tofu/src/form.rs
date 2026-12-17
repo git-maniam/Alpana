@@ -1,5 +1,7 @@
 //! The same schema drives the two inspector scopes and validates their edits.
-use crate::{catalogue_for, hcl_name, input, relations, Block, Field, Resolution};
+use crate::{
+    access, catalogue_for, hcl_name, input, relations, Block, Catalogue, Field, Resolution,
+};
 use alp_core::tofu::{
     TofuBlock, TofuData, TofuLink, TofuResource, TofuValue, MAX_TOFU_LINKS, MAX_TOFU_RESOURCES,
 };
@@ -34,6 +36,8 @@ pub struct RelationForm {
     pub current: Option<String>,
     pub source: String,
     pub target: String,
+    /// Relations the two resource types allow.
+    pub options: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -139,6 +143,21 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
     if let Some((k, (from, to))) = key.and_then(|k| r.ends.get_key_value(k)) {
         let link = data.and_then(|d| relations::live(r, d).find(|l| data_key(d, l) == Some(k)));
         let (source, target) = link.map_or((from, to), |l| (&l.source, &l.target));
+        let options = offered(r, cat, source, target);
+        for name in link.map_or(&[][..], |l| link_fields(&l.relation)) {
+            fields.push(TofuField {
+                name: (*name).to_owned(),
+                value: link
+                    .and_then(|l| l.args.get(*name))
+                    .and_then(input::display)
+                    .unwrap_or_default(),
+                required: !matches!(*name, "to_port" | "arn_suffixes"),
+                hint: link_hint(name).into(),
+                editable: true,
+                inherited: None,
+                list: false,
+            });
+        }
         return Some(TofuForm {
             target: format!("{cloud}/link/{k}"),
             fields,
@@ -148,6 +167,7 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                 current: link.map(|l| l.relation.clone()),
                 source: source.clone(),
                 target: target.clone(),
+                options,
             }),
         });
     }
@@ -208,6 +228,74 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
     })
 }
 
+fn offered(r: &Resolution, cat: &Catalogue, source: &str, target: &str) -> Vec<String> {
+    let kind = |k: &str| r.resources.iter().find(|m| m.key == k);
+    kind(source)
+        .zip(kind(target))
+        .map_or_else(Vec::new, |(s, t)| {
+            relations::offered(cat, &s.resource_type, &t.resource_type)
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        })
+}
+
+fn link_fields(relation: &str) -> &'static [&'static str] {
+    match relation {
+        relations::NETWORK => &["protocol", "from_port", "to_port"],
+        relations::IAM => &["actions", "arn_suffixes"],
+        _ => &[],
+    }
+}
+
+fn link_hint(name: &str) -> &'static str {
+    match name {
+        "protocol" => "tcp or udp",
+        "actions" => r#"["service:Action"]"#,
+        "arn_suffixes" => r#"["", "/*"]"#,
+        _ => "1 to 65535",
+    }
+}
+
+/// One argument of a relation, checked before it is stored.
+fn link_arg(args: &mut Args, name: &str, text: &str) -> Result<(), String> {
+    if text.is_empty() {
+        args.shift_remove(name);
+        return Ok(());
+    }
+    let value = match name {
+        "protocol" => TofuValue::String {
+            value: text.to_owned(),
+        },
+        "actions" | "arn_suffixes" => {
+            input::parse_field(text, &serde_json::json!(["list", "string"]))?
+        }
+        _ => input::parse_field(text, &serde_json::json!("number"))?,
+    };
+    let count = |keep| match &value {
+        TofuValue::List { value: all } => all.len() == access::strings(Some(&value), keep).len(),
+        _ => false,
+    };
+    let good = match name {
+        "protocol" => access::protocol(Some(&value)).is_some(),
+        "actions" => count(access::is_action),
+        "arn_suffixes" => count(access::is_suffix),
+        _ => access::port(Some(&value)).is_some(),
+    };
+    if !good {
+        return Err(format!("{name}: expected {}", link_hint(name)));
+    }
+    args.insert(name.to_owned(), value);
+    let port = |n| access::port(args.get(n));
+    if port("from_port")
+        .zip(port("to_port"))
+        .is_some_and(|(a, b)| a > b)
+    {
+        return Err("The first port is above the last".into());
+    }
+    Ok(())
+}
+
 fn data_key<'a>(data: &'a TofuData, link: &TofuLink) -> Option<&'a String> {
     data.links
         .iter()
@@ -218,6 +306,7 @@ fn data_key<'a>(data: &'a TofuData, link: &TofuLink) -> Option<&'a String> {
 fn link_edit(
     r: &Resolution,
     mut data: TofuData,
+    cat: &Catalogue,
     k: &str,
     key: Option<&str>,
     text: &str,
@@ -235,12 +324,27 @@ fn link_edit(
             data.links.shift_remove(k);
             return Ok(data);
         }
-        Some("@relation") if relations::OFFERED.contains(&text) => text.to_owned(),
+        Some("@relation") if offered(r, cat, &source, &target).iter().any(|o| o == text) => {
+            text.to_owned()
+        }
         Some("@reverse") => {
             std::mem::swap(&mut source, &mut target);
-            current.ok_or(stale)?.relation
+            let relation = current.as_ref().ok_or(stale)?.relation.clone();
+            if !offered(r, cat, &source, &target).contains(&relation) {
+                return Err(format!("{relation} cannot run in that direction"));
+            }
+            relation
         }
-        _ => return Err(stale.into()),
+        Some(name) => {
+            let mut link = current.ok_or(stale)?;
+            if !link_fields(&link.relation).contains(&name) {
+                return Err(stale.into());
+            }
+            link_arg(&mut link.args, name, text)?;
+            data.links.insert(k.into(), link);
+            return Ok(data);
+        }
+        None => return Err(stale.into()),
     };
     if !data.links.contains_key(k)
         && data.links.len() + data.unresolved_links.len() >= MAX_TOFU_LINKS
@@ -265,12 +369,18 @@ fn link_edit(
             return Err(format!("Dependency cycle: {cycle}"));
         }
     }
+    // Arguments survive a change of direction, not a change of relation.
+    let args = current
+        .filter(|l| l.relation == relation)
+        .map(|l| l.args)
+        .unwrap_or_default();
     data.links.insert(
         k.into(),
         TofuLink {
             relation,
             source,
             target,
+            args,
             ..Default::default()
         },
     );
@@ -342,7 +452,7 @@ pub fn edit(
     }
     data.cloud = Some(cloud.into());
     if let Some(k) = rest.strip_prefix("link/") {
-        return link_edit(r, data, k, key, text);
+        return link_edit(r, data, cat, k, key, text);
     }
     if rest == "provider" {
         set(&mut data.provider, &cat.provider_fields, key, text, None)?;

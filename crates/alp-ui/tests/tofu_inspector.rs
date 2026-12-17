@@ -318,3 +318,64 @@ fn a_dependency_on_a_connection_writes_depends_on_and_refuses_cycles() {
     change(&mut ed, first, Some("@relation"), "");
     assert!(!ed.engine().tofu_generate().unwrap().files[3].contains("depends_on"));
 }
+
+#[test]
+fn network_and_iam_connections_write_their_companions() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group net(aws:virtual-private-cloud-vpc)[Net]\n    service app(aws:arch-amazon-ec2)[App] in net\n    service db(aws:arch-amazon-rds)[DB] in net\n    service files(aws:arch-amazon-simple-storage-service)[Files]\n    app:R --> L:db\n    app:B --> T:files\n",
+    );
+    let network = "aws/link/app→db#0";
+    let iam = "aws/link/app→files#0";
+    change(&mut ed, network, Some("@relation"), "network");
+    change(&mut ed, iam, Some("@relation"), "iam");
+    let generated = ed.engine().tofu_generate().unwrap();
+    let missing: Vec<_> = generated.summary.iter().flat_map(|s| &s.missing).collect();
+    assert!(
+        missing.iter().any(|m| *m == "from_port, to_port"),
+        "{missing:?}"
+    );
+    assert!(
+        missing.iter().any(|m| m.starts_with("actions on")),
+        "{missing:?}"
+    );
+    assert!(!generated.files[3].contains("aws_iam_policy"));
+
+    change(&mut ed, network, Some("protocol"), "tcp");
+    change(&mut ed, network, Some("from_port"), "5432");
+    change(&mut ed, iam, Some("actions"), r#"["s3:GetObject"]"#);
+    change(&mut ed, iam, Some("arn_suffixes"), r#"["/*"]"#);
+    for (target, key, bad) in [
+        (network, "protocol", "icmp"),
+        (network, "from_port", "0"),
+        (network, "to_port", "80"),
+        (iam, "actions", r#"["everything"]"#),
+        (iam, "arn_suffixes", r#"["${file(1)}"]"#),
+    ] {
+        let edit = InspectorEdit::Tofu {
+            target: target.into(),
+            key: Some(key.into()),
+            value: bad.into(),
+        };
+        assert!(ed.apply_inspector_edit(edit).is_err(), "{key}={bad}");
+    }
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    for expected in [
+        "resource \"aws_security_group\" \"app_sg\"",
+        "resource \"aws_security_group\" \"db_sg\"",
+        "resource \"aws_vpc_security_group_ingress_rule\" \"db_from_app\"",
+        "resource \"aws_vpc_security_group_egress_rule\" \"app_to_db\"",
+        "vpc_security_group_ids = [aws_security_group.app_sg.id]",
+        "vpc_security_group_ids = [aws_security_group.db_sg.id]",
+        "iam_instance_profile   = aws_iam_instance_profile.app_profile.name",
+        "\"ec2.amazonaws.com\"",
+        "\"${aws_s3_bucket.files.arn}/*\"",
+        "resource \"aws_iam_role_policy_attachment\" \"app_policy\"",
+    ] {
+        assert!(main.contains(expected), "missing {expected}\n{main}");
+    }
+    // Removing both relations removes every companion.
+    change(&mut ed, network, Some("@relation"), "");
+    change(&mut ed, iam, Some("@relation"), "");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(!main.contains("aws_security_group") && !main.contains("aws_iam_"));
+}

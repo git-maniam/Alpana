@@ -19,14 +19,14 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Slice 4: AWS Network and IAM relations with companions. Verify: `cargo test -p alp-tofu -p alp-sync -p alp-ui`.
+- Slice 6: Strict (A6, A16, S5). Verify: `cargo test -p alp-tofu -p alp-sync -p alp-ui`.
 
 ## T4 slices (one commit each)
 
 1. ~~Azure/GCP conditional rules (evidence and catalogue).~~ Done 2026-12-18.
 2. ~~Relation field on connections, stored in `tofu.links`.~~ Done.
 3. ~~Dependency relation (`depends_on`, `tofu.cycle`), all clouds.~~ Done.
-4. AWS Network and IAM relations with companions.
+4. ~~AWS Network and IAM relations with companions.~~ Done.
 5. Secret fix (D10, A7).
 6. Strict (A6, A16, S5).
 7. Azure and GCP IAM.
@@ -70,6 +70,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - Slice 1: documented alternatives for Azure and GCP (`one_of`, with `exclusive` reported as a conflict); not-modelled rules listed in the evidence files. Provider docs were read at the pinned tags.
 
 - Slices 2–3: Relation control on a selected connection (only relations that generate are offered, `alp-tofu/src/relations.rs`), `depends_on`, cycles refused at edit and left out with a note at generation.
+
+- Slice 4: AWS Network (security group per endpoint, ingress and egress rule) and IAM (role, instance profile, policy, attachment) in `alp-tofu/src/access.rs`; protocol, ports, actions and ARN suffixes are typed on the connection. `tofu validate` on the output reports only unfilled required values. Principals are EC2 and Lambda; Load-balancer target, Event trigger and Encryption key are not offered yet.
 
 ## Choices made (owner may override)
 

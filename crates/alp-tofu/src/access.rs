@@ -1,0 +1,151 @@
+//! The companions that Network and IAM connections need on AWS (`docs/OPENTOFU.md` §11).
+//! Actions and ports come only from the connection; nothing is inferred from a label.
+//!
+//! Provider facts: a security group made by OpenTofu has no egress rule until one is declared,
+//! and `ec2.amazonaws.com` / `lambda.amazonaws.com` assume instance and function roles
+//! (`resources/r/security_group`, `iam_role`, `lambda_function` of the pinned provider docs).
+
+use crate::relations::{self, IAM, NETWORK};
+use crate::resolve::Resolution;
+use crate::write::{quoted, Body};
+use alp_core::{TofuData, TofuLink, TofuValue};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A port the provider accepts.
+pub(crate) fn port(v: Option<&TofuValue>) -> Option<u16> {
+    match v {
+        Some(TofuValue::Number { value }) => value.parse().ok().filter(|p| *p > 0),
+        _ => None,
+    }
+}
+
+pub(crate) fn protocol(v: Option<&TofuValue>) -> Option<&str> {
+    match v {
+        Some(TofuValue::String { value }) if value == "tcp" || value == "udp" => Some(value),
+        _ => None,
+    }
+}
+
+/// `service:Action`, with `*` allowed, or `*` alone.
+pub(crate) fn is_action(a: &str) -> bool {
+    let word = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'*' | b'?'))
+    };
+    a == "*" || a.split_once(':').is_some_and(|(s, n)| word(s) && word(n))
+}
+
+/// Strings of a stored list that pass `keep`.
+pub(crate) fn strings(v: Option<&TofuValue>, keep: fn(&str) -> bool) -> Vec<&str> {
+    match v {
+        Some(TofuValue::List { value }) => value
+            .iter()
+            .filter_map(|v| match v {
+                TofuValue::String { value } if keep(value) => Some(value.as_str()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// An ARN suffix such as `/*`: no quotes, escapes or templates.
+pub(crate) fn is_suffix(s: &str) -> bool {
+    s.len() <= 256
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"/*:_.-?".contains(&c))
+}
+
+/// The network and IAM connections of a diagram.
+#[derive(Default)]
+pub(crate) struct Access<'a> {
+    pub network: Vec<&'a TofuLink>,
+    /// IAM connections by principal.
+    pub grants: BTreeMap<&'a str, Vec<&'a TofuLink>>,
+    /// Nodes that need a security group.
+    pub guarded: BTreeSet<&'a str>,
+}
+
+pub(crate) fn access<'a>(resolution: &'a Resolution, data: Option<&'a TofuData>) -> Access<'a> {
+    let mut out = Access::default();
+    let types: BTreeMap<&str, &str> = resolution
+        .resources
+        .iter()
+        .map(|m| (m.key.as_str(), m.resource_type.as_str()))
+        .collect();
+    let cloud = resolution.cloud.as_deref().and_then(crate::catalogue_for);
+    let (Some(data), Some(catalogue)) = (data, cloud) else {
+        return out;
+    };
+    for link in relations::live(resolution, data) {
+        let ends = types
+            .get(link.source.as_str())
+            .zip(types.get(link.target.as_str()));
+        let Some((source, target)) = ends else {
+            continue;
+        };
+        if !relations::offered(catalogue, source, target).contains(&link.relation.as_str()) {
+            continue;
+        }
+        if link.relation == NETWORK {
+            out.guarded.insert(&link.source);
+            out.guarded.insert(&link.target);
+            out.network.push(link);
+        } else if link.relation == IAM {
+            out.grants.entry(&link.source).or_default().push(link);
+        }
+    }
+    out
+}
+
+/// `jsonencode` of an IAM policy document with the given statements (already formatted).
+fn document(statements: &[String]) -> String {
+    let list: String = statements
+        .iter()
+        .map(|s| format!("    {{\n{s}    }},\n"))
+        .collect();
+    format!("jsonencode({{\n  Version = \"2012-10-17\"\n  Statement = [\n{list}  ]\n}})")
+}
+
+/// The trust policy that lets a service assume a role.
+pub(crate) fn assume(service: &str) -> String {
+    let mut body = Body::new(3);
+    body.attributes(&[
+        ("Effect".to_owned(), "\"Allow\"".to_owned()),
+        ("Action".to_owned(), "\"sts:AssumeRole\"".to_owned()),
+        (
+            "Principal".to_owned(),
+            format!("{{ Service = {} }}", quoted(service)),
+        ),
+    ]);
+    document(&[body.text])
+}
+
+/// The policy of one principal: a statement for each target with actions.
+pub(crate) fn policy(grants: &[(String, Vec<String>, Vec<String>)]) -> String {
+    let statements: Vec<String> = grants
+        .iter()
+        .map(|(address, actions, suffixes)| {
+            let actions: Vec<String> = actions.iter().map(|a| quoted(a)).collect();
+            let resources: Vec<String> = suffixes
+                .iter()
+                .map(|s| {
+                    if s.is_empty() {
+                        format!("{address}.arn")
+                    } else {
+                        format!("\"${{{address}.arn}}{s}\"")
+                    }
+                })
+                .collect();
+            let mut body = Body::new(3);
+            body.attributes(&[
+                ("Effect".to_owned(), "\"Allow\"".to_owned()),
+                ("Action".to_owned(), format!("[{}]", actions.join(", "))),
+                ("Resource".to_owned(), format!("[{}]", resources.join(", "))),
+            ]);
+            body.text
+        })
+        .collect();
+    document(&statements)
+}

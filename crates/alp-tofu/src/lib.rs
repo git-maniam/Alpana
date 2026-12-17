@@ -2,6 +2,7 @@
 //!
 //! So far: the resource catalogue and the mapping of a diagram onto it. This crate names no diagram kind.
 
+mod access;
 pub mod catalogue;
 pub mod form;
 pub mod generate;

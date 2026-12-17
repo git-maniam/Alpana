@@ -1,6 +1,7 @@
 //! Relations along connections (`docs/OPENTOFU.md` §11). Only relations that generate code are
 //! offered. The stored data is untrusted: a link counts only when its ends match its connection.
 
+use crate::catalogue::Catalogue;
 use crate::resolve::Resolution;
 use alp_core::tofu::{TofuData, TofuLink};
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,8 +9,36 @@ use std::collections::{BTreeMap, BTreeSet};
 /// `A → B` adds B to A's `depends_on`.
 pub const DEPENDENCY: &str = "dependency";
 
-/// The relations a connection can carry.
-pub const OFFERED: [&str; 1] = [DEPENDENCY];
+/// Traffic from the source to the target: security groups and rules.
+pub const NETWORK: &str = "network";
+/// The source may act on the target: a role and its policy.
+pub const IAM: &str = "iam";
+
+/// The relations a connection between these two resource types can carry.
+pub fn offered(catalogue: &Catalogue, source: &str, target: &str) -> Vec<&'static str> {
+    let mut out = vec![DEPENDENCY];
+    if catalogue.cloud != "aws" {
+        return out;
+    }
+    let guarded = |t: &str| {
+        catalogue.get(t).is_some_and(|r| {
+            r.fields
+                .iter()
+                .any(|f| f.refs.iter().any(|r| r == "aws_security_group.id"))
+        })
+    };
+    if guarded(source) && guarded(target) {
+        out.push(NETWORK);
+    }
+    if matches!(source, "aws_instance" | "aws_lambda_function")
+        && catalogue
+            .get(target)
+            .is_some_and(|r| r.attributes.contains("arn"))
+    {
+        out.push(IAM);
+    }
+    out
+}
 
 /// Links that still belong to their connection, in connection order.
 pub(crate) fn live<'a>(

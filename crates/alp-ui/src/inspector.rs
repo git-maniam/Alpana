@@ -463,7 +463,6 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
                     key: Some(key.into()),
                     value: value.into(),
                 };
-                let dependency = link.current.as_deref() == Some("dependency");
                 ui.label(tr("inspector-tofu-relation"));
                 if ui
                     .radio(link.current.is_none(), tr("inspector-tofu-relation-none"))
@@ -471,19 +470,19 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
                 {
                     env.edits.push(submit("@relation", ""));
                 }
-                if ui
-                    .radio(dependency, tr("inspector-tofu-relation-dependency"))
-                    .clicked()
-                {
-                    env.edits.push(submit("@relation", "dependency"));
+                for option in &link.options {
+                    let chosen = link.current.as_ref() == Some(option);
+                    let label = tr(&format!("inspector-tofu-relation-{option}"));
+                    if ui.radio(chosen, label).clicked() {
+                        env.edits.push(submit("@relation", option));
+                    }
                 }
-                if dependency {
+                if link.current.is_some() {
                     ui.monospace(format!("{} → {}", link.source, link.target));
                     if ui.button(tr("inspector-tofu-relation-reverse")).clicked() {
                         env.edits.push(submit("@reverse", ""));
                     }
                 }
-                return;
             }
             if !form.choices.is_empty() {
                 ui.label("Choose a resource type");
@@ -583,6 +582,9 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
                         });
                     }
                 });
+            }
+            if form.relation.is_some() {
+                return;
             }
             ui.separator();
             ui.label("Add properties as JSON");
