@@ -94,6 +94,12 @@ Combine with `ALPANA_TAB=canvas|code` and `ALPANA_APPEARANCE=light|dark`. The fu
 - [docs/ENTERPRISE_HLD_SPEC.md](docs/ENTERPRISE_HLD_SPEC.md): the Enterprise HLD spec, with the status in §16.
 - [docs/adr/](docs/adr/): architecture decision records 0001 to 0015.
 
+## Contributors
+
+- [git-maniam](https://github.com/git-maniam) maintains Alpana.
+- [OpenAI](https://openai.com/) Codex assisted with the review and revision of the [OpenTofu specification](docs/OPENTOFU.md).
+- [Google](https://deepmind.google/) Gemini assisted with feature development, QA fixes and the independent review and revision of the [OpenTofu specification](docs/OPENTOFU.md).
+
 ## Licence
 
 See [LICENSE](LICENSE).
