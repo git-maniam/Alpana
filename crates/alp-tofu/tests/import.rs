@@ -32,7 +32,9 @@ fn mixed_input_draws_what_it_can_and_keeps_the_rest_exactly() {
         let drawn: Vec<_> = plan.nodes.iter().filter(|n| !n.module).collect();
         assert_eq!(drawn.len(), 2, "{plan:?}");
         assert_eq!(plan.nodes.iter().filter(|n| n.module).count(), 1);
-        assert_eq!(plan.kept.len(), 2);
+        assert_eq!(plan.kept.len(), 1);
+        assert_eq!(plan.kept[0].0, "aws_instance.workers");
+        assert_eq!(plan.kept[0].1, "it uses `for_each`");
         assert!(plan.links.is_empty());
         assert_eq!(drawn[0].address, "aws_vpc.main");
         assert_eq!(drawn[1].parent.as_deref(), Some("aws_vpc.main"));

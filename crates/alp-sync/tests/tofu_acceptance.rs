@@ -199,3 +199,43 @@ fn a_literal_in_kept_text_is_flagged_not_hidden() {
         .iter()
         .any(|d| d.code == "tofu.unsafe_kept"));
 }
+
+/// `cargo test --release -p alp-sync --test tofu_acceptance -- --ignored --nocapture`
+#[test]
+#[ignore = "timing: 2,000 resources"]
+fn a5_two_thousand_resources_apply_save_and_reopen() {
+    let text: String = (0..2000)
+        .map(|i| format!("resource \"aws_s3_bucket\" \"b{i}\" {{}}\n"))
+        .collect();
+    let mut engine = empty("aws");
+    let start = std::time::Instant::now();
+    let reviewed = review(&engine, &text).unwrap();
+    eprintln!("review {:?}", start.elapsed());
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    eprintln!("applied {:?}", start.elapsed());
+    let saved = engine.save_text();
+    let reopened = DocumentEngine::from_registry(&saved, EngineSettings::default());
+    eprintln!("saved and reopened {:?}", start.elapsed());
+    assert_eq!(files(&reopened), files(&engine));
+}
+
+#[test]
+fn a_draft_with_no_declarations_cannot_clear_the_diagram() {
+    let mut engine = empty("aws");
+    redraw(&mut engine, "resource \"aws_vpc\" \"v\" {}\n");
+    for text in ["", "# only a comment\n"] {
+        assert!(review(&engine, text).is_err(), "{text:?}");
+    }
+}
+
+#[test]
+fn only_changed_resources_count_as_updates() {
+    let mut engine = empty("aws");
+    let text = "resource \"aws_vpc\" \"v\" {\n  cidr_block = \"10.0.0.0/16\"\n}\n";
+    redraw(&mut engine, text);
+    assert_eq!(review(&engine, text).unwrap().updates, 0);
+    let changed = text.replace("10.0", "10.9");
+    assert_eq!(review(&engine, &changed).unwrap().updates, 1);
+    let kept = format!("# mine\n{text}");
+    assert_eq!(review(&engine, &kept).unwrap().becoming_kept, ["aws_vpc.v"]);
+}

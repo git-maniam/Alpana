@@ -57,6 +57,8 @@ pub struct Imported {
 pub enum ImportError {
     /// `tofu.parse` or `tofu.limit`.
     Parse(hcl::ParseError),
+    /// No declaration at all, which would remove every resource: that needs more than Apply.
+    Empty,
     /// `tofu.duplicate_address`.
     Duplicate { address: String, line: usize },
     /// The cloud has no catalogue.
@@ -706,6 +708,22 @@ pub fn is_unsafe_kept(text: &str) -> bool {
     hcl::parse(text).is_ok_and(|d| d.iter().any(unsafe_text))
 }
 
+/// Each resource declaration of a text by address, in an order-free form, so that two texts
+/// can be compared.
+pub fn declarations(text: &str) -> HashMap<String, String> {
+    hcl::parse(text)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|d| d.block.kind == "resource" && d.block.labels.len() == 2)
+        .map(|d| {
+            (
+                format!("{}.{}", d.block.labels[0], d.block.labels[1]),
+                canonical(&d.block.body),
+            )
+        })
+        .collect()
+}
+
 /// The provider arguments of a canonical default provider block.
 fn model_provider(catalogue: &Catalogue, decl: &Decl) -> Option<IndexMap<String, TofuValue>> {
     if decl.commented {
@@ -879,17 +897,24 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
         if !spec.drawable() {
             continue;
         }
-        if item.decl.commented {
-            reasons.insert(item.address.clone(), "it has comments".into());
-            continue;
-        }
         let mut body = bodies[&item.address].clone();
         let mut depends = Vec::new();
         if let Some(at) = body.attrs.iter().position(|(k, _)| k == "depends_on") {
             let (_, list) = body.attrs.remove(at);
             mentioned(&list, &mut depends);
         }
-        match convert(&body, &spec.fields, &spec.blocks, &known) {
+        let converted = match ["for_each", "count"].iter().find(|k| body.get(k).is_some()) {
+            Some(k) => Err(format!("it uses `{k}`")),
+            None => convert(&body, &spec.fields, &spec.blocks, &known),
+        };
+        let converted = converted.and_then(|c| {
+            if item.decl.commented {
+                Err("it has comments".to_owned())
+            } else {
+                Ok(c)
+            }
+        });
+        match converted {
             Ok((args, blocks)) => {
                 drawn.insert(
                     item.address.clone(),
@@ -1153,7 +1178,10 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
             }
             .to_owned()
         });
-        out.kept.push((what.to_owned(), why));
+        // A module drawn as a group is counted with the modules, not here.
+        if group.is_none() {
+            out.kept.push((what.to_owned(), why));
+        }
         if unsafe_text(&item.decl) {
             out.unsafe_kept.push(what.to_owned());
         }

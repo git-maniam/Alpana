@@ -41,10 +41,18 @@ pub enum Review {
         additions: Vec<String>,
         /// Elements that are removed.
         removals: Vec<String>,
-        /// Elements that stay and take the text's values.
+        /// Elements that stay and get different values.
         updates: usize,
+        /// Resources drawn.
+        resources: usize,
         /// Modules drawn as one group.
         modules: usize,
+        /// Resources drawn now that become text.
+        becoming_kept: Vec<String>,
+        /// The diagram changed after the draft was started.
+        outdated: bool,
+        /// The review followed a paste, so the earlier text can be put back.
+        pasted: bool,
         /// Declarations kept as text: what and why.
         kept: Vec<(String, String)>,
         /// Literal secrets that become variables.
@@ -133,26 +141,44 @@ pub fn show(ctx: &Context, review: &Review) -> Option<Answer> {
                 additions,
                 removals,
                 updates,
+                resources,
                 modules,
+                becoming_kept,
+                outdated,
+                pasted: _,
                 kept,
                 replaced_secrets,
                 unsafe_kept,
             } => {
+                // Each declaration once (D6): drawn resources, drawn modules, kept only, ignored.
+                ui.label(format!(
+                    "{}, {}, {}, {}",
+                    tr_count("paste-tofu-resources", *resources),
+                    tr_count("paste-tofu-modules", *modules),
+                    tr_count("paste-tofu-kept", kept.len()),
+                    tr("paste-tofu-ignored")
+                ));
+                if *outdated {
+                    ui.colored_label(ui.visuals().warn_fg_color, tr("paste-tofu-outdated"));
+                }
                 ui.label(format!(
                     "{}, {}, {}",
                     tr_count("paste-tofu-added", additions.len()),
                     tr_count("paste-tofu-updated", *updates),
                     tr_count("paste-tofu-removed", removals.len())
                 ));
-                if *modules > 0 {
-                    ui.label(tr_count("paste-tofu-modules", *modules));
-                }
                 let warn = ui.visuals().warn_fg_color;
                 egui::ScrollArea::vertical()
                     .max_height(220.0)
                     .show(ui, |ui| {
                         for address in removals {
                             ui.colored_label(warn, format!("\u{2212} {address}"));
+                        }
+                        for address in becoming_kept {
+                            ui.colored_label(
+                                warn,
+                                format!("{}: {address}", tr("paste-tofu-becomes-kept")),
+                            );
                         }
                         for address in additions {
                             ui.label(format!("+ {address}"));
@@ -185,7 +211,7 @@ pub fn show(ctx: &Context, review: &Review) -> Option<Answer> {
                 answer = Some(Answer::Redraw);
             }
             // An OpenTofu draft is kept for editing: nothing is put back.
-            let keep = if matches!(review, Review::OpenTofu { .. }) {
+            let keep = if matches!(review, Review::OpenTofu { pasted: false, .. }) {
                 "paste-tofu-cancel"
             } else {
                 "paste-keep"

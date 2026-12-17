@@ -112,6 +112,11 @@ code-tofu-needs-storage = Turn on "store layout in file" first, or the propertie
 paste-tofu-secret = Typed secret replaced by a variable
 paste-tofu-unsafe = Kept as written, and runs code or holds a likely secret
 paste-tofu-cancel = Cancel
+paste-tofu-ignored = 0 ignored
+paste-tofu-outdated = The diagram changed after you started editing. Redraw puts the draft's values back over those changes.
+paste-tofu-becomes-kept = No longer drawn, kept as text
+paste-tofu-empty = The draft has no declarations, so it would remove every resource. Delete them on the canvas instead.
+paste-tofu-unapplied = Discard the OpenTofu edits you have not applied?
 paste-tofu-stale = The diagram changed. Press Apply again to review it.
 paste-tofu-refused = The diagram could not be redrawn: { $why }
 tofu-summary-conflict = Only one allowed: { $names }
@@ -201,6 +206,11 @@ paste-tofu-modules =
     }
 paste-tofu-kept =
     { $count ->
-        [one] { $count } declaration kept as text
-       *[other] { $count } declarations kept as text
+        [one] { $count } kept as text
+       *[other] { $count } kept as text
+    }
+paste-tofu-resources =
+    { $count ->
+        [one] { $count } resource drawn
+       *[other] { $count } resources drawn
     }

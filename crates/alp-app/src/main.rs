@@ -279,6 +279,21 @@ enum CodeLang {
     OpenTofu,
 }
 
+/// OpenTofu text being edited.
+struct TofuDraft {
+    text: String,
+    /// What it was made from.
+    start: String,
+    /// The document revision it was made from.
+    revision: u64,
+}
+
+impl TofuDraft {
+    fn edited(&self) -> bool {
+        self.text != self.start
+    }
+}
+
 /// Why OpenTofu text cannot be read, for the dialog.
 fn tofu_error(e: &alp_sync::TofuImportError) -> String {
     use alp_sync::TofuImportError as E;
@@ -291,6 +306,7 @@ fn tofu_error(e: &alp_sync::TofuImportError) -> String {
             format!("tofu.duplicate_address, line {line}: {address}")
         }
         E::Cloud => alp_i18n::tr("code-tofu-conflict"),
+        E::Empty => alp_i18n::tr("paste-tofu-empty"),
     }
 }
 
@@ -306,6 +322,8 @@ struct TofuPane {
     problem: Option<&'static str>,
     /// Items Strict leaves out.
     excluded: usize,
+    /// OpenTofu entries of the Problems panel.
+    diagnostics: Vec<alp_mermaid_common::Diagnostic>,
 }
 
 /// Code pasted into the Code tab that waits for the answer to "Redraw the canvas?" (spec §9.9).
@@ -382,7 +400,7 @@ struct Doc {
     /// The user moved the caret since the tab was entered.
     caret_moved: bool,
     /// OpenTofu text being edited and not yet applied.
-    tofu_draft: Option<String>,
+    tofu_draft: Option<TofuDraft>,
     editor: Editor,
     /// Set for an `.alpdiag` file: the canvas is drawn from this instead of `editor`.
     diagram: Option<DiagramDoc>,
@@ -570,7 +588,11 @@ impl Doc {
                 }
             }
             // The draft is not the document: keeping the old code leaves it for editing.
-            CodeLang::OpenTofu => {}
+            CodeLang::OpenTofu => {
+                if let Some(draft) = self.tofu_draft.as_mut() {
+                    draft.text = p.before;
+                }
+            }
         }
         outcome
     }
@@ -999,6 +1021,9 @@ impl App {
         }
         self.switch_to(i);
         self.flush_code();
+        if !self.discard_tofu_draft() {
+            return;
+        }
         if self.doc.dirty() {
             let answer = rfd::MessageDialog::new()
                 .set_title("Close tab")
@@ -1037,10 +1062,34 @@ impl App {
         self.status.clear();
     }
 
+    /// Asks before an edited OpenTofu draft is lost; `false` means stay.
+    fn discard_tofu_draft(&mut self) -> bool {
+        if !self.doc.tofu_draft.as_ref().is_some_and(TofuDraft::edited) {
+            return true;
+        }
+        let answer = rfd::MessageDialog::new()
+            .set_title(self.doc.name())
+            .set_description(alp_i18n::tr("paste-tofu-unapplied"))
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show();
+        let discard = answer == rfd::MessageDialogResult::Yes;
+        if discard {
+            self.doc.tofu_draft = None;
+        }
+        discard
+    }
+
     /// Ask about each dirty document before allowing the window to close.
     fn confirm_window_close(&mut self) -> bool {
         for i in 0..self.tabs.len() {
-            let dirty = self.tabs[i].as_ref().unwrap_or(&self.doc).dirty();
+            let doc = self.tabs[i].as_ref().unwrap_or(&self.doc);
+            let dirty = doc.dirty();
+            if doc.tofu_draft.as_ref().is_some_and(TofuDraft::edited) {
+                self.switch_to(i);
+                if !self.discard_tofu_draft() {
+                    return false;
+                }
+            }
             if !dirty {
                 continue;
             }
@@ -2200,11 +2249,22 @@ impl App {
             ),
         };
         let preset = preset_name(self.doc.editor.engine());
-        let excluded = if self.refresh_tofu() {
-            self.doc.tofu.as_ref().map_or(0, |p| p.excluded)
-        } else {
-            0
+        let offered = self.refresh_tofu();
+        let pane = self.doc.tofu.as_ref().filter(|_| offered);
+        let excluded = pane.map_or(0, |p| p.excluded);
+        let tofu_count = |severity| {
+            pane.map_or(0, |p| {
+                p.diagnostics
+                    .iter()
+                    .filter(|d| d.severity == severity)
+                    .count()
+            })
         };
+        let (tofu_errors, tofu_warnings) =
+            (tofu_count(Severity::Error), tofu_count(Severity::Warning));
+        let errors = errors + tofu_errors;
+        // Excluded items have their own chip.
+        let warnings = warnings + tofu_warnings.saturating_sub(excluded);
         let error_text = self.doc.editor.last_error.clone();
         let status = self.status.clone();
         let mut toggle = false;
@@ -2368,7 +2428,11 @@ impl App {
                 let mut diags = self.doc.editor.engine().analysis().diagnostics.clone();
                 diags.extend(self.doc.editor.engine().draft_diagnostics());
                 diags.extend(self.doc.editor.engine().foreign_diagnostics());
-                diags.extend(self.doc.editor.engine().tofu_diagnostics());
+                if self.refresh_tofu() {
+                    if let Some(pane) = &self.doc.tofu {
+                        diags.extend(pane.diagnostics.iter().cloned());
+                    }
+                }
                 let (action, close) =
                     self.problems
                         .show_with_header(ui, &diags, self.doc.editor.source());
@@ -2660,17 +2724,24 @@ impl App {
     }
 
     /// Work out what applying the OpenTofu draft would do and ask. It is always read as HCL.
-    fn begin_tofu_review(&mut self) {
+    /// `before` is the draft as it was ahead of a paste, to put back on "Keep old code".
+    fn begin_tofu_review(&mut self, before: Option<String>) {
         use alp_ui::paste_dialog::Review;
-        let Some(text) = self.doc.tofu_draft.as_deref() else {
+        let Some(draft) = self.doc.tofu_draft.as_ref() else {
             return;
         };
+        let text = draft.text.as_str();
+        let outdated = draft.revision != self.doc.editor.engine().revision();
         let (review, tofu) = match alp_sync::tofu_import::review(self.doc.editor.engine(), text) {
             Ok(r) => (
                 Review::OpenTofu {
                     additions: r.additions.clone(),
                     removals: r.removals.clone(),
                     updates: r.updates,
+                    resources: r.imported.nodes.iter().filter(|n| !n.module).count(),
+                    becoming_kept: r.becoming_kept.clone(),
+                    outdated,
+                    pasted: before.is_some(),
                     modules: r.imported.nodes.iter().filter(|n| n.module).count(),
                     kept: r.imported.kept.clone(),
                     replaced_secrets: r.imported.replaced_secrets.clone(),
@@ -2682,7 +2753,7 @@ impl App {
         };
         self.doc.pending_paste = Some(PendingPaste {
             side: CodeLang::OpenTofu,
-            before: String::new(),
+            before: before.unwrap_or_else(|| text.to_owned()),
             caret: 0,
             review,
             graph: None,
@@ -2892,6 +2963,7 @@ impl App {
                 key,
                 offered: false,
                 excluded: 0,
+                diagnostics: Vec::new(),
                 generated: None,
                 problem: None,
             });
@@ -2906,6 +2978,7 @@ impl App {
             key,
             offered: true,
             excluded: resolution.excluded.len(),
+            diagnostics: engine.tofu_diagnostics(),
             generated: engine.tofu_generate(),
             problem,
         });
@@ -2917,6 +2990,8 @@ impl App {
         let errors = self.doc.editor.engine().has_errors();
         let storable = self.doc.editor.store_layout_in_file();
         let (mut apply, mut discard, mut edit) = (false, false, false);
+        let mut pasted: Option<String> = None;
+        let revision = self.doc.editor.engine().revision();
         let Doc {
             tofu,
             tofu_layouters,
@@ -2946,15 +3021,25 @@ impl App {
                         apply = ui.add_enabled(storable && !errors, button).clicked();
                         discard = ui.button(alp_i18n::tr("code-tofu-discard")).clicked();
                     });
+                    // A paste of 40 bytes or with a line break is reviewed at once (ADR-0026).
+                    let large = ui.input(|i| {
+                        i.events.iter().any(|e| {
+                            matches!(e, egui::Event::Paste(t) if t.len() >= 40 || t.contains('\n'))
+                        })
+                    });
+                    let before = large.then(|| draft.text.clone());
                     egui::ScrollArea::vertical()
                         .auto_shrink(false)
                         .show(ui, |ui| {
-                            ui.add(
-                                egui::TextEdit::multiline(draft)
+                            let edited = ui.add(
+                                egui::TextEdit::multiline(&mut draft.text)
                                     .code_editor()
                                     .desired_width(f32::INFINITY)
                                     .desired_rows(24),
                             );
+                            if edited.changed() && storable && !errors {
+                                pasted = before;
+                            }
                         });
                     return;
                 }
@@ -2991,14 +3076,21 @@ impl App {
                 .and_then(|p| p.generated.as_ref())
                 .map(|g| {
                     let files: Vec<_> = g.files.iter().filter(|f| !f.is_empty()).cloned().collect();
-                    files.join("\n")
+                    let text = files.join("\n");
+                    TofuDraft {
+                        start: text.clone(),
+                        text,
+                        revision,
+                    }
                 });
         }
         if discard {
             self.doc.tofu_draft = None;
         }
         if apply {
-            self.begin_tofu_review();
+            self.begin_tofu_review(None);
+        } else if let Some(before) = pasted {
+            self.begin_tofu_review(Some(before));
         }
     }
 
@@ -3822,8 +3914,13 @@ fn main() -> eframe::Result<()> {
                     CodeLang::Mermaid
                 };
                 if app.doc.code_lang == CodeLang::OpenTofu {
-                    app.doc.tofu_draft = Some(text);
-                    app.begin_tofu_review();
+                    let revision = app.doc.editor.engine().revision();
+                    app.doc.tofu_draft = Some(TofuDraft {
+                        start: String::new(),
+                        text,
+                        revision,
+                    });
+                    app.begin_tofu_review(None);
                 } else {
                     app.doc.buffer.clone_from(&text);
                     app.begin_paste(side, before, 0, &text);

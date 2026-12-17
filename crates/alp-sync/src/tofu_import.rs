@@ -7,7 +7,7 @@ use crate::document::{ApplyOptions, DocumentEngine};
 use alp_core::tofu::{TofuData, TofuLink, TofuSidecar};
 use alp_core::{ElementId, ElementKind, ModelCommand, PropValue};
 use alp_render::text::TextMeasurer;
-use alp_tofu::import::{import, ImportError, Imported, Node};
+use alp_tofu::import::{declarations, import, ImportError, Imported, Node};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the text would do to the diagram.
@@ -21,8 +21,10 @@ pub struct TofuReview {
     pub additions: Vec<String>,
     /// Elements that go, by address.
     pub removals: Vec<String>,
-    /// Elements that stay and take the text's values.
+    /// Elements that stay and get different values.
     pub updates: usize,
+    /// Addresses drawn now whose declaration will be kept as text instead.
+    pub becoming_kept: Vec<String>,
 }
 
 /// Why a reviewed redraw cannot be made.
@@ -69,6 +71,40 @@ pub fn review(engine: &DocumentEngine, text: &str) -> Result<TofuReview, ImportE
     let imported = import(text, &cloud)?;
     let now = standing(engine);
     let next: BTreeSet<&str> = imported.nodes.iter().map(|n| n.address.as_str()).collect();
+    let removals: Vec<String> = now
+        .keys()
+        .filter(|a| !next.contains(a.as_str()))
+        .cloned()
+        .collect();
+    let declares_nothing = imported.nodes.is_empty()
+        && imported
+            .data
+            .kept
+            .iter()
+            .all(|k| k.address.is_none() && k.section == "main");
+    if declares_nothing && !removals.is_empty() {
+        return Err(ImportError::Empty);
+    }
+    let becoming_kept = removals
+        .iter()
+        .filter(|a| {
+            imported
+                .data
+                .kept
+                .iter()
+                .any(|k| k.address.as_ref() == Some(*a))
+        })
+        .cloned()
+        .collect();
+    let written = engine
+        .tofu_generate()
+        .map(|g| declarations(&g.files[3]))
+        .unwrap_or_default();
+    let read = declarations(text);
+    let updates = next
+        .iter()
+        .filter(|a| now.contains_key(**a) && written.get(**a) != read.get(**a))
+        .count();
     Ok(TofuReview {
         revision: engine.revision(),
         additions: next
@@ -76,12 +112,9 @@ pub fn review(engine: &DocumentEngine, text: &str) -> Result<TofuReview, ImportE
             .filter(|a| !now.contains_key(**a))
             .map(|a| (*a).to_owned())
             .collect(),
-        removals: now
-            .keys()
-            .filter(|a| !next.contains(a.as_str()))
-            .cloned()
-            .collect(),
-        updates: next.iter().filter(|a| now.contains_key(**a)).count(),
+        removals,
+        updates,
+        becoming_kept,
         imported,
     })
 }
@@ -297,10 +330,6 @@ pub fn apply(
     if engine.tofu_resolution().is_none() {
         return Err(ApplyError::Unavailable);
     }
-    let size = serde_json::to_vec(&review.imported.data).map_or(usize::MAX, |v| v.len());
-    if size > alp_io::layout_block::MAX_PAYLOAD_BYTES {
-        return Err(ApplyError::TooLarge);
-    }
     // A key no other gesture uses.
     let group = (1 << 62) | review.revision;
     let mut step = Step {
@@ -310,8 +339,16 @@ pub fn apply(
         changed: false,
     };
     let result = step.redraw(review);
+    // A block over the cap would be written and then not load, so test the real bytes.
+    let result = result.and_then(|()| {
+        if step.engine.layout_loads() {
+            Ok(())
+        } else {
+            Err(ApplyError::TooLarge)
+        }
+    });
     if result.is_err() && step.changed {
-        step.engine.undo();
+        step.engine.abandon_step();
     }
     result
 }

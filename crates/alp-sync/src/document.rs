@@ -2198,6 +2198,23 @@ impl DocumentEngine {
         self.tail = tail;
     }
 
+    /// Whether the layout block that would be saved can be loaded again.
+    pub(crate) fn layout_loads(&self) -> bool {
+        let tail = self.render_tail();
+        tail.trim().is_empty()
+            || !matches!(
+                alp_io::layout_block::decode_block_text(&tail),
+                Err(alp_io::layout_block::LayoutError::TooLarge)
+            )
+    }
+
+    /// Undoes the last step and forgets it: it was never accepted.
+    pub(crate) fn abandon_step(&mut self) {
+        if self.undo().is_some() {
+            self.redo.pop();
+        }
+    }
+
     fn render_tail(&self) -> String {
         if !self.settings.store_layout_in_file {
             return self.tail.clone();

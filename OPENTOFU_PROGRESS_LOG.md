@@ -94,6 +94,9 @@ T4 is **not complete** against the spec. Remaining:
 
 ## Choices made (owner may override)
 
+- T5: a Google project grant is read as an IAM connection to the only Cloud SQL instance, whatever
+  its role; the target is inferred.
+- T5: `admin_password` added to the three Azure VM types, so a pasted one becomes a variable.
 - T5: a block is drawn only when the generator would write it back with the same content; otherwise its text is kept. Comments keep a block as text.
 - T5: a literal secret in a drawn resource becomes a variable. In a kept block it is saved as written and flagged `tofu.unsafe_kept`.
 - Google IAM is offered only for a Storage bucket target (granted on the bucket) or a Cloud SQL target (granted on the whole project, with a warning in the inspector).

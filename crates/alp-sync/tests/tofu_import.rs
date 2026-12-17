@@ -111,8 +111,10 @@ fn a_stale_review_is_refused_and_a_fresh_one_keeps_positions() {
     redraw(&mut engine, text);
     let changed = text.replace("10.0.0.0/16", "10.1.0.0/16");
     let stale = review(&engine, &changed).unwrap();
-    engine.set_preset(Some("azure"));
-    engine.set_preset(Some("aws"));
+    // The user drags the group on the canvas while the review is open.
+    let id = engine.elements()[0].id;
+    let to = kurbo::Rect::new(400.0, 300.0, 700.0, 500.0);
+    engine.apply_layout(vec![(id, to)], None);
     let saved = engine.save_text();
     assert_eq!(
         apply(&mut engine, &stale, &ApproxMeasurer),
