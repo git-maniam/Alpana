@@ -1,0 +1,1133 @@
+//! Reading OpenTofu text back into a diagram (`docs/OPENTOFU.md` §9). Pure: it proposes, and
+//! changes nothing.
+//!
+//! The rule that keeps this lossless: a declaration is drawn (or folded into a connection) only
+//! when the generator would write that declaration back with the same content. Everything else is
+//! kept as its exact text. Relations are inferred from the companions they need and accepted by
+//! the same test, so no rule can invent a permission.
+
+use crate::catalogue::{Catalogue, Field, Resource};
+use crate::generate::{generate, Generated};
+use crate::hcl::{self, Body, Decl, Expr};
+use crate::relations;
+use crate::resolve::{catalogue_for, resolve};
+use alp_core::{
+    InfraEdge, InfraGraph, InfraNode, TofuBlock, TofuData, TofuKept, TofuLink, TofuResource,
+    TofuSidecar, TofuValue, TofuVariable,
+};
+use indexmap::IndexMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// Something to put on the canvas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Node {
+    /// `type.name`, or `module.name`.
+    pub address: String,
+    /// The HCL name, the hint for its Mermaid id and label.
+    pub name: String,
+    /// Icon code.
+    pub icon: String,
+    /// A container.
+    pub group: bool,
+    /// The proxy of a module, whose source stays kept.
+    pub module: bool,
+    /// Address of the containing node.
+    pub parent: Option<String>,
+}
+
+/// What the text would become.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Imported {
+    /// The new OpenTofu data. `resources` is keyed by address and `links` is empty.
+    pub data: TofuData,
+    /// Nodes, containers before their contents.
+    pub nodes: Vec<Node>,
+    /// Connections, with addresses as their ends.
+    pub links: Vec<TofuLink>,
+    /// Declarations kept as text: what and why.
+    pub kept: Vec<(String, String)>,
+    /// Literal secrets replaced by a variable.
+    pub replaced_secrets: Vec<String>,
+    /// Kept declarations that run code or hold what looks like a secret (`tofu.unsafe_kept`).
+    pub unsafe_kept: Vec<String>,
+}
+
+/// Why nothing can be redrawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImportError {
+    /// `tofu.parse` or `tofu.limit`.
+    Parse(hcl::ParseError),
+    /// `tofu.duplicate_address`.
+    Duplicate { address: String, line: usize },
+    /// The cloud has no catalogue.
+    Cloud,
+}
+
+/// One input declaration and what it is.
+struct Item {
+    decl: Decl,
+    /// `type.name`, `module.name`, `var.name` or empty.
+    address: String,
+}
+
+/// An address in a reference: `type.name` and what follows it.
+fn split_ref(path: &str) -> Option<(String, String)> {
+    let mut parts = path.splitn(3, '.');
+    let (t, n) = (parts.next()?, parts.next()?);
+    Some((
+        format!("{t}.{n}"),
+        parts.next().unwrap_or_default().to_owned(),
+    ))
+}
+
+/// The address a value refers to, when it is exactly a reference to `attribute` of one.
+fn target_of(e: Option<&Expr>, attribute: &str) -> Option<String> {
+    match e? {
+        Expr::Ref(path) => split_ref(path).and_then(|(a, rest)| (rest == attribute).then_some(a)),
+        _ => None,
+    }
+}
+
+fn to_value(e: &Expr, known: &BTreeSet<String>) -> Option<TofuValue> {
+    Some(match e {
+        Expr::Str(v) => TofuValue::String { value: v.clone() },
+        Expr::Num(v) => TofuValue::Number { value: v.clone() },
+        Expr::Bool(v) => TofuValue::Bool { value: *v },
+        Expr::Null => TofuValue::Null,
+        Expr::List(items) => TofuValue::List {
+            value: items
+                .iter()
+                .map(|v| to_value(v, known))
+                .collect::<Option<_>>()?,
+        },
+        Expr::Object(members) => {
+            let mut out = IndexMap::new();
+            for (k, v) in members {
+                if out.insert(k.clone(), to_value(v, known)?).is_some() {
+                    return None;
+                }
+            }
+            TofuValue::Object { value: out }
+        }
+        Expr::Ref(path) => match path.strip_prefix("var.") {
+            Some(name) if !name.contains(['.', '[']) => TofuValue::Var {
+                name: name.to_owned(),
+            },
+            _ => {
+                let (address, path) = split_ref(path)?;
+                if !known.contains(&address) {
+                    return None;
+                }
+                TofuValue::Ref { address, path }
+            }
+        },
+        Expr::Call(..) | Expr::Other(_) => return None,
+    })
+}
+
+/// The arguments and blocks of a resource, when all of them are in the catalogue.
+fn convert(
+    body: &Body,
+    fields: &[Field],
+    blocks: &[crate::catalogue::Block],
+    known: &BTreeSet<String>,
+) -> Result<(IndexMap<String, TofuValue>, Vec<TofuBlock>), String> {
+    let mut args = IndexMap::new();
+    for (name, expr) in &body.attrs {
+        let listed = fields.iter().any(|f| {
+            &f.name == name
+                || f.secret
+                    .as_ref()
+                    .is_some_and(|s| &s.write_only == name || &s.version == name)
+        });
+        if !listed {
+            return Err(format!("`{name}` is not an argument the app edits"));
+        }
+        let value = to_value(expr, known).ok_or_else(|| format!("`{name}` is an expression"))?;
+        if args.insert(name.clone(), value).is_some() {
+            return Err(format!("`{name}` is given twice"));
+        }
+    }
+    let mut out = Vec::new();
+    for block in &body.blocks {
+        let spec = blocks
+            .iter()
+            .find(|b| b.name == block.kind && block.labels.is_empty())
+            .ok_or_else(|| format!("block `{}` is not one the app edits", block.kind))?;
+        let (args, blocks) = convert(&block.body, &spec.fields, &spec.blocks, known)?;
+        out.push(TofuBlock {
+            block_type: block.kind.clone(),
+            args,
+            blocks,
+            ..Default::default()
+        });
+    }
+    Ok((args, out))
+}
+
+/// Order-free form of a body, for comparing what was read with what would be written.
+fn canonical(body: &Body) -> String {
+    fn expr(e: &Expr) -> String {
+        match e {
+            Expr::Object(members) => {
+                let mut m: Vec<_> = members
+                    .iter()
+                    .map(|(k, v)| format!("{k:?}:{}", expr(v)))
+                    .collect();
+                m.sort();
+                format!("{{{}}}", m.join(","))
+            }
+            Expr::List(items) => {
+                let items: Vec<_> = items.iter().map(expr).collect();
+                format!("[{}]", items.join(","))
+            }
+            Expr::Call(name, args) => {
+                let args: Vec<_> = args.iter().map(expr).collect();
+                format!("{name}({})", args.join(","))
+            }
+            other => format!("{other:?}"),
+        }
+    }
+    let mut attrs: Vec<_> = body
+        .attrs
+        .iter()
+        .map(|(k, v)| format!("{k}={}", expr(v)))
+        .collect();
+    attrs.sort();
+    // Blocks of one type keep their order; types may be written in any order.
+    let mut blocks: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for b in &body.blocks {
+        blocks.entry(&b.kind).or_default().push(format!(
+            "{:?}{{{}}}",
+            b.labels,
+            canonical(&b.body)
+        ));
+    }
+    format!("{};{blocks:?}", attrs.join(";"))
+}
+
+/// The generated resource declarations by address.
+fn written(generated: &Generated) -> HashMap<String, String> {
+    hcl::parse(&generated.files[3])
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|d| d.block.kind == "resource" && d.block.labels.len() == 2)
+        .map(|d| {
+            (
+                format!("{}.{}", d.block.labels[0], d.block.labels[1]),
+                canonical(&d.block.body),
+            )
+        })
+        .collect()
+}
+
+/// A drawn resource while it is still a candidate.
+#[derive(Clone)]
+struct Candidate {
+    resource: TofuResource,
+    parent: Option<String>,
+    depends: Vec<String>,
+}
+
+/// Runs the real generator over a proposed model.
+fn regenerate(
+    catalogue: &Catalogue,
+    drawn: &BTreeMap<String, Candidate>,
+    links: &[TofuLink],
+    provider: &IndexMap<String, TofuValue>,
+) -> Option<Generated> {
+    let mut data = TofuData {
+        cloud: Some(catalogue.cloud.clone()),
+        provider: provider.clone(),
+        ..Default::default()
+    };
+    let mut graph = InfraGraph {
+        cloud: Some(catalogue.cloud.clone()),
+        ..Default::default()
+    };
+    for (address, c) in drawn {
+        let spec = catalogue.get(&c.resource.resource_type)?;
+        graph.nodes.push(InfraNode {
+            key: address.clone(),
+            icon: spec.icons.first().cloned(),
+            group: spec.container,
+            junction: false,
+            parent: c.parent.clone(),
+        });
+        data.resources.insert(address.clone(), c.resource.clone());
+    }
+    let dependencies = drawn.iter().flat_map(|(a, c)| {
+        c.depends.iter().map(move |d| TofuLink {
+            relation: relations::DEPENDENCY.to_owned(),
+            source: a.clone(),
+            target: d.clone(),
+            ..Default::default()
+        })
+    });
+    let mut count: HashMap<(String, String), usize> = HashMap::new();
+    for link in dependencies.chain(links.iter().cloned()) {
+        let n = count
+            .entry((link.source.clone(), link.target.clone()))
+            .or_default();
+        let key = format!("{}→{}#{n}", link.source, link.target);
+        *n += 1;
+        graph.edges.push(InfraEdge {
+            key: key.clone(),
+            from: link.source.clone(),
+            to: link.target.clone(),
+            indirect: false,
+        });
+        data.links.insert(key, link);
+    }
+    let sidecar = TofuSidecar::V1(Box::new(data));
+    let resolution = resolve(&graph, Some(&sidecar), Some(&catalogue.cloud), None);
+    generate(&graph, &resolution, Some(&sidecar), catalogue)
+}
+
+/// The containment parent of a resource: the deepest container its parent arguments name.
+fn parent_of(
+    spec: &Resource,
+    resource: &TofuResource,
+    drawn: &BTreeMap<String, Candidate>,
+    items: &HashMap<String, Body>,
+    catalogue: &Catalogue,
+) -> Vec<String> {
+    fn refs(v: &TofuValue, out: &mut Vec<String>) {
+        match v {
+            TofuValue::Ref { address, .. } => out.push(address.clone()),
+            TofuValue::List { value } => value.first().into_iter().for_each(|v| refs(v, out)),
+            _ => {}
+        }
+    }
+    fn walk(
+        fields: &[Field],
+        blocks: &[crate::catalogue::Block],
+        args: &IndexMap<String, TofuValue>,
+        stored: &[TofuBlock],
+        out: &mut Vec<String>,
+    ) {
+        for f in fields.iter().filter(|f| f.parent) {
+            args.get(&f.name).into_iter().for_each(|v| refs(v, out));
+        }
+        for spec in blocks {
+            if let Some(b) = stored.iter().find(|b| b.block_type == spec.name) {
+                walk(&spec.fields, &spec.blocks, &b.args, &b.blocks, out);
+            }
+        }
+    }
+    let mut named = Vec::new();
+    walk(
+        &spec.fields,
+        &spec.blocks,
+        &resource.args,
+        &resource.blocks,
+        &mut named,
+    );
+    let mut out = Vec::new();
+    for address in named {
+        if drawn.contains_key(&address) {
+            out.push(address);
+            continue;
+        }
+        // A subnet group stands between a database and its subnets.
+        let Some(body) = items.get(&address) else {
+            continue;
+        };
+        let companion = address.split('.').next().and_then(|t| catalogue.get(t));
+        for f in companion
+            .iter()
+            .filter(|c| !c.drawable())
+            .flat_map(|c| &c.fields)
+            .filter(|f| f.parent)
+        {
+            let first = match body.get(&f.name) {
+                Some(Expr::List(items)) => items.first(),
+                other => other,
+            };
+            if let Some(Expr::Ref(path)) = first {
+                if let Some((a, _)) = split_ref(path) {
+                    if drawn.contains_key(&a) {
+                        out.push(a);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Sets each candidate's parent to the deepest of the containers it names.
+fn nest(
+    drawn: &mut BTreeMap<String, Candidate>,
+    items: &HashMap<String, Body>,
+    catalogue: &Catalogue,
+) {
+    let named: BTreeMap<String, Vec<String>> = drawn
+        .iter()
+        .filter_map(|(a, c)| {
+            let spec = catalogue.get(&c.resource.resource_type)?;
+            Some((
+                a.clone(),
+                parent_of(spec, &c.resource, drawn, items, catalogue),
+            ))
+        })
+        .collect();
+    let depth = |start: &str| {
+        let mut seen = BTreeSet::new();
+        let mut queue: Vec<&str> = vec![start];
+        while let Some(a) = queue.pop() {
+            for p in named.get(a).into_iter().flatten() {
+                if p != start && seen.insert(p.as_str()) {
+                    queue.push(p);
+                }
+            }
+        }
+        seen.len()
+    };
+    for (address, c) in drawn.iter_mut() {
+        c.parent = named
+            .get(address)
+            .into_iter()
+            .flatten()
+            .filter(|p| *p != address)
+            .max_by_key(|p| depth(p))
+            .cloned();
+    }
+}
+
+fn text(v: &str) -> TofuValue {
+    TofuValue::String {
+        value: v.to_owned(),
+    }
+}
+
+fn link(relation: &str, source: &str, target: &str, args: &[(&str, Option<&Expr>)]) -> TofuLink {
+    let none = BTreeSet::new();
+    TofuLink {
+        relation: relation.to_owned(),
+        source: source.to_owned(),
+        target: target.to_owned(),
+        args: args
+            .iter()
+            .filter_map(|(k, v)| Some(((*k).to_owned(), to_value((*v)?, &none)?)))
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// The addresses a value mentions.
+fn mentioned(e: &Expr, out: &mut Vec<String>) {
+    match e {
+        Expr::Ref(path) => out.extend(split_ref(path).map(|(a, _)| a)),
+        Expr::List(items) => items.iter().for_each(|e| mentioned(e, out)),
+        _ => {}
+    }
+}
+
+/// The IAM grants of an `aws_iam_policy` document: target, actions, ARN suffixes.
+fn statements(policy: Option<&Expr>) -> Vec<(String, Vec<Expr>, Vec<String>)> {
+    let Some(Expr::Call(name, call)) = policy else {
+        return Vec::new();
+    };
+    let (true, Some(Expr::Object(document))) = (name == "jsonencode", call.first()) else {
+        return Vec::new();
+    };
+    let get =
+        |o: &[(String, Expr)], k: &str| o.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    let Some(Expr::List(list)) = get(document, "Statement") else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|s| {
+            let Expr::Object(s) = s else { return None };
+            let (Some(Expr::List(actions)), Some(Expr::List(resources))) =
+                (get(s, "Action"), get(s, "Resource"))
+            else {
+                return None;
+            };
+            let mut target = None;
+            let mut suffixes = Vec::new();
+            for r in &resources {
+                let (address, suffix) = match r {
+                    Expr::Ref(path) => (split_ref(path)?.0, String::new()),
+                    // `"${type.name.arn}/*"`
+                    Expr::Other(raw) => {
+                        let inner = raw.strip_prefix("\"${")?.strip_suffix('"')?;
+                        let (path, suffix) = inner.split_once('}')?;
+                        (split_ref(path)?.0, suffix.to_owned())
+                    }
+                    _ => return None,
+                };
+                target = Some(address);
+                suffixes.push(suffix);
+            }
+            Some((target?, actions, suffixes))
+        })
+        .collect()
+}
+
+/// The connections the companions suggest, grouped so that each group is accepted or refused
+/// together. Nothing here is trusted: a group stays only if regenerating gives the input.
+fn suggest(
+    catalogue: &Catalogue,
+    drawn: &BTreeMap<String, Candidate>,
+    items: &HashMap<String, Body>,
+) -> Vec<Vec<TofuLink>> {
+    let of_type = |t: &'static str| {
+        let mut found: Vec<_> = items
+            .iter()
+            .filter(|(a, _)| a.split('.').next() == Some(t))
+            .collect();
+        found.sort_by_key(|(a, _)| a.as_str());
+        found
+    };
+    // Which drawn resource uses a companion through one of its arguments.
+    let user_of = |companion: &str| {
+        drawn
+            .keys()
+            .find(|a| {
+                let mut seen = Vec::new();
+                if let Some(body) = items.get(*a) {
+                    body.attrs.iter().for_each(|(_, e)| mentioned(e, &mut seen));
+                    let mut blocks: Vec<&hcl::Block> = body.blocks.iter().collect();
+                    while let Some(b) = blocks.pop() {
+                        b.body
+                            .attrs
+                            .iter()
+                            .for_each(|(_, e)| mentioned(e, &mut seen));
+                        blocks.extend(&b.body.blocks);
+                    }
+                }
+                seen.iter().any(|s| s == companion)
+            })
+            .cloned()
+    };
+    let mut groups: BTreeMap<String, Vec<TofuLink>> = BTreeMap::new();
+
+    for (_, rule) in of_type("aws_vpc_security_group_ingress_rule") {
+        let owner = |name: &str| target_of(rule.get(name), "id").and_then(|sg| user_of(&sg));
+        if let (Some(source), Some(target)) = (
+            owner("referenced_security_group_id"),
+            owner("security_group_id"),
+        ) {
+            let l = link(
+                relations::NETWORK,
+                &source,
+                &target,
+                &[
+                    ("protocol", rule.get("ip_protocol")),
+                    ("from_port", rule.get("from_port")),
+                    ("to_port", rule.get("to_port")),
+                ],
+            );
+            let mut l = l;
+            if l.args.get("to_port") == l.args.get("from_port") {
+                l.args.shift_remove("to_port");
+            }
+            let key = format!("network {source} {target} {:?}", l.args);
+            groups.entry(key).or_default().push(l);
+        }
+    }
+    for (_, attachment) in of_type("aws_lb_target_group_attachment") {
+        let (Some(group), Some(instance)) = (
+            target_of(attachment.get("target_group_arn"), "arn"),
+            target_of(attachment.get("target_id"), "id"),
+        ) else {
+            continue;
+        };
+        let listener = of_type("aws_lb_listener").into_iter().find(|(_, l)| {
+            l.blocks
+                .iter()
+                .any(|b| target_of(b.body.get("target_group_arn"), "arn").as_ref() == Some(&group))
+        });
+        let (Some((_, listener)), Some(tg)) = (listener, items.get(&group)) else {
+            continue;
+        };
+        let Some(lb) = target_of(listener.get("load_balancer_arn"), "arn") else {
+            continue;
+        };
+        let l = link(
+            relations::TARGET,
+            &lb,
+            &instance,
+            &[
+                ("listener_protocol", listener.get("protocol")),
+                ("listener_port", listener.get("port")),
+                ("certificate_arn", listener.get("certificate_arn")),
+                ("target_protocol", tg.get("protocol")),
+                ("target_port", attachment.get("port")),
+            ],
+        );
+        groups
+            .entry(format!("target {lb} {group}"))
+            .or_default()
+            .push(l);
+    }
+    for (_, attachment) in of_type("aws_iam_role_policy_attachment") {
+        let (Some(role), Some(policy)) = (
+            target_of(attachment.get("role"), "name"),
+            target_of(attachment.get("policy_arn"), "arn"),
+        ) else {
+            continue;
+        };
+        // An instance reaches its role through a profile.
+        let holder = of_type("aws_iam_instance_profile")
+            .into_iter()
+            .find(|(_, p)| target_of(p.get("role"), "name").as_ref() == Some(&role))
+            .map_or_else(|| role.clone(), |(a, _)| a.clone());
+        let Some(owner) = user_of(&holder) else {
+            continue;
+        };
+        for (target, actions, suffixes) in
+            statements(items.get(&policy).and_then(|p| p.get("policy")))
+        {
+            let actions = Expr::List(actions);
+            let suffixes = (suffixes != [String::new()])
+                .then(|| Expr::List(suffixes.into_iter().map(Expr::Str).collect()));
+            let l = link(
+                relations::IAM,
+                &owner,
+                &target,
+                &[
+                    ("actions", Some(&actions)),
+                    ("arn_suffixes", suffixes.as_ref()),
+                ],
+            );
+            groups.entry(format!("iam {owner}")).or_default().push(l);
+        }
+    }
+    for (_, grant) in of_type("azurerm_role_assignment") {
+        if let (Some(source), Some(target)) = (
+            target_of(grant.get("principal_id"), "identity[0].principal_id"),
+            target_of(grant.get("scope"), "id"),
+        ) {
+            let l = link(
+                relations::IAM,
+                &source,
+                &target,
+                &[("role", grant.get("role_definition_name"))],
+            );
+            groups.entry(format!("iam {source}")).or_default().push(l);
+        }
+    }
+    let google = |grant: &Body, target: String, groups: &mut BTreeMap<String, Vec<TofuLink>>| {
+        let Some(account) = target_of(grant.get("member"), "member") else {
+            return;
+        };
+        let Some(owner) = user_of(&account) else {
+            return;
+        };
+        let mut l = link(
+            relations::IAM,
+            &owner,
+            &target,
+            &[("role", grant.get("role"))],
+        );
+        if let Some(Expr::Str(id)) = items.get(&account).and_then(|a| a.get("account_id")) {
+            l.args.insert("account_id".to_owned(), text(id));
+        }
+        groups.entry(format!("iam {owner}")).or_default().push(l);
+    };
+    for (_, grant) in of_type("google_storage_bucket_iam_member") {
+        if let Some(bucket) = target_of(grant.get("bucket"), "name") {
+            google(grant, bucket, &mut groups);
+        }
+    }
+    // A project grant names no target: it is drawn only when one instance can be meant.
+    let databases: Vec<_> = drawn
+        .keys()
+        .filter(|a| a.starts_with("google_sql_database_instance."))
+        .collect();
+    if let [database] = databases[..] {
+        for (_, grant) in of_type("google_project_iam_member") {
+            google(grant, database.clone(), &mut groups);
+        }
+    }
+    let _ = catalogue;
+    groups.into_values().collect()
+}
+
+/// Takes out of the stored arguments what the accepted connections now write themselves.
+fn strip(
+    drawn: &BTreeMap<String, Candidate>,
+    made: &BTreeSet<String>,
+) -> BTreeMap<String, Candidate> {
+    fn value(v: &TofuValue, made: &BTreeSet<String>) -> Option<TofuValue> {
+        match v {
+            TofuValue::Ref { address, .. } if made.contains(address) => None,
+            TofuValue::List { value: items } => {
+                let left: Vec<_> = items.iter().filter_map(|v| value(v, made)).collect();
+                (!left.is_empty() || items.is_empty()).then_some(TofuValue::List { value: left })
+            }
+            other => Some(other.clone()),
+        }
+    }
+    fn args(a: &mut IndexMap<String, TofuValue>, made: &BTreeSet<String>) {
+        *a = a
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), value(v, made)?)))
+            .collect();
+    }
+    fn blocks(list: &mut [TofuBlock], made: &BTreeSet<String>) {
+        for b in list.iter_mut() {
+            args(&mut b.args, made);
+            blocks(&mut b.blocks, made);
+        }
+    }
+    let mut out = drawn.clone();
+    for c in out.values_mut() {
+        args(&mut c.resource.args, made);
+        blocks(&mut c.resource.blocks, made);
+    }
+    out
+}
+
+/// Whether a kept declaration runs code or holds what looks like a literal secret.
+fn unsafe_text(decl: &Decl) -> bool {
+    fn walk(body: &Body) -> bool {
+        body.attrs.iter().any(|(k, v)| {
+            !crate::input::safe_key(k)
+                && matches!(v, Expr::Str(s) if !s.is_empty())
+                && !k.ends_with("_id")
+                && !k.ends_with("_arn")
+        }) || body
+            .blocks
+            .iter()
+            .any(|b| b.kind == "provisioner" || b.kind == "connection" || walk(&b.body))
+    }
+    walk(&decl.block.body)
+        || (decl.block.kind == "data"
+            && decl.block.labels.first().map(String::as_str) == Some("external"))
+}
+
+/// The provider arguments of a canonical default provider block.
+fn model_provider(catalogue: &Catalogue, decl: &Decl) -> Option<IndexMap<String, TofuValue>> {
+    if decl.commented {
+        return None;
+    }
+    let none = BTreeSet::new();
+    let mut out = IndexMap::new();
+    for (name, e) in &decl.block.body.attrs {
+        let field = catalogue.provider_fields.iter().find(|f| &f.name == name)?;
+        let v = to_value(e, &none).filter(|v| crate::input::matches_type(v, &field.value_type))?;
+        out.insert(name.clone(), v);
+    }
+    let features_only =
+        decl.block.body.blocks.iter().all(|b| {
+            catalogue.cloud == "azure" && b.kind == "features" && b.body == Body::default()
+        });
+    features_only.then_some(out)
+}
+
+/// Whether a `terraform` block says only what the generator writes.
+fn model_terraform(catalogue: &Catalogue, decl: &Decl) -> bool {
+    let Some(generated) = regenerate(catalogue, &BTreeMap::new(), &[], &IndexMap::new()) else {
+        return false;
+    };
+    let Some(ours) = hcl::parse(&generated.files[0])
+        .ok()
+        .and_then(|mut d| d.pop())
+    else {
+        return false;
+    };
+    let mut version_only = ours.block.body.clone();
+    version_only.blocks.clear();
+    let theirs = canonical(&decl.block.body);
+    !decl.commented
+        && decl.block.labels.is_empty()
+        && (theirs == canonical(&ours.block.body) || theirs == canonical(&version_only))
+}
+
+fn model_variable(decl: &Decl) -> Option<TofuVariable> {
+    let mut out = TofuVariable::default();
+    for (name, e) in &decl.block.body.attrs {
+        match (name.as_str(), e) {
+            ("type", Expr::Ref(t)) if matches!(t.as_str(), "string" | "number" | "bool") => {
+                out.variable_type = t.clone();
+            }
+            ("description", Expr::Str(v)) => out.description = v.clone(),
+            ("sensitive", Expr::Bool(v)) => out.sensitive = *v,
+            ("ephemeral", Expr::Bool(v)) => out.ephemeral = *v,
+            _ => return None,
+        }
+    }
+    (!decl.commented && !out.variable_type.is_empty() && decl.block.body.blocks.is_empty())
+        .then_some(out)
+}
+
+/// Replaces literal secrets of a resource by variables, in the text model that is compared and
+/// stored, so no literal reaches the file.
+fn hide_secrets(
+    spec: &Resource,
+    name: &str,
+    body: &mut Body,
+    variables: &mut IndexMap<String, TofuVariable>,
+    replaced: &mut Vec<String>,
+) {
+    let secrets: Vec<_> = spec
+        .fields
+        .iter()
+        .filter(|f| f.sensitive || f.secret.is_some())
+        .collect();
+    for field in secrets {
+        let holder = field.secret.as_ref().map(|s| s.write_only.as_str());
+        let literal = body.attrs.iter().position(|(k, v)| {
+            (k == &field.name || Some(k.as_str()) == holder)
+                && !matches!(v, Expr::Ref(_) | Expr::Null)
+        });
+        let Some(at) = literal else { continue };
+        let variable = format!("{name}_{}", field.name);
+        let reference = Expr::Ref(format!("var.{variable}"));
+        match &field.secret {
+            Some(secret) => {
+                body.attrs[at] = (secret.write_only.clone(), reference);
+                if body.get(&secret.version).is_none() {
+                    body.attrs
+                        .push((secret.version.clone(), Expr::Num("1".to_owned())));
+                }
+            }
+            None => body.attrs[at].1 = reference,
+        }
+        variables.insert(
+            variable,
+            TofuVariable {
+                variable_type: "string".to_owned(),
+                ephemeral: field.secret.is_some(),
+                sensitive: true,
+                description: format!("{} of {}.{name}", field.name, spec.resource_type),
+                ..Default::default()
+            },
+        );
+        replaced.push(format!("{}.{name}.{}", spec.resource_type, field.name));
+    }
+}
+
+/// Reads `source` as OpenTofu for `cloud`.
+///
+/// # Errors
+/// Text that cannot be delimited, a cap, or two declarations with one address. Nothing is then
+/// proposed.
+pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
+    let catalogue = catalogue_for(cloud).ok_or(ImportError::Cloud)?;
+    let provider_name = catalogue.source.rsplit('/').next().unwrap_or(cloud);
+    let mut out = Imported::default();
+    out.data.cloud = Some(cloud.to_owned());
+
+    let mut items = Vec::new();
+    let mut seen = BTreeSet::new();
+    for decl in hcl::parse(source).map_err(ImportError::Parse)? {
+        let labels = &decl.block.labels;
+        let address = match (decl.block.kind.as_str(), labels.as_slice()) {
+            ("resource", [t, n]) => format!("{t}.{n}"),
+            ("module", [n]) => format!("module.{n}"),
+            ("variable", [n]) => format!("var.{n}"),
+            ("output", [n]) => format!("output.{n}"),
+            ("data", [t, n]) => format!("data.{t}.{n}"),
+            ("provider", [n]) if n == provider_name && decl.block.body.get("alias").is_none() => {
+                format!("provider.{n}")
+            }
+            _ => String::new(),
+        };
+        if !address.is_empty() && !seen.insert(address.clone()) {
+            return Err(ImportError::Duplicate {
+                line: source[..decl.span.start].matches('\n').count() + 1,
+                address,
+            });
+        }
+        items.push(Item { decl, address });
+    }
+
+    // Resource bodies by address, with literal secrets already hidden.
+    let mut bodies: HashMap<String, Body> = HashMap::new();
+    let mut hidden: HashMap<String, (IndexMap<String, TofuVariable>, Vec<String>)> = HashMap::new();
+    let mut known = BTreeSet::new();
+    for item in items.iter().filter(|i| i.decl.block.kind == "resource") {
+        let [t, n] = item.decl.block.labels.as_slice() else {
+            continue;
+        };
+        known.insert(item.address.clone());
+        let mut body = item.decl.block.body.clone();
+        if let Some(spec) = catalogue.get(t) {
+            let (mut variables, mut replaced) = (IndexMap::new(), Vec::new());
+            hide_secrets(spec, n, &mut body, &mut variables, &mut replaced);
+            if !replaced.is_empty() {
+                hidden.insert(item.address.clone(), (variables, replaced));
+            }
+        }
+        bodies.insert(item.address.clone(), body);
+    }
+
+    let mut reasons: HashMap<String, String> = HashMap::new();
+    let mut drawn: BTreeMap<String, Candidate> = BTreeMap::new();
+    for item in items.iter().filter(|i| i.decl.block.kind == "resource") {
+        let Some(spec) = item
+            .decl
+            .block
+            .labels
+            .first()
+            .and_then(|t| catalogue.get(t))
+        else {
+            reasons.insert(item.address.clone(), "not a type of this cloud".into());
+            continue;
+        };
+        if !spec.drawable() {
+            continue;
+        }
+        if item.decl.commented {
+            reasons.insert(item.address.clone(), "it has comments".into());
+            continue;
+        }
+        let mut body = bodies[&item.address].clone();
+        let mut depends = Vec::new();
+        if let Some(at) = body.attrs.iter().position(|(k, _)| k == "depends_on") {
+            let (_, list) = body.attrs.remove(at);
+            mentioned(&list, &mut depends);
+        }
+        match convert(&body, &spec.fields, &spec.blocks, &known) {
+            Ok((args, blocks)) => {
+                drawn.insert(
+                    item.address.clone(),
+                    Candidate {
+                        resource: TofuResource {
+                            resource_type: spec.resource_type.clone(),
+                            name: item.decl.block.labels[1].clone(),
+                            args,
+                            blocks,
+                            ..Default::default()
+                        },
+                        parent: None,
+                        depends,
+                    },
+                );
+            }
+            Err(why) => {
+                reasons.insert(item.address.clone(), why);
+            }
+        }
+    }
+
+    let mut provider = IndexMap::new();
+    let provider_item = items
+        .iter()
+        .find(|i| i.address == format!("provider.{provider_name}"));
+    let provider_model = provider_item.and_then(|i| model_provider(catalogue, &i.decl));
+    if let Some(p) = &provider_model {
+        provider = p.clone();
+    }
+
+    let expected: HashMap<&String, String> =
+        bodies.iter().map(|(a, b)| (a, canonical(b))).collect();
+    // Draw only what would be written back the same; dropping one can change another.
+    loop {
+        drawn.retain(|_, c| c.depends.iter().all(|d| d.contains('.')));
+        let lost: Vec<String> = drawn
+            .iter()
+            .filter(|(_, c)| c.depends.iter().any(|d| !drawn.contains_key(d)))
+            .map(|(a, _)| a.clone())
+            .collect();
+        nest(&mut drawn, &bodies, catalogue);
+        let generated = regenerate(catalogue, &drawn, &[], &provider)
+            .map(|g| written(&g))
+            .unwrap_or_default();
+        let wrong: Vec<String> = drawn
+            .keys()
+            .filter(|a| generated.get(*a) != expected.get(a))
+            .cloned()
+            .chain(lost)
+            .collect();
+        if wrong.is_empty() {
+            break;
+        }
+        for a in wrong {
+            drawn.remove(&a);
+            reasons.insert(a, "it would be written differently".into());
+        }
+    }
+
+    // Accept each group of suggested connections only if it reproduces the input.
+    let mut links: Vec<TofuLink> = Vec::new();
+    let mut made: BTreeSet<String> = BTreeSet::new();
+    for group in suggest(catalogue, &drawn, &bodies) {
+        let mut trial = links.clone();
+        trial.extend(group.iter().cloned());
+        // An identity type that can also be drawn (a service account) is folded into the
+        // connection when that reproduces the input, and stays a node otherwise.
+        let mut used = Vec::new();
+        for l in &group {
+            let mut blocks: Vec<&Body> = bodies.get(&l.source).into_iter().collect();
+            while let Some(body) = blocks.pop() {
+                body.attrs.iter().for_each(|(_, e)| mentioned(e, &mut used));
+                blocks.extend(body.blocks.iter().map(|b| &b.body));
+            }
+        }
+        let mut folded = drawn.clone();
+        folded.retain(|a, c| {
+            !(used.contains(a) && c.resource.resource_type == "google_service_account")
+        });
+        for candidate in [drawn.clone(), folded] {
+            let Some(generated) = regenerate(catalogue, &candidate, &trial, &provider) else {
+                continue;
+            };
+            let generated = written(&generated);
+            let same = generated
+                .iter()
+                .all(|(a, body)| expected.get(a) == Some(body));
+            // Every suggested connection has to write something, or it proves nothing.
+            let grown = generated.keys().any(|a| !candidate.contains_key(a));
+            if same && grown {
+                made = generated
+                    .into_keys()
+                    .filter(|a| !candidate.contains_key(a))
+                    .collect();
+                drawn = candidate;
+                links = trial;
+                break;
+            }
+        }
+    }
+    // A connection that adds nothing is already part of another (a target carries its rules).
+    let mut at = 0;
+    while at < links.len() {
+        let mut without = links.clone();
+        let dropped = without.remove(at);
+        let same = dropped.relation == relations::NETWORK
+            && regenerate(catalogue, &drawn, &links, &provider).map(|g| written(&g))
+                == regenerate(catalogue, &drawn, &without, &provider).map(|g| written(&g));
+        if same {
+            links = without;
+        } else {
+            at += 1;
+        }
+    }
+    let stripped = strip(&drawn, &made);
+    if let Some(generated) = regenerate(catalogue, &stripped, &links, &provider) {
+        if written(&generated)
+            .iter()
+            .all(|(a, body)| expected.get(a) == Some(body))
+        {
+            drawn = stripped;
+        }
+    }
+    // Companions that need no connection, such as a subnet group.
+    if let Some(generated) = regenerate(catalogue, &drawn, &links, &provider) {
+        for (a, body) in written(&generated) {
+            if !drawn.contains_key(&a) && expected.get(&a) == Some(&body) {
+                made.insert(a);
+            }
+        }
+    }
+
+    // Nodes, containers first.
+    let mut placed = BTreeSet::new();
+    while placed.len() < drawn.len() {
+        let before = placed.len();
+        for (address, c) in &drawn {
+            if !placed.contains(address) && c.parent.as_ref().is_none_or(|p| placed.contains(p)) {
+                placed.insert(address.clone());
+                let Some(spec) = catalogue.get(&c.resource.resource_type) else {
+                    continue;
+                };
+                out.nodes.push(Node {
+                    address: address.clone(),
+                    name: c.resource.name.clone(),
+                    icon: spec.icons.first().cloned().unwrap_or_default(),
+                    group: spec.container,
+                    module: false,
+                    parent: c.parent.clone(),
+                });
+            }
+        }
+        if placed.len() == before {
+            break;
+        }
+    }
+    let dependencies = drawn.iter().flat_map(|(a, c)| {
+        c.depends.iter().map(move |d| TofuLink {
+            relation: relations::DEPENDENCY.to_owned(),
+            source: a.clone(),
+            target: d.clone(),
+            ..Default::default()
+        })
+    });
+    let explicit: Vec<TofuLink> = dependencies.collect();
+    // A reference the connections already express is not a second connector.
+    out.links = links.into_iter().chain(explicit).collect();
+    for (address, c) in &drawn {
+        out.data
+            .resources
+            .insert(address.clone(), c.resource.clone());
+        if let Some((variables, replaced)) = hidden.get(address) {
+            out.data.variables.extend(variables.clone());
+            out.replaced_secrets.extend(replaced.clone());
+        }
+    }
+    out.data.provider = provider;
+
+    // Everything that was not drawn, folded or modelled is kept, byte for byte.
+    for (order, item) in items.iter().enumerate() {
+        let kind = item.decl.block.kind.as_str();
+        let address = &item.address;
+        match kind {
+            "resource" if drawn.contains_key(address) || made.contains(address) => continue,
+            "terraform" if model_terraform(catalogue, &item.decl) => continue,
+            "provider" if provider_model.is_some() && address.starts_with("provider.") => continue,
+            "variable" => {
+                if let (Some(v), Some(name)) =
+                    (model_variable(&item.decl), item.decl.block.labels.first())
+                {
+                    out.data.variables.insert(name.clone(), v);
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        let section = match kind {
+            "terraform" => "versions",
+            "provider" => "providers",
+            "variable" => "variables",
+            "output" => "outputs",
+            _ => "main",
+        };
+        let group = (kind == "module" && !address.is_empty()).then(|| address.clone());
+        if let (Some(address), Some(name)) = (&group, item.decl.block.labels.first()) {
+            out.nodes.push(Node {
+                address: address.clone(),
+                name: name.clone(),
+                icon: "cloud".to_owned(),
+                group: true,
+                module: true,
+                parent: None,
+            });
+        }
+        let what = if address.is_empty() {
+            if kind.is_empty() {
+                "comment"
+            } else {
+                kind
+            }
+        } else {
+            address
+        };
+        let why = reasons.remove(address).unwrap_or_else(|| {
+            match kind {
+                "module" => "modules are drawn as one group",
+                "resource" => "it belongs to no connection the app can rebuild",
+                _ => "it stays as written",
+            }
+            .to_owned()
+        });
+        out.kept.push((what.to_owned(), why));
+        if unsafe_text(&item.decl) {
+            out.unsafe_kept.push(what.to_owned());
+        }
+        out.data.kept.push(TofuKept {
+            text: source[item.decl.span.clone()].to_owned(),
+            order: u32::try_from(order).unwrap_or(u32::MAX),
+            section: section.to_owned(),
+            address: (!address.is_empty()).then(|| address.clone()),
+            group,
+            extra: Default::default(),
+        });
+    }
+    Ok(out)
+}

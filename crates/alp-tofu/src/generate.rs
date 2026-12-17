@@ -1093,6 +1093,17 @@ fn versions(catalogue: &Catalogue) -> String {
     )
 }
 
+/// The kept declarations of one kind, read back.
+fn kept_blocks(data: Option<&TofuData>, kind: &str) -> Vec<crate::hcl::Block> {
+    data.iter()
+        .flat_map(|d| &d.kept)
+        .filter_map(|k| crate::hcl::parse(&k.text).ok())
+        .flatten()
+        .map(|d| d.block)
+        .filter(|b| b.kind == kind)
+        .collect()
+}
+
 fn provider_name(catalogue: &Catalogue) -> &str {
     catalogue
         .source
@@ -1403,10 +1414,28 @@ pub fn generate(
         ));
         out.summary.push(d.summary);
     }
-    let provider = provider(catalogue, data, &mut out);
+    // A kept declaration that already says it is not written a second time: OpenTofu rejects
+    // a second `required_providers` and a second default provider.
+    let own_provider = kept_blocks(data, "provider").iter().any(|b| {
+        b.labels.first().map(String::as_str) == Some(provider_name(catalogue))
+            && b.body.get("alias").is_none()
+    });
+    let own_requirements = kept_blocks(data, "terraform")
+        .iter()
+        .any(|b| b.body.blocks.iter().any(|b| b.kind == "required_providers"));
+    let provider = if own_provider {
+        String::new()
+    } else {
+        provider(catalogue, data, &mut out)
+    };
     out.kept = data.map_or(0, |d| d.kept.len());
+    let versions = if own_requirements {
+        "terraform {\n  required_version = \"~> 1.13.0\"\n}\n".to_owned()
+    } else {
+        versions(catalogue)
+    };
     let generated = [
-        versions(catalogue),
+        versions,
         provider,
         variables(data),
         main.join("\n"),

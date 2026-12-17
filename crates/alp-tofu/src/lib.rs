@@ -7,6 +7,7 @@ pub mod catalogue;
 pub mod form;
 pub mod generate;
 pub mod hcl;
+pub mod import;
 pub mod input;
 pub mod relations;
 pub mod resolve;
