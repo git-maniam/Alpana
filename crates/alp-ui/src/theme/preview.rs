@@ -153,7 +153,7 @@ fn toolbar(ui: &mut Ui, theme: &Theme) {
                     icon_only_on(ui, band, ToolIcon::SidebarLeft, "Palette", true);
                     ui.add_space(18.0);
                     icon_only_on(ui, band, ToolIcon::Export, "Export SVG", false);
-                    icon_button_on(ui, band, ToolIcon::Arrange, "Auto-arrange", false);
+                    icon_button_on(ui, band, ToolIcon::Arrange, "Auto-Adjust", false);
                     ui.add_space(18.0);
                     ui.add(
                         egui::Label::new(

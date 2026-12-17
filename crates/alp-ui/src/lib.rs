@@ -12,5 +12,6 @@ pub mod paste_dialog;
 pub mod problems;
 pub mod python_highlight;
 pub mod python_preview;
+pub mod redraw_dialog;
 pub mod theme;
 pub mod toolbar;

@@ -50,7 +50,15 @@ want the shape on the same canvas and the rest left alone.
   included, as a node of the new text, so it clears the foreign shapes in the same undo step; the
   dialog says how many.
 - **Drawing.** The canvas draws the kind's own `icon_scene` fitted above the label, inside a thin
-  dashed outline (`Scene::fitted`), and foreign links as dashed straight lines.
+  dashed outline (`Scene::fitted`), and foreign links as straight lines between the outlines with
+  `alp_render::edge::edge_prims`, so the markers and line type are those of the armed edge item.
+- **Link style (QA-027).** A `ForeignLink` also stores `line` (`solid`, `thick`, `dotted`,
+  `invisible`), `start` and `end` (`none`, `arrow`, `circle`, `cross`), taken from the `line`,
+  `start_marker` and `end_marker` of the armed edge item, or of the draft connector that was
+  promoted. With no style chosen the end is an arrow. The block writes them only when not the
+  default, so an old file loads as before; the reader replaces unknown words by the default. A
+  link with only a start marker is emitted in Python from `to` to `from`. The connector is redrawn
+  from the shape rectangles on every revision, so a moved shape or Auto Arrange re-routes it.
 
 ## Consequences
 

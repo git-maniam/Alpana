@@ -80,6 +80,12 @@ pub fn program_for_document(engine: &crate::DocumentEngine) -> Option<GeneratedP
     };
     for l in engine.sidecar().foreign_links.values() {
         if let (Some(a), Some(b)) = (end(&l.from), end(&l.to)) {
+            // A link that only has a start marker points from `to` to `from`.
+            let (a, b) = if l.end == "none" && l.start != "none" {
+                (b, a)
+            } else {
+                (a, b)
+            };
             spec.edges.push((a, b, l.label.clone().unwrap_or_default()));
         }
     }

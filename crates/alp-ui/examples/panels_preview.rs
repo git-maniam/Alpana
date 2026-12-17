@@ -190,6 +190,7 @@ impl Column {
                 ],
                 frontmatter: json!({"title": "Order flow"}),
                 valid_layouts: vec!["dagre".into(), "elk".into()],
+                mermaid_disabled: false,
             },
             selected: vec![1],
             log: Vec::new(),

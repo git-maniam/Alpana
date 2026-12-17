@@ -317,7 +317,10 @@ impl Editor {
                 ok(report)
             }
             CanvasAction::Connect { from, to, .. } if is_f(from) || is_f(to) => {
-                match self.engine.add_foreign_link(from, to, None) {
+                match self
+                    .engine
+                    .add_foreign_link(from, to, None, &self.default_edge)
+                {
                     Some(id) => {
                         self.view.set_selection(vec![id]);
                         ok(ChangeReport {
@@ -336,8 +339,14 @@ impl Editor {
                 ok(r)
             }
             CanvasAction::PromoteDraftEdge { id, from, to, .. } if is_f(from) || is_f(to) => {
+                let style = self
+                    .engine
+                    .draft_edges()
+                    .iter()
+                    .find(|d| d.id == id)
+                    .map_or_else(|| self.default_edge.clone(), |d| d.props.clone());
                 self.engine.remove_draft_edges(&[id]);
-                match self.engine.add_foreign_link(from, to, None) {
+                match self.engine.add_foreign_link(from, to, None, &style) {
                     Some(l) => {
                         self.view.set_selection(vec![l]);
                         ok(ChangeReport {
@@ -585,7 +594,11 @@ impl Editor {
         let Some(to) = self.new_node(&report) else {
             return Err(self.abandon(EditorError::NothingToDo));
         };
-        if self.engine.add_foreign_link(from, to, None).is_none() {
+        if self
+            .engine
+            .add_foreign_link(from, to, None, &self.default_edge)
+            .is_none()
+        {
             return Err(self.abandon(EditorError::NothingToDo));
         }
         report.geometry_changed = true;

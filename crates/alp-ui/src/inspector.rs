@@ -4,7 +4,7 @@
 //! the sections of an [`InspectorSchema`] whose `applies_to` contains the kind of every selected
 //! element; with several elements, equal values are shown as they are and differing values as
 //! "—", and one edit applies to all of them. **Diagram** shows the diagram itself: general
-//! fields, appearance (`theme`, `look`, `handDrawnSeed`, `layout`), the type's config keys and
+//! fields, appearance (`theme`, `look`) and the collapsed Mermaid Settings (`handDrawnSeed`, `layout`), the type's config keys and
 //! accessibility text.
 //!
 //! The panel never changes anything. Each commit (Return, focus loss, popup close, end of a
@@ -148,6 +148,8 @@ pub struct InspectorConfigView {
     pub frontmatter: Value,
     /// Layout engines valid for this type (a subset of [`LAYOUTS`]); empty hides the field.
     pub valid_layouts: Vec<String>,
+    /// True while the diagram has shapes that are not Mermaid; Mermaid Settings is then disabled.
+    pub mermaid_disabled: bool,
 }
 
 impl Default for InspectorConfigView {
@@ -157,6 +159,7 @@ impl Default for InspectorConfigView {
             kind_keys: Vec::new(),
             frontmatter: Value::Null,
             valid_layouts: Vec::new(),
+            mermaid_disabled: false,
         }
     }
 }
@@ -658,42 +661,6 @@ fn diagram_tab(
                 Some(Value::from(defaults.look)),
                 vec!["look".into()],
             );
-            let look = explicit(&["look"])
-                .and_then(|v| v.as_str().map(str::to_owned))
-                .unwrap_or_else(|| defaults.look.to_owned());
-            ui.scope(|ui| {
-                // The default disabled opacity makes text unreadable on the dark inspector.
-                ui.visuals_mut().disabled_alpha = 0.85;
-                ui.visuals_mut().weak_text_color = Some(theme.text_secondary());
-                ui.add_enabled_ui(look == "handDrawn", |ui| {
-                    config_text(
-                        ui,
-                        env,
-                        "handDrawnSeed",
-                        ConfigType::Number,
-                        explicit(&["handDrawnSeed"]),
-                        Some(Value::from(0)),
-                        vec!["handDrawnSeed".into()],
-                    );
-                });
-            });
-            if !config.valid_layouts.is_empty() {
-                let valid: Vec<(String, String)> = config
-                    .valid_layouts
-                    .iter()
-                    .filter(|l| LAYOUTS.contains(&l.as_str()))
-                    .map(|l| (l.clone(), display_option(l)))
-                    .collect();
-                config_enum(
-                    ui,
-                    env,
-                    "layout",
-                    &valid,
-                    explicit(&["layout"]),
-                    Some(Value::from(defaults.layout)),
-                    vec!["layout".into()],
-                );
-            }
         },
     );
 
@@ -749,6 +716,71 @@ fn diagram_tab(
             |ui| diagram_fields(ui, env, s, diagram),
         );
     }
+
+    // Mermaid Settings: keys that only change Mermaid's own rendering, collapsed by default.
+    section(
+        ui,
+        &theme,
+        "alp_insp_dg_mermaid",
+        &tr("inspector-section-mermaid"),
+        false,
+        |ui| {
+            let disabled = config.mermaid_disabled;
+            if disabled {
+                ui.label(
+                    RichText::new(tr("inspector-mermaid-unavailable"))
+                        .small()
+                        .color(theme.text_secondary()),
+                );
+                ui.add_space(S1);
+            }
+            ui.add_enabled_ui(!disabled, |ui| {
+                let defaults = v12_defaults(config.kind_config_key);
+                let look = explicit(&["look"])
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_else(|| defaults.look.to_owned());
+                ui.label(
+                    RichText::new(tr("inspector-mermaid-tip"))
+                        .small()
+                        .color(theme.text_secondary()),
+                );
+                ui.add_space(S1);
+                ui.scope(|ui| {
+                    // The default disabled opacity makes text unreadable on the dark inspector.
+                    ui.visuals_mut().disabled_alpha = 0.85;
+                    ui.visuals_mut().weak_text_color = Some(theme.text_secondary());
+                    ui.add_enabled_ui(look == "handDrawn", |ui| {
+                        config_text(
+                            ui,
+                            env,
+                            "handDrawnSeed",
+                            ConfigType::Number,
+                            explicit(&["handDrawnSeed"]),
+                            Some(Value::from(0)),
+                            vec!["handDrawnSeed".into()],
+                        );
+                    });
+                });
+                if !config.valid_layouts.is_empty() {
+                    let valid: Vec<(String, String)> = config
+                        .valid_layouts
+                        .iter()
+                        .filter(|l| LAYOUTS.contains(&l.as_str()))
+                        .map(|l| (l.clone(), display_option(l)))
+                        .collect();
+                    config_enum(
+                        ui,
+                        env,
+                        "layout",
+                        &valid,
+                        explicit(&["layout"]),
+                        Some(Value::from(defaults.layout)),
+                        vec!["layout".into()],
+                    );
+                }
+            });
+        },
+    );
 
     // Accessibility.
     section(

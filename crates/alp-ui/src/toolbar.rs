@@ -18,6 +18,7 @@ pub enum ToolIcon {
     Fit,
     ActualSize,
     Arrange,
+    Redraw,
     Export,
     SidebarLeft,
     SidebarRight,
@@ -294,6 +295,15 @@ pub fn paint_icon(p: &Painter, icon: ToolIcon, r: Rect, s: Stroke) {
                 false,
             );
             line(at(0.5, 0.28), at(0.5, 0.5));
+        }
+        ToolIcon::Redraw => {
+            // A circular arrow.
+            let pts: Vec<_> = arc(0.5, 0.5, 0.45, -60.0, 240.0)
+                .into_iter()
+                .map(|(x, y)| at(x, y))
+                .collect();
+            poly(&pts, false);
+            poly(&[at(0.78, 0.0), at(0.95, 0.28), at(0.62, 0.28)], false);
         }
         ToolIcon::Export => {
             poly(

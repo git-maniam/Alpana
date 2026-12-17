@@ -138,6 +138,7 @@ impl Editor {
             kind_keys: Vec::new(),
             frontmatter: Value::Object(fm),
             valid_layouts: LAYOUTS.iter().map(|s| (*s).to_owned()).collect(),
+            mermaid_disabled: self.engine.has_foreign(),
         }
     }
 }

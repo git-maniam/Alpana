@@ -195,6 +195,74 @@ pub struct ForeignLink {
     /// Optional text on the connector.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Line type: `solid` (also the default), `thick`, `dotted` or `invisible`.
+    #[serde(default = "default_line", skip_serializing_if = "is_default_line")]
+    pub line: String,
+    /// Marker at the `from` end: `none` (default), `arrow`, `circle` or `cross`.
+    #[serde(default = "default_marker", skip_serializing_if = "is_default_marker")]
+    pub start: String,
+    /// Marker at the `to` end, same values as `start`.
+    #[serde(default = "default_marker", skip_serializing_if = "is_default_marker")]
+    pub end: String,
+}
+
+fn default_line() -> String {
+    "solid".to_owned()
+}
+fn default_marker() -> String {
+    "none".to_owned()
+}
+fn is_default_line(s: &String) -> bool {
+    s == "solid"
+}
+fn is_default_marker(s: &String) -> bool {
+    s == "none"
+}
+
+impl ForeignLink {
+    /// A plain connector without markers.
+    pub fn new(from: impl Into<String>, to: impl Into<String>, label: Option<String>) -> Self {
+        Self {
+            from: from.into(),
+            to: to.into(),
+            label,
+            line: default_line(),
+            start: default_marker(),
+            end: default_marker(),
+        }
+    }
+
+    /// Replace a value that is not one of the known words by its default (untrusted input).
+    #[must_use]
+    pub fn validated(mut self) -> Self {
+        if !["solid", "thick", "dotted", "invisible"].contains(&self.line.as_str()) {
+            self.line = default_line();
+        }
+        for m in [&mut self.start, &mut self.end] {
+            if !["none", "arrow", "circle", "cross"].contains(&m.as_str()) {
+                *m = default_marker();
+            }
+        }
+        self
+    }
+
+    /// Take the style from the properties of an armed edge item (`line`, `start_marker`,
+    /// `end_marker`). Missing or unknown values keep the defaults.
+    #[must_use]
+    pub fn with_style_props<'a>(
+        mut self,
+        props: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Self {
+        for (k, v) in props {
+            match k {
+                "line" => self.line = v.to_owned(),
+                "start_marker" => self.start = v.to_owned(),
+                "end_marker" => self.end = v.to_owned(),
+                _ => {}
+            }
+        }
+        self.validated()
+    }
 }
 
 /// Canvas-only presentation: layout key → property → value. The diagram type reads what it knows;

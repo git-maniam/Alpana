@@ -114,3 +114,10 @@ python-apply = Apply to canvas
 python-discard = Discard
 paste-redrawn = Canvas redrawn from the new code
 paste-cannot-draw = The code could not be drawn; the old code was kept
+
+redraw-title = Redraw Canvas?
+redraw-message = Redraw Canvas will redraw everything from the code, so the positions of the elements will change. Continue?
+redraw-yes = Yes
+redraw-no = No
+toolbar-auto-adjust = Auto-Adjust
+toolbar-redraw-canvas = Redraw Canvas

@@ -433,6 +433,7 @@ impl InspApp {
                 ],
                 frontmatter: json!({}),
                 valid_layouts: vec!["dagre".into(), "elk".into()],
+                mermaid_disabled: false,
             },
             edits: vec![],
             batches: 0,
@@ -1036,6 +1037,8 @@ fn appearance_theme_and_layout_only_valid_values() {
         }]
     );
     h.state_mut().edits.clear();
+    h.get_by_label("Mermaid Settings").click();
+    h.run();
     h.get_by_label("Layout: ELK").click();
     h.run();
     assert!(h.query_by_label("Dagre").is_some());
@@ -1056,8 +1059,31 @@ fn appearance_theme_and_layout_only_valid_values() {
 }
 
 #[test]
+fn mermaid_settings_is_collapsed_and_holds_render_only_keys() {
+    let mut h = insp_harness(InspApp::new(&[]));
+    h.run();
+    h.run();
+    assert!(h.query_by_label("Appearance").is_some());
+    assert!(h.query_by_label("Mermaid Settings").is_some());
+    // Collapsed: its keys and tip are not shown; Appearance keeps Theme and Look.
+    assert!(h.query_by_label("Hand Draw Seed").is_none());
+    assert!(h.query_by_label("Layout: ELK").is_none());
+    assert!(h.query_all_by_label_contains("Theme").next().is_some());
+    assert!(h.query_all_by_label_contains("Look").next().is_some());
+    h.get_by_label("Mermaid Settings").click();
+    h.run();
+    assert!(h.query_by_label("Hand Draw Seed").is_some());
+    assert!(h.query_by_label("Layout: ELK").is_some());
+    assert!(h
+        .query_by_label_contains("These settings change how Mermaid renders")
+        .is_some());
+}
+
+#[test]
 fn hand_drawn_seed_is_disabled_unless_look_is_hand_drawn() {
     let mut h0 = insp_harness(InspApp::new(&[]));
+    h0.run();
+    h0.get_by_label("Mermaid Settings").click();
     h0.run();
     assert!(h0
         .get_by_label("Hand Draw Seed")
@@ -1067,6 +1093,8 @@ fn hand_drawn_seed_is_disabled_unless_look_is_hand_drawn() {
     let mut app = InspApp::new(&[]);
     app.config.frontmatter = json!({"config": {"look": "handDrawn"}});
     let mut h1 = insp_harness(app);
+    h1.run();
+    h1.get_by_label("Mermaid Settings").click();
     h1.run();
     assert!(!h1
         .get_by_label("Hand Draw Seed")
@@ -1156,4 +1184,43 @@ mod props {
             let _ = item_matches(&it, &q);
         }
     }
+}
+
+#[test]
+fn mermaid_settings_and_accessibility_are_the_last_sections() {
+    let mut h = insp_harness(InspApp::new(&[]));
+    h.run();
+    h.run();
+    let y = |l: &str| h.get_by_label(l).rect().top();
+    assert!(y("Appearance") < y("Mermaid Settings"));
+    assert!(y("Diagram config") < y("Mermaid Settings"));
+    assert!(y("Mermaid Settings") < y("Accessibility"));
+    assert!(h.query_by_label("Accessibility Title").is_none());
+}
+
+#[test]
+fn mermaid_settings_is_disabled_only_with_foreign_shapes() {
+    let mut app = InspApp::new(&[]);
+    app.config.mermaid_disabled = true;
+    let mut h = insp_harness(app);
+    h.run();
+    h.get_by_label("Mermaid Settings").click();
+    h.run();
+    assert!(h
+        .query_by_label_contains("Mermaid is unavailable while")
+        .is_some());
+    assert!(h
+        .get_by_label("Hand Draw Seed")
+        .accesskit_node()
+        .is_disabled());
+    assert!(h.get_by_label("Layout: ELK").accesskit_node().is_disabled());
+
+    let mut h = insp_harness(InspApp::new(&[]));
+    h.run();
+    h.get_by_label("Mermaid Settings").click();
+    h.run();
+    assert!(h
+        .query_by_label_contains("Mermaid is unavailable while")
+        .is_none());
+    assert!(!h.get_by_label("Layout: ELK").accesskit_node().is_disabled());
 }

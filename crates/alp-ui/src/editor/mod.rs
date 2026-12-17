@@ -237,6 +237,21 @@ impl Editor {
         report
     }
 
+    /// Redraw Canvas (CR-007): parse the code again and lay everything out from scratch; one undo
+    /// step. Does nothing while the code has errors or draws no Mermaid model.
+    pub fn redraw_canvas(&mut self) -> ChangeReport {
+        let report = self.engine.redraw_canvas(&*self.measurer);
+        self.view.bend_editing = None;
+        self.after_change(&report, false);
+        self.view.request_fit_all();
+        report
+    }
+
+    /// Whether Redraw Canvas has anything to do: a valid Mermaid model is drawn.
+    pub fn can_redraw_canvas(&self) -> bool {
+        self.engine.model().is_some() && !self.engine.has_errors()
+    }
+
     /// The diagram as SVG, drawn from the same scene as the canvas (no brand decoration, spec
     /// F.11). `None` when there is nothing to draw.
     pub fn export_svg(&mut self) -> Option<String> {

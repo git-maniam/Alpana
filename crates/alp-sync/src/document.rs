@@ -1535,8 +1535,23 @@ impl DocumentEngine {
                 )))
     }
 
+    /// One foreign connector with its style.
+    pub fn foreign_link(&self, id: ElementId) -> Option<&ForeignLink> {
+        if !alp_core::is_foreign_id(id) {
+            return None;
+        }
+        self.sidecar.foreign_links.get(&format!(
+            "fl{}",
+            (id.0 & !alp_core::FOREIGN_TAG) & !FOREIGN_LINK_BASE
+        ))
+    }
+
     /// One foreign shape.
     pub fn foreign_shape(&self, id: ElementId) -> Option<&ForeignShape> {
+        // A model id must not match the foreign shape that has the same number (QA-027).
+        if !alp_core::is_foreign_id(id) {
+            return None;
+        }
         self.sidecar.foreign.get(&Self::foreign_key_of(id))
     }
 
@@ -1666,6 +1681,7 @@ impl DocumentEngine {
         from: ElementId,
         to: ElementId,
         label: Option<&str>,
+        style: &[(PropKey, PropValue)],
     ) -> Option<ElementId> {
         if !alp_core::is_foreign_id(from) && !alp_core::is_foreign_id(to) {
             return None;
@@ -1682,11 +1698,14 @@ impl DocumentEngine {
         let before = self.sidecar.clone();
         self.sidecar.foreign_links.insert(
             format!("fl{n}"),
-            ForeignLink {
-                from: a,
-                to: b,
-                label: label.map(str::to_owned),
-            },
+            ForeignLink::new(a, b, label.map(str::to_owned)).with_style_props(
+                // No style chosen: an arrow to the target, as a plain Connect draws.
+                Some(("end_marker", "arrow")).into_iter().chain(
+                    style
+                        .iter()
+                        .filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))),
+                ),
+            ),
         );
         self.push_sidecar_change(&before, None);
         Some(alp_core::foreign_id(FOREIGN_LINK_BASE | n))
@@ -1758,6 +1777,31 @@ impl DocumentEngine {
             geometry_changed: changed,
             ..ChangeReport::default()
         }
+    }
+
+    /// Redraw Canvas (CR-007): parse the code again and lay everything out from scratch, as if
+    /// the text had just been pasted. Stored positions and bends of the Mermaid elements are
+    /// discarded; foreign shapes and their links keep their rects. One undo step.
+    pub fn redraw_canvas(&mut self, measurer: &dyn TextMeasurer) -> ChangeReport {
+        if self.model.is_none() || self.has_errors() {
+            return ChangeReport::default();
+        }
+        let before = self.sidecar.clone();
+        let old_geometry = self.geometry.clone();
+        self.sidecar.positions.clear();
+        self.sidecar.waypoints.clear();
+        let analysis = self.resolver.analyze(&self.body);
+        let adopted = self.adopt(analysis, AdoptMode::Reconcile, None, measurer);
+        let side = SidecarDelta::diff(&before, &self.sidecar);
+        let changed = old_geometry != self.geometry;
+        if side.is_empty() && !changed {
+            return ChangeReport::default();
+        }
+        self.push_entry(None, side, None, "");
+        self.revision += 1;
+        let mut report = self.report(false, adopted, false);
+        report.geometry_changed = changed;
+        report
     }
 
     /// Re-run layout for `selection` only (or the whole diagram when `selection` is empty):
@@ -2437,7 +2481,7 @@ fn rebuild_sidecar(
                 ForeignLink {
                     from,
                     to,
-                    label: l.label.clone(),
+                    ..l.clone()
                 },
             );
         }

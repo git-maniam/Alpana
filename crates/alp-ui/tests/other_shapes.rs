@@ -523,3 +523,65 @@ fn drawing_from_a_model_shape_in_a_document_with_foreign_shapes_works() {
     assert_eq!(h.state().engine().elements().len(), before + 2);
     assert!(h.state().engine().has_foreign());
 }
+
+/// The primitives drawn for one foreign connector of `ed`, as `(count, widest stroke)`.
+fn link_prims(ed: &Editor, id: alp_core::ElementId) -> (usize, f64) {
+    use alp_canvas::CanvasSource;
+    use alp_render::{text::ApproxMeasurer, Lod, Prim};
+    let mut cache = alp_ui::editor::SourceCache::new();
+    let source = cache.source(ed.engine(), &ApproxMeasurer);
+    let scene = source.scene(&[id], &std::collections::HashMap::new(), Lod::Full);
+    let widest = scene
+        .prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Path {
+                stroke: Some(s), ..
+            } => Some(s.width),
+            _ => None,
+        })
+        .fold(0.0, f64::max);
+    (scene.prims.len(), widest)
+}
+
+#[test]
+fn a_foreign_link_draws_the_armed_style_at_once() {
+    // QA-027: an armed Thick arrow drawn from a foreign shape to a model node has an arrowhead
+    // and the thick stroke straight away, and a plain Open line has neither.
+    let mut h = editor_harness(FLOW);
+    drop_actor(&mut h);
+    h.get_by_label(&foreign_strings::yes()).click();
+    h.run();
+    let id = h.state().engine().foreign()[0].0;
+    let a = h.state().engine().elements()[0].id;
+    h.state_mut()
+        .dispatch(CanvasAction::SetRects(vec![(
+            id,
+            kurbo::Rect::new(600.0, 400.0, 680.0, 460.0),
+        )]))
+        .expect("moved");
+    let mut widths = Vec::new();
+    for (edge, count) in [("edge:open", 1), ("edge:thick-arrow", 2)] {
+        h.state_mut()
+            .dispatch(CanvasAction::SetDefaultEdgeFromPalette(edge.into()))
+            .expect("armed");
+        h.state_mut()
+            .dispatch(CanvasAction::Connect {
+                from: id,
+                to: a,
+                at: Point::new(0.0, 0.0),
+            })
+            .expect("connected");
+        let links = h.state().engine().foreign_links();
+        let (lid, ..) = links.last().copied().unwrap();
+        let (prims, widest) = link_prims(h.state(), lid);
+        assert!(prims >= count, "{edge}: {prims} prims");
+        if count == 1 {
+            assert_eq!(prims, 1, "an open line has no arrowhead");
+        } else {
+            assert!(prims > 1, "an arrowhead is drawn");
+        }
+        widths.push(widest);
+    }
+    assert!(widths[1] > widths[0], "thick is wider: {widths:?}");
+}

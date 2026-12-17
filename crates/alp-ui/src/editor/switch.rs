@@ -210,7 +210,8 @@ impl Editor {
             .map_err(|_| EditorError::UnknownItem(p.item.clone()))
             .map(|id| {
                 if let Some(from) = p.connect_from {
-                    self.engine.add_foreign_link(from, id, None);
+                    self.engine
+                        .add_foreign_link(from, id, None, &self.default_edge);
                 }
                 self.view.set_selection(vec![id]);
                 self.view.editing_label = Some(id);

@@ -653,6 +653,29 @@ fn auto_arrange_is_undoable_and_discards_manual_positions() {
 }
 
 #[test]
+fn redraw_canvas_resets_positions_in_one_undo_step() {
+    let mut e = engine(HAND);
+    let a = node_id(&e, "a");
+    let grid = rect_of(&e, "a");
+    e.apply_layout(vec![(a, Rect::new(500.0, 500.0, 590.0, 540.0))], None);
+    let body = e.body().to_owned();
+    let r = e.redraw_canvas(&M);
+    assert!(r.geometry_changed);
+    assert!(!r.body_changed);
+    assert_eq!(e.body(), body);
+    assert_eq!(rect_of(&e, "a"), grid);
+    e.undo().unwrap();
+    assert_eq!(rect_of(&e, "a").x0, 500.0);
+    e.redo().unwrap();
+    assert_eq!(rect_of(&e, "a"), grid);
+    // A redrawn diagram is not a change; broken code is left alone.
+    assert!(e.redraw_canvas(&M).is_noop());
+    e.replace_source("flowchart LR\n a -->".into(), SourceChange::Paste);
+    assert!(e.has_errors());
+    assert!(e.redraw_canvas(&M).is_noop());
+}
+
+#[test]
 fn undoing_a_removal_brings_back_node_edges_and_position() {
     let mut e = engine(HAND);
     let b = node_id(&e, "b");

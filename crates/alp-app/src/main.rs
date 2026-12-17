@@ -371,6 +371,8 @@ struct Doc {
     py_layouter: alp_ui::python_highlight::PythonLayouter,
     /// Pasted code waiting for the answer to the redraw dialog.
     pending_paste: Option<PendingPaste>,
+    /// The Redraw Canvas confirmation is open (CR-007).
+    redraw_confirm: bool,
     /// The preview pane at the right of the Code tab is shown (CR-005). Not cleared when the
     /// window is too narrow for it.
     preview_open: bool,
@@ -408,6 +410,7 @@ impl Doc {
             python_preview: alp_ui::python_preview::PythonPreview::default(),
             py_layouter: alp_ui::python_highlight::PythonLayouter::default(),
             pending_paste: None,
+            redraw_confirm: false,
             preview_open: true,
             preview_fit_pending: std::env::var_os("ALPANA_PREVIEW_FIT").is_some(),
             preview_drawn: false,
@@ -439,6 +442,12 @@ impl Doc {
                 self.editor.auto_arrange();
             }
         }
+    }
+
+    /// Whether Redraw Canvas can act: a Mermaid canvas with valid code (not a `.alpdiag`
+    /// canvas, whose blocks have no single code to redraw from).
+    fn can_redraw(&self) -> bool {
+        self.diagram.is_none() && self.editor.can_redraw_canvas()
     }
 
     /// The palette and inspector visibility flags of the canvas that is shown.
@@ -2077,9 +2086,33 @@ impl App {
         {
             self.export_diagram();
         }
-        if icon_button_on(ui, band, ToolIcon::Arrange, "Auto-arrange", false).clicked() {
+        if icon_button_on(
+            ui,
+            band,
+            ToolIcon::Arrange,
+            &alp_i18n::tr("toolbar-auto-adjust"),
+            false,
+        )
+        .clicked()
+        {
             self.flush_code();
             self.doc.arrange();
+        }
+        let can_redraw = self.doc.can_redraw();
+        let redraw = ui
+            .add_enabled_ui(can_redraw, |ui| {
+                icon_button_on(
+                    ui,
+                    band,
+                    ToolIcon::Redraw,
+                    &alp_i18n::tr("toolbar-redraw-canvas"),
+                    false,
+                )
+            })
+            .inner;
+        if redraw.clicked() {
+            self.flush_code();
+            self.doc.redraw_confirm = true;
         }
         ui.add_space((group_gap - 4.0).max(4.0));
         let zoom = format!("{:.0}%", self.doc.view().camera.zoom_percent());
@@ -2615,6 +2648,21 @@ impl App {
             PasteOutcome::Redrawn => self.status = alp_i18n::tr("paste-redrawn"),
             PasteOutcome::CannotDraw => self.status = alp_i18n::tr("paste-cannot-draw"),
             PasteOutcome::Applying | PasteOutcome::Kept => {}
+        }
+    }
+
+    /// The Redraw Canvas confirmation (CR-007): Yes redraws from the code as one undo step.
+    fn redraw_dialog(&mut self, ctx: &egui::Context) {
+        use alp_ui::redraw_dialog::Answer;
+        if !self.doc.redraw_confirm {
+            return;
+        }
+        let Some(answer) = alp_ui::redraw_dialog::show(ctx) else {
+            return;
+        };
+        self.doc.redraw_confirm = false;
+        if answer == Answer::Yes && self.doc.can_redraw() {
+            self.doc.editor.redraw_canvas();
         }
     }
 
@@ -3157,6 +3205,7 @@ impl eframe::App for App {
         self.about.show(&ctx, &theme);
         self.choose_export_format(&ctx);
         self.paste_dialog(&ctx);
+        self.redraw_dialog(&ctx);
         self.md_picker_ui(&ctx, &theme);
         self.status_bar(ui, &theme);
         if self.welcome_ui(ui, &theme) {

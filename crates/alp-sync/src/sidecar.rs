@@ -114,14 +114,19 @@ pub fn sidecar_from_block(block: &LayoutBlock) -> (LayoutSidecar, BlockExtras) {
                 .is_none_or(|t| t.len() <= MAX_FOREIGN_LABEL)
             && sc.foreign_links.len() < MAX_FOREIGN * 4
         {
-            sc.foreign_links.insert(
-                key.clone(),
-                ForeignLink {
-                    from: l.from.clone(),
-                    to: l.to.clone(),
-                    label: l.label.clone(),
-                },
-            );
+            sc.foreign_links.insert(key.clone(), {
+                let mut link = ForeignLink::new(&l.from, &l.to, l.label.clone());
+                if !l.line.is_empty() {
+                    link.line = l.line.clone();
+                }
+                if !l.start.is_empty() {
+                    link.start = l.start.clone();
+                }
+                if !l.end.is_empty() {
+                    link.end = l.end.clone();
+                }
+                link.validated()
+            });
         }
     }
     (sc, ex)
@@ -250,6 +255,21 @@ pub fn block_from_sidecar(
                 from: l.from.clone(),
                 to: l.to.clone(),
                 label: l.label.clone(),
+                line: if l.line == "solid" {
+                    String::new()
+                } else {
+                    l.line.clone()
+                },
+                start: if l.start == "none" {
+                    String::new()
+                } else {
+                    l.start.clone()
+                },
+                end: if l.end == "none" {
+                    String::new()
+                } else {
+                    l.end.clone()
+                },
             },
         );
     }

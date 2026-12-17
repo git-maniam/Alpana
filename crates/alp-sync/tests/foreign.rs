@@ -47,7 +47,7 @@ fn it_survives_save_and_reopen_and_resave_is_byte_identical() {
     let mut e = engine(SRC);
     let id = add_actor(&mut e);
     let a = id_of(&e, "A");
-    let link = e.add_foreign_link(a, id, Some("calls")).expect("link");
+    let link = e.add_foreign_link(a, id, Some("calls"), &[]).expect("link");
     assert!(is_foreign_id(link));
     let saved = e.save_text();
     assert!(saved.starts_with(SRC));
@@ -65,7 +65,7 @@ fn delete_clears_the_flag_and_undo_brings_it_back_in_one_step() {
     let mut e = engine(SRC);
     let id = add_actor(&mut e);
     let a = id_of(&e, "A");
-    e.add_foreign_link(a, id, None).unwrap();
+    e.add_foreign_link(a, id, None, &[]).unwrap();
     e.remove_foreign(id);
     assert!(!e.has_foreign());
     assert!(e.foreign_links().is_empty());
@@ -138,7 +138,7 @@ fn removing_a_model_node_in_code_drops_its_foreign_links() {
     let mut e = engine(SRC);
     let id = add_actor(&mut e);
     let b = id_of(&e, "B");
-    e.add_foreign_link(b, id, None).unwrap();
+    e.add_foreign_link(b, id, None, &[]).unwrap();
     e.replace_source(
         "flowchart TD\n    A[Start]\n".to_owned(),
         alp_sync::SourceChange::Paste,
@@ -164,7 +164,7 @@ fn python_has_a_node_per_foreign_shape_and_an_edge_per_link() {
     let mut e = engine(SRC);
     let id = add_actor(&mut e);
     let a = id_of(&e, "A");
-    e.add_foreign_link(a, id, Some("asks")).unwrap();
+    e.add_foreign_link(a, id, Some("asks"), &[]).unwrap();
     let py = alp_sync::python::for_document(&e);
     assert!(py.contains("Alice"), "{py}");
     assert!(py.contains("asks"), "{py}");
@@ -176,4 +176,74 @@ fn unknown_kind_or_item_is_refused() {
     assert!(e.add_foreign("nokind", "x", "", Rect::ZERO).is_err());
     assert!(e.add_foreign("sequence", "nope", "", Rect::ZERO).is_err());
     assert!(!e.has_foreign());
+}
+
+fn style(line: &str, end: &str) -> Vec<(String, alp_core::PropValue)> {
+    vec![
+        ("line".to_owned(), alp_core::PropValue::Str(line.to_owned())),
+        (
+            "end_marker".to_owned(),
+            alp_core::PropValue::Str(end.to_owned()),
+        ),
+    ]
+}
+
+#[test]
+fn a_link_remembers_its_style_through_save_and_reopen() {
+    let mut e = engine(SRC);
+    let id = add_actor(&mut e);
+    let a = id_of(&e, "A");
+    let link = e
+        .add_foreign_link(a, id, None, &style("thick", "arrow"))
+        .unwrap();
+    let l = e.foreign_link(link).unwrap();
+    assert_eq!((l.line.as_str(), l.end.as_str()), ("thick", "arrow"));
+    let saved = e.save_text();
+    let mut e2 = engine(&saved);
+    let (lid, ..) = e2.foreign_links()[0];
+    let l = e2.foreign_link(lid).unwrap();
+    assert_eq!(
+        (l.line.as_str(), l.start.as_str(), l.end.as_str()),
+        ("thick", "none", "arrow")
+    );
+    e2.mark_saved();
+    assert_eq!(e2.save_text(), saved);
+}
+
+#[test]
+fn an_unstyled_link_defaults_to_an_arrow_and_python_follows_the_direction() {
+    let mut e = engine(SRC);
+    let id = add_actor(&mut e);
+    let a = id_of(&e, "A");
+    let link = e.add_foreign_link(id, a, None, &[]).unwrap();
+    assert_eq!(e.foreign_link(link).unwrap().end, "arrow");
+    let py = alp_sync::python::for_document(&e);
+    assert!(py.contains("g.edge(\"n2\", \"A\")"), "{py}");
+}
+
+#[test]
+fn old_links_without_a_style_load_and_bad_values_are_reset() {
+    let json = r#"{"v":1,"kind":"flowchart","pos":{"A":[0,0,50,30]},"foreign":{
+        "fx1":{"kind":"sequence","item":"part:actor","label":"x","rect":[0,0,1,1]}},
+        "foreign_links":{
+        "fl1":{"from":"A","to":"fx1"},
+        "fl2":{"from":"fx1","to":"A","line":"zigzag","end":"<script>"}}}"#;
+    let mut text = String::from(SRC);
+    text.push_str("%% @alpana v1\n");
+    for l in json.lines() {
+        text.push_str("%% ");
+        text.push_str(l.trim());
+        text.push('\n');
+    }
+    text.push_str("%% @end\n");
+    let e = engine(&text);
+    let links = e.foreign_links();
+    assert_eq!(links.len(), 2);
+    for (id, ..) in links {
+        let l = e.foreign_link(id).unwrap();
+        assert_eq!(
+            (l.line.as_str(), l.start.as_str(), l.end.as_str()),
+            ("solid", "none", "none")
+        );
+    }
 }

@@ -216,6 +216,15 @@ pub struct ForeignLinkEntry {
     /// Optional text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Line type (`solid`, `thick`, `dotted`, `invisible`); absent means `solid`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub line: String,
+    /// Marker at the `from` end (`arrow`, `circle`, `cross`); absent means none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub start: String,
+    /// Marker at the `to` end; absent means none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub end: String,
 }
 
 fn default_version() -> u32 {

@@ -419,19 +419,37 @@ fn foreign_scene(
         ) else {
             continue;
         };
-        let route = link_route(a, b);
-        let mut path = kurbo::BezPath::new();
-        path.move_to(route[0]);
-        path.line_to(route[1]);
-        scene.push(Prim::Path {
-            path,
-            fill: None,
-            stroke: Some(Stroke {
+        let style = engine.foreign_link(id);
+        let line = style.map_or("solid", |l| l.line.as_str());
+        if line == "invisible" {
+            continue;
+        }
+        let marker = |m: Option<&str>| match m {
+            Some("arrow") => alp_render::edge::Marker::Arrow,
+            Some("circle") => alp_render::edge::Marker::Circle,
+            Some("cross") => alp_render::edge::Marker::Cross,
+            _ => alp_render::edge::Marker::None,
+        };
+        let width = if line == "thick" {
+            theme.edge_width * 1.75
+        } else {
+            theme.edge_width
+        };
+        let dash = (line == "dotted").then_some((3.0, 4.0));
+        for p in alp_render::edge::edge_prims(
+            &link_route(a, b),
+            Stroke {
                 color: theme.line,
-                width: theme.edge_width,
-                dash: Some((4.0, 3.0)),
-            }),
-        });
+                width,
+                dash,
+            },
+            marker(style.map(|l| l.start.as_str())),
+            marker(style.map(|l| l.end.as_str())),
+            0.0,
+            theme.node_fill,
+        ) {
+            scene.push(p);
+        }
     }
 }
 
