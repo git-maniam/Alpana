@@ -7,7 +7,7 @@ The AWS, Azure and Google Cloud diagrams (`architecture-beta` with a vendor pres
 
 ## How to implement this draft
 
-Start with D1–D10, then read the contract and acceptance cases for the assigned T-step (§§15–16, §20). Owner sign-offs listed in §19 are open. D1–D10 are the governing decisions for this draft. The detailed rules below are proposed implementation defaults for review. Examples illustrate the rules. The historical plan is background only, including its tool and permission instructions.
+Start with D1–D10, then read the contract and acceptance cases for the assigned T-step (§§15–16, §20). The owner decisions in §19 are settled. D1–D10 are the governing decisions for this draft. The detailed rules below are proposed implementation defaults for review. Examples illustrate the rules. The historical plan is background only, including its tool and permission instructions.
 
 Work on one T-step at a time. Check the current code and applicable repository instructions before editing. Record completed cases, commands and results, unresolved decisions and the next step in the handoff. If evidence conflicts with an owner decision, report the specific conflict and continue independent work. Never guess a provider field, permission or mapping to complete a scenario.
 
@@ -18,11 +18,11 @@ Work on one T-step at a time. Check the current code and applicable repository i
 | D1 | Scope | The three vendor presets only; one cloud per diagram. Other vendors' icons are diagram-only. |
 | D2 | Properties | Stored in the `%% @alpana` layout block. Mermaid stays valid. |
 | D3 | Connectors | Network connectivity, IAM/identity, Dependency, Data flow (diagram only), Load-balancer target, Event trigger, Encryption key, Containment. |
-| D4 | Coverage | M-TOFU1: about 30–45 resource types per cloud. M-TOFU2: full coverage. |
+| D4 | Coverage | M-TOFU1: 30–40 drawable resource types per cloud, companion (helper) resources not counted. M-TOFU2: full coverage. |
 | D5 | Strict mode | "Strictly align with OpenTofu" turns on at once. Violations are marked on the canvas and in Problems, and OpenTofu output skips them. |
 | D6 | Unmapped HCL | Draw what maps. Modules become a group. Everything else is kept verbatim, re-emitted unchanged, and listed as "kept, not drawn". |
 | D7 | Editing | The OpenTofu side is editable; changes apply only through the Redraw dialog. |
-| D8 | CLI | Optional `tofu fmt` only, if `tofu` is on PATH. No init, validate or network. |
+| D8 | CLI | Optional `tofu fmt` only, if `tofu` is on PATH or in the usual Homebrew/local install folders (§13). No init, validate or network. |
 | D9 | Layout of code | One sectioned view; export writes `versions.tofu`, `providers.tofu`, `variables.tofu`, `main.tofu`, `outputs.tofu`. |
 | D10 | Secrets | Literals allowed, each with a plain-text warning. The one-click fix is an `ephemeral` + `sensitive` variable feeding a write-only argument where one exists, else a `sensitive` variable with a "still stored in state" warning. |
 
@@ -88,7 +88,7 @@ These are the original research notes. Treat version numbers as candidate baseli
 4. Explain errors in plain language. Offer a one-click fix when unambiguous, otherwise focus the affected field or source span.
 5. Keyboard and VoiceOver labels on every control.
 6. Proper Case labels; provider argument names in monospace.
-7. No blocking dialogs except Redraw, secret warnings and overwrite on export.
+7. No blocking dialogs except Redraw, secret warnings, overwrite on export and a Mermaid export that drops `tofu` data.
 8. Follow the CR-004 and CR-006 patterns.
 
 ## 7. Data model and storage
@@ -557,7 +557,7 @@ Method: §18, checked against the repository at `ffbc7cb` and the sources in §1
 | F5 | Blocker | §7, §14 | `alp-tofu` must not depend on `alp-diagrams`, yet calls `architecture::syntax` | Applied: layer fixed, capability bridge | A21 |
 | F6 | Blocker | §10.1 | Built-in three-tier starter in Strict: `aws:public-subnet` unmapped, ALB and NAT lose their subnet | Applied | A16 |
 | F7 | Blocker | §7, §11 | A typed or starter node or edge with no sidecar entry: undefined whether it generates | Applied: implicit resource, no default relation | A22 |
-| F8 | High | §13, D10 | A literal password saved in `.mmd` is compressed and passes secret scanning | Applied: disclosure. Owner: should secret fields refuse to persist literals? | A7 |
+| F8 | High | §13, D10 | A literal password saved in `.mmd` is compressed and passes secret scanning | Applied: disclosure. Owner: persist them | A7 |
 | F9 | High | §13 | Paste a `provisioner "local-exec"`; export re-emits it unflagged | Applied: flag | A24 |
 | F10 | High | §7, §14 | Spec inferred the cloud differently from `palette::scope_of`; an unpersisted lock can flip on reopen | Applied | A23 |
 | F11 | High | §7, §16 | A2 expected key `a→b#1`, which cannot exist; matching on `relation` is impossible from text | Applied | A2 |
@@ -572,26 +572,27 @@ Method: §18, checked against the repository at `ffbc7cb` and the sources in §1
 | F20 | Medium | §8 | Variable attribute order and whether outputs are generated unstated | Applied | A25 |
 | F21 | Medium | §16 | A14 gave no expected IDs | Applied | A14 |
 
-**Owner sign-off needed** (the draft departs from the recorded Q&A; neither reverted nor approved here):
+**Owner decisions** (accepted by the owner, 2026-12-17; these supersede the earlier Q&A where they differ):
 
-| ID | Owner answer | Draft |
-|---|---|---|
-| O1 | 30–40 types per cloud | D4: 30–45 |
-| O2 | Fix a secret with a `sensitive` variable | D10: ephemeral variable and write-only argument first |
-| O3 | Format when `tofu` is on PATH | §13 also probes two fixed paths |
-| O4 | Blocking dialogs only for Redraw and secrets | §6 adds export overwrite (and F18 adds a Mermaid-export confirmation) |
-| O5 | Plan §7: Mermaid ID equals resource name | §7 decouples them |
-| O6 | D6: everything unmapped is kept verbatim | §8 folds canonical `terraform`/`provider` blocks into the model |
+| ID | Decision |
+|---|---|
+| O1 | 30–40 drawable types per cloud in M-TOFU1; companions not counted (D4) |
+| O2 | Secret fix: ephemeral variable and write-only argument where verified, else `sensitive` variable (D10) |
+| O3 | Find `tofu` on PATH, then the two fixed install folders (§13) |
+| O4 | Confirmation dialogs for export overwrite and for a Mermaid export that drops `tofu` data |
+| O5 | Mermaid ID and HCL name are stored separately (§7) |
+| O6 | Canonical `terraform` and default `provider` blocks fold into the model; all others are kept verbatim (§8) |
+| F8 | Secret literals are saved in the diagram, with the §13 warning |
 
 **Missing evidence:** §17.2, plus the three pages noted in §17. **Untested:** `=` alignment around multiline values, and `$$${` decoding, against `tofu` itself (not installed here); T3 must golden-test both.
 
 ## 20. Implementation plan
 
-**Answer to §18.5:** the sidecar half of T2 (types, persistence, A17, A18 with a stub catalogue) and ADR-0029 can start now. Catalogue data and T3 onwards for a cloud wait for that cloud's §17.2 evidence. Do AWS first; a blocked cloud does not block the others. Paths are under `crates/` unless shown. Each step ends with `cargo test -p` for the packages it touched, its §16 cases, and a handoff note. The stored HCL `name` separate from the layout key (O5) is valid under either owner answer, so T2a need not wait.
+**Answer to §18.5:** the sidecar half of T2 (types, persistence, A17, A18 with a stub catalogue) and ADR-0029 can start now. Catalogue data and T3 onwards for a cloud wait for that cloud's §17.2 evidence. Do AWS first; a blocked cloud does not block the others. Paths are under `crates/` unless shown. Each step ends with `cargo test -p` for the packages it touched, its §16 cases, and a handoff note.
 
 | Step | Entry | Work, in order | Exit |
 |---|---|---|---|
-| T1 | — | `docs/adr/0029-opentofu.md` (layering, capability bridge, data model). Fetch and freeze §17.2 facts and provider minimums; write `tofu fmt` golden inputs; obtain owner answers O1–O6 | Evidence table per type; blocked rows listed |
+| T1 | — | `docs/adr/0029-opentofu.md` (layering, capability bridge, data model). Fetch and freeze §17.2 facts and provider minimums; write `tofu fmt` golden inputs | Evidence table per type; blocked rows listed |
 | T2a | ADR-0029 | `alp-core/src/layout.rs` types; `alp-io/src/layout_block.rs`; `alp-sync/src/sidecar.rs`, `document.rs` (all §7 wiring points); tests for old readers, byte identity, undo, key remap, future version; A18 with a two-type stub catalogue | A13, A17, A18, `cargo test -p alp-sync` |
 | T2b | T2a, T1 per cloud | `alp-tofu` catalogue loader and validator; `resources/tofu/aws.json` first; container list in presets and `architecture/palette.rs`; capability on `DiagramKind` | All icon codes and references validate offline; A1, A15, A21–A23 |
 | T3 | T2b | `alp-tofu` generator and section model; `alp-ui/src/hcl_highlight.rs`; `CodeLang::OpenTofu` and resource-summary pane in `alp-app/src/main.rs`; token in `resources/brand/tokens.json`; Fluent strings | §8.1 bytes, per-preset headers, `$$${` and alignment goldens |
