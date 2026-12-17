@@ -32,7 +32,7 @@ use alp_core::kind::{DiagramKind, DiagramTypeId};
 use alp_core::{
     DiagramModel, DraftEdge, ElementId, ElementRef, ForeignLink, ForeignShape, Geometry,
     LayoutOptions, LayoutSidecar, ModelCommand, ModelError, PropKey, PropValue, SerializeStyle,
-    StyleMap, DRAFT_EDGE_TAG,
+    StyleMap, TofuData, TofuSidecar, DRAFT_EDGE_TAG,
 };
 use alp_mermaid_common::diag::apply_edits;
 use alp_mermaid_common::preamble::{
@@ -295,6 +295,7 @@ struct SideRest {
     style: StyleMap,
     foreign: IndexMap<String, ForeignShape>,
     foreign_links: IndexMap<String, ForeignLink>,
+    tofu: Option<TofuSidecar>,
 }
 
 impl SideRest {
@@ -308,6 +309,7 @@ impl SideRest {
             style: s.style.clone(),
             foreign: s.foreign.clone(),
             foreign_links: s.foreign_links.clone(),
+            tofu: s.tofu.clone(),
         }
     }
 
@@ -320,6 +322,7 @@ impl SideRest {
         s.style = self.style;
         s.foreign = self.foreign;
         s.foreign_links = self.foreign_links;
+        s.tofu = self.tofu;
     }
 }
 
@@ -429,6 +432,7 @@ fn same_content(a: &LayoutSidecar, b: &LayoutSidecar) -> bool {
         && a.style == b.style
         && a.foreign == b.foreign
         && a.foreign_links == b.foreign_links
+        && a.tofu == b.tofu
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -467,6 +471,11 @@ pub struct DocumentEngine {
     revision: u64,
     /// Set while a command (not typed or pasted code) is committed: a relabeled node may grow.
     grow_relabeled: bool,
+    /// Elements the command being applied deletes. They take no part in matching, so a survivor
+    /// that reads the same (a parallel edge) cannot take over a deleted element's entries.
+    removing: Vec<ElementId>,
+    /// True while a canvas command's text is being adopted.
+    in_command: bool,
     undo: VecDeque<Entry>,
     redo: Vec<Entry>,
     seal: bool,
@@ -533,6 +542,8 @@ impl DocumentEngine {
             next_id: 0,
             revision: 0,
             grow_relabeled: false,
+            removing: Vec::new(),
+            in_command: false,
             undo: VecDeque::new(),
             redo: Vec::new(),
             seal: false,
@@ -884,6 +895,10 @@ impl DocumentEngine {
         };
 
         self.grow_relabeled = true;
+        self.in_command = true;
+        if let ModelCommand::RemoveElements { ids, .. } = &cmd {
+            self.removing = ids.clone();
+        }
         let report = self.commit_text(
             new_body,
             analysis,
@@ -894,6 +909,8 @@ impl DocumentEngine {
             before_side,
         );
         self.grow_relabeled = false;
+        self.removing.clear();
+        self.in_command = false;
         Ok(report)
     }
 
@@ -1485,6 +1502,28 @@ impl DocumentEngine {
         self.push_sidecar_change(&before, None)
     }
 
+    /// Replace the OpenTofu data (CR-010). Undoable. Data this build cannot read is left alone,
+    /// and data that is all defaults is removed.
+    pub fn set_tofu(&mut self, data: TofuData) -> ChangeReport {
+        if matches!(self.sidecar.tofu, Some(TofuSidecar::Opaque(_))) {
+            return ChangeReport::default();
+        }
+        let before = self.sidecar.clone();
+        self.sidecar.tofu = data.into_sidecar();
+        self.push_sidecar_change(&before, None)
+    }
+
+    /// The OpenTofu data, if any.
+    pub fn tofu(&self) -> Option<&TofuSidecar> {
+        self.sidecar.tofu.as_ref()
+    }
+
+    /// True when OpenTofu data changed but will not be written, because storing the layout in
+    /// the file is off (`tofu.not_persisted`).
+    pub fn tofu_not_persisted(&self) -> bool {
+        !self.settings.store_layout_in_file && self.sidecar.tofu != self.baseline.sidecar.tofu
+    }
+
     /// The document preset.
     pub fn preset(&self) -> Option<&str> {
         self.sidecar.preset.as_deref()
@@ -2023,6 +2062,7 @@ impl DocumentEngine {
             && self.sidecar.style.is_empty()
             && self.sidecar.preset.is_none()
             && self.sidecar.foreign.is_empty()
+            && self.sidecar.tofu.is_none()
         {
             return self.tail.clone();
         }
@@ -2084,7 +2124,17 @@ impl DocumentEngine {
         let old_elements = std::mem::take(&mut self.elements);
         let old_for_match: &[ElementRef] = if same_kind { &old_elements } else { &[] };
 
-        let matches = match_elements(old_for_match, &fresh);
+        let candidates: Vec<ElementRef>;
+        let matches = if self.removing.is_empty() {
+            match_elements(old_for_match, &fresh)
+        } else {
+            candidates = old_for_match
+                .iter()
+                .filter(|e| !self.removing.contains(&e.id))
+                .cloned()
+                .collect();
+            match_elements(&candidates, &fresh)
+        };
         let removed: Vec<ElementId> = if same_kind {
             removed_ids(&old_elements, &matches)
         } else {
@@ -2148,6 +2198,16 @@ impl DocumentEngine {
                 std::mem::take(&mut self.sidecar)
             };
             self.sidecar = rebuild_sidecar(&old_sidecar, old_for_match, &elements);
+            // A canvas delete says which edge went, so nothing is ambiguous then.
+            if self.removing.is_empty() {
+                park_ambiguous_links(
+                    &old_sidecar,
+                    old_for_match,
+                    &elements,
+                    self.in_command,
+                    &mut self.sidecar,
+                );
+            }
             if self.drop_foreign {
                 self.sidecar.foreign.clear();
                 self.sidecar.foreign_links.clear();
@@ -2420,6 +2480,76 @@ fn sane(r: Rect) -> Rect {
     }
 }
 
+/// OpenTofu relations of edges that read the same (same ends and label) cannot be told apart
+/// after a text edit changed how many there are. If they differ, park them all as unresolved
+/// rather than give one edge another's permissions (`docs/OPENTOFU.md` §7).
+fn park_ambiguous_links(
+    old: &LayoutSidecar,
+    old_elements: &[ElementRef],
+    elements: &[ElementRef],
+    in_command: bool,
+    out: &mut LayoutSidecar,
+) {
+    let (Some(TofuSidecar::V1(before)), Some(TofuSidecar::V1(after))) = (&old.tofu, &mut out.tofu)
+    else {
+        return;
+    };
+    let signature = |e: &ElementRef| e.ends.map(|ends| format!("{ends:?}|{}", e.label));
+    let mut groups: IndexMap<String, (Vec<&str>, Vec<&str>)> = IndexMap::new();
+    for e in old_elements {
+        if let Some(s) = signature(e) {
+            groups.entry(s).or_default().0.push(e.layout_key.as_str());
+        }
+    }
+    for e in elements {
+        if let Some(s) = signature(e) {
+            groups.entry(s).or_default().1.push(e.layout_key.as_str());
+        }
+    }
+    for (old_keys, new_keys) in groups.values() {
+        let unclear = if in_command {
+            new_keys.len() < old_keys.len()
+        } else {
+            new_keys.len() != old_keys.len()
+        };
+        if old_keys.len() < 2 || !unclear {
+            continue;
+        }
+        let mut links = old_keys.iter().map(|k| before.links.get(*k));
+        let first = links.next().flatten();
+        if links.all(|l| l == first) {
+            continue;
+        }
+        for k in new_keys {
+            after.links.shift_remove(*k);
+        }
+        after.unresolved_links.extend(
+            old_keys
+                .iter()
+                .filter_map(|k| before.links.get(*k))
+                .cloned(),
+        );
+    }
+}
+
+/// Whether `new` is recognisably `old`, not merely matched by position: the same Mermaid id or
+/// label for a node; for an edge the same ends, with the same label or no parallel edge to
+/// confuse it with.
+fn same_identity(
+    old: &ElementRef,
+    new: &ElementRef,
+    old_elements: &[ElementRef],
+    elements: &[ElementRef],
+) -> bool {
+    if old.ends.is_some() || new.ends.is_some() {
+        let alone = |all: &[ElementRef]| all.iter().filter(|e| e.ends == new.ends).count() == 1;
+        return old.ends == new.ends
+            && (old.label == new.label || (alone(old_elements) && alone(elements)));
+    }
+    (old.mermaid_id.is_some() && old.mermaid_id == new.mermaid_id)
+        || (!old.label.is_empty() && old.label == new.label)
+}
+
 /// The sidecar for `elements`, carried over from `old` (the sidecar of the previous model whose
 /// elements were `old_elements`). Matched elements bring their entries along under their new
 /// layout key; entries of removed elements are dropped.
@@ -2443,6 +2573,9 @@ fn rebuild_sidecar(
         ..LayoutSidecar::default()
     };
     let mut key_map: HashMap<&str, &str> = HashMap::new();
+    let mut by_identity: HashMap<&str, &str> = HashMap::new();
+    let old_by_id: HashMap<ElementId, &ElementRef> =
+        old_elements.iter().map(|e| (e.id, e)).collect();
     for e in elements {
         let src: &str = match old_key.get(&e.id) {
             Some(k) => k,
@@ -2450,6 +2583,12 @@ fn rebuild_sidecar(
             None => continue,
         };
         key_map.insert(src, e.layout_key.as_str());
+        if old_by_id
+            .get(&e.id)
+            .is_some_and(|o| same_identity(o, e, old_elements, elements))
+        {
+            by_identity.insert(src, e.layout_key.as_str());
+        }
         if let Some(r) = old.positions.get(src) {
             out.positions.insert(e.layout_key.clone(), *r);
         }
@@ -2487,6 +2626,18 @@ fn rebuild_sidecar(
         }
     }
     let mut seen = HashSet::new();
+    // OpenTofu data (ADR-0029). With no previous model (a file just loaded) keys match as they
+    // are. Otherwise it follows only an element that is recognisably the same one, never an
+    // ordinal match, so nothing inherits another element's properties or permissions.
+    out.tofu = old.tofu.as_ref().and_then(|t| {
+        t.remapped(|k| {
+            if old_elements.is_empty() {
+                Some(k.to_owned())
+            } else {
+                by_identity.get(k).map(|k| (*k).to_owned())
+            }
+        })
+    });
     out.z = old
         .z
         .iter()

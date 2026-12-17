@@ -184,6 +184,9 @@ pub struct LayoutBlock {
     /// Connectors with a foreign shape at one end, by key (ADR-0028).
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub foreign_links: IndexMap<String, ForeignLinkEntry>,
+    /// OpenTofu data (CR-010). Untrusted; typed and validated by the reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tofu: Option<Value>,
     /// Unknown top-level fields, preserved on write.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
@@ -249,6 +252,7 @@ impl LayoutBlock {
             style: IndexMap::new(),
             foreign: IndexMap::new(),
             foreign_links: IndexMap::new(),
+            tofu: None,
             extra: BTreeMap::new(),
         }
     }

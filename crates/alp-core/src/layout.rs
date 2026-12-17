@@ -166,6 +166,9 @@ pub struct LayoutSidecar {
     /// Connectors that have a foreign shape at one end, by key `fl1`, ... (ADR-0028).
     #[serde(default)]
     pub foreign_links: IndexMap<String, ForeignLink>,
+    /// OpenTofu settings and properties (CR-010, ADR-0029).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tofu: Option<crate::tofu::TofuSidecar>,
 }
 
 /// A shape of another diagram kind placed on a diagram that is not that kind (ADR-0028). It lives

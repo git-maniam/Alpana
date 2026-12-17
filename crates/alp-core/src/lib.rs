@@ -12,6 +12,7 @@ pub mod layout;
 pub mod model;
 pub mod plan_check;
 pub mod schema;
+pub mod tofu;
 mod undo;
 
 pub use command::{CmdError, Command};
@@ -34,5 +35,8 @@ pub use model::{
 pub use schema::{
     Field, FieldType, InspectorSchema, InspectorSection, Palette, PaletteAction, PaletteItem,
     PaletteSection, PARENT_SEP,
+};
+pub use tofu::{
+    TofuBlock, TofuData, TofuKept, TofuLink, TofuResource, TofuSidecar, TofuValue, TofuVariable,
 };
 pub use undo::UndoStack;

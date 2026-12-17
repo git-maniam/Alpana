@@ -12,16 +12,25 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Slice T1b: `docs/adr/0029-opentofu.md`.
+- Nothing. T2a is finished (commit "OpenTofu sidecar data").
 
 ## Next action
 
-- Write ADR-0029, commit, then T2a: add `tofu` to `LayoutSidecar` (`alp-core/src/layout.rs`), starting with byte fixtures of the current writer's output.
+- T2b: new crate `alp-tofu` with the catalogue loader and validator, `resources/tofu/aws.json` first, container list in `resources/icon-packs/presets/*.json` and `architecture/palette.rs`, capability method on `DiagramKind`. Then A18 (below), A1, A15, A21–A23.
 
 ## Done
 
 - `99aa86e` progress log.
 - T1a schema evidence (next commit): `docs/opentofu/evidence-{aws,azurerm,google}.md`, `tools/tofu-schema/evidence.py`, fmt goldens; spec §8 alignment rule corrected, §17.2 note. `tofu console` confirmed the A12 escapes; duplicate `required_providers` is rejected.
+
+- T2a: `tofu` in the layout sidecar (`alp-core/src/tofu.rs`, `DocumentEngine::{set_tofu, tofu, tofu_not_persisted}`), ADR-0029, tests in `alp-sync/tests/{tofu,pre_tofu_bytes}.rs`.
+
+## Deferred (owner step)
+
+- A18 type check (`tofu.type_mismatch`): needs the catalogue and node icons. **T2b**.
+- A17 prompt to turn layout storage on: engine reports `tofu_not_persisted()`; the UI is **T4**.
+- Ambiguity parking groups edges by ends and label, not port pair, so it parks more than strictly needed. Revisit in **T5**.
+- Older-build preservation relies on the block's unknown-field map; not run against an old binary.
 
 ## Blocked
 

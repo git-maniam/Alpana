@@ -97,6 +97,7 @@ pub fn sidecar_from_block(block: &LayoutBlock) -> (LayoutSidecar, BlockExtras) {
     sc.z = block.z.clone();
     sc.preset = block.preset.clone();
     sc.style = block.style.clone();
+    sc.tofu = block.tofu.clone().map(Into::into);
     sc.camera = block.camera.map(|c| (Point::new(c.x, c.y), c.zoom));
     for (key, f) in block.foreign.iter().take(MAX_FOREIGN) {
         if let Some(shape) = valid_foreign(f) {
@@ -207,6 +208,7 @@ pub fn block_from_sidecar(
         .collect();
     block.z = sidecar.z.iter().filter(|k| keeps(k)).cloned().collect();
     block.preset = sidecar.preset.clone();
+    block.tofu = sidecar.tofu.as_ref().map(|t| t.ordered(keys).into());
     // Styles in model order (or sorted when there is no model), so the output does not depend
     // on the order they were set in.
     let mut style_keys: Vec<&String> = match keys {
