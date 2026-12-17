@@ -35,6 +35,7 @@ fn link(id: &str, from: Endpoint, to: Endpoint) -> Link {
         to,
         label: "reads".into(),
         directed: true,
+        style: None,
     }
 }
 
@@ -399,4 +400,42 @@ fn bad_colours_icons_and_misplaced_icons_are_rejected() {
             .as_bytes()
     )
     .is_err());
+}
+
+#[test]
+fn link_styles_round_trip_and_old_files_have_none() {
+    use alp_dac::{LineType, LinkStyle, CONNECTOR_PRESETS};
+    let mut d = document();
+    d.links[0].style = Some(LinkStyle::new(LineType::Dotted, true, true, true));
+    let OpenDocument::Editable(back) = decode(&encode(&d).unwrap()).unwrap() else {
+        panic!("editable");
+    };
+    assert_eq!(back, d);
+    assert_eq!(
+        back.links[0].effective_style(),
+        LinkStyle::new(LineType::Dotted, true, true, true)
+    );
+    // A file written before CR-009 has no `style`: the arrow comes from `directed`.
+    let old = r#"{"magic":"alpana.diagram","schema_version":1,"id":"d","revision":0,"items":[{"id":"a","parent":null,"rect":{"x":0,"y":0,"w":1,"h":1},"z":0,"content":{"type":"group","label":""}}],"links":[{"id":"l","from":{"type":"point","x":0,"y":0},"to":{"type":"item","item":"a","element":null},"label":"","directed":true}]}"#;
+    let OpenDocument::Editable(old) = decode(old.as_bytes()).unwrap() else {
+        panic!("editable");
+    };
+    assert_eq!(old.links[0].style, None);
+    assert!(old.links[0].effective_style().end_arrow);
+    assert!(!String::from_utf8(encode(&old).unwrap())
+        .unwrap()
+        .contains("\"style\":{"));
+    // Unknown fields and values in a style are rejected.
+    for bad in [r#""style":{"line":"wavy"}"#, r#""style":{"glow":true}"#] {
+        let text = format!(
+            r#"{{"magic":"alpana.diagram","schema_version":1,"id":"d","revision":0,"items":[],"links":[{{"id":"l","from":{{"type":"point","x":0,"y":0}},"to":{{"type":"point","x":1,"y":1}},"label":"","directed":false,{bad}}}]}}"#
+        );
+        assert!(decode(text.as_bytes()).is_err(), "{bad}");
+    }
+    assert_eq!(CONNECTOR_PRESETS.len(), 9);
+    assert_eq!(
+        LinkStyle::preset("thick-arrow"),
+        Some(LinkStyle::new(LineType::Thick, false, true, false))
+    );
+    assert_eq!(LinkStyle::preset("nope"), None);
 }

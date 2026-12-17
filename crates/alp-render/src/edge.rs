@@ -102,6 +102,39 @@ pub fn rounded_polyline(points: &[Point], radius: f64) -> BezPath {
     p
 }
 
+/// A smooth cubic Bezier from `a` to `b`, flattened to a polyline of `steps` segments (at least
+/// 2). The tangents leave `a` and enter `b` along the longer axis of the span, so the curve is an
+/// S between side-by-side or stacked shapes. Non-finite input gives the two end points.
+pub fn curved_route(a: Point, b: Point, steps: usize) -> Vec<Point> {
+    if !finite(a) || !finite(b) {
+        return vec![a, b];
+    }
+    let steps = steps.max(2);
+    let d = b - a;
+    let (c1, c2) = if d.x.abs() >= d.y.abs() {
+        (
+            Point::new(a.x + d.x / 2.0, a.y),
+            Point::new(b.x - d.x / 2.0, b.y),
+        )
+    } else {
+        (
+            Point::new(a.x, a.y + d.y / 2.0),
+            Point::new(b.x, b.y - d.y / 2.0),
+        )
+    };
+    (0..=steps)
+        .map(|i| {
+            let t = i as f64 / steps as f64;
+            let u = 1.0 - t;
+            let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+            Point::new(
+                w[0] * a.x + w[1] * c1.x + w[2] * c2.x + w[3] * b.x,
+                w[0] * a.y + w[1] * c1.y + w[2] * c2.y + w[3] * b.y,
+            )
+        })
+        .collect()
+}
+
 /// How far a marker of this kind pushes the line end back so the line does not poke through
 /// the marker. Markers drawn over the line (bars, crow's feet) need no retraction.
 pub fn retract(m: Marker) -> f64 {

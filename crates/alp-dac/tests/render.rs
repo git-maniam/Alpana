@@ -62,6 +62,7 @@ fn a_canvas_renders_to_a_png() {
                 to: end("a"),
                 label: "calls".into(),
                 directed: true,
+                style: None,
             },
             Link {
                 id: "l2".into(),
@@ -69,6 +70,7 @@ fn a_canvas_renders_to_a_png() {
                 to: end("b"),
                 label: String::new(),
                 directed: false,
+                style: None,
             },
         ],
     };

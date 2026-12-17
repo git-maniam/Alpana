@@ -25,6 +25,13 @@ impl Thumbs {
         if item.id == "group" {
             return Some(shape_scene(&item.id));
         }
+        if let Some(style) = item
+            .id
+            .strip_prefix(super::composite::CONNECTOR_PREFIX)
+            .and_then(alp_dac::LinkStyle::preset)
+        {
+            return Some(connector_scene(style));
+        }
         if let Some(id) = item.id.strip_prefix("shape:") {
             return Some(shape_scene(id));
         }
@@ -85,6 +92,38 @@ fn path(p: BezPath, dash: Option<(f64, f64)>) -> Prim {
             dash,
         }),
     }
+}
+
+/// A connector drawn as it will appear on the canvas, about 56 x 36 units.
+fn connector_scene(style: alp_dac::LinkStyle) -> Scene {
+    use alp_dac::LineType;
+    use alp_render::edge::{curved_route, edge_prims, Marker};
+    let (a, b) = (kurbo::Point::new(2.0, 28.0), kurbo::Point::new(54.0, 8.0));
+    let route = if style.curved {
+        curved_route(a, b, 16)
+    } else {
+        vec![a, b]
+    };
+    let stroke = Stroke {
+        color: Color(0, 0, 0, 255),
+        width: if style.line == LineType::Thick {
+            3.5
+        } else {
+            1.5
+        },
+        dash: (style.line == LineType::Dotted).then_some((2.0, 3.0)),
+    };
+    let marker = |on: bool| if on { Marker::Arrow } else { Marker::None };
+    let mut s = Scene::new();
+    s.prims.extend(edge_prims(
+        &route,
+        stroke,
+        marker(style.start_arrow),
+        marker(style.end_arrow),
+        0.0,
+        Color(255, 255, 255, 255),
+    ));
+    s
 }
 
 /// A free shape of the canvas, about 56 x 36 units.

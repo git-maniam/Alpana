@@ -140,6 +140,104 @@ pub struct Link {
     pub to: Endpoint,
     pub label: String,
     pub directed: bool,
+    /// Line type, arrowheads and curvature (CR-009). Absent in older files and for links not drawn
+    /// from the Connectors palette: [`Link::effective_style`] then derives it from `directed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<LinkStyle>,
+}
+
+impl Link {
+    /// The style to draw: the stored one, else a solid straight line that has an end arrowhead
+    /// when `directed`.
+    #[must_use]
+    pub fn effective_style(&self) -> LinkStyle {
+        self.style.unwrap_or(LinkStyle {
+            end_arrow: self.directed,
+            ..LinkStyle::default()
+        })
+    }
+}
+
+/// How a link's line is stroked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineType {
+    #[default]
+    Solid,
+    Dotted,
+    Thick,
+}
+
+/// The look of a link (CR-009).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkStyle {
+    #[serde(default)]
+    pub line: LineType,
+    /// Arrowhead at the `from` end.
+    #[serde(default)]
+    pub start_arrow: bool,
+    /// Arrowhead at the `to` end.
+    #[serde(default)]
+    pub end_arrow: bool,
+    /// A smooth cubic curve instead of a straight line.
+    #[serde(default)]
+    pub curved: bool,
+}
+
+/// The connectors of the Free Hand palette: `(id, style)`, in palette order.
+pub const CONNECTOR_PRESETS: [(&str, LinkStyle); 9] = [
+    ("line", LinkStyle::new(LineType::Solid, false, false, false)),
+    ("arrow", LinkStyle::new(LineType::Solid, false, true, false)),
+    (
+        "double-arrow",
+        LinkStyle::new(LineType::Solid, true, true, false),
+    ),
+    (
+        "dotted-line",
+        LinkStyle::new(LineType::Dotted, false, false, false),
+    ),
+    (
+        "dotted-arrow",
+        LinkStyle::new(LineType::Dotted, false, true, false),
+    ),
+    (
+        "thick-line",
+        LinkStyle::new(LineType::Thick, false, false, false),
+    ),
+    (
+        "thick-arrow",
+        LinkStyle::new(LineType::Thick, false, true, false),
+    ),
+    (
+        "curved-line",
+        LinkStyle::new(LineType::Solid, false, false, true),
+    ),
+    (
+        "curved-arrow",
+        LinkStyle::new(LineType::Solid, false, true, true),
+    ),
+];
+
+impl LinkStyle {
+    #[must_use]
+    pub const fn new(line: LineType, start_arrow: bool, end_arrow: bool, curved: bool) -> Self {
+        Self {
+            line,
+            start_arrow,
+            end_arrow,
+            curved,
+        }
+    }
+
+    /// The style of the connector preset `id` (`"arrow"`, `"curved-line"`, ...).
+    #[must_use]
+    pub fn preset(id: &str) -> Option<Self> {
+        CONNECTOR_PRESETS
+            .iter()
+            .find(|(name, _)| *name == id)
+            .map(|(_, style)| *style)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

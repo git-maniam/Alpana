@@ -136,6 +136,8 @@ pub struct PalettePanel {
     armed: Option<String>,
     edge_style: Option<String>,
     recent: Vec<String>,
+    /// How many leading palette sections are pinned (CR-009).
+    pinned: usize,
 }
 
 impl PalettePanel {
@@ -163,6 +165,17 @@ impl PalettePanel {
     /// Marks an edge item as the current default connection style.
     pub fn set_edge_style(&mut self, id: Option<String>) {
         self.edge_style = id;
+    }
+
+    /// Pins the first `n` sections of the palette: they are drawn above the scrolling sections,
+    /// cannot be collapsed and are never filtered by the search (CR-009).
+    pub fn set_pinned(&mut self, n: usize) {
+        self.pinned = n;
+    }
+
+    /// Number of pinned leading sections.
+    pub fn pinned(&self) -> usize {
+        self.pinned
     }
 
     /// Ids of the recently used items, most recent first, at most [`RECENT_MAX`].
@@ -237,6 +250,15 @@ impl PalettePanel {
         let searching = !query.is_empty();
         let mut shown_any = false;
 
+        let pinned = self.pinned.min(palette.sections.len());
+        for section in &palette.sections[..pinned] {
+            let items: Vec<&PaletteItem> = section.items.iter().collect();
+            sub_caption(ui, theme, &section.title);
+            self.items_grid(ui, &section.title, &items, None, theme, icon, &mut events);
+            ui.add_space(4.0);
+            ui.separator();
+        }
+
         ScrollArea::vertical()
             .id_salt("alp_palette_scroll")
             .auto_shrink([false, false])
@@ -273,7 +295,7 @@ impl PalettePanel {
                     .iter()
                     .any(|s| s.title.contains(PARENT_SEP));
                 let many = palette.sections.len() > MANY_SECTIONS;
-                let mut index = 0;
+                let mut index = pinned;
                 while index < palette.sections.len() {
                     let section = &palette.sections[index];
                     let (parent, _) = split_title(&section.title);

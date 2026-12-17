@@ -6,7 +6,7 @@
 //! them; blocks and everything else are listed in [`Generated::skipped`] instead of being guessed
 //! at. Pinned against `diagrams` 0.25.1.
 
-use crate::{validate, Content, Document, Endpoint, Error, ShapeKind};
+use crate::{validate, Content, Document, Endpoint, Error, LineType, ShapeKind};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::OnceLock;
@@ -229,13 +229,32 @@ pub fn generate_for(doc: &Document, format: OutFormat) -> Result<Generated, Erro
             skipped.push(format!("{}: link end is not a node", link.id));
             continue;
         };
-        let args = if link.label.is_empty() {
-            String::new()
+        let style = link.effective_style();
+        let mut args = Vec::new();
+        if !link.label.is_empty() {
+            args.push(format!("label={}", literal(&label(&link.label))));
+        }
+        // Diagrams edges take a Graphviz `style`; solid is the default and is not written.
+        match style.line {
+            LineType::Solid => {}
+            LineType::Dotted => args.push("style=\"dotted\"".to_owned()),
+            LineType::Thick => args.push("style=\"bold\"".to_owned()),
+        }
+        // `>>` draws an arrow at the end; Diagrams draws a plain line with `-`. An arrowhead at
+        // the start needs explicit flags. Diagrams has no per-edge curve, so `curved` is not
+        // written (docs/DAC_SPEC.md).
+        let op = if style.start_arrow || !style.end_arrow {
+            if style.end_arrow {
+                args.push("forward=True".to_owned());
+            }
+            if style.start_arrow {
+                args.push("reverse=True".to_owned());
+            }
+            "-"
         } else {
-            format!("label={}", literal(&label(&link.label)))
+            ">>"
         };
-        // `>>` draws an arrow; Diagrams draws a plain line with `-`.
-        let op = if link.directed { ">>" } else { "-" };
+        let args = args.join(", ");
         let _ = writeln!(code, "    {a} {op} Edge({args}) {op} {b}");
     }
     Ok(Generated { code, skipped })

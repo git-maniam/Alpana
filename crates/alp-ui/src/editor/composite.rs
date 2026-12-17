@@ -113,6 +113,8 @@ pub struct CompositeDoc {
     undo: Vec<Step>,
     redo: Vec<Step>,
     palette: Palette,
+    /// Style of links drawn next: the armed connector, an arrow at first (CR-009).
+    default_style: alp_dac::LinkStyle,
     next_id: u64,
     dark: bool,
     /// The block and typing burst of the last Code-tab edit, so one burst is one undo step.
@@ -161,23 +163,50 @@ fn palette_item(id: String, name: &str, hint: &str) -> PaletteItem {
     }
 }
 
-/// The palette of an `.alpdiag` canvas: free shapes, then one section per diagram category with
-/// every diagram type that can be embedded as a live block.
-pub fn composite_palette() -> Palette {
-    let mut sections = vec![PaletteSection {
-        title: tr("composite-palette-shapes"),
-        items: SHAPE_ITEMS
+/// The prefix of the id of a connector palette item (`connector:arrow`).
+pub const CONNECTOR_PREFIX: &str = "connector:";
+
+/// How many leading sections of [`composite_palette`] are pinned above the scrolling ones.
+pub const PINNED_SECTIONS: usize = 1;
+
+/// The pinned Connectors section: one item per [`alp_dac::CONNECTOR_PRESETS`] entry.
+fn connectors_section() -> PaletteSection {
+    PaletteSection {
+        title: tr("composite-palette-connectors"),
+        items: alp_dac::CONNECTOR_PRESETS
             .iter()
-            .map(|(id, key, _)| {
-                palette_item((*id).into(), &tr(key), &tr("composite-hint-free-shape"))
+            .map(|(id, _)| PaletteItem {
+                id: format!("{CONNECTOR_PREFIX}{id}"),
+                name: tr(&format!("composite-connector-{id}")),
+                aliases: vec!["connector".into(), "edge".into(), "link".into()],
+                syntax_hint: tr("composite-hint-connector"),
+                icon_shape: String::new(),
+                action: PaletteAction::EdgeStyle { props: Vec::new() },
             })
-            .chain([palette_item(
-                "group".into(),
-                &tr("composite-item-group"),
-                &tr("composite-hint-group"),
-            )])
             .collect(),
-    }];
+    }
+}
+
+/// The palette of an `.alpdiag` canvas: the pinned connectors, free shapes, then one section per
+/// diagram category with every diagram type that can be embedded as a live block.
+pub fn composite_palette() -> Palette {
+    let mut sections = vec![
+        connectors_section(),
+        PaletteSection {
+            title: tr("composite-palette-shapes"),
+            items: SHAPE_ITEMS
+                .iter()
+                .map(|(id, key, _)| {
+                    palette_item((*id).into(), &tr(key), &tr("composite-hint-free-shape"))
+                })
+                .chain([palette_item(
+                    "group".into(),
+                    &tr("composite-item-group"),
+                    &tr("composite-hint-group"),
+                )])
+                .collect(),
+        },
+    ];
     for cat in alp_core::GalleryCategory::ALL {
         let items: Vec<PaletteItem> = alp_sync::convert::switchable_kinds()
             .iter()
@@ -256,6 +285,35 @@ fn border_route(a: Rect, b: Rect) -> Vec<Point> {
     }
     let (ca, cb) = (a.center(), b.center());
     vec![border(a, cb), border(b, ca)]
+}
+
+/// One end of a link: an item's rectangle, or a free point.
+#[derive(Clone, Copy)]
+enum LinkEnd {
+    Rect(Rect),
+    Point(Point),
+}
+
+/// The route of a link: from the border of a shape (or a free point) to the other end, straight
+/// or a smooth curve.
+fn link_route(a: LinkEnd, b: LinkEnd, curved: bool) -> Vec<Point> {
+    let straight = match (a, b) {
+        (LinkEnd::Rect(ra), LinkEnd::Rect(rb)) => border_route(ra, rb),
+        (LinkEnd::Rect(ra), LinkEnd::Point(p)) => {
+            let r = border_route(ra, Rect::from_points(p, p));
+            vec![r[0], p]
+        }
+        (LinkEnd::Point(p), LinkEnd::Rect(rb)) => {
+            let r = border_route(Rect::from_points(p, p), rb);
+            vec![p, r[1]]
+        }
+        (LinkEnd::Point(p), LinkEnd::Point(q)) => vec![p, q],
+    };
+    if curved {
+        alp_render::edge::curved_route(straight[0], straight[1], 24)
+    } else {
+        straight
+    }
 }
 
 fn to_rect(r: alp_dac::Rect) -> Rect {
@@ -341,6 +399,7 @@ impl CompositeDoc {
             undo: Vec::new(),
             redo: Vec::new(),
             palette: composite_palette(),
+            default_style: alp_dac::LinkStyle::preset("arrow").unwrap_or_default(),
             next_id: 1,
             dark: false,
             last_typing: None,
@@ -746,6 +805,7 @@ impl CompositeDoc {
                 },
                 label: e.label.clone(),
                 directed: e.directed,
+                style: None,
             });
         }
         let step = Step::Many(vec![
@@ -795,6 +855,22 @@ impl CompositeDoc {
                 .map(|e| e.id.0)
         });
         Some(composite_id(index, local.unwrap_or(0)))
+    }
+
+    /// The canvas id (none for a free point) and the geometry of one link end, or `None` when
+    /// its item or rectangle is missing.
+    fn link_end(
+        &self,
+        end: &alp_dac::Endpoint,
+        rect_of: impl Fn(ElementId) -> Option<Rect>,
+    ) -> Option<(Option<ElementId>, LinkEnd)> {
+        match end {
+            alp_dac::Endpoint::Point { x, y } => Some((None, LinkEnd::Point(Point::new(*x, *y)))),
+            alp_dac::Endpoint::Item { .. } => {
+                let id = self.endpoint_id(end)?;
+                Some((Some(id), LinkEnd::Rect(rect_of(id)?)))
+            }
+        }
     }
 
     /// The endpoint that names canvas element `id`.
@@ -921,6 +997,22 @@ impl CompositeDoc {
     fn apply_one(&mut self, action: &CanvasAction) -> bool {
         match action {
             CanvasAction::AddFromPalette { item, at, parent } => self.add_item(item, *at, *parent),
+            CanvasAction::SetDefaultEdgeFromPalette(item) => {
+                if let Some(style) = item
+                    .strip_prefix(CONNECTOR_PREFIX)
+                    .and_then(alp_dac::LinkStyle::preset)
+                {
+                    self.default_style = style;
+                }
+                false
+            }
+            CanvasAction::AddDraftEdge {
+                from,
+                to,
+                points,
+                style_item,
+                ..
+            } => self.add_drawn_link(*from, *to, points, style_item),
             CanvasAction::Undo => self.undo_no_rebuild(),
             CanvasAction::Redo => self.redo_no_rebuild(),
             CanvasAction::SetRects(rects) => self.set_rects(rects),
@@ -1111,22 +1203,57 @@ impl CompositeDoc {
     }
 
     fn add_link(&mut self, from: ElementId, to: ElementId) -> bool {
-        if self.doc.links.len() >= alp_dac::MAX_LINKS {
-            return false;
-        }
         let (Some(a), Some(b)) = (self.endpoint_for(from), self.endpoint_for(to)) else {
             return false;
         };
+        self.push_link(a, b)
+    }
+
+    /// A link in the current default style: one undo step.
+    fn push_link(&mut self, from: alp_dac::Endpoint, to: alp_dac::Endpoint) -> bool {
+        if self.doc.links.len() >= alp_dac::MAX_LINKS {
+            return false;
+        }
         let id = self.fresh_id();
+        let style = self.default_style;
         self.doc.links.push(Link {
             id: id.clone(),
-            from: a,
-            to: b,
+            from,
+            to,
             label: String::new(),
-            directed: true,
+            directed: style.end_arrow,
+            style: Some(style),
         });
         self.record(Step::LinkRemove(vec![id]));
         true
+    }
+
+    /// A connector drawn by dragging with an armed style: each end sits on a shape when it
+    /// snapped to one, else at its free point.
+    fn add_drawn_link(
+        &mut self,
+        from: Option<ElementId>,
+        to: Option<ElementId>,
+        points: &[Point],
+        style_item: &str,
+    ) -> bool {
+        let (Some(first), Some(last)) = (points.first(), points.last()) else {
+            return false;
+        };
+        let end = |id: Option<ElementId>, p: &Point| match id {
+            Some(id) => self.endpoint_for(id),
+            None => Some(alp_dac::Endpoint::Point { x: p.x, y: p.y }),
+        };
+        let (Some(a), Some(b)) = (end(from, first), end(to, last)) else {
+            return false;
+        };
+        if let Some(style) = style_item
+            .strip_prefix(CONNECTOR_PREFIX)
+            .and_then(alp_dac::LinkStyle::preset)
+        {
+            self.default_style = style;
+        }
+        self.push_link(a, b)
     }
 
     fn set_link_label(&mut self, edge: ElementId, text: &str) -> bool {
@@ -1606,23 +1733,21 @@ impl CompositeDoc {
             .map(|e| (e.id, e.rect))
             .collect();
         for (i, link) in self.doc.links.iter().enumerate() {
-            let (Some(a), Some(b)) = (self.endpoint_id(&link.from), self.endpoint_id(&link.to))
-            else {
+            let (Some((ia, ea)), Some((ib, eb))) = (
+                self.link_end(&link.from, |id| rects.get(&id).copied()),
+                self.link_end(&link.to, |id| rects.get(&id).copied()),
+            ) else {
                 continue;
             };
-            let (Some(ra), Some(rb)) = (rects.get(&a), rects.get(&b)) else {
-                continue;
-            };
-            let route = border_route(*ra, *rb);
+            let route = link_route(ea, eb, link.effective_style().curved);
             let mut el = element(
                 link_id(i),
-                ra.union(*rb),
+                Rect::from_points(route[0], route[route.len() - 1]),
                 ElementClass::Edge,
                 None,
                 &link.label,
             );
-            el.rect = Rect::from_points(route[0], route[1]);
-            el.ends = Some((a, b));
+            el.ends = ia.zip(ib);
             el.behaviour = ElementBehaviour::EDGE;
             self.routes.insert(el.id, route);
             edges.push(el);
@@ -1740,41 +1865,50 @@ impl CompositeDoc {
         let Some(link) = self.doc.links.get(index) else {
             return scene;
         };
-        let (Some(a), Some(b)) = (self.endpoint_id(&link.from), self.endpoint_id(&link.to)) else {
-            return scene;
-        };
         let rect_of = |id: ElementId| {
             preview
                 .get(&id)
                 .copied()
                 .or_else(|| self.elements.iter().find(|e| e.id == id).map(|e| e.rect))
         };
-        let (Some(ra), Some(rb)) = (rect_of(a), rect_of(b)) else {
+        let (Some((_, ea)), Some((_, eb))) = (
+            self.link_end(&link.from, rect_of),
+            self.link_end(&link.to, rect_of),
+        ) else {
             return scene;
         };
-        let route = border_route(ra, rb);
+        let style = link.effective_style();
+        let route = link_route(ea, eb, style.curved);
         let t = &self.theme;
         let stroke = Stroke {
             color: t.line,
-            width: t.edge_width,
-            dash: None,
+            width: match style.line {
+                alp_dac::LineType::Thick => t.edge_width * 2.5,
+                _ => t.edge_width,
+            },
+            dash: match style.line {
+                alp_dac::LineType::Dotted => Some((2.0, 4.0)),
+                _ => None,
+            },
         };
-        let end = if link.directed {
-            Marker::Arrow
-        } else {
-            Marker::None
-        };
+        let marker = |on: bool| if on { Marker::Arrow } else { Marker::None };
         scene.prims.extend(edge_prims(
             &route,
             stroke,
-            Marker::None,
-            end,
+            marker(style.start_arrow),
+            marker(style.end_arrow),
             0.0,
             t.label_bg,
         ));
+        let (first, last) = (route[0], route[route.len() - 1]);
+        let mid = route[route.len() / 2];
         if lod == Lod::Full && !link.label.is_empty() {
             scene.push(Prim::Text {
-                center: route[0].midpoint(route[1]),
+                center: if route.len() == 2 {
+                    first.midpoint(last)
+                } else {
+                    mid
+                },
                 text: link.label.clone(),
                 size: 12.0,
                 color: t.text,
@@ -2004,6 +2138,7 @@ impl CompositeView {
                 if let Some(q) = std::env::var_os("ALPANA_PALETTE_SEARCH") {
                     panel.set_search(q.to_string_lossy().into_owned());
                 }
+                panel.set_pinned(PINNED_SECTIONS);
                 panel
             },
             show_palette: true,
@@ -2115,11 +2250,18 @@ impl CompositeView {
                 if ui.checkbox(&mut arrow, tr("composite-arrow-end")).changed() {
                     let mut new = link.clone();
                     new.directed = arrow;
+                    if let Some(st) = new.style.as_mut() {
+                        st.end_arrow = arrow;
+                    }
                     changed |= self.doc.set_link(index, new);
                 }
                 if ui.button(tr("composite-reverse")).clicked() {
                     let mut new = link.clone();
                     std::mem::swap(&mut new.from, &mut new.to);
+                    if let Some(st) = new.style.as_mut() {
+                        std::mem::swap(&mut st.start_arrow, &mut st.end_arrow);
+                        new.directed = st.end_arrow;
+                    }
                     changed |= self.doc.set_link(index, new);
                 }
                 if ui.button(tr("composite-delete-link")).clicked() {
@@ -2514,6 +2656,8 @@ impl CompositeView {
             self.gesture += 1;
         }
         self.palette_panel.set_armed(self.view.armed.clone());
+        self.palette_panel
+            .set_edge_style(self.view.armed_edge.as_ref().map(|e| e.item.clone()));
         changed |= self.inspector_ui(ui, theme);
         if self.show_palette {
             let mut events = Vec::new();
@@ -2549,7 +2693,10 @@ impl CompositeView {
                 });
             for event in events {
                 match event {
-                    PaletteEvent::Arm(id) => self.view.armed = Some(id),
+                    PaletteEvent::Arm(id) => {
+                        self.view.arm_edge(None);
+                        self.view.armed = Some(id);
+                    }
                     PaletteEvent::Disarm => self.view.armed = None,
                     PaletteEvent::PlaceAtCentre(item) => {
                         self.view.armed = None;
@@ -2560,7 +2707,32 @@ impl CompositeView {
                             parent: None,
                         }]);
                     }
-                    PaletteEvent::EdgeStyle(_) => {}
+                    PaletteEvent::EdgeStyle(id) => {
+                        // A second click on the armed connector disarms it.
+                        let was_armed = self.view.armed_edge.as_ref().is_some_and(|e| e.item == id);
+                        let name = self
+                            .doc
+                            .palette
+                            .sections
+                            .iter()
+                            .flat_map(|s| &s.items)
+                            .find(|i| i.id == id)
+                            .map(|i| i.name.clone());
+                        let _ = self
+                            .doc
+                            .apply(&[CanvasAction::SetDefaultEdgeFromPalette(id.clone())]);
+                        self.palette_panel.set_edge_style(Some(id.clone()));
+                        if was_armed {
+                            self.view.arm_edge(None);
+                        } else if let Some(label) = name {
+                            self.view.arm_edge(Some(alp_canvas::ArmedEdge {
+                                item: id,
+                                label,
+                                props: Vec::new(),
+                                dangling: true,
+                            }));
+                        }
+                    }
                 }
             }
         }
@@ -2783,6 +2955,7 @@ mod tests {
             },
             label: String::new(),
             directed: true,
+            style: None,
         });
         assert!(alp_dac::validate(&d).is_ok());
         let mut c = CompositeDoc::new(d, Arc::new(ApproxMeasurer));
@@ -3053,6 +3226,97 @@ mod tests {
     }
 
     #[test]
+    fn connectors_are_pinned_first_and_cover_every_style() {
+        let palette = composite_palette();
+        assert_eq!(PINNED_SECTIONS, 1);
+        let pinned = &palette.sections[0];
+        assert_eq!(pinned.title, tr("composite-palette-connectors"));
+        let ids: Vec<&str> = pinned.items.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "line",
+                "arrow",
+                "double-arrow",
+                "dotted-line",
+                "dotted-arrow",
+                "thick-line",
+                "thick-arrow",
+                "curved-line",
+                "curved-arrow"
+            ]
+            .map(|n| format!("{CONNECTOR_PREFIX}{n}"))
+        );
+        assert!(pinned
+            .items
+            .iter()
+            .all(|i| matches!(i.action, PaletteAction::EdgeStyle { .. })));
+        assert_ne!(palette.sections[1].title, pinned.title);
+    }
+
+    #[test]
+    fn a_drawn_connector_keeps_its_style_arrowheads_and_one_undo_step() {
+        use alp_canvas::CanvasAction;
+        use alp_dac::{Endpoint, LineType};
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        let note = composite_id(1, 0);
+        assert!(c.apply(&[CanvasAction::AddDraftEdge {
+            from: Some(note),
+            to: None,
+            points: vec![Point::new(10.0, 10.0), Point::new(300.0, 200.0)],
+            style_item: format!("{CONNECTOR_PREFIX}thick-arrow"),
+            label: String::new(),
+            props: Vec::new(),
+        }]));
+        let link = c.document().links[0].clone();
+        assert!(matches!(link.from, Endpoint::Item { .. }));
+        assert_eq!(link.to, Endpoint::Point { x: 300.0, y: 200.0 });
+        let style = link.effective_style();
+        assert_eq!(style.line, LineType::Thick);
+        assert!(style.end_arrow && !style.start_arrow && !style.curved);
+        assert!(alp_dac::validate(c.document()).is_ok());
+        // Drawn with an arrowhead: a line plus a marker.
+        let scene = c.source().scene(&[link_id(0)], &HashMap::new(), Lod::Full);
+        assert!(scene.prims.len() >= 2, "line and arrowhead");
+        // A free end stays where it was drawn.
+        let route = c.source().route(link_id(0)).unwrap().to_vec();
+        assert_eq!(route.last().copied(), Some(Point::new(300.0, 200.0)));
+        // One undo removes it, redo brings it back.
+        assert!(c.apply(&[CanvasAction::Undo]));
+        assert!(c.document().links.is_empty());
+        assert!(c.apply(&[CanvasAction::Redo]));
+        assert_eq!(c.document().links.len(), 1);
+    }
+
+    #[test]
+    fn the_armed_style_is_used_for_connections_and_curves_are_smooth() {
+        use alp_canvas::CanvasAction;
+        let mut c = CompositeDoc::new(doc(), Arc::new(ApproxMeasurer));
+        assert!(!c.apply(&[CanvasAction::SetDefaultEdgeFromPalette(format!(
+            "{CONNECTOR_PREFIX}double-arrow"
+        ))]));
+        let start = inner(&c, "Start");
+        let note = composite_id(1, 0);
+        assert!(c.apply(&[CanvasAction::Connect {
+            from: start,
+            to: note,
+            at: Point::ZERO
+        }]));
+        let s = c.document().links[0].effective_style();
+        assert!(s.start_arrow && s.end_arrow);
+        assert!(c.apply(&[CanvasAction::AddDraftEdge {
+            from: Some(start),
+            to: Some(note),
+            points: vec![Point::ZERO, Point::new(1.0, 1.0)],
+            style_item: format!("{CONNECTOR_PREFIX}curved-arrow"),
+            label: String::new(),
+            props: Vec::new(),
+        }]));
+        let route = c.source().route(link_id(1)).unwrap().to_vec();
+        assert!(route.len() > 4, "a curve is flattened to many points");
+    }
+
+    #[test]
     fn links_join_items_and_block_elements_and_follow_moves() {
         use alp_canvas::CanvasAction;
         use alp_dac::Endpoint;
@@ -3156,6 +3420,7 @@ mod tests {
             },
             label: String::new(),
             directed: false,
+            style: None,
         });
         let c = CompositeDoc::new(d, Arc::new(ApproxMeasurer));
         let el = c
@@ -3184,6 +3449,7 @@ mod tests {
             },
             label: String::new(),
             directed: true,
+            style: None,
         });
         let mut c = CompositeDoc::new(d, Arc::new(ApproxMeasurer));
         let start = inner(&c, "Start");
@@ -3529,6 +3795,7 @@ mod tests {
             },
             label: String::new(),
             directed: true,
+            style: None,
         });
         let mut c = CompositeDoc::new(d, Arc::new(ApproxMeasurer));
         let mut l = c.link(0).unwrap().clone();
@@ -3613,6 +3880,7 @@ mod tests {
             },
             label: String::new(),
             directed: true,
+            style: None,
         });
         let mut view = CompositeView::new(&ctx, d);
         let named = |nodes: &[A11yNode]| {
@@ -3654,6 +3922,7 @@ mod tests {
             },
             label: String::new(),
             directed: true,
+            style: None,
         });
         let mut view = CompositeView::new(&ctx, d);
         let theme = crate::theme::Theme::new(crate::theme::Appearance::Light);

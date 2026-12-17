@@ -50,6 +50,7 @@ fn link(id: &str, a: Endpoint, b: Endpoint, label: &str, directed: bool) -> Link
         to: b,
         label: label.into(),
         directed,
+        style: None,
     }
 }
 
@@ -314,4 +315,35 @@ print(len(bad), *bad[:5])
     let out = child.wait_with_output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.starts_with("0"), "unmapped classes: {text}");
+}
+
+#[test]
+fn connector_styles_become_edge_attributes() {
+    use alp_dac::{LineType, LinkStyle};
+    let mut dotted = link("l1", to("a"), to("b"), "", true);
+    dotted.style = Some(LinkStyle::new(LineType::Dotted, false, true, false));
+    let mut thick_line = link("l2", to("a"), to("b"), "x", false);
+    thick_line.style = Some(LinkStyle::new(LineType::Thick, false, false, true));
+    let mut double = link("l3", to("a"), to("b"), "", false);
+    double.style = Some(LinkStyle::new(LineType::Solid, true, true, false));
+    let d = doc(
+        vec![
+            shape("a", None, ShapeKind::Box, "A"),
+            shape("b", None, ShapeKind::Box, "B"),
+        ],
+        vec![dotted, thick_line, double],
+    );
+    let code = generate(&d).unwrap().code;
+    assert!(
+        code.contains("n0 >> Edge(style=\"dotted\") >> n1"),
+        "{code}"
+    );
+    assert!(
+        code.contains("n0 - Edge(label=\"x\", style=\"bold\") - n1"),
+        "{code}"
+    );
+    assert!(
+        code.contains("n0 - Edge(forward=True, reverse=True) - n1"),
+        "{code}"
+    );
 }

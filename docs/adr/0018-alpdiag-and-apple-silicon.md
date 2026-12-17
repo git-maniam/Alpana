@@ -15,3 +15,7 @@ Mermaid files hold one diagram type, so users cannot mix parts of different type
 ## Consequences
 
 `xtask bundle`, `check-minos`, CI and rust-toolchain targets drop x86_64; CLAUDE.md is updated when that change lands. Existing Intel users stay on older releases.
+
+## Addendum (CR-009): link styles and pinned connectors
+
+`Link` gains an optional `style` (line type, arrowheads, curved). It is additive and defaults when absent, so `schema_version` stays 1 and older files open unchanged; `directed` stays and is the fallback for the end arrowhead. The Free Hand palette pins a Connectors section (`PalettePanel::set_pinned`) and reuses the CR-002 edge arming of the canvas view. A curve is a flattened cubic (`alp_render::edge::curved_route`), not a new Bezier primitive. Python carries line type and arrowheads; Diagrams cannot curve a single edge.

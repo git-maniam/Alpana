@@ -84,6 +84,7 @@ fn shapes_groups_and_links_become_a_flowchart() {
                 to: to("b"),
                 label: "reads".into(),
                 directed: true,
+                style: None,
             },
             Link {
                 id: "l2".into(),
@@ -91,6 +92,7 @@ fn shapes_groups_and_links_become_a_flowchart() {
                 to: to("g"),
                 label: String::new(),
                 directed: false,
+                style: None,
             },
             Link {
                 id: "l3".into(),
@@ -98,6 +100,7 @@ fn shapes_groups_and_links_become_a_flowchart() {
                 to: to("m"),
                 label: String::new(),
                 directed: true,
+                style: None,
             },
             Link {
                 id: "l4".into(),
@@ -108,6 +111,7 @@ fn shapes_groups_and_links_become_a_flowchart() {
                 to: to("a"),
                 label: String::new(),
                 directed: true,
+                style: None,
             },
         ],
     );
@@ -170,7 +174,8 @@ fn only_blocks_gives_no_text_and_hostile_labels_stay_quoted() {
             from: to("x"),
             to: to("y"),
             label: String::new(),
-            directed: true
+            directed: true,
+            style: None,
         }]
     ))
     .is_err());
@@ -212,6 +217,7 @@ fn oracle_flowchart_export_renders() {
             to: to("b"),
             label: "a|b \"q\"".into(),
             directed: true,
+            style: None,
         }],
     );
     let mut sources = Vec::new();

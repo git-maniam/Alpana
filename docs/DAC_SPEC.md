@@ -16,6 +16,9 @@ A free canvas where one diagram can mix parts of different diagram types (a Gant
   - `shape`: a native free shape (box, ellipse, note, text, icon from `alp-icons`) with label and style.
   - `group`: nests items.
 - **Link** = `id`, endpoints (item id, optional element id inside a block, else free point), label, direction, style. Links to elements inside a block follow the element when it moves.
+  - **Link style (CR-009).** An optional `style` object: `line` (`solid`, `dotted`, `thick`), `start_arrow`, `end_arrow` and `curved` (all fields default; unknown fields or values make the file invalid). A file without `style` draws a solid straight line with an end arrowhead when `directed`; a link drawn from the pinned **Connectors** palette section (Line, Arrow, Double arrow, Dotted line, Dotted arrow, Thick line, Thick arrow, Curved line, Curved arrow) stores its style and keeps `directed` equal to `end_arrow`. Either end may be a free point, so a connector can start or end on empty canvas. Curved links are drawn as a smooth cubic between the two border anchors and re-route when shapes move.
+  - **Python output.** `dotted` becomes `Edge(style="dotted")`, `thick` becomes `Edge(style="bold")`, an end arrow only uses `>>`, other arrowheads use `-` with `forward=True` / `reverse=True`. Diagrams has no per-edge curve, so `curved` is not written. Links with a free point are skipped as before.
+  - **Palette.** The Connectors section is pinned above the scrolling sections of the Free Hand palette: it cannot be collapsed and the search does not filter it. Clicking a connector arms edge drawing as in CR-002 (crosshair, banner, `Esc` cancels).
 - Canvas arrangement lives in the `.alpdiag`. Block semantics live in the block's Mermaid text. This is the one ADR-0003 exception.
 
 ## Editing
