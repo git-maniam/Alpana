@@ -73,11 +73,21 @@ composite-python-readonly = Generated Python. Edit it or paste Python here to re
 
 code-toggle-mermaid = Mermaid
 code-toggle-python = Python
+code-toggle-opentofu = OpenTofu
 code-toggle-mermaid-foreign-hint = A shape on the canvas is not Mermaid, so only the Python code shows everything. Delete that shape to use Mermaid again.
 code-toggle-fixed-hint = A Free Hand Canvas has Python code only
 code-python-readonly = Generated Python. Edit it or paste Python here to redraw the diagram, or edit the diagram on the canvas or in the Mermaid code.
 code-python-last-valid = # Generated from the last valid diagram (the Mermaid code has errors).
 code-python-no-model = # No Python yet: the Mermaid code has no valid diagram.
+code-tofu-readonly = Generated OpenTofu, read-only for now. Change the diagram on the canvas or in the Mermaid code. Connectors are not generated yet.
+code-tofu-last-valid = Generated from the last valid diagram (the Mermaid code has errors).
+code-tofu-conflict = The saved OpenTofu settings are for another cloud than this diagram's preset, so no code is generated. Nothing was deleted.
+code-tofu-future = This diagram's OpenTofu data comes from a newer Alpana. It is kept as it is; upgrade to generate code.
+code-tofu-empty = Nothing to put in this file yet.
+tofu-summary-title = Resources: { $count }
+tofu-summary-provider = Provider still needs: { $names }
+tofu-summary-missing = Required: { $names }
+tofu-summary-to-fill = To fill in: { $names }
 
 paste-redraw-title = Redraw the canvas from the new code?
 paste-redraw = Redraw

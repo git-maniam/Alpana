@@ -16,6 +16,7 @@ pub mod python;
 pub mod python_parse;
 pub mod reconcile;
 pub mod sidecar;
+pub use alp_tofu::{catalogue_for, Code, Generated, Problem, Resolution, Summary, SECTIONS};
 
 pub use document::{
     ApplyOptions, ChangeReport, DocumentEngine, EngineError, EngineSettings, FixedKind,

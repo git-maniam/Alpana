@@ -12,13 +12,12 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Slice T3b: `crates/alp-ui/src/hcl_highlight.rs` and the OpenTofu side of the Code tab (`alp-app/src/main.rs`, Fluent strings), read-only until T5.
+- Nothing. T3 (generator and Code tab side, AWS) is finished.
 
-## Next action (owner chooses)
+## Next action
 
-- (1) Remaining AWS §17.2 documentation checks (web, tagged raw docs): `db_instance` conflicts, load balancer subnet count and security groups, security-group rule pairing, IAM role/policy/profile. T4's S1 golden needs them.
-- (2) T3 generator and Code tab side, AWS only. Needs none of those facts.
-- (3) T2b-3: Azure and GCP catalogues, container list in the presets and `architecture/palette.rs` (A15), `catalogue_for`.
+- T4 (inspector forms, relations and companions, Strict, Problem codes, secret fix). It needs the remaining AWS §17.2 documentation checks first (web, tagged raw docs): `db_instance` conflicts, load balancer subnet count and security groups, security-group rule pairing, IAM role/policy/profile.
+- Or T2b-3: Azure and GCP catalogues, container list in the presets and `architecture/palette.rs` (A15), `catalogue_for`.
 
 ## Done
 
@@ -38,6 +37,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - `tofu.unmapped` for nodes and groups without a resource (junctions excluded); `Resolution::relatable` lists the connections that can carry a relation; the cloud is forgotten when a diagram has no vendor icons.
 
 - T3a: `alp-tofu/src/{generate,write}.rs`, `DocumentEngine::tofu_generate`. Output passes `tofu fmt`; the starter's only `tofu validate` errors are unfilled required values. Not yet generated: relations and their companions, Strict (T4). A subnet-group companion has no inspector, so `aws_elasticache_subnet_group.name` stays a TODO until T4 decides.
+
+- T3b: `alp-ui/src/hcl_highlight.rs`, OpenTofu side of the Code tab and its resource summary pane (read-only; editing is T5). Checked by screenshot in light and dark. Not done: keyboard and VoiceOver pass (T7), gallery format label and its colour token.
 
 ## Choices made (owner may override)
 

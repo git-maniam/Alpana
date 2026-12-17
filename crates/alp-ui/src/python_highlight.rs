@@ -140,6 +140,9 @@ pub fn spans(text: &str) -> Vec<(Range<usize>, TokenClass)> {
     out
 }
 
+/// The spans of a text, in order.
+pub(crate) type Lexer = fn(&str) -> Vec<(Range<usize>, TokenClass)>;
+
 /// The coloured text of the Python pane, cached by text and palette.
 #[derive(Default)]
 pub struct PythonLayouter {
@@ -157,6 +160,19 @@ impl PythonLayouter {
     /// The laid-out text for the pane. `color` is the theme's colour for a token class.
     pub fn layout(
         &mut self,
+        ui: &egui::Ui,
+        text: &str,
+        font: &egui::FontId,
+        wrap: f32,
+        color: &dyn Fn(TokenClass) -> egui::Color32,
+    ) -> Arc<egui::Galley> {
+        self.layout_with(spans, ui, text, font, wrap, color)
+    }
+
+    /// [`Self::layout`] with another language's lexer. One cache serves one language.
+    pub(crate) fn layout_with(
+        &mut self,
+        lex: Lexer,
         ui: &egui::Ui,
         text: &str,
         font: &egui::FontId,
@@ -187,7 +203,7 @@ impl PythonLayouter {
                 ..Default::default()
             };
             let mut pos = 0;
-            for (r, class) in spans(text) {
+            for (r, class) in lex(text) {
                 if r.start > pos {
                     job.append(&text[pos..r.start], 0.0, fmt(TokenClass::Plain));
                 }

@@ -217,6 +217,8 @@ enum PreviewSide {
     Mermaid,
     /// Mermaid cannot draw a document with foreign shapes: the message only.
     MermaidForeign,
+    /// The resources of the generated OpenTofu (CR-010).
+    OpenTofu,
     /// The Render preview of the generated Python.
     Python,
     /// Python is selected but this document has no Python output.
@@ -227,6 +229,7 @@ fn code_preview_side(has_foreign: bool, lang: CodeLang, python_available: bool) 
     match (lang, has_foreign, python_available) {
         (CodeLang::Mermaid, true, _) => PreviewSide::MermaidForeign,
         (CodeLang::Mermaid, false, _) => PreviewSide::Mermaid,
+        (CodeLang::OpenTofu, _, _) => PreviewSide::OpenTofu,
         (CodeLang::Python, _, true) => PreviewSide::Python,
         (CodeLang::Python, _, false) => PreviewSide::PythonUnavailable,
     }
@@ -272,6 +275,18 @@ impl DiagramDoc {
 enum CodeLang {
     Mermaid,
     Python,
+    /// Read-only; offered for the vendor diagrams that have a catalogue (CR-010).
+    OpenTofu,
+}
+
+/// The OpenTofu side of the Code tab, made again when the document changes.
+struct TofuPane {
+    /// What it was made from (model address, revision).
+    key: (usize, usize),
+    /// `None` when there is no code, with `problem` saying why.
+    generated: Option<alp_sync::Generated>,
+    /// Why there is none: a Fluent key.
+    problem: Option<&'static str>,
 }
 
 /// Code pasted into the Code tab that waits for the answer to "Redraw the canvas?" (spec §9.9).
@@ -323,12 +338,12 @@ fn significant_paste(before: &str, after: &str) -> bool {
     after.len() >= before.len() + 40 || after.matches('\n').count() > before.matches('\n').count()
 }
 
-/// Dev switch for screenshots: `ALPANA_CODE_LANG=python` opens the Code tab on the Python side.
+/// Dev switch for screenshots: `ALPANA_CODE_LANG=python|tofu` opens the Code tab on that side.
 fn code_lang_from_env() -> CodeLang {
-    if std::env::var("ALPANA_CODE_LANG").is_ok_and(|v| v == "python") {
-        CodeLang::Python
-    } else {
-        CodeLang::Mermaid
+    match std::env::var("ALPANA_CODE_LANG").as_deref() {
+        Ok("python") => CodeLang::Python,
+        Ok("tofu") => CodeLang::OpenTofu,
+        _ => CodeLang::Mermaid,
     }
 }
 
@@ -367,6 +382,9 @@ struct Doc {
     code_lang: CodeLang,
     /// The Python side's text (generated, or edited by the user).
     python: Option<PythonPane>,
+    tofu: Option<TofuPane>,
+    /// One highlight cache per OpenTofu file.
+    tofu_layouters: [alp_ui::python_highlight::PythonLayouter; 5],
     /// The Render preview of the Python side (spec §9.8): only ever the generated program.
     python_preview: alp_ui::python_preview::PythonPreview,
     /// Colours the Python side.
@@ -409,6 +427,8 @@ impl Doc {
             analysis: None,
             code_lang: CodeLang::Mermaid,
             python: None,
+            tofu: None,
+            tofu_layouters: Default::default(),
             python_preview: alp_ui::python_preview::PythonPreview::default(),
             py_layouter: alp_ui::python_highlight::PythonLayouter::default(),
             pending_paste: None,
@@ -510,6 +530,8 @@ impl Doc {
                     pane.text = p.before;
                 }
             }
+            // Read-only: nothing is ever pasted there.
+            CodeLang::OpenTofu => {}
         }
         outcome
     }
@@ -2351,8 +2373,14 @@ impl App {
 
     /// The Mermaid / Python toggle at the top of the Code tab. `fixed` greys it out on Python
     /// (the Free Hand Canvas has no other code view).
-    fn code_lang_toggle(&mut self, ui: &mut egui::Ui, fixed: bool, mermaid_blocked: bool) {
-        if fixed || mermaid_blocked {
+    fn code_lang_toggle(
+        &mut self,
+        ui: &mut egui::Ui,
+        fixed: bool,
+        mermaid_blocked: bool,
+        tofu: bool,
+    ) {
+        if fixed || (mermaid_blocked && self.doc.code_lang == CodeLang::Mermaid) {
             self.doc.code_lang = CodeLang::Python;
         }
         let width = ui.available_width();
@@ -2379,6 +2407,13 @@ impl App {
                     })
                     .response
                     .on_disabled_hover_text(alp_i18n::tr("code-toggle-fixed-hint"));
+                    if tofu {
+                        ui.selectable_value(
+                            &mut self.doc.code_lang,
+                            CodeLang::OpenTofu,
+                            alp_i18n::tr("code-toggle-opentofu"),
+                        );
+                    }
                     if !fixed {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let fits = pane_fits(width);
@@ -2634,6 +2669,7 @@ impl App {
                     PreviewSide::Mermaid | PreviewSide::MermaidForeign => {
                         self.mermaid_preview_pane(ui, theme)
                     }
+                    PreviewSide::OpenTofu => self.tofu_summary_pane(ui, theme),
                     PreviewSide::Python | PreviewSide::PythonUnavailable => {
                         self.python_preview_pane(ui, theme)
                     }
@@ -2746,6 +2782,136 @@ impl App {
         close
     }
 
+    /// Makes the OpenTofu pane again if the document changed. Returns whether the document
+    /// offers that side at all.
+    fn refresh_tofu(&mut self) -> bool {
+        let engine = self.doc.editor.engine();
+        let key = (
+            engine.model().map_or(0, |m| {
+                std::ptr::from_ref::<dyn alp_core::DiagramModel>(&**m).cast::<()>() as usize
+            }),
+            engine.revision() as usize,
+        );
+        if self.doc.tofu.as_ref().is_some_and(|p| p.key == key) {
+            return true;
+        }
+        let Some(resolution) = engine.tofu_resolution().filter(|r| {
+            r.cloud
+                .as_deref()
+                .and_then(alp_sync::catalogue_for)
+                .is_some()
+        }) else {
+            self.doc.tofu = None;
+            return false;
+        };
+        let problem = resolution.problems.iter().find_map(|p| match p.code {
+            alp_sync::Code::Conflict => Some("code-tofu-conflict"),
+            alp_sync::Code::FutureVersion => Some("code-tofu-future"),
+            _ => None,
+        });
+        self.doc.tofu = Some(TofuPane {
+            key,
+            generated: engine.tofu_generate(),
+            problem,
+        });
+        true
+    }
+
+    /// The five files, one below the other under their names.
+    fn tofu_view(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let errors = self.doc.editor.engine().has_errors();
+        let Doc {
+            tofu,
+            tofu_layouters,
+            ..
+        } = &mut self.doc;
+        let Some(pane) = tofu else { return };
+        let note = |ui: &mut egui::Ui, key: &str, color: egui::Color32| {
+            ui.label(egui::RichText::new(alp_i18n::tr(key)).color(color));
+        };
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(12, 0))
+            .show(ui, |ui| {
+                let Some(generated) = &pane.generated else {
+                    if let Some(problem) = pane.problem {
+                        note(ui, problem, theme.warning_text());
+                    }
+                    return;
+                };
+                note(ui, "code-tofu-readonly", theme.text_secondary());
+                if errors {
+                    note(ui, "code-tofu-last-valid", theme.warning_text());
+                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        for ((name, text), cache) in alp_sync::SECTIONS
+                            .iter()
+                            .zip(&generated.files)
+                            .zip(tofu_layouters)
+                        {
+                            ui.add_space(8.0);
+                            ui.label(egui::RichText::new(format!("{name}.tofu")).strong());
+                            if text.is_empty() {
+                                note(ui, "code-tofu-empty", theme.text_secondary());
+                            } else {
+                                alp_ui::hcl_highlight::view(ui, text, cache, theme);
+                            }
+                        }
+                    });
+            });
+    }
+
+    /// The preview pane of the OpenTofu side: what each resource still needs. Returns `true`
+    /// when ✕ was pressed.
+    fn tofu_summary_pane(&mut self, ui: &mut egui::Ui, theme: &Theme) -> bool {
+        let mut close = false;
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close = Self::pane_close_button(ui);
+            });
+        });
+        let Some(generated) = self.doc.tofu.as_ref().and_then(|p| p.generated.as_ref()) else {
+            return close;
+        };
+        let count = generated.summary.len().to_string();
+        ui.label(
+            egui::RichText::new(alp_i18n::tr_args(
+                "tofu-summary-title",
+                &[("count", &count)],
+            ))
+            .strong(),
+        );
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                let line = |ui: &mut egui::Ui, key, names: &[String], color| {
+                    if !names.is_empty() {
+                        let text = alp_i18n::tr_args(key, &[("names", &names.join(", "))]);
+                        ui.label(egui::RichText::new(text).small().color(color));
+                    }
+                };
+                line(
+                    ui,
+                    "tofu-summary-provider",
+                    &generated.provider_missing,
+                    theme.warning_text(),
+                );
+                for r in &generated.summary {
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(&r.address).monospace());
+                    line(ui, "tofu-summary-missing", &r.missing, theme.warning_text());
+                    line(
+                        ui,
+                        "tofu-summary-to-fill",
+                        &r.to_fill,
+                        theme.text_secondary(),
+                    );
+                }
+            });
+        close
+    }
+
     fn code_tab(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         if self.doc.diagram.is_some() {
             // Free Hand Canvas: fixed on Python. A selected Mermaid block gets its own editor
@@ -2756,7 +2922,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|d| d.view.has_selected_block());
             if !block_selected {
-                self.code_lang_toggle(ui, true, false);
+                self.code_lang_toggle(ui, true, false, false);
             }
             if let Some(d) = self.doc.diagram.as_mut() {
                 d.view.code_ui(ui, theme);
@@ -2765,13 +2931,21 @@ impl App {
         }
         let blocked = self.doc.editor.engine().has_foreign();
         self.doc.preview_drawn = false;
-        self.code_lang_toggle(ui, false, blocked);
+        let tofu = self.refresh_tofu();
+        if !tofu && self.doc.code_lang == CodeLang::OpenTofu {
+            self.doc.code_lang = CodeLang::Mermaid;
+        }
+        self.code_lang_toggle(ui, false, blocked, tofu);
         if self.doc.preview_open && pane_fits(ui.available_width()) {
             let side = code_preview_side(blocked, self.doc.code_lang, self.python_available());
             self.preview_panel(ui, theme, side);
         }
         if self.doc.code_lang == CodeLang::Python {
             self.python_view(ui, theme);
+            return;
+        }
+        if self.doc.code_lang == CodeLang::OpenTofu {
+            self.tofu_view(ui, theme);
             return;
         }
         let draft_errors = self.doc.editor.engine().draft_edges().len();
