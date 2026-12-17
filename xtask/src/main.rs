@@ -288,10 +288,28 @@ fn oracle() -> Result<(), String> {
         .current_dir(root()))
 }
 
+/// `alp-tofu` must not reach the diagram kinds, directly or through a dependency (ADR-0029).
+fn check_tofu_layering() -> Result<(), String> {
+    let out = Command::new("cargo")
+        .args(["tree", "-p", "alp-tofu", "-e", "normal", "--prefix", "none"])
+        .current_dir(root())
+        .output()
+        .map_err(|e| format!("cargo tree: {e}"))?;
+    if !out.status.success() {
+        return Err("cargo tree -p alp-tofu failed".to_string());
+    }
+    let tree = String::from_utf8_lossy(&out.stdout);
+    if tree.lines().any(|l| l.starts_with("alp-diagrams ")) {
+        return Err("alp-tofu depends on alp-diagrams (ADR-0029)".to_string());
+    }
+    Ok(())
+}
+
 fn ci() -> Result<(), String> {
     let r = root();
     icon_packs::run(&["--check".to_string()])?;
     preview::check()?;
+    check_tofu_layering()?;
     run(Command::new("cargo")
         .args(["fmt", "--check"])
         .current_dir(&r))?;

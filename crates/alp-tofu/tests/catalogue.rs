@@ -27,7 +27,7 @@ fn counts_are_within_d4() {
     let (drawn, companions) = (names(aws(), true), names(aws(), false));
     println!("drawable {}, companions {}", drawn.len(), companions.len());
     assert!((30..=40).contains(&drawn.len()), "{}", drawn.len());
-    assert_eq!(drawn.len() + companions.len(), 52);
+    assert_eq!(drawn.len() + companions.len(), 53);
 }
 
 #[test]
@@ -103,11 +103,22 @@ fn first_type(icon: &str) -> Option<&'static Resource> {
         .find(|r| r.icons.iter().any(|i| i == icon))
 }
 
-/// Containment in the starter: a resource inside a VPC or subnet group needs an argument that
-/// takes that parent. Two reach their subnets only through a subnet-group companion, which the
-/// format cannot express yet (see the progress log).
+/// Whether an argument of `child` can take a parent of type `parent`, directly or through a
+/// subnet-group companion (A16, A20).
+fn takes(child: &Resource, parent: &str) -> bool {
+    let fields = child
+        .fields
+        .iter()
+        .chain(child.blocks.iter().flat_map(|b| &b.fields));
+    fields.filter(|f| f.parent).flat_map(|f| &f.refs).any(|r| {
+        let target = r.split('.').next().and_then(|t| aws().get(t));
+        target.is_some_and(|t| t.resource_type == parent || (!t.drawable() && takes(t, parent)))
+    })
+}
+
+/// Every resource inside a VPC or subnet group of the starter has an argument for that parent.
 #[test]
-fn starter_containment_is_expressible_except_the_known_gaps() {
+fn starter_containment_is_expressible() {
     let starter = include_str!("../../../corpus/architecture/x-hld-aws-three-tier.mmd");
     // (id, icon, parent) of each group and service line.
     let nodes: Vec<(&str, &str, Option<&str>)> = starter
@@ -120,26 +131,17 @@ fn starter_containment_is_expressible_except_the_known_gaps() {
             Some((id, icon, rest.rsplit_once(" in ").map(|(_, p)| p)))
         })
         .collect();
-    let mut gaps = Vec::new();
+    let mut checked = 0;
     for (id, icon, parent) in &nodes {
         let group = parent.and_then(|p| nodes.iter().find(|n| n.0 == p));
         let (Some(child), Some(group)) = (first_type(icon), group.and_then(|g| first_type(g.1)))
         else {
             continue;
         };
-        let prefix = format!("{}.", group.resource_type);
-        let fields = child
-            .fields
-            .iter()
-            .chain(child.blocks.iter().flat_map(|b| &b.fields));
-        let takes = fields
-            .filter(|f| f.parent)
-            .any(|f| f.refs.iter().any(|r| r.starts_with(&prefix)));
-        if !takes {
-            gaps.push(*id);
-        }
+        assert!(takes(child, &group.resource_type), "{id}");
+        checked += 1;
     }
-    assert_eq!(gaps, ["cache", "db"]);
+    assert_eq!(checked, 7);
 }
 
 /// Icons shared by several types; the inspector asks which one (`tofu.type_needed`).

@@ -420,8 +420,9 @@ fn resource(
     }
 }
 
-/// Every reference must name a catalogue type and one of its attributes, and an argument filled
-/// from containment must refer to containers only.
+/// Every reference must name a catalogue type and one of its attributes. An argument filled from
+/// containment must refer to a container, or to a companion that itself takes the parent (a
+/// subnet group).
 fn check_refs(resources: &[Resource], errors: &mut Vec<String>) {
     let target = |address: &str| {
         let (t, attr) = address.split_once('.')?;
@@ -437,8 +438,8 @@ fn check_refs(resources: &[Resource], errors: &mut Vec<String>) {
                 for address in &f.refs {
                     match target(address) {
                         None => errors.push(format!("{at}: unknown reference {address}")),
-                        Some(t) if f.parent && !t.container => {
-                            errors.push(format!("{at}: parent {address} is not a container"));
+                        Some(t) if f.parent && !t.container && !takes_parent(t) => {
+                            errors.push(format!("{at}: parent {address} cannot hold it"));
                         }
                         Some(_) => {}
                     }
@@ -449,4 +450,9 @@ fn check_refs(resources: &[Resource], errors: &mut Vec<String>) {
             }
         }
     }
+}
+
+/// A companion with an argument filled from containment.
+fn takes_parent(r: &Resource) -> bool {
+    !r.drawable() && r.fields.iter().any(|f| f.parent)
 }

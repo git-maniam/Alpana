@@ -220,13 +220,20 @@
     },
     {
       "type": "aws_db_subnet_group",
-      "args": [{ "name": "subnet_ids", "ref": ["aws_subnet.id"] }]
+      "args": [{ "name": "subnet_ids", "ref": ["aws_subnet.id"], "parent": true }]
+    },
+    {
+      "type": "aws_elasticache_subnet_group",
+      "args": [
+        { "name": "name", "check": "name" },
+        { "name": "subnet_ids", "ref": ["aws_subnet.id"], "parent": true }
+      ]
     },
     {
       "type": "aws_db_instance",
       "icons": ["aws:arch-amazon-rds"],
       "args": [
-        { "name": "db_subnet_group_name", "ref": ["aws_db_subnet_group.name"] },
+        { "name": "db_subnet_group_name", "ref": ["aws_db_subnet_group.name"], "parent": true },
         { "name": "engine", "asked": true },
         { "name": "instance_class", "asked": true },
         { "name": "allocated_storage", "asked": true },
@@ -243,7 +250,7 @@
       "type": "aws_rds_cluster",
       "icons": ["aws:arch-amazon-aurora"],
       "args": [
-        { "name": "db_subnet_group_name", "ref": ["aws_db_subnet_group.name"] },
+        { "name": "db_subnet_group_name", "ref": ["aws_db_subnet_group.name"], "parent": true },
         { "name": "engine", "asked": true },
         { "name": "master_username", "asked": true },
         {
@@ -275,6 +282,7 @@
           "name": "auth_token",
           "secret": { "write_only": "auth_token_wo", "version": "auth_token_wo_version" }
         },
+        { "name": "subnet_group_name", "ref": ["aws_elasticache_subnet_group.name"], "parent": true },
         { "name": "security_group_ids", "ref": ["aws_security_group.id"] }
       ]
     },

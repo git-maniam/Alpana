@@ -30,6 +30,7 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/aws` 
 | `aws_ecs_task_definition` | container_definitions, family | – |
 | `aws_eks_cluster` | name, role_arn, [vpc_config], vpc_config.subnet_ids | – |
 | `aws_db_subnet_group` | subnet_ids | – |
+| `aws_elasticache_subnet_group` | name, subnet_ids | – |
 | `aws_db_instance` | instance_class | password_wo |
 | `aws_rds_cluster` | engine | master_password_wo |
 | `aws_dynamodb_table` | name | – |
@@ -58,4 +59,4 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/aws` 
 | `aws_secretsmanager_secret_version` | secret_id | secret_string_wo |
 | `aws_ec2_transit_gateway` | – | – |
 
-Types checked: 52. Missing: none.
+Types checked: 53. Missing: none.

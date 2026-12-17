@@ -63,7 +63,7 @@ The crates live under `crates/`, layered top to bottom:
 1. `alp-app` (bin, macOS shell)
 2. `alp-ui`
 3. `alp-canvas` and `alp-sync`
-4. `alp-core`
+4. `alp-core`, with `alp-tofu` (OpenTofu catalogue and mapping, ADR-0029) just above it
 5. `alp-diagrams` and `alp-graphlike` (the shared graph-like grammar engine for Flowchart, Swimlanes and Agentflow)
 6. `alp-mermaid-common`, `alp-layout`, `alp-render` and `alp-icons` (bundled icon packs; resvg behind its `raster` feature)
 7. `alp-io` and `alp-export`

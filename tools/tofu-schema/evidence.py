@@ -19,7 +19,7 @@ TYPES = {
         security_group vpc_security_group_ingress_rule vpc_security_group_egress_rule lb
         lb_target_group lb_target_group_attachment lb_listener instance launch_template
         autoscaling_group lambda_function lambda_permission lambda_event_source_mapping ecs_cluster
-        ecs_service ecs_task_definition eks_cluster db_subnet_group db_instance rds_cluster
+        ecs_service ecs_task_definition eks_cluster db_subnet_group elasticache_subnet_group db_instance rds_cluster
         dynamodb_table elasticache_replication_group s3_bucket
         s3_bucket_server_side_encryption_configuration s3_bucket_notification cloudfront_distribution
         route53_zone route53_record wafv2_web_acl acm_certificate apigatewayv2_api sqs_queue

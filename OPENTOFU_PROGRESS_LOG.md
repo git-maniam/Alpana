@@ -12,12 +12,11 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Slice T2b-2c: parent through a companion (database and cache subnet groups), then T2b-2d: A21 check in `cargo xtask ci`.
+- Nothing. T2b-2 (catalogue connected to the diagram) is finished.
 
 ## Next action
 
-- T2b-2: capability method on `DiagramKind` (implemented in `architecture.rs`) returning nodes, parents, icons and edge keys; then A18 (type mismatch), A1, A22, A23 and the A21 check in `cargo xtask ci`.
-- T2b-3: Azure and GCP catalogues and their container list in `resources/icon-packs/presets/*.json` (A15).
+- T2b-3: Azure and GCP catalogues (`resources/tofu/{azurerm,google}.json` via `trim.py`), their container list in `resources/icon-packs/presets/*.json` and `architecture/palette.rs` (A15), and `catalogue_for`. Or go straight to **T3** (generator and Code tab side) for AWS only: owner's choice.
 
 ## Done
 
@@ -32,6 +31,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 - T2b-2b: `alp_tofu::resolve` and `DocumentEngine::tofu_resolution` (A1, A18, A22, A23, HCL names). Deliberately not in the Problems panel: `tofu.unmapped_edge` would mark every connector of every existing AWS diagram. **Owner decides at T4** when these show.
 
+- T2b-2c/d: parent through a subnet-group companion (`aws_elasticache_subnet_group` added, 22 companions); A21 layering check in `cargo xtask ci`.
+
 ## Choices made (owner may override)
 
 - `aws_launch_template` is a companion; the Auto Scaling icon means `aws_autoscaling_group`.
@@ -41,7 +42,6 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## Deferred (owner step)
 
-- Parent through a companion: `aws_db_instance` / `aws_rds_cluster` reach subnets only via `aws_db_subnet_group.subnet_ids`, and `aws_elasticache_replication_group` needs `aws_elasticache_subnet_group` (not in the catalogue or §10.1; add it from the schema). Decide the format in **T2b-2**, before the Azure and GCP catalogues copy the shape. Test: `starter_containment_is_expressible_except_the_known_gaps`.
 - `trim.py` drops deprecated attributes, so pasted code that uses one will be kept, not drawn.
 
 - A18 type check (`tofu.type_mismatch`): needs the catalogue and node icons. **T2b**.
