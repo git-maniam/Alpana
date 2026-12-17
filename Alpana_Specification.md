@@ -206,12 +206,12 @@ The full brand and design rules are in **Appendix F**. Engineers MUST follow the
 
 ## 3.3 Optional "Official renderer" preview (MAY)
 
-A third tab, **Preview**, MAY show the diagram drawn by the real Mermaid JavaScript library inside a `WKWebView` (through `objc2-web-kit`). This is a fidelity check and is not needed for the core loop.
+A **Preview** pane at the right of the Code tab (CR-005; there is no third tab) MAY show the diagram drawn by the real Mermaid JavaScript library inside a `WKWebView` (through `objc2-web-kit`). This is a fidelity check and is not needed for the core loop.
 
 - Bundle a pinned `mermaid.min.js` (and `@mermaid-js/mermaid-zenuml`) in the app. **No network access.**
 - The 10.15 gate no longer applies: ADR-0018 sets the minimum to macOS 12, and every WebKit API used (`callAsyncJavaScript`, `WKContentWorld`, `WKContentRuleList`) exists on macOS 11 or earlier.
 - Run with `securityLevel: 'strict'` (the default) and no JavaScript bridge other than "render this text" and "return the SVG or error".
-- Fidelity deviation: the web view is off-screen and the SVG it returns is rasterized in egui (`resvg`), which cannot draw `foreignObject`. The page therefore forces `htmlLabels: false`, and if any `foreignObject` remains the tab says that some labels are not shown. The Preview is Mermaid's layout with SVG text labels, not a pixel-identical browser rendering.
+- Fidelity deviation: the web view is off-screen and the SVG it returns is rasterized in egui (`resvg`), which cannot draw `foreignObject`. The page therefore forces `htmlLabels: false`, and if any `foreignObject` remains the pane says that some labels are not shown. The Preview is Mermaid's layout with SVG text labels, not a pixel-identical browser rendering.
 - **Deferred to M9, see ADR-0022** (design, rejected options and kill criteria).
 
 ## 3.4 Build, signing and distribution
@@ -689,7 +689,7 @@ Regions:
 |---|---|---|
 | Threshold band (title bar and toolbar merged) | 40 pt, earth fill | Document name with an edited dot, Canvas and Code tabs, tools (Select V, Hand H), Fit, Actual Size, zoom readout, Auto-arrange, Export, Palette and Inspector toggles. The current tab and tool are solid pigment pills (Canvas turmeric, Code indigo, Select teal, Hand leaf) with an earth bindu, and a line of pulli dots in the eight pigments runs along the band's foot (UI_DIRECTION §8). Traffic lights sit in the band; dragging an empty part moves the window |
 | Palette (left) | 232 pt, resizable 180–380, collapsible (⌥⌘1) | Diagram-specific (§7.4). Search field at the top. Sections collapsible. Items are draggable |
-| Canvas / Code / Preview (centre) | flexible | The tab content. In **Split** mode the canvas is on the left and the code editor on the right (or top/bottom, user choice); both are live |
+| Canvas / Code (centre) | flexible | The tab content (the Code tab has a Preview pane on its right, §7.6). In **Split** mode the canvas is on the left and the code editor on the right (or top/bottom, user choice); both are live |
 | Inspector (right) | 280 pt, resizable 240–420, collapsible (⌥⌘0) | Two sub-tabs: **Element** (selection) and **Diagram** (diagram-level config). Schema-driven (§7.5) |
 | Minimap | 180 × 120 pt, bottom-right of canvas, toggle ⇧⌘M | Shows the whole diagram's bounds and the viewport rectangle; drag to pan |
 | Status bar | 24 pt | Left: kind, direction, element count, then status or the last error. Right: a validity chip ("Valid Mermaid", or the error and warning counts; clicking opens the Problems panel), then Snap to grid, Minimap and Appearance (Auto, Light, Dark) controls |
@@ -723,7 +723,7 @@ Schema-driven: each diagram type supplies an `InspectorSchema` of typed fields. 
 **Diagram tab** (always available):
 
 - **General:** title, direction (where supported), diagram-type keyword variant.
-- **Appearance:** theme (including the "Alpana (base)" preset, §13.4), look, hand-drawn seed, layout (only values valid for this type), font family/size, dark mode.
+- **Appearance:** theme (including the "Alpana (base)" preset, §13.4), look, hand-drawn seed, layout (only values valid for this type), font family/size, dark mode. Field labels and drop-down values are Proper Case ("Theme", "Look", "Hand Draw Seed", "Layout", and the look values "Classic", "Neo", "Hand Drawn"); the Mermaid values written to the file (`handDrawn`, `classic`, ...) and Mermaid keywords are unchanged.
 - **Theme variables:** only enabled when theme = `base` (button "Switch to base theme to customise"); grouped as in the Mermaid theming docs; colour pickers.
 - **Diagram config:** every key of this type's config block (§12), with defaults shown as placeholders. Only non-default values are written to the frontmatter.
 - **Accessibility:** accTitle, accDescr.
@@ -738,10 +738,13 @@ Changes are applied on commit (Return, focus loss, picker close). Text fields sh
 |---|---|---|
 | **Canvas** | ⌘1 | The interactive canvas (§8) |
 | **Mermaid Code** | ⌘2 | The code editor (§9). Always in sync with the canvas |
-| **Preview** (optional) | ⌘3 | Official Mermaid render (§3.3), read-only |
 | **Split** | ⌘\\ | Canvas and code side by side (toggle). Split orientation in View menu |
 
 **Mermaid / Python toggle (CR#2).** The Code tab of every document has a two-way toggle at its top: **Mermaid** and **Python**. For the 33 Mermaid types both sides are available and **Mermaid is the default**. The Mermaid side is the editable code editor (§9); the Python side shows the Python generated from the current model (§9.8) and is **editable**: Python can be typed or pasted, and is applied to the canvas only through the Redraw dialog (§9.9). If a type has no Python (`python_target() == Unavailable`), the Python side shows a one-line comment saying so. For a **Free Hand Canvas** the toggle is **fixed on Python and greyed out**: Python is the only code view and its Python side is also editable (a selected Mermaid block still opens its own Mermaid editor, titled with the block's type and id, see §9.8). The toggle choice is kept per document tab.
+
+**Foreign shapes (CR-004, ADR-0028).** While a diagram carries a shape of another type (§8.3), the Mermaid option of the toggle is disabled (tooltip: only Python shows everything) and Python is shown. Deleting the shape, or undoing its addition, enables Mermaid again. Mermaid cannot draw such a diagram, so the preview pane (below) shows only the message "Mermaid cannot draw this diagram: it has shapes that are not Mermaid. Only the Python preview is available." and the Python preview.
+
+**Preview pane (CR-005).** The Code tab of a Mermaid document has a resizable **Preview** pane at its right, beside the editor; the **Preview** toggle at the right end of the Mermaid / Python row and a ✕ in the pane header show and hide it (open by default, remembered per document). It follows the chosen side. **Mermaid:** Mermaid's own drawing (§3.3) of the applied text, with zoom (−, %, +, 1:1, Fit) and the notices of §3.3; a ⓘ explains that it is drawn by Mermaid's own library. **Python:** the Render preview (§9.8). A window narrower than about 640 pt hides the pane without closing it. A Free Hand Canvas has no pane here; its Render preview is as in §9.8.
 
 Switching tabs MUST be instant (< 16 ms) — the code is always up to date in memory, so nothing is generated on switch (Python is built only while the Python side is shown, and cached by revision). The selection follows across tabs: an element selected on the canvas is highlighted in the code (its span is selected and scrolled into view); placing the caret in the code selects the matching element on the canvas.
 
@@ -757,7 +760,7 @@ Switching tabs MUST be instant (< 16 ms) — the code is always up to date in me
 
 **Arrange:** Bring to Front / Send to Back (only meaningful for overlapping free shapes; z-order is canvas-only metadata), Align ▸ (left, centre, right, top, middle, bottom), Distribute ▸ (horizontal, vertical), Group into Container (⌘G; creates subgraph / namespace / group / boundary as the type allows), Ungroup (⇧⌘G), Auto-arrange Diagram (⇧⌘L), Auto-arrange Selection, Lock/Unlock position.
 
-**View:** Canvas / Mermaid Code / Preview / Split, Zoom In (⌘+), Zoom Out (⌘−), Actual Size (⌘0), Zoom to Fit (⇧⌘1), Zoom to Selection (⇧⌘2), Show Grid (⌘'), Snap to Grid (⇧⌘'), Show Minimap (⇧⌘M), Show Palette, Show Inspector, Show Problems (⇧⌘E), Enter Full Screen.
+**View:** Canvas / Mermaid Code / Split, Zoom In (⌘+), Zoom Out (⌘−), Actual Size (⌘0), Zoom to Fit (⇧⌘1), Zoom to Selection (⇧⌘2), Show Grid (⌘'), Snap to Grid (⇧⌘'), Show Minimap (⇧⌘M), Show Palette, Show Inspector, Show Problems (⇧⌘E), Enter Full Screen.
 
 **Code:** Format Document (⇧⌥F), Convert Directives to Frontmatter, Toggle Comment (⌘/), Go to Line (⌘L), Go to Element Definition, Next Problem (F8), Previous Problem (⇧F8), Insert Snippet ▸.
 
@@ -823,6 +826,10 @@ Panning has inertia on trackpads (follow system momentum events). The camera pos
 | Shape | S | Places the armed palette item (last used if none) |
 | Connector | C | Drag from any element or draw freely on the canvas when an edge style is armed; endpoints snap-connect to shapes (CR-002) |
 | Text | T | Places a text element where the type has one (flowchart `text` shape, notes) |
+
+**Shapes of other types (CR-004, ADR-0028).** Dropping a palette item from "Other Shapes" on a document that has content does not change its type when the type has Python: after "Adding <Shape> breaks Mermaid standards, but Python (Diagrams) code will still be available. Is that okay?" (Yes / No, No focused), the shape is kept in the layout block (`foreign`, `foreign_links`), the Mermaid text is untouched, and connectors to it are kept too. A type without Python (Sequence, Gantt, Pie, ...) refuses the drop with a message. A blank or header-only document, an edge style and insert-in-edge still switch the type (ADR-0013).
+
+The Hand tool selects and moves a shape under the pointer, so a shape can be moved while an edge style is armed; on blank canvas it pans the canvas. The Select tool draws an armed edge from a shape, except that a press on the body of an already-selected shape moves it.
 
 Esc always returns to Select and cancels any in-progress operation.
 
@@ -958,6 +965,7 @@ The Code tab's Python side (§7.6) and File > Export > Python show a program gen
 - **Graphviz** (the `graphviz` package): Flowchart, Grid Layout, Swimlanes, Agentflow, Class, State, Entity Relationship, Requirement, Use Case, Block, C4, Mindmap and Tree View. The program is built from `DiagramModel::elements()` (label, parent, endpoints, container flag) by a shared generator that never names a kind. Two properties add detail: a Class `members` or ER `attributes` property makes the node a Graphviz `record` (title over left-aligned lines, record characters escaped), and a type whose paradigm is Hierarchy (Mindmap, Tree View) is drawn left to right with one edge from each entry to its children. A `title` element is not drawn. **Diagrams** (the `diagrams` package): Architecture (cloud icons through the pinned icon map) and Free Hand Canvas (free shapes, groups and links; blocks are listed as skipped, as in `docs/DAC_SPEC.md`). **Unavailable**: Sequence, ZenUML, Gantt, Timeline, Kanban, GitGraph, User Journey, Event Modeling, Packet, Pie, XY Chart, Quadrant, Sankey, Radar, Treemap, Venn, Ishikawa, Wardley and Cynefin show `# Python is not available for <Name> diagrams: Alpana generates Python only for node-and-edge types.` (a type moves to Graphviz by changing one file).
 - **Edited code is parsed, never executed.** The Python side can be edited or pasted over; the text is read as a safe subset (§9.9), never run. While the Mermaid code has errors the generated Python comes from the last valid model, under the header `# Generated from the last valid diagram`.
 - **Safety.** Generated from the validated model only, never from document text. Every string is a quoted ASCII literal; a node keeps its Mermaid id as its Python name when that is a plain ASCII identifier that is not a Python keyword, not a name the program uses (`Cluster`, `Diagram`, `Edge`, an imported class) and not already taken, otherwise it is `n0`, `n1`, … (so ids survive a round trip through Python); class names come from a fixed allowlist. Nothing is executed on open: a program runs only when the user presses **Render preview**, with the process rules of `docs/DAC_SPEC.md` (direct argv, no shell, temp directory, timeout, output cap). **Render preview (ADR-0027).** For a type whose `python_target()` is Graphviz or Diagrams, the Python side has a **Render preview** button. It runs the program regenerated from the model at the moment of the click, never the text in the pane: edited or pasted Python is not run, and the tab says so while the pane is edited. The picture appears in a resizable panel on the right, with a note when the diagram has changed since; a missing Python runtime, a missing Graphviz, a timeout (30 s) or a failure shows a message that names the fix. The same runtime as the Free Hand preview is used (`tools/setup-preview-runtime.sh`, `ALPANA_PYTHON`).
+- **Foreign shapes (CR-004, ADR-0028).** Shapes of other types placed on a Mermaid diagram (§8.3) are written as one node each, and their connectors as edges, after the nodes of the model (`alp_sync::python::for_document`). They are in no other output: the Mermaid text, the Mermaid side of the preview pane and Mermaid/Markdown export leave them out (export of Mermaid is disabled while any exist).
 - **Free Hand blocks.** On a Free Hand Canvas the toggle is fixed on Python (§7.6). With a Mermaid block selected, the Code tab opens that block's Mermaid editor (titled with its type and id) and hides the toggle, since the block's code can be edited nowhere else.
 
 ---
@@ -2391,7 +2399,7 @@ Implement all Mermaid themes as `Theme` structs in `alp-render`: `default`, `bas
 |---|---|
 | `classic` | Mermaid's traditional shapes: sharp-ish rectangles, standard strokes |
 | `neo` | Flatter, softer shapes: larger corner radii, lighter strokes, subtle shadow (the default for the v12 per-diagram list) |
-| `handDrawn` | Sketchy strokes and hachure fills via `roughr`, seeded by `handDrawnSeed` (0 = random per render; the canvas uses a stable seed per document so shapes do not "wiggle" on every redraw). Not available for Wardley and Cynefin |
+| `handDrawn` | Sketchy strokes and hachure fills via `roughr`, seeded by `handDrawnSeed` (0 = random per render; the canvas uses a stable seed per document so shapes do not "wiggle" on every redraw). When the look is handDrawn, the canvas draws text in the first hand-written system font installed (Chalkboard, Comic Sans MS, Bradley Hand or Noteworthy); none is bundled, and without one the normal font stays. Exports are unchanged. Not available for Wardley and Cynefin |
 
 ## 13.3 Layouts
 
@@ -2587,7 +2595,7 @@ Each milestone is a releasable increment with passing tests.
 | M5 | Structured family | Sequence, ZenUML, GitGraph, Gantt, Timeline, User Journey, Kanban, Event Modeling, Packet | Same |
 | M6 | Hierarchy + DataChart | Mindmap, Treemap, TreeView, Ishikawa, Pie, XY, Sankey, Radar, Quadrant, Venn, Wardley, Cynefin | Same |
 | M7 | Architecture + C4 | Architecture (ports, align), C4 (all five levels, statement-order sync) | Same |
-| M8 | Polish | All themes, hand-drawn look, PNG/PDF export, Markdown multi-block files, Preview tab (deferred to M9, ADR-0022), accessibility, localisation scaffold, onboarding, **Alpana brand** (kolam icon refinements, document icon, wordmarks, motifs, colour tokens, About/welcome screens, "Alpana" theme preset — Appendix F) | Full acceptance §16.3 and brand acceptance F.11 |
+| M8 | Polish | All themes, hand-drawn look, PNG/PDF export, Markdown multi-block files, Code tab preview pane (deferred to M9, ADR-0022), accessibility, localisation scaffold, onboarding, **Alpana brand** (kolam icon refinements, document icon, wordmarks, motifs, colour tokens, About/welcome screens, "Alpana" theme preset — Appendix F) | Full acceptance §16.3 and brand acceptance F.11 |
 | M9 | Release | Signing, notarization, DMG, docs, release notes | Notarized Universal DMG |
 
 ## 17.1 Suggested order inside each diagram type (for the AI assistant)
@@ -2619,7 +2627,7 @@ Mermaid adds diagram types and syntax often (the docs already show a **v13 beta*
 | # | Risk / question | Mitigation / proposal |
 |---|---|---|
 | R1 | macOS 10.12 support in the Rust GUI ecosystem may break as crates drop older systems | Pin versions; static `minos` check in CI plus a manual 10.12 smoke test before release; ADR documenting pinned versions; fallback plan to a thin `objc2`-AppKit shell if `winit`/`eframe` drop 10.12 |
-| R2 | Canvas rendering will never be pixel-identical to Mermaid | Set expectations in the UI ("canvas preview"); optional official Preview tab (deferred to M9, ADR-0022); oracle tests ensure the exported code is valid |
+| R2 | Canvas rendering will never be pixel-identical to Mermaid | Set expectations in the UI ("canvas preview"); optional official Code tab preview pane (deferred to M9, ADR-0022); oracle tests ensure the exported code is valid |
 | R3 | Positions are not part of Mermaid, so other tools ignore the user's layout | Layout-metadata comment; Grid Layout and Block types for diagrams where placement must survive in any renderer; C4 statement-order sync |
 | R4 | Beta syntaxes (`-beta` keywords) may change incompatibly | Version-aware serializer; per-type `since`/`until` tables; corpus refresh job |
 | R5 | ZenUML is an external plug-in not available on every host (the pinned `mmdc` registers it) | Inspector note; offer "Convert to sequenceDiagram" (MAY) |
@@ -2799,7 +2807,7 @@ Line: `--` identifying (solid), `..` non-identifying (dashed). Word forms: see �
 |---|---|
 | New diagram (gallery) / New from clipboard | ⌘N / ⇧⌘N |
 | Open / Save / Save As / Close | ⌘O / ⌘S / ⇧⌘S / ⌘W |
-| Canvas / Mermaid Code / Preview tab | ⌘1 / ⌘2 / ⌘3 |
+| Canvas / Mermaid Code tab | ⌘1 / ⌘2 |
 | Toggle Split view | ⌘\\ |
 | Copy Mermaid | ⌥⌘C |
 | Undo / Redo | ⌘Z / ⇧⌘Z |
@@ -3140,6 +3148,8 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 |---|---|---|---|
 | **CR-001** | **Interactive Bendable Arrows & Connectors** | Users must be able to click/drag on any connector segment or midpoint handle to insert a bend waypoint, drag vertex handles to reshape routes with undo and `@alpana` sidecar persistence, and remove bends cleanly (double-click bend handle or **Reset Route**). Connected endpoints re-anchor onto shape outlines when attached shapes move, and **Auto-arrange** resets manual routes. | § 5.7, § 8.5, Appendix E, Appendix G |
 | **CR-002** | **Visual Edge-Draw Mode, Freehand Connectors & Snap-to-Shape** | Clicking any edge item (`Arrow`, `Thick line`, `Dotted line`, or any item in the diagram's `Edges`/relations section) arms Edge Drawing mode with an unmistakable visual cue (crosshair cursor, highlighted palette card, and canvas HUD pill with `Esc` cancel). Users can freely draw a connector anywhere on empty canvas and later snap-drag its endpoints onto shapes. While an unattached connector exists, the canvas stays editable, the status bar replaces `"Valid Mermaid"` with an error badge, and the Code/Problems views report the Mermaid validity violation; once both ends snap onto shapes (or the unattached connector is deleted), `"Valid Mermaid"` returns and valid Mermaid code appears in the Code tab immediately. | § 8.3, § 8.5, § 9, § 10 |
+| **CR-004** | **Foreign shapes in a Mermaid diagram (Python-only fallback)** | When the user drops a shape that Mermaid cannot express in the open diagram (for example a Sequence Actor on a Flowchart), the confirmation popup names the shape and says: adding `<Shape Name>` breaks Mermaid standards, but Python code stays available; "Is that okay?". On **Yes** the canvas simply adds the shape and every other element stays drawn (the diagram never blanks and the shape is never commented out of view). The Code tab's **Mermaid** option is then disabled (tooltip says why) and **Python** stays active (§7.6, §9.8). The status bar chip reads "Not Mermaid: Python only" while any foreign shape exists. Connectors to and from a foreign shape are kept as foreign links, and a connector drawn from a foreign shape to a new shape adds a normal host node. A host type without Python refuses the drop. Deleting the foreign shape revalidates the document; when it is Mermaid-compliant again, the Mermaid option is enabled. On **No** nothing changes. | § 7.6, § 8.3, § 9, § 9.8 |
+| **CR-005** | **Preview moves into the Code tab** | Remove the top-level **Preview** tab beside Canvas and Code. Preview becomes a pane on the right side of the **Code** tab, next to the Mermaid or Python editor, and follows the chosen side: for Mermaid it shows Mermaid's own rendering, for Python the Render preview (§9.8). While the diagram holds foreign shapes (CR-004) Mermaid cannot draw it, so the pane shows no Mermaid rendering and says so, and only the Python preview is offered. The "shapes that are not Mermaid are not in this preview" and "Drawn by Mermaid's own library" notes are not shown in that case. | § 7.6, § 9.8, ADR-0022 **Done.** |
 
 ---
 

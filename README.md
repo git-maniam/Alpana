@@ -8,13 +8,23 @@ The app icon is a **kolam** (Hrudaya Kamalam).
 
 ## Status
 
-- **Done:** milestones M0 to M8. All 33 Mermaid diagram types have a parser, canonical serializer, edit planner, scene and layout; the editor (palette, canvas, inspector), the Code tab with Problems, the New Diagram gallery, themes (including handDrawn), PNG, SVG and PDF export, Markdown files with several diagram blocks, the Free Hand canvas (`.alpdiag`, a mixed canvas of Mermaid blocks, free shapes and cloud icons), generated and editable Python for 22 diagram types (syntax highlighted, with a Render preview), paste-and-redraw from Mermaid or Python, Enterprise HLD icon packs, VoiceOver support and the Fluent string scaffold. Deferred to M9: the WKWebView Preview tab ([ADR-0022](docs/adr/0022-wkwebview-preview.md)).
+- **Done:** milestones M0 to M8. All 33 Mermaid diagram types have a parser, canonical serializer, edit planner, scene and layout; the editor (palette, canvas, inspector), the Code tab with Problems, the New Diagram gallery, themes (including handDrawn), PNG, SVG and PDF export, Markdown files with several diagram blocks, the Free Hand canvas (`.alpdiag`, a mixed canvas of Mermaid blocks, free shapes and cloud icons), generated and editable Python for 22 diagram types (syntax highlighted, with a Render preview), paste-and-redraw from Mermaid or Python, Enterprise HLD icon packs, VoiceOver support and the Fluent string scaffold. Deferred to M9: the WKWebView preview, now a pane of the Code tab (there is no Preview tab and no ⌘3; [ADR-0022](docs/adr/0022-wkwebview-preview.md)).
 - **Next:** the owner's review of the Free Hand and Python work, then M9, the release: signing, notarization and the DMG. See [docs/RELEASING.md](docs/RELEASING.md) and [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md).
 - Release notes: [docs/RELEASE_NOTES_0.1.0.md](docs/RELEASE_NOTES_0.1.0.md).
 
 ## Python and Render preview
 
 The Code tab of every document has a Mermaid / Python toggle. The Python side shows a program generated from the diagram (Graphviz or Diagrams); you can edit it or paste Python over it, and a dialog asks before the canvas is redrawn. Pasted Python is parsed with a safe subset and never executed, and it is drawn as the type of the document (Flowchart, Class, State, ER, Architecture, Mindmap and Tree View write it themselves; any other type gets a Flowchart). The **Render preview** button runs only the program regenerated from the diagram, never the edited text (ADR-0027). It needs the preview runtime: `tools/setup-preview-runtime.sh` and `brew install graphviz`. `docs/examples/payment_gateway.py` is the standing test file for pasted Python.
+
+The Preview pane sits beside the editor in the Code tab (there is no Preview tab). It shows Mermaid's own drawing or the Render preview, following the Mermaid / Python choice.
+
+## Mixed shapes (foreign shapes)
+
+You can drop a shape that Mermaid cannot express (for example a Manual Operation on a Flowchart). The app asks first; on Yes the shape stays on the canvas, its connectors are kept, and the status bar reads "Not Mermaid: Python only". The Code tab's Mermaid option is then disabled and only the Python code is available. Delete the shape to make the diagram Mermaid-compliant again. Hosts without Python refuse the drop (ADR-0028).
+
+## Canvas and look
+
+With the Hand tool, pressing on a shape selects and moves it; on blank canvas the drag pans. With the handDrawn look, text uses a hand-written system font (Chalkboard, Comic Sans MS, Bradley Hand or Noteworthy) when one is installed; none is bundled.
 
 ## Known issues
 
