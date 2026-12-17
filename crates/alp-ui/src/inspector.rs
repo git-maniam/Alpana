@@ -457,6 +457,16 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
         "OpenTofu",
         true,
         |ui| {
+            if let Some(strict) = form.strict {
+                let mut on = strict;
+                if ui.checkbox(&mut on, tr("inspector-tofu-strict")).changed() {
+                    env.edits.push(InspectorEdit::Tofu {
+                        target: form.target.clone(),
+                        key: Some("@strict".into()),
+                        value: on.to_string(),
+                    });
+                }
+            }
             if let Some(link) = &form.relation {
                 let submit = |key: &str, value: &str| InspectorEdit::Tofu {
                     target: form.target.clone(),

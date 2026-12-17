@@ -434,3 +434,28 @@ fn secrets_are_only_ever_variables() {
     assert!(generated.files[2].is_empty());
     assert!(!generated.files[3].contains("password_wo"));
 }
+
+#[test]
+fn strict_leaves_out_and_reports_what_opentofu_cannot_hold() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group cloud(aws:aws-cloud)[Cloud]\n    group net(aws:virtual-private-cloud-vpc)[Net] in cloud\n    service app(aws:arch-amazon-ec2)[App] in net\n    service other(server)[Other]\n    service db(aws:arch-amazon-rds)[DB] in net\n    app:R --> L:other\n",
+    );
+    assert!(ed.engine().tofu_diagnostics().is_empty());
+    change(&mut ed, "aws/provider", Some("@strict"), "true");
+    let r = ed.engine().tofu_resolution().unwrap();
+    let keys: Vec<_> = r.excluded.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(keys, ["cloud", "other", "app→other#0"]);
+    let diagnostics = ed.engine().tofu_diagnostics();
+    for code in [
+        "tofu.unmapped",
+        "tofu.unmapped_edge",
+        "tofu.missing_argument",
+    ] {
+        assert!(diagnostics.iter().any(|d| d.code == code), "{code}");
+    }
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(main.contains("aws_instance") && !main.contains("other"));
+
+    ed.step_code_history(true).unwrap();
+    assert!(ed.engine().tofu_resolution().unwrap().excluded.is_empty());
+}

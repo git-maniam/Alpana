@@ -1538,6 +1538,88 @@ impl DocumentEngine {
         ))
     }
 
+    /// OpenTofu entries for the Problems panel (CR-010). Empty until the diagram has OpenTofu
+    /// data, so opening a vendor diagram warns about nothing.
+    pub fn tofu_diagnostics(&self) -> Vec<Diagnostic> {
+        if !matches!(self.sidecar.tofu, Some(TofuSidecar::V1(_))) {
+            return Vec::new();
+        }
+        let Some(resolution) = self.tofu_resolution() else {
+            return Vec::new();
+        };
+        let name = |key: &str| {
+            self.elements
+                .iter()
+                .find(|e| e.layout_key == key)
+                .map(|e| e.label.as_str())
+                .filter(|l| !l.is_empty())
+                .unwrap_or(key)
+                .to_owned()
+        };
+        let entry = |severity, code: &'static str, message| Diagnostic {
+            severity,
+            span: 0..0,
+            message,
+            code,
+            fixes: Vec::new(),
+        };
+        let mut out: Vec<Diagnostic> = resolution
+            .excluded
+            .iter()
+            .map(|(key, code)| {
+                let why = match code {
+                    alp_tofu::Code::TypeNeeded => "choose a resource type",
+                    alp_tofu::Code::TypeMismatch => "its stored type does not fit its icon",
+                    alp_tofu::Code::UnmappedEdge => "the connection has no relation",
+                    _ => "no resource for this icon",
+                };
+                entry(
+                    Severity::Warning,
+                    code.as_str(),
+                    format!("{} is not in OpenTofu: {why}.", name(key)),
+                )
+            })
+            .collect();
+        let Some(generated) = self.tofu_generate() else {
+            return out;
+        };
+        for r in &generated.summary {
+            let (address, list) = (&r.address, |v: &[String]| v.join(", "));
+            if !r.missing.is_empty() {
+                out.push(entry(
+                    Severity::Warning,
+                    "tofu.missing_argument",
+                    format!("{address} still needs {}.", list(&r.missing)),
+                ));
+            }
+            if !r.conflicting.is_empty() {
+                out.push(entry(
+                    Severity::Error,
+                    "tofu.conflict",
+                    format!("{address}: only one allowed: {}.", list(&r.conflicting)),
+                ));
+            }
+            if !r.literal_secrets.is_empty() {
+                out.push(entry(
+                    Severity::Error,
+                    "tofu.secret",
+                    format!(
+                        "{address}: {} typed as text is not written; use a secret variable.",
+                        list(&r.literal_secrets)
+                    ),
+                ));
+            }
+        }
+        for cycle in &generated.cycles {
+            out.push(entry(
+                Severity::Error,
+                "tofu.cycle",
+                format!("Dependency cycle, not written: {cycle}."),
+            ));
+        }
+        out
+    }
+
     /// The OpenTofu files of the diagram (CR-010), or `None` when it has none to offer.
     pub fn tofu_generate(&self) -> Option<Generated> {
         let graph = self.infra_graph()?;

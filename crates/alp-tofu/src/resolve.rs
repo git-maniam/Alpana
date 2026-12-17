@@ -78,6 +78,10 @@ pub struct Resolution {
     pub relatable: Vec<String>,
     /// Written ends of each relatable connection.
     pub ends: BTreeMap<String, (String, String)>,
+    /// "Strictly align with OpenTofu" is on.
+    pub strict: bool,
+    /// With Strict on, the nodes, groups and connections that generate nothing.
+    pub excluded: Vec<(String, Code)>,
     /// Problems in diagram order.
     pub problems: Vec<Problem>,
 }
@@ -236,6 +240,32 @@ pub fn resolve(
     }
     if data.is_some_and(|d| !d.unresolved_links.is_empty()) {
         out.problems.push(problem(Code::AmbiguousLink, None));
+    }
+    out.strict = data.is_some_and(|d| d.strict);
+    if let Some(d) = data.filter(|_| out.strict) {
+        let live: HashSet<(&str, &str)> = crate::relations::live(&out, d)
+            .map(|l| (l.source.as_str(), l.target.as_str()))
+            .collect();
+        let related = |key: &str| {
+            out.ends.get(key).is_some_and(|(a, b)| {
+                d.links.contains_key(key)
+                    && (live.contains(&(a.as_str(), b.as_str()))
+                        || live.contains(&(b.as_str(), a.as_str())))
+            })
+        };
+        out.excluded = out
+            .problems
+            .iter()
+            .filter(|p| !matches!(p.code, Code::UnmappedEdge | Code::AmbiguousLink))
+            .filter_map(|p| Some((p.key.clone()?, p.code)))
+            .chain(
+                graph
+                    .edges
+                    .iter()
+                    .filter(|e| !related(&e.key))
+                    .map(|e| (e.key.clone(), Code::UnmappedEdge)),
+            )
+            .collect();
     }
     out.inherited = crate::generate::inherited(graph, &out, catalogue);
     out

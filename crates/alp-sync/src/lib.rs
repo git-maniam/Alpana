@@ -17,7 +17,8 @@ pub mod python_parse;
 pub mod reconcile;
 pub mod sidecar;
 pub use alp_tofu::{
-    catalogue_for, form as tofu_form, Code, Generated, Problem, Resolution, Summary, SECTIONS,
+    catalogue_for, form as tofu_form, Catalogue, Code, Generated, Problem, Resolution, Summary,
+    SECTIONS,
 };
 
 pub use document::{

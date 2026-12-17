@@ -69,7 +69,18 @@ impl Editor {
                             self.layer_list(ui, theme);
                             return;
                         }
-                        let palette = self.cache.palette().clone();
+                        let mut palette = self.cache.palette().clone();
+                        let strict = match self.engine.tofu() {
+                            Some(alp_core::tofu::TofuSidecar::V1(d)) if d.strict => self
+                                .engine
+                                .tofu_resolution()
+                                .filter(|r| r.available)
+                                .and_then(|r| alp_sync::catalogue_for(r.cloud.as_deref()?)),
+                            _ => None,
+                        };
+                        if let Some(catalogue) = strict {
+                            super::strict::filter(&mut palette, catalogue);
+                        }
                         let kind = self.engine.kind().or_else(|| {
                             super::source::is_blank(&self.engine)
                                 .then(super::source::starter_kind)
@@ -86,7 +97,11 @@ impl Editor {
                         events = self.palette_panel.show_with_others(
                             ui,
                             &palette,
-                            self.cache.others(),
+                            if strict.is_some() {
+                                &[]
+                            } else {
+                                self.cache.others()
+                            },
                             theme,
                             &icon,
                             &other_icon,

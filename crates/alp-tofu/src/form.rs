@@ -30,6 +30,8 @@ pub struct TofuForm {
     pub fields: Vec<TofuField>,
     pub choices: Vec<String>,
     pub controls: Vec<BlockControl>,
+    /// The Strict setting, on the diagram's form.
+    pub strict: Option<bool>,
     /// Set for a connection, which has a relation in place of fields.
     pub relation: Option<RelationForm>,
 }
@@ -175,6 +177,7 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
             fields,
             choices,
             controls,
+            strict: None,
             relation: Some(RelationForm {
                 current: link.map(|l| l.relation.clone()),
                 source: source.clone(),
@@ -236,6 +239,7 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
         fields,
         choices,
         controls,
+        strict: key.is_none().then_some(r.strict),
         relation: None,
     })
 }
@@ -563,6 +567,10 @@ pub fn edit(
     data.cloud = Some(cloud.into());
     if let Some(k) = rest.strip_prefix("link/") {
         return link_edit(r, data, cat, k, key, text);
+    }
+    if rest == "provider" && key == Some("@strict") {
+        data.strict = text == "true";
+        return Ok(data);
     }
     if rest == "provider" {
         set(&mut data.provider, &cat.provider_fields, key, text, None)?;

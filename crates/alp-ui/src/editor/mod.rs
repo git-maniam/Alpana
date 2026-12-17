@@ -11,6 +11,7 @@ mod composite_thumbs;
 mod controls;
 mod inspect;
 pub mod source;
+mod strict;
 pub mod switch;
 mod ui;
 

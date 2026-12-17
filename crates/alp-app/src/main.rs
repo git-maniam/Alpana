@@ -289,6 +289,8 @@ struct TofuPane {
     generated: Option<alp_sync::Generated>,
     /// Why there is none: a Fluent key.
     problem: Option<&'static str>,
+    /// Items Strict leaves out.
+    excluded: usize,
 }
 
 /// Code pasted into the Code tab that waits for the answer to "Redraw the canvas?" (spec §9.9).
@@ -2163,6 +2165,11 @@ impl App {
             ),
         };
         let preset = preset_name(self.doc.editor.engine());
+        let excluded = if self.refresh_tofu() {
+            self.doc.tofu.as_ref().map_or(0, |p| p.excluded)
+        } else {
+            0
+        };
         let error_text = self.doc.editor.last_error.clone();
         let status = self.status.clone();
         let mut toggle = false;
@@ -2223,6 +2230,15 @@ impl App {
                                 }
                                 if warnings > 0 {
                                     let text = plural(warnings, "warning", "warnings");
+                                    let glyph = ChipGlyph::Severity(Severity::Warning);
+                                    toggle |= status_chip(ui, theme, glyph, &text, tip).clicked();
+                                }
+                                if excluded > 0 {
+                                    let count = excluded.to_string();
+                                    let text = alp_i18n::tr_args(
+                                        "status-tofu-excluded",
+                                        &[("count", &count)],
+                                    );
                                     let glyph = ChipGlyph::Severity(Severity::Warning);
                                     toggle |= status_chip(ui, theme, glyph, &text, tip).clicked();
                                 }
@@ -2317,6 +2333,7 @@ impl App {
                 let mut diags = self.doc.editor.engine().analysis().diagnostics.clone();
                 diags.extend(self.doc.editor.engine().draft_diagnostics());
                 diags.extend(self.doc.editor.engine().foreign_diagnostics());
+                diags.extend(self.doc.editor.engine().tofu_diagnostics());
                 let (action, close) =
                     self.problems
                         .show_with_header(ui, &diags, self.doc.editor.source());
@@ -2806,6 +2823,7 @@ impl App {
             self.doc.tofu = Some(TofuPane {
                 key,
                 offered: false,
+                excluded: 0,
                 generated: None,
                 problem: None,
             });
@@ -2819,6 +2837,7 @@ impl App {
         self.doc.tofu = Some(TofuPane {
             key,
             offered: true,
+            excluded: resolution.excluded.len(),
             generated: engine.tofu_generate(),
             problem,
         });

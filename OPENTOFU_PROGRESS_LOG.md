@@ -19,7 +19,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Slice 6: Strict (A6, A16, S5). Verify: `cargo test -p alp-tofu -p alp-sync -p alp-ui`.
+- Slice 7: Azure and GCP IAM. Verify: `cargo test -p alp-tofu -p alp-sync -p alp-ui`.
 
 ## T4 slices (one commit each)
 
@@ -28,7 +28,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 3. ~~Dependency relation (`depends_on`, `tofu.cycle`), all clouds.~~ Done.
 4. ~~AWS Network and IAM relations with companions.~~ Done.
 5. ~~Secret fix (D10, A7).~~ Done for inspector-made values.
-6. Strict (A6, A16, S5).
+6. ~~Strict (A6, A16, S5).~~ Done except canvas markers.
 7. Azure and GCP IAM.
 8. S1–S3 goldens.
 
@@ -75,7 +75,12 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 - Slice 5: a secret argument offers "Use a secret variable" (write-only argument and version where the provider has one, else a sensitive variable); literal secrets in stored data are reported and never written. Nested-block secrets have no button. The A7 Problem for pasted literals waits for T5 (the reader).
 
+- Slice 6: Strict toggle on the Diagram tab; palette shows only mappable icons and hides Other Shapes; Problems lists `tofu.*`; status chip counts excluded items. **Still owed:** markers on the canvas, the Infrastructure Connectors palette section, and a by-eye check.
+
 ## Choices made (owner may override)
+
+- `tofu.*` entries appear in Problems only once a diagram has OpenTofu data, and excluded items only with Strict on, so opening an existing vendor diagram warns about nothing.
+- IAM actions and ports are always typed; nothing is derived from labels.
 
 - `aws_launch_template` is a companion; the Auto Scaling icon means `aws_autoscaling_group`.
 - `aws_route53_record` is a companion; both Route 53 icons mean the zone (the starter uses one).
