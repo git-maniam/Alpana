@@ -5,7 +5,7 @@ Appendices (generated, do not edit): [AWS icon codes](enterprise-hld/icons-aws.m
 
 This spec adds a gallery category **Enterprise Diagrams (HLD)** ("High Level Diagrams") with three diagrams: **Amazon Web Services**, **Microsoft Azure** and **Google Cloud**. Each one opens an `architecture-beta` document whose palette holds that vendor's official icons, plus basic shapes, arrows, curved and dotted connectors, and containers.
 
-Read §1 for the decisions, §4 for the Mermaid that Alpana writes, and §10 for the three vendor profiles. §13 is the build plan.
+Read §1 for the decisions, §4 for the Mermaid that Alpana writes, and §10 for the three vendor profiles. §13 is the build plan. OpenTofu output and paste for these diagrams: [OPENTOFU.md](OPENTOFU.md) (CR-010).
 
 ---
 

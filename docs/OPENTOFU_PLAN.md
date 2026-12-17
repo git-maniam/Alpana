@@ -1,6 +1,6 @@
 # OpenTofu spec: plan and owner decisions (2026-12-17)
 
-Status: **plan only**. The spec itself (`docs/OPENTOFU.md`) is written from this plan in a session that can read opentofu.org and GitHub (step 1 needs web access; it was blocked on the office machine by managed settings). Start there with step 1.
+Status: **done**. Research ran on 2026-12-17 and the spec is [OPENTOFU.md](OPENTOFU.md), which supersedes this plan where they differ.
 
 
 ## Context

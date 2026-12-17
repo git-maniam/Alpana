@@ -612,6 +612,8 @@ Preferences > Mermaid > **Target Mermaid version** (default `12.x`; options `11.
 
 ## 7.2 New Diagram gallery
 
+> CR-010: the three Enterprise presets add a third format, OpenTofu. See [docs/OPENTOFU.md](docs/OPENTOFU.md).
+
 A modal sheet (⌘N) or start window, 880 × 620 pt. The header carries a thin creeper-border band and the small kolam motif (Appendix F.5).
 
 ```
@@ -735,6 +737,8 @@ Schema-driven: each diagram type supplies an `InspectorSchema` of typed fields. 
 Changes are applied on commit (Return, focus loss, picker close). Text fields show a live preview on the canvas while typing but create one undo step.
 
 ## 7.6 Tabs and view modes
+
+> CR-010: the three Enterprise presets add a third format, OpenTofu. See [docs/OPENTOFU.md](docs/OPENTOFU.md).
 
 | Tab | Shortcut | Content |
 |---|---|---|
@@ -961,6 +965,8 @@ Context-aware completions from the diagram type: statement keywords, existing id
 **Format Document** (⇧⌥F) rewrites the code in the canonical style of the serializer (§10.2): consistent indentation (4 spaces), one statement per line, normalised arrow spacing (`A --> B`), and quoting only where needed. Comments are kept. Formatting is never automatic unless "Format on save" is on (default off), so hand-written code is respected.
 
 ## 9.8 Generated Python (CR#2, CR#3)
+
+> CR-010: the three Enterprise presets add a third format, OpenTofu. See [docs/OPENTOFU.md](docs/OPENTOFU.md).
 
 The Code tab's Python side (§7.6) and File > Export > Python show a program generated from the validated model.
 
@@ -3164,6 +3170,7 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 | **CR-007** | **Auto-Adjust and Redraw Canvas buttons** | The header button **Auto Arrange** is renamed **Auto-Adjust** (same behaviour: re-lays out elements without a stored position and re-routes edges). A new button **Redraw Canvas** sits beside it and rebuilds the whole canvas from the code (full parse, reconcile as if the text had just been pasted, full layout). It first shows a confirmation: "Redraw Canvas will redraw everything from the code, so the positions of elements will change. Continue?" with Yes and No; only Yes redraws. The action is one undo step. For a diagram with foreign shapes (CR-004) the redraw rebuilds the Mermaid part and keeps the foreign shapes and their links. Redraw Canvas is enabled only for a Mermaid canvas with valid code; it is disabled for a `.alpdiag` canvas and while the code has errors. In the confirmation No is focused and Esc answers No. | § 8.5, § 7.6 |
 | **CR-008** | **Branch connector for Hierarchy types** | The Mindmap, Tree View, Treemap and Ishikawa palettes get an edge item (**Branch**) in an `Edges` section placed after the shapes (so quick-add and double-click still offer shapes first). Armed like any connector (CR-002: crosshair, HUD, Esc), the user drags from a parent node to another existing node, which re-parents it under the source, or from a parent to blank canvas, which opens the shape list and adds the chosen shape as a new child. A branch must start on a node and never becomes an unattached draft; a drag from blank canvas does nothing. Behind the scenes `Connect` in these kinds is a `Reparent` (and a new child is one `AddElement` under the source), so the Mermaid text changes only by indentation (and one new line for a new child), no edge statement is written, and the document stays valid. Refused with a message: a node to itself, a node onto one of its own descendants ("that would make the node its own ancestor"), and a node already under that parent ("already a branch of this node"). Each kind adds its own drop rule: Tree View only a folder or a row that already has children can be the parent; Treemap only a section ("a leaf cannot hold other tiles"); Ishikawa nothing nests under the effect and a category cannot be moved under anything. Drag-and-drop re-parenting keeps working, and the tree lines on the canvas stay as the layout draws them. Choosing a palette item with one node selected adds it as a child of that node. The Branch item is not offered from the "Other Shapes" lists of other types. Dropping a foreign shape on these types keeps its existing behaviour (a foreign link). | § 5.4, § 5.5, § 8.3, § 8.5, § 12.16, § 12.27, § 12.29, § 12.32 |
 | **CR-009** | **Pinned connectors on the Free Hand canvas palette** | The Free Hand Canvas (`.alpdiag`) left palette shows a **Connectors** section pinned at the top, always visible and not hidden by search or by collapsing other sections: Line, Arrow, Double arrow, Dotted line, Dotted arrow, Thick line, Thick arrow, Curved line and Curved arrow. Clicking one arms edge drawing as in CR-002 (crosshair, HUD, `Esc` cancel); a connector can start and end on any shape, block or empty canvas, and snaps onto shapes. The style (line type, arrowheads, curved or straight) is stored in the `.alpdiag` link and written to the generated Python. | § 8.3, § 8.5, docs/DAC_SPEC.md |
+| **CR-010** | **OpenTofu for the Enterprise (HLD) diagrams** | The AWS, Azure and Google Cloud diagrams also generate and read OpenTofu v1.13, with per-resource properties, typed connectors, a Strict mode and folder export. Specified in [docs/OPENTOFU.md](docs/OPENTOFU.md); not yet implemented. | §7.2, §7.6, §9.8 |
 
 ---
 
