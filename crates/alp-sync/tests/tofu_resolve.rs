@@ -66,7 +66,22 @@ fn a22_the_starter_has_exactly_the_implicit_resources_and_stays_clean() {
             "aws_rds_cluster",
         ]
     );
-    assert!(r.problems.iter().all(|p| p.code == Code::UnmappedEdge));
+    let unmapped: Vec<&str> = r
+        .problems
+        .iter()
+        .filter(|p| p.code == Code::Unmapped)
+        .filter_map(|p| p.key.as_deref())
+        .collect();
+    assert_eq!(unmapped, ["users", "cloud", "region", "note1"]);
+    assert!(r
+        .problems
+        .iter()
+        .all(|p| matches!(p.code, Code::Unmapped | Code::UnmappedEdge)));
+    assert!(r.relatable.contains(&"alb\u{2192}app#0".to_owned()));
+    assert!(!r
+        .relatable
+        .iter()
+        .any(|k| k.starts_with("users") || k.ends_with("note1#0")));
     assert_eq!(e.save_text(), STARTER, "viewing changes nothing");
     assert!(e.tofu().is_none());
 }
@@ -172,4 +187,21 @@ fn a_cloud_without_a_catalogue_is_reported_as_unavailable() {
     ));
     assert_eq!(r.cloud.as_deref(), Some("gcp"));
     assert!(!r.available && r.resources.is_empty() && r.problems.is_empty());
+}
+
+#[test]
+fn a_diagram_that_lost_its_vendor_icons_forgets_the_cloud() {
+    let plain = "architecture-beta\n    service a(cloud)[A]\n";
+    let mut e = open(plain);
+    e.replace_source(
+        format!("{plain}    service b(azure:1)[B]\n"),
+        SourceChange::Paste,
+    );
+    assert_eq!(resolution(&e).cloud.as_deref(), Some("azure"));
+    e.undo();
+    e.replace_source(
+        format!("{plain}    service c(aws:arch-amazon-ec2)[C]\n"),
+        SourceChange::Paste,
+    );
+    assert_eq!(resolution(&e).cloud.as_deref(), Some("aws"));
 }

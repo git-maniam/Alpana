@@ -10,6 +10,8 @@ pub struct InfraNode {
     pub icon: Option<String>,
     /// Holds other nodes.
     pub group: bool,
+    /// A routing point for connections, not a thing in itself.
+    pub junction: bool,
     /// Layout key of the containing group.
     pub parent: Option<String>,
 }

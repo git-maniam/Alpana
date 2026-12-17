@@ -2255,8 +2255,12 @@ impl DocumentEngine {
         self.model_kind = kind_id;
         analysis.model = Some(arc);
         self.analysis = analysis;
-        if self.cloud_lock.is_none() {
-            self.cloud_lock = self.infra_graph().and_then(|g| g.cloud);
+        // A diagram with no vendor icons has no cloud to remember.
+        match self.infra_graph().and_then(|g| g.cloud) {
+            None => self.cloud_lock = None,
+            Some(cloud) => {
+                self.cloud_lock.get_or_insert(cloud);
+            }
         }
 
         self.resolve_geometry(&new_ids, &relabeled, at, measurer);

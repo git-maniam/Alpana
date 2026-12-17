@@ -10,6 +10,7 @@ pub fn graph(m: &Architecture, preset: Option<&str>) -> InfraGraph {
         key: key.to_owned(),
         icon: icon.map(str::to_owned),
         group,
+        junction: false,
         parent: parent.clone(),
     };
     for g in &m.groups {
@@ -23,7 +24,9 @@ pub fn graph(m: &Architecture, preset: Option<&str>) -> InfraGraph {
         nodes.push((s.seq, node(&s.id, icon, false, &s.parent)));
     }
     for j in &m.junctions {
-        nodes.push((j.seq, node(&j.id, None, false, &j.parent)));
+        let mut point = node(&j.id, None, false, &j.parent);
+        point.junction = true;
+        nodes.push((j.seq, point));
     }
     nodes.sort_by_key(|(seq, _)| *seq);
 

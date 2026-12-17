@@ -14,9 +14,11 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 - Nothing. T2b-2 (catalogue connected to the diagram) is finished.
 
-## Next action
+## Next action (owner chooses)
 
-- T2b-3: Azure and GCP catalogues (`resources/tofu/{azurerm,google}.json` via `trim.py`), their container list in `resources/icon-packs/presets/*.json` and `architecture/palette.rs` (A15), and `catalogue_for`. Or go straight to **T3** (generator and Code tab side) for AWS only: owner's choice.
+- (1) Remaining AWS §17.2 documentation checks (web, tagged raw docs): `db_instance` conflicts, load balancer subnet count and security groups, security-group rule pairing, IAM role/policy/profile. T4's S1 golden needs them.
+- (2) T3 generator and Code tab side, AWS only. Needs none of those facts.
+- (3) T2b-3: Azure and GCP catalogues, container list in the presets and `architecture/palette.rs` (A15), `catalogue_for`.
 
 ## Done
 
@@ -32,6 +34,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - T2b-2b: `alp_tofu::resolve` and `DocumentEngine::tofu_resolution` (A1, A18, A22, A23, HCL names). Deliberately not in the Problems panel: `tofu.unmapped_edge` would mark every connector of every existing AWS diagram. **Owner decides at T4** when these show.
 
 - T2b-2c/d: parent through a subnet-group companion (`aws_elasticache_subnet_group` added, 22 companions); A21 layering check in `cargo xtask ci`.
+
+- `tofu.unmapped` for nodes and groups without a resource (junctions excluded); `Resolution::relatable` lists the connections that can carry a relation; the cloud is forgotten when a diagram has no vendor icons.
 
 ## Choices made (owner may override)
 

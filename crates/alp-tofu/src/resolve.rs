@@ -14,6 +14,8 @@ pub enum Code {
     TypeNeeded,
     /// A stored entry's type does not fit its node's icon.
     TypeMismatch,
+    /// A node or group that stands for no resource.
+    Unmapped,
     /// A connection without a relation.
     UnmappedEdge,
     /// Relations that could not be tied to one connection.
@@ -29,6 +31,7 @@ impl Code {
             Self::Conflict => "tofu.conflict",
             Self::TypeNeeded => "tofu.type_needed",
             Self::TypeMismatch => "tofu.type_mismatch",
+            Self::Unmapped => "tofu.unmapped",
             Self::UnmappedEdge => "tofu.unmapped_edge",
             Self::AmbiguousLink => "tofu.ambiguous_link",
             Self::FutureVersion => "tofu.future_version",
@@ -67,6 +70,8 @@ pub struct Resolution {
     pub available: bool,
     /// Resources in diagram order.
     pub resources: Vec<Mapped>,
+    /// Connections a relation can be attached to: direct, with a resource at both ends.
+    pub relatable: Vec<String>,
     /// Problems in diagram order.
     pub problems: Vec<Problem>,
 }
@@ -166,7 +171,8 @@ pub fn resolve(
             continue;
         }
         match types[..] {
-            [] => {}
+            [] if node.junction => {}
+            [] => out.problems.push(problem(Code::Unmapped, Some(&node.key))),
             [only] => {
                 let base = hcl_name(&node.key);
                 let mut name = base.clone();
@@ -188,6 +194,15 @@ pub fn resolve(
         }
     }
 
+    let mapped: HashSet<&str> = out.resources.iter().map(|m| m.key.as_str()).collect();
+    out.relatable = graph
+        .edges
+        .iter()
+        .filter(|e| {
+            !e.indirect && mapped.contains(e.from.as_str()) && mapped.contains(e.to.as_str())
+        })
+        .map(|e| e.key.clone())
+        .collect();
     for edge in &graph.edges {
         if !data.is_some_and(|d| d.links.contains_key(&edge.key)) {
             out.problems
