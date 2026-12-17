@@ -37,6 +37,9 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## Deferred (owner step)
 
+- Parent through a companion: `aws_db_instance` / `aws_rds_cluster` reach subnets only via `aws_db_subnet_group.subnet_ids`, and `aws_elasticache_replication_group` needs `aws_elasticache_subnet_group` (not in the catalogue or §10.1; add it from the schema). Decide the format in **T2b-2**, before the Azure and GCP catalogues copy the shape. Test: `starter_containment_is_expressible_except_the_known_gaps`.
+- `trim.py` drops deprecated attributes, so pasted code that uses one will be kept, not drawn.
+
 - A18 type check (`tofu.type_mismatch`): needs the catalogue and node icons. **T2b**.
 - A17 prompt to turn layout storage on: engine reports `tofu_not_persisted()`; the UI is **T4**.
 - Ambiguity parking groups edges by ends and label, not port pair, so it parks more than strictly needed. Revisit in **T5**.

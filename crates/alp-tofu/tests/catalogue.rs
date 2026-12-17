@@ -1,6 +1,6 @@
 //! The AWS catalogue against its schema, the icon packs, the evidence table and the starter.
 
-use alp_tofu::{aws, Catalogue};
+use alp_tofu::{aws, Catalogue, Resource};
 use std::collections::BTreeSet;
 
 const AWS: &str = include_str!("../../../resources/tofu/aws.json");
@@ -44,17 +44,17 @@ fn every_icon_exists_in_the_packs() {
     }
 }
 
-/// Every provider-required argument and block in the evidence table is in the merged catalogue.
+/// Every type has an evidence row, and everything that row requires is in the merged catalogue.
 #[test]
 fn nothing_the_provider_requires_is_left_out() {
     let table = include_str!("../../../docs/opentofu/evidence-aws.md");
-    let mut rows = 0;
-    for line in table.lines().filter(|l| l.starts_with("| `aws_")) {
-        let mut cells = line.split('|').map(str::trim).skip(1);
-        let name = cells.next().expect("type").trim_matches('`');
-        let resource = aws().get(name).expect("in the catalogue");
-        rows += 1;
-        for required in cells.next().expect("required").split(", ") {
+    for resource in &aws().resources {
+        let name = &resource.resource_type;
+        let row = format!("| `{name}` | ");
+        let line = table.lines().find_map(|l| l.strip_prefix(&row));
+        let cell = line.and_then(|l| l.split('|').next());
+        let required = cell.unwrap_or_else(|| panic!("{name}: no evidence row"));
+        for required in required.trim().split(", ") {
             if required == "–" || required.contains('.') {
                 continue;
             }
@@ -70,7 +70,6 @@ fn nothing_the_provider_requires_is_left_out() {
             }
         }
     }
-    assert_eq!(rows, 52);
 }
 
 /// §8.1: containment comes first, so `vpc_id` is written before `cidr_block`.
@@ -95,6 +94,52 @@ fn starter_icons_need_no_type_choice() {
         let n = aws().types_for_icon(code).count();
         assert_eq!(n, usize::from(!unmapped.contains(code)), "{code}");
     }
+}
+
+fn first_type(icon: &str) -> Option<&'static Resource> {
+    aws()
+        .resources
+        .iter()
+        .find(|r| r.icons.iter().any(|i| i == icon))
+}
+
+/// Containment in the starter: a resource inside a VPC or subnet group needs an argument that
+/// takes that parent. Two reach their subnets only through a subnet-group companion, which the
+/// format cannot express yet (see the progress log).
+#[test]
+fn starter_containment_is_expressible_except_the_known_gaps() {
+    let starter = include_str!("../../../corpus/architecture/x-hld-aws-three-tier.mmd");
+    // (id, icon, parent) of each group and service line.
+    let nodes: Vec<(&str, &str, Option<&str>)> = starter
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            let l = l.strip_prefix("group ").or(l.strip_prefix("service "))?;
+            let (id, rest) = l.split_once('(')?;
+            let (icon, rest) = rest.split_once(')')?;
+            Some((id, icon, rest.rsplit_once(" in ").map(|(_, p)| p)))
+        })
+        .collect();
+    let mut gaps = Vec::new();
+    for (id, icon, parent) in &nodes {
+        let group = parent.and_then(|p| nodes.iter().find(|n| n.0 == p));
+        let (Some(child), Some(group)) = (first_type(icon), group.and_then(|g| first_type(g.1)))
+        else {
+            continue;
+        };
+        let prefix = format!("{}.", group.resource_type);
+        let fields = child
+            .fields
+            .iter()
+            .chain(child.blocks.iter().flat_map(|b| &b.fields));
+        let takes = fields
+            .filter(|f| f.parent)
+            .any(|f| f.refs.iter().any(|r| r.starts_with(&prefix)));
+        if !takes {
+            gaps.push(*id);
+        }
+    }
+    assert_eq!(gaps, ["cache", "db"]);
 }
 
 /// Icons shared by several types; the inspector asks which one (`tofu.type_needed`).
