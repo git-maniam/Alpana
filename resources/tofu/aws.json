@@ -64,9 +64,17 @@
         { "name": "security_group_id", "ref": ["aws_security_group.id"] },
         { "name": "referenced_security_group_id", "ref": ["aws_security_group.id"] },
         { "name": "cidr_ipv4", "check": "cidr" },
+        { "name": "cidr_ipv6" },
+        { "name": "prefix_list_id" },
         { "name": "ip_protocol" },
         { "name": "from_port", "check": "port" },
         { "name": "to_port", "check": "port" }
+      ],
+      "one_of": [
+        {
+          "names": ["referenced_security_group_id", "cidr_ipv4", "cidr_ipv6", "prefix_list_id"],
+          "evidence": "https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/vpc_security_group_ingress_rule.html.markdown"
+        }
       ]
     },
     {
@@ -75,9 +83,17 @@
         { "name": "security_group_id", "ref": ["aws_security_group.id"] },
         { "name": "referenced_security_group_id", "ref": ["aws_security_group.id"] },
         { "name": "cidr_ipv4", "check": "cidr" },
+        { "name": "cidr_ipv6" },
+        { "name": "prefix_list_id" },
         { "name": "ip_protocol" },
         { "name": "from_port", "check": "port" },
         { "name": "to_port", "check": "port" }
+      ],
+      "one_of": [
+        {
+          "names": ["referenced_security_group_id", "cidr_ipv4", "cidr_ipv6", "prefix_list_id"],
+          "evidence": "https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/vpc_security_group_egress_rule.html.markdown"
+        }
       ]
     },
     {

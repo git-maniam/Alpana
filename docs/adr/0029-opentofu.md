@@ -44,3 +44,49 @@
 - An older build keeps `tofu` as an unknown block field and writes it back.
 - Every new field added to `LayoutSidecar` must be wired into `SideRest`, `same_content`,
   `render_tail` and `rebuild_sidecar`; missing one loses data silently (spec F1).
+
+## AWS three-tier constraints
+
+Verified 2026-12-17 for §17.2.
+
+Use the [6.75.0 schema](../opentofu/evidence-aws.md) for field types and the following
+rules for the S1 creation path. These are implementation requirements. The catalogue's
+`one_of` checks presence only. Strict still needs to check exclusivity and topology.
+
+- [New RDS instance][db]. Ask for storage, engine and username unless restoring a snapshot
+  or replicating a DB or DB cluster. Keep `manage_master_user_password` absent when supplying
+  either password argument. Choose one password source. Pair `password_wo` with
+  `password_wo_version` and change the version on rotation.
+- [Application load balancer][lb]. Use subnets or subnet mappings. For standard
+  [Availability Zones][az], require at least two distinct zones with one subnet each.
+  Two subnet IDs alone do not establish this. Attach the ALB security group via
+  `security_groups`. This is an S1 choice. The provider makes that argument optional.
+- [Instance target group][tg]. Supply port, protocol and VPC ID. The [attachment][attach]
+  takes the target group's ARN and the EC2 instance ID. Omit the port override unless requested.
+- [Ingress][in] and [egress][out] share an [exactly-one validator][peer] for the peer
+  (security group ID, IPv4 CIDR, IPv6 CIDR or prefix list ID). For [TCP][tcp] set both
+  port bounds to the requested port. Omit both for protocol `-1`. For [ALB to EC2][sg],
+  pair ALB egress to the instance group with instance ingress from the ALB group.
+  Include a distinct health-check port if configured. Do not grant reverse initiation.
+- [Role][role] requires a trust policy. [Policy][policy] requires permissions JSON.
+  [Attach][bind] by role name and policy ARN. Put the role name into the
+  [instance profile][profile] and give EC2 the profile name.
+- [Bucket encryption][sse]. Set the bucket ID and one rule. Within the optional
+  `apply_server_side_encryption_by_default` block require `sse_algorithm`
+  (`AES256`, `aws:kms` or `aws:kms:dsse`).
+
+[az]: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/application-load-balancers.html#subnets-load-balancer
+[sg]: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-update-security-groups.html
+[tcp]: https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_IpPermission.html
+[peer]: https://github.com/hashicorp/terraform-provider-aws/blob/v6.75.0/internal/service/ec2/vpc_security_group_ingress_rule.go#L405-L414
+[db]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/db_instance.html.markdown
+[lb]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/lb.html.markdown
+[tg]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/lb_target_group.html.markdown
+[attach]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/lb_target_group_attachment.html.markdown
+[in]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/vpc_security_group_ingress_rule.html.markdown
+[out]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/vpc_security_group_egress_rule.html.markdown
+[role]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/iam_role.html.markdown
+[policy]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/iam_policy.html.markdown
+[bind]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/iam_role_policy_attachment.html.markdown
+[profile]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/iam_instance_profile.html.markdown
+[sse]: https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/s3_bucket_server_side_encryption_configuration.html.markdown

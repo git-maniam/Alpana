@@ -2,11 +2,11 @@
 
 Spec: [docs/OPENTOFU.md](docs/OPENTOFU.md) (§15 milestones, §17 open evidence, §20 plan).
 
-## Bookmark (2026-12-17, session closed)
+## Bookmark (2026-12-17, T4 started)
 
-- **Stopped at:** `a0cf4dd`. T1a, T2 (AWS) and T3 are done, committed and pushed; nothing is half finished. `ALPANA_REQUIRE_TOFU=1 cargo xtask ci` passed (oracle and preview-asset checks skipped, not installed).
-- **To resume:** say "Restart from last point". Owner picks T4 (do the AWS §17.2 documentation checks first) or T2b-3 (Azure and GCP catalogues).
-- **Open with the owner:** that choice; when `tofu.*` problems reach the Problems panel; the four items under "Choices made"; commit `3779b3f` ("Kashmir belongs to India"), which this session did not make.
+- Last pushed baseline `0e32055` includes T1a, T2 (AWS), T3 and the handoff. Ravi confirmed he authored `3779b3f`.
+- Continue T4 on AWS. [ADR-0029](docs/adr/0029-opentofu.md#aws-three-tier-constraints) records the S1 provider checks. Azure and GCP catalogues (T2b-3) remain queued.
+- Open with Ravi — timing of `tofu.*` diagnostics in Problems and the four items under “Choices made”.
 - **Small bug seen, not fixed:** the close button of both Code tab preview panes (`pane_close_button` in `alp-app/src/main.rs`) draws an odd glyph instead of a cross.
 
 ## How to resume
@@ -19,12 +19,13 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Nothing. T3 (generator and Code tab side, AWS, including T3c) is finished.
+- T4a (AWS), local and uncommitted. Verified S1 conditions in ADR-0029 and added peer presence rules in both directions. Diagram → OpenTofu → AWS region now edits the provider, with a layout-storage prompt, undo and reopen coverage.
+- Focused checks passed — 13 alp-tofu tests, 26 alp-sync tests (tofu, tofu_resolve, tofu_generate, pre_tofu_bytes with ALPANA_REQUIRE_TOFU=1), 3 alp-ui tofu_inspector tests. Full CI not rerun.
 
 ## Next action
 
-- T4 (inspector forms, relations and companions, Strict, Problem codes, secret fix). It needs the remaining AWS §17.2 documentation checks first (web, tagged raw docs): `db_instance` conflicts, load balancer subnet count and security groups, security-group rule pairing, IAM role/policy/profile.
-- Or T2b-3: Azure and GCP catalogues, container list in the presets and `architecture/palette.rs` (A15), `catalogue_for`.
+- Continue AWS catalogue-driven resource forms, then relations, companions, Strict, diagnostics and secret fixes. Reuse the A17 storage guard for resource edits.
+- T2b-3 later covers Azure and GCP catalogues, preset and palette containers (A15), and `catalogue_for`.
 
 ## Done
 
@@ -61,15 +62,15 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - `trim.py` drops deprecated attributes, so pasted code that uses one will be kept, not drawn.
 
 - A18 type check (`tofu.type_mismatch`): needs the catalogue and node icons. **T2b**.
-- A17 prompt to turn layout storage on: engine reports `tofu_not_persisted()`; the UI is **T4**.
+- A17 region edits are gated on layout storage. Still surface `tofu.not_persisted` for existing unsaved data in Problems.
 - Ambiguity parking groups edges by ends and label, not port pair, so it parks more than strictly needed. Revisit in **T5**.
 - Older-build preservation relies on the block's unknown-field map; not run against an old binary.
 
 ## Blocked
 
-- Relations (§11 tuples), and the security-group pairing, are not in the catalogue yet: they need provider documentation (§17.2) before T4.
+- S1 peer presence is in the catalogue. Enforce exactly one peer, paired TCP ports, distinct ALB zones and RDS conflicts in T4. Audit remaining §11 tuples separately.
 
-- Not in the provider schema, needs docs before T4 goldens (§17.2): conflict/paired-argument rules, built-in role names, subnet-count rules, AKS identity for Key Vault.
+- Not in the provider schema, needs docs before T4 goldens (§17.2): Azure and GCP conditional rules, built-in role names and AKS identity for Key Vault.
 
 ## Order
 

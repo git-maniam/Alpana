@@ -210,6 +210,33 @@ impl Editor {
     }
 
     fn inspector_ui(&mut self, ui: &mut egui::Ui, theme: &Theme) -> Vec<InspectorEdit> {
+        let revision = self.engine.revision();
+        let tofu_region = match self.tofu_inspector_cache {
+            Some((r, available)) if r == revision => available,
+            _ => {
+                let available = self
+                    .engine
+                    .tofu_resolution()
+                    .is_some_and(|r| r.available && r.cloud.as_deref() == Some("aws"));
+                self.tofu_inspector_cache = Some((revision, available));
+                available
+            }
+        };
+        let region = match self.engine.tofu() {
+            None => Some(String::new()),
+            Some(alp_core::tofu::TofuSidecar::V1(data)) => match data.provider.get("region") {
+                None => Some(String::new()),
+                Some(alp_core::tofu::TofuValue::String { value }) => Some(value.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        if tofu_region && region.is_some() && !self.store_layout_in_file() {
+            ui.label(tr("inspector-tofu-storage-warning"));
+            if ui.button(tr("inspector-tofu-enable-storage")).clicked() {
+                self.set_store_layout_in_file(true);
+            }
+        }
         let ids = self.view.selection.clone();
         let kinds = ids
             .iter()
@@ -229,7 +256,28 @@ impl Editor {
             }),
             None => model.as_ref().and_then(|m| m.property(id, key)),
         };
-        let diagram = |key: &str| model.as_ref().and_then(|m| m.diagram_property(key));
+        let mut schema = None;
+        if tofu_region && region.is_some() && self.store_layout_in_file() {
+            let mut custom = self.cache.schema().clone();
+            custom.sections.push(alp_core::schema::InspectorSection {
+                title: "OpenTofu".into(),
+                applies_to: vec![],
+                fields: vec![alp_core::schema::Field {
+                    key: "tofu-region".into(),
+                    label: "AWS region".into(),
+                    ty: alp_core::schema::FieldType::Text,
+                    help: None,
+                }],
+            });
+            schema = Some(custom);
+        }
+        let diagram = |key: &str| {
+            if key == "tofu-region" {
+                region.clone().map(PropValue::Str)
+            } else {
+                model.as_ref().and_then(|m| m.diagram_property(key))
+            }
+        };
         let sel = InspectorSelection {
             ids,
             kinds,
@@ -244,7 +292,7 @@ impl Editor {
         };
         self.inspector.show(
             ui,
-            self.cache.schema(),
+            schema.as_ref().unwrap_or_else(|| self.cache.schema()),
             &sel,
             &diagram,
             &config,

@@ -54,6 +54,44 @@ impl Editor {
                 self.run(cmd, None, coalesce)
             }
             InspectorEdit::Diagram { key, value } => {
+                if key == "tofu-region" {
+                    if !self.store_layout_in_file() {
+                        return Err(EditorError::NothingToDo);
+                    }
+                    use alp_core::tofu::{TofuData, TofuSidecar, TofuValue};
+                    if !self
+                        .engine
+                        .tofu_resolution()
+                        .is_some_and(|r| r.available && r.cloud.as_deref() == Some("aws"))
+                    {
+                        return Err(EditorError::NothingToDo);
+                    }
+                    let mut data = match self.engine.tofu() {
+                        None => TofuData::default(),
+                        Some(TofuSidecar::V1(data)) => (**data).clone(),
+                        _ => return Err(EditorError::NothingToDo),
+                    };
+                    if data
+                        .provider
+                        .get("region")
+                        .is_some_and(|v| !matches!(v, TofuValue::String { .. }))
+                    {
+                        return Err(EditorError::NothingToDo);
+                    }
+                    match value {
+                        PropValue::Str(value) if !value.is_empty() => {
+                            data.provider
+                                .insert("region".into(), TofuValue::String { value });
+                        }
+                        PropValue::Str(_) | PropValue::None => {
+                            data.provider.shift_remove("region");
+                        }
+                        _ => return Err(EditorError::NothingToDo),
+                    }
+                    let report = self.engine.set_tofu(data);
+                    self.after_change(&report, false);
+                    return Ok(report);
+                }
                 let coalesce = Some(field_key(&[], &key));
                 self.run(
                     ModelCommand::SetDiagramProperty { key, value },

@@ -72,6 +72,7 @@ impl From<EngineError> for EditorError {
 pub struct Editor {
     pub(crate) engine: DocumentEngine,
     pub(crate) cache: SourceCache,
+    pub(crate) tofu_inspector_cache: Option<(u64, bool)>,
     /// The canvas view (camera, tool, selection, in-place label editor).
     pub view: CanvasView,
     pub(crate) palette_panel: PalettePanel,
@@ -128,6 +129,7 @@ impl Editor {
         Self {
             engine,
             cache: SourceCache::new(),
+            tofu_inspector_cache: None,
             view,
             palette_panel: PalettePanel::new(),
             layers_open: false,
@@ -157,6 +159,7 @@ impl Editor {
             self.measurer.clone(),
         );
         self.cache.invalidate();
+        self.tofu_inspector_cache = None;
         self.default_edge.clear();
         self.group_seq = 0;
         self.view.forget_last_item();

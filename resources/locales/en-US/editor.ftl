@@ -149,3 +149,7 @@ toolbar-redraw-canvas = Redraw Canvas
 library-shapes = Shapes
 library-layers = Layers
 canvas-draw-item = Draw { $name }
+
+inspector-field-tofu-region = AWS region
+inspector-tofu-storage-warning = OpenTofu edits need layout storage. Enable it to save changes in this file.
+inspector-tofu-enable-storage = Store layout in file

@@ -193,3 +193,24 @@ fn the_crate_does_not_depend_on_the_diagram_kinds() {
     let manifest = include_str!("../Cargo.toml");
     assert!(!manifest.lines().any(|l| l.starts_with("alp-diagrams")));
 }
+
+#[test]
+fn both_security_group_directions_require_a_writable_peer() {
+    for direction in ["ingress", "egress"] {
+        let ty = format!("aws_vpc_security_group_{direction}_rule");
+        let rule = aws().get(&ty).unwrap();
+        let [peers] = rule.one_of.as_slice() else {
+            panic!("{ty} must have one peer requirement");
+        };
+        assert_eq!(
+            peers,
+            &[
+                "referenced_security_group_id",
+                "cidr_ipv4",
+                "cidr_ipv6",
+                "prefix_list_id"
+            ]
+        );
+        assert!(peers.iter().all(|name| rule.field(name).is_some()));
+    }
+}
