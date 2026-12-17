@@ -1,7 +1,9 @@
 //! OpenTofu support for the vendor diagrams (CR-010, `docs/OPENTOFU.md`, ADR-0029).
 //!
-//! So far: the resource catalogue. This crate names no diagram kind.
+//! So far: the resource catalogue and the mapping of a diagram onto it. This crate names no diagram kind.
 
 pub mod catalogue;
+pub mod resolve;
 
 pub use catalogue::{aws, Block, Catalogue, Check, Field, Resource, Secret};
+pub use resolve::{catalogue_for, hcl_name, resolve, Code, Mapped, Problem, Resolution};

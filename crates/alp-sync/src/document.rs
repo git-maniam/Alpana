@@ -31,8 +31,8 @@ use crate::sidecar::{block_from_sidecar, sidecar_from_block, BlockExtras};
 use alp_core::kind::{DiagramKind, DiagramTypeId};
 use alp_core::{
     DiagramModel, DraftEdge, ElementId, ElementRef, ForeignLink, ForeignShape, Geometry,
-    LayoutOptions, LayoutSidecar, ModelCommand, ModelError, PropKey, PropValue, SerializeStyle,
-    StyleMap, TofuData, TofuSidecar, DRAFT_EDGE_TAG,
+    InfraGraph, LayoutOptions, LayoutSidecar, ModelCommand, ModelError, PropKey, PropValue,
+    SerializeStyle, StyleMap, TofuData, TofuSidecar, DRAFT_EDGE_TAG,
 };
 use alp_mermaid_common::diag::apply_edits;
 use alp_mermaid_common::preamble::{
@@ -40,6 +40,7 @@ use alp_mermaid_common::preamble::{
 };
 use alp_mermaid_common::{Diagnostic, Severity};
 use alp_render::text::{ApproxMeasurer, TextMeasurer};
+use alp_tofu::Resolution;
 use indexmap::{IndexMap, IndexSet};
 use kurbo::{Point, Rect, Vec2};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -476,6 +477,9 @@ pub struct DocumentEngine {
     removing: Vec<ElementId>,
     /// True while a canvas command's text is being adopted.
     in_command: bool,
+    /// The cloud this document was first seen to have (CR-010). Later icons never change it.
+    /// Session state: it is stored only with the first OpenTofu write, and undo leaves it alone.
+    cloud_lock: Option<String>,
     undo: VecDeque<Entry>,
     redo: Vec<Entry>,
     seal: bool,
@@ -544,6 +548,7 @@ impl DocumentEngine {
             grow_relabeled: false,
             removing: Vec::new(),
             in_command: false,
+            cloud_lock: None,
             undo: VecDeque::new(),
             redo: Vec::new(),
             seal: false,
@@ -760,6 +765,7 @@ impl DocumentEngine {
         self.tail.clear();
         self.undo.clear();
         self.redo.clear();
+        self.cloud_lock = None;
         self.body = new_body;
         let adopted = self.adopt(analysis, AdoptMode::Reconcile, None, measurer);
         self.baseline = Baseline {
@@ -1504,13 +1510,38 @@ impl DocumentEngine {
 
     /// Replace the OpenTofu data (CR-010). Undoable. Data this build cannot read is left alone,
     /// and data that is all defaults is removed.
-    pub fn set_tofu(&mut self, data: TofuData) -> ChangeReport {
+    pub fn set_tofu(&mut self, mut data: TofuData) -> ChangeReport {
         if matches!(self.sidecar.tofu, Some(TofuSidecar::Opaque(_))) {
             return ChangeReport::default();
+        }
+        if data.cloud.is_none() {
+            data.cloud = self
+                .sidecar
+                .preset
+                .clone()
+                .or_else(|| self.cloud_lock.clone());
         }
         let before = self.sidecar.clone();
         self.sidecar.tofu = data.into_sidecar();
         self.push_sidecar_change(&before, None)
+    }
+
+    /// What the diagram means in OpenTofu (CR-010), or `None` for a type that cannot describe
+    /// infrastructure. Read-only: asking never changes the document.
+    pub fn tofu_resolution(&self) -> Option<Resolution> {
+        let graph = self.infra_graph()?;
+        Some(alp_tofu::resolve(
+            &graph,
+            self.sidecar.tofu.as_ref(),
+            self.sidecar.preset.as_deref(),
+            self.cloud_lock.as_deref(),
+        ))
+    }
+
+    fn infra_graph(&self) -> Option<InfraGraph> {
+        let model = self.model.as_deref()?;
+        self.kind()?
+            .infra_graph(model, self.sidecar.preset.as_deref())
     }
 
     /// The OpenTofu data, if any.
@@ -2224,6 +2255,9 @@ impl DocumentEngine {
         self.model_kind = kind_id;
         analysis.model = Some(arc);
         self.analysis = analysis;
+        if self.cloud_lock.is_none() {
+            self.cloud_lock = self.infra_graph().and_then(|g| g.cloud);
+        }
 
         self.resolve_geometry(&new_ids, &relabeled, at, measurer);
         Adopted {

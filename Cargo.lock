@@ -341,6 +341,7 @@ dependencies = [
  "alp-mermaid-common",
  "alp-render",
  "alp-testkit",
+ "alp-tofu",
  "indexmap",
  "kurbo 0.13.1",
  "proptest",
@@ -364,6 +365,7 @@ dependencies = [
 name = "alp-tofu"
 version = "0.1.0"
 dependencies = [
+ "alp-core",
  "alp-icons",
  "serde",
  "serde_json",
