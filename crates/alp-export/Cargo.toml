@@ -15,7 +15,7 @@ alp-icons = { version = "0.1.0", path = "../alp-icons", default-features = false
 # 0.51 that resvg (alp-icons) uses; no svg2pdf release matches 0.51. Text stays text (embedded
 # subset fonts) through the `text` and `system-fonts` features.
 svg2pdf = { version = "0.13.0", default-features = false, features = ["text"] }
-usvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+usvg = { version = "0.51", default-features = false, features = ["text", "system-fonts"] }
 
 [dev-dependencies]
 alp-render = { version = "0.1.0", path = "../alp-render" }
