@@ -115,6 +115,7 @@ paste-tofu-cancel = Cancel
 paste-tofu-ignored = 0 ignored
 paste-tofu-outdated = The diagram changed after you started editing. Redraw puts the draft's values back over those changes.
 paste-tofu-becomes-kept = No longer drawn, kept as text
+code-tofu-unsaved-draft = The OpenTofu edits you have not applied are not in the file
 paste-tofu-empty = The draft has no declarations, so it would remove every resource. Delete them on the canvas instead.
 paste-tofu-unapplied = Discard the OpenTofu edits you have not applied?
 paste-tofu-stale = The diagram changed. Press Apply again to review it.

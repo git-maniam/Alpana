@@ -2,7 +2,7 @@
 
 use alp_core::tofu::{TofuSidecar, TofuValue};
 use alp_render::text::ApproxMeasurer;
-use alp_sync::tofu_import::{apply, review, ApplyError};
+use alp_sync::tofu_import::{apply, review, split_sections, ApplyError};
 use alp_sync::{DocumentEngine, EngineSettings};
 
 fn empty(cloud: &str) -> DocumentEngine {
@@ -238,4 +238,56 @@ fn only_changed_resources_count_as_updates() {
     assert_eq!(review(&engine, &changed).unwrap().updates, 1);
     let kept = format!("# mine\n{text}");
     assert_eq!(review(&engine, &kept).unwrap().becoming_kept, ["aws_vpc.v"]);
+}
+
+fn golden(name: &str) -> [String; 5] {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/opentofu/goldens")
+        .join(name);
+    ["versions", "providers", "variables", "main", "outputs"]
+        .map(|s| std::fs::read_to_string(dir.join(format!("{s}.tofu"))).unwrap())
+}
+
+#[test]
+fn a_whole_buffer_paste_is_routed_to_its_files() {
+    let files = golden("s1");
+    let joined: Vec<_> = files.iter().filter(|f| !f.is_empty()).cloned().collect();
+    assert_eq!(split_sections(&joined.join("\n")), Some(files));
+    assert_eq!(split_sections("resource \"aws_vpc\" \"v\" {}\n"), None);
+}
+
+#[test]
+fn the_review_lists_the_connections_that_change() {
+    let files = golden("s1");
+    let mut engine = empty("aws");
+    redraw(&mut engine, &files.join("\n"));
+    let same = review(&engine, &files.join("\n")).unwrap();
+    assert!(
+        same.links_added.is_empty() && same.links_removed.is_empty(),
+        "{same:?}"
+    );
+    assert!(same.additions.is_empty() && same.removals.is_empty());
+
+    let start = files[3]
+        .find("resource \"aws_iam_role_policy_attachment\"")
+        .unwrap();
+    let end = start + files[3][start..].find("\n}\n").unwrap() + 3;
+    let mut without = files.clone();
+    without[3].replace_range(start..end, "");
+    let changed = review(&engine, &without.join("\n")).unwrap();
+    assert_eq!(
+        changed.links_removed,
+        ["iam: aws_instance.app → aws_s3_bucket.files"]
+    );
+}
+
+#[test]
+fn a_sensitive_argument_with_a_plain_name_is_flagged() {
+    let text = "resource \"azurerm_linux_virtual_machine\" \"vm\" {\n  count = 2\n  custom_data = \"c2VjcmV0\"\n}\n";
+    let engine = empty("azure");
+    let reviewed = review(&engine, text).unwrap();
+    assert_eq!(
+        reviewed.imported.unsafe_kept,
+        ["azurerm_linux_virtual_machine.vm"]
+    );
 }

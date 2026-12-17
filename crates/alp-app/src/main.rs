@@ -1441,6 +1441,13 @@ impl App {
                 self.prefs.save();
                 self.refresh_recent_menu();
                 self.status = format!("Saved {}", path.display());
+                if self.doc.tofu_draft.as_ref().is_some_and(TofuDraft::edited) {
+                    self.status = format!(
+                        "{}. {}",
+                        self.status,
+                        alp_i18n::tr("code-tofu-unsaved-draft")
+                    );
+                }
             }
             Err(e) => self.status = format!("Save failed: {e}"),
         }
@@ -2762,6 +2769,9 @@ impl App {
     /// Work out what applying the OpenTofu draft would do and ask. It is always read as HCL.
     /// `pasted` when a paste asked for it, so "Keep old code" can put the draft back.
     fn begin_tofu_review(&mut self, pasted: bool) {
+        if let Some(draft) = self.doc.tofu_draft.as_mut().filter(|_| !pasted) {
+            draft.previous = None;
+        }
         use alp_ui::paste_dialog::Review;
         let Some(draft) = self.doc.tofu_draft.as_ref() else {
             return;
@@ -2776,6 +2786,8 @@ impl App {
                     updates: r.updates,
                     resources: r.imported.nodes.iter().filter(|n| !n.module).count(),
                     becoming_kept: r.becoming_kept.clone(),
+                    links_added: r.links_added.clone(),
+                    links_removed: r.links_removed.clone(),
                     outdated,
                     pasted,
                     modules: r.imported.nodes.iter().filter(|n| n.module).count(),
@@ -3058,12 +3070,15 @@ impl App {
                         discard = ui.button(alp_i18n::tr("code-tofu-discard")).clicked();
                     });
                     // A paste of 40 bytes or with a line break is reviewed at once (ADR-0026).
-                    let large = ui.input(|i| {
-                        i.events.iter().any(|e| {
-                            matches!(e, egui::Event::Paste(t) if t.len() >= 40 || t.contains('\n'))
+                    let payload = ui.input(|i| {
+                        i.events.iter().find_map(|e| match e {
+                            egui::Event::Paste(t) if t.len() >= 40 || t.contains('\n') => {
+                                Some(t.clone())
+                            }
+                            _ => None,
                         })
                     });
-                    let before = large.then(|| draft.parts.clone());
+                    let before = payload.is_some().then(|| draft.parts.clone());
                     let mut changed = false;
                     egui::ScrollArea::vertical()
                         .auto_shrink(false)
@@ -3079,6 +3094,14 @@ impl App {
                                 changed |= ui.add(edit).changed();
                             }
                         });
+                    if changed {
+                        let whole = payload
+                            .as_deref()
+                            .and_then(alp_sync::tofu_import::split_sections);
+                        if let Some(parts) = whole {
+                            draft.parts = parts;
+                        }
+                    }
                     if changed && storable && !errors && before.is_some() {
                         draft.previous = before;
                         pasted = true;
@@ -4379,6 +4402,56 @@ mod tests {
     fn validity_text_reports_foreign_shapes() {
         assert_eq!(validity_text(false), "Valid Mermaid");
         assert_eq!(validity_text(true), "Not Mermaid: Python only");
+    }
+
+    /// A draft with `main` as its main.tofu, reviewed and waiting for an answer.
+    fn review_tofu_draft(d: &mut Doc, main: Option<&str>, pasted: bool) {
+        let engine = d.editor.engine();
+        let generated = engine.tofu_generate().expect("generation");
+        let mut draft = TofuDraft::new(generated.files, engine.revision());
+        if pasted {
+            draft.previous = Some(draft.parts.clone());
+        }
+        if let Some(main) = main {
+            draft.parts[3] = main.to_owned();
+        }
+        let review = alp_sync::tofu_import::review(engine, &draft.text()).expect("review");
+        d.tofu_draft = Some(draft);
+        d.pending_paste = Some(PendingPaste {
+            side: CodeLang::OpenTofu,
+            before: String::new(),
+            caret: 0,
+            review: alp_ui::paste_dialog::Review::Error(String::new()),
+            graph: None,
+            tofu: Some(Box::new(review)),
+        });
+    }
+
+    #[test]
+    fn a_tofu_draft_applies_once_restores_a_paste_and_survives_a_stale_review() {
+        let mut d = doc("architecture-beta\n    group v(aws:virtual-private-cloud-vpc)[v]\n");
+        let revision = d.editor.engine().revision();
+        review_tofu_draft(&mut d, None, false);
+        assert_eq!(d.resolve_paste(true), PasteOutcome::Redrawn);
+        assert_eq!(d.editor.engine().revision(), revision, "no-op");
+
+        let changed = "resource \"aws_vpc\" \"v\" {\n  cidr_block = \"10.0.0.0/16\"\n}\n";
+        review_tofu_draft(&mut d, Some(changed), true);
+        assert_eq!(d.resolve_paste(false), PasteOutcome::Kept);
+        let draft = d.tofu_draft.as_ref().expect("kept");
+        assert_ne!(draft.parts[3], changed, "the paste is taken back");
+
+        review_tofu_draft(&mut d, Some(changed), false);
+        let pending = d.pending_paste.as_mut().and_then(|p| p.tofu.as_mut());
+        pending.expect("review").revision += 1;
+        assert_eq!(d.resolve_paste(true), PasteOutcome::Stale);
+        assert_eq!(d.tofu_draft.as_ref().expect("kept").parts[3], changed);
+        assert_eq!(d.editor.engine().revision(), revision);
+
+        review_tofu_draft(&mut d, Some(changed), false);
+        assert_eq!(d.resolve_paste(true), PasteOutcome::Redrawn);
+        assert!(d.tofu_draft.is_none());
+        assert!(d.editor.engine().revision() > revision);
     }
 
     #[test]

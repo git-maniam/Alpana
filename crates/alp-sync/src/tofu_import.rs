@@ -23,8 +23,33 @@ pub struct TofuReview {
     pub removals: Vec<String>,
     /// Elements that stay and get different values.
     pub updates: usize,
+    /// Connections the text makes that are not there now, as `relation: a → b`.
+    pub links_added: Vec<String>,
+    /// Connections there now that the text no longer makes.
+    pub links_removed: Vec<String>,
     /// Addresses drawn now whose declaration will be kept as text instead.
     pub becoming_kept: Vec<String>,
+}
+
+/// Splits a pasted buffer that holds several of the five files into them, keeping each
+/// declaration's bytes. `None` when everything belongs to one file, so the paste stays put.
+#[must_use]
+pub fn split_sections(text: &str) -> Option<[String; 5]> {
+    let mut parts: [Vec<&str>; 5] = Default::default();
+    for d in alp_tofu::hcl::parse(text).ok()? {
+        let at = match d.block.kind.as_str() {
+            "terraform" => 0,
+            "provider" => 1,
+            "variable" => 2,
+            "output" => 4,
+            _ => 3,
+        };
+        parts[at].push(text.get(d.span)?);
+    }
+    if parts.iter().filter(|p| !p.is_empty()).count() < 2 {
+        return None;
+    }
+    Some(parts.map(|p| p.join("\n")))
 }
 
 /// Why a reviewed redraw cannot be made.
@@ -105,7 +130,30 @@ pub fn review(engine: &DocumentEngine, text: &str) -> Result<TofuReview, ImportE
         .iter()
         .filter(|a| now.contains_key(**a) && written.get(**a) != read.get(**a))
         .count();
+    let shown = |relation: &str, a: &str, b: &str| format!("{relation}: {a} → {b}");
+    let address: BTreeMap<&str, &str> = now.iter().map(|(a, k)| (k.as_str(), a.as_str())).collect();
+    let before: BTreeSet<String> = match engine.tofu() {
+        Some(TofuSidecar::V1(d)) => d
+            .links
+            .values()
+            .filter_map(|l| {
+                Some(shown(
+                    &l.relation,
+                    address.get(l.source.as_str())?,
+                    address.get(l.target.as_str())?,
+                ))
+            })
+            .collect(),
+        _ => BTreeSet::new(),
+    };
+    let after: BTreeSet<String> = imported
+        .links
+        .iter()
+        .map(|l| shown(&l.relation, &l.source, &l.target))
+        .collect();
     Ok(TofuReview {
+        links_added: after.difference(&before).cloned().collect(),
+        links_removed: before.difference(&after).cloned().collect(),
         revision: engine.revision(),
         additions: next
             .iter()
@@ -329,6 +377,15 @@ pub fn apply(
     }
     if engine.tofu_resolution().is_none() {
         return Err(ApplyError::Unavailable);
+    }
+    // Text that reads the same as what the diagram already says makes no undo step.
+    let cloud = engine.tofu_resolution().and_then(|r| r.cloud);
+    let current = engine.tofu_generate().zip(cloud).and_then(|(g, cloud)| {
+        let text: Vec<_> = g.files.iter().filter(|f| !f.is_empty()).cloned().collect();
+        import(&text.join("\n"), &cloud).ok()
+    });
+    if current.as_ref() == Some(&review.imported) {
+        return Ok(());
     }
     // A key no other gesture uses.
     let group = (1 << 62) | review.revision;

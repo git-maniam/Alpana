@@ -697,7 +697,19 @@ pub(crate) fn unsafe_text(decl: &Decl) -> bool {
             .iter()
             .any(|b| b.kind == "provisioner" || b.kind == "connection" || walk(&b.body))
     }
-    walk(&decl.block.body)
+    // What the provider itself calls sensitive, whatever its name.
+    let marked = decl.block.kind == "resource"
+        && ["aws", "azure", "gcp"]
+            .iter()
+            .filter_map(|c| catalogue_for(c))
+            .find_map(|c| c.get(decl.block.labels.first()?))
+            .is_some_and(|spec| {
+                decl.block.body.attrs.iter().any(|(k, v)| {
+                    spec.sensitive.contains(k) && matches!(v, Expr::Str(_) | Expr::Other(_))
+                })
+            });
+    marked
+        || walk(&decl.block.body)
         || (decl.block.kind == "data"
             && decl.block.labels.first().map(String::as_str) == Some("external"))
 }

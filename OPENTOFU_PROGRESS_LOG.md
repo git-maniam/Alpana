@@ -28,20 +28,19 @@ Built: parser (`alp-tofu/src/hcl.rs`), importer (`import.rs`), one-step Redraw
 
 | Criterion | State |
 |---|---|
-| A3, A4, A7, A9, A10, A12, A14, A19, A24, §9.2 | pass |
-| A5 (limits) | pass, but Redraw of 2,000 resources takes about 7 s on the UI thread |
+| A3, A4, A5, A7, A9, A10, A12, A14, A19, A24, §9.2 | pass |
 | Round trip S1–S3 | pass, byte for byte |
 | Fuzz run | **owed**: `cargo-fuzz`/nightly not installed; target `alp-tofu/fuzz` (`cargo +nightly fuzz run parse_hcl`); a seeded mutation test stands in |
 
-Still open:
-- No export banner for an unapplied draft (closing and quitting ask; not clicked through by hand).
-- Apply, Discard and paste have not been clicked through by hand; the review was checked by screenshot.
-- The review does not list affected links.
-- Pasting a whole multi-file buffer into one section leaves the other four, so repeated blocks are
-  reported as duplicates.
-- Redraw adds elements one command at a time (the 7 s above; small diagrams are instant).
-- `tofu.unsafe_kept` goes by argument names, so a provider-sensitive argument with a plain name
-  (such as `custom_data`) is kept without a warning. A secret in a kept block is saved as written.
+T5 is **not complete** only because the fuzz run is part of its exit criteria.
+
+Noted for later:
+- Performance: Redraw of 2,000 resources takes about 7 s on the UI thread (one command per element);
+  the review takes 0.07 s and small diagrams are instant.
+- Apply, Discard, paste and the close prompt have not been clicked through by hand; the review was
+  checked by screenshot, the draft lifecycle by test.
+- A secret in a kept block is saved as written (flagged `tofu.unsafe_kept`).
+- The export banner for an unapplied draft moves to T6, where export is built.
 
 ## T4 slices (one commit each)
 

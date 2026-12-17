@@ -108,6 +108,8 @@ pub struct Resource {
     pub one_of: Vec<Choice>,
     /// Attributes other resources can refer to.
     pub attributes: BTreeSet<String>,
+    /// Arguments the provider marks sensitive, whether or not the app edits them.
+    pub sensitive: BTreeSet<String>,
 }
 
 impl Resource {
@@ -499,6 +501,12 @@ fn resource(
             })
             .collect(),
         attributes: schema.attributes.keys().cloned().collect(),
+        sensitive: schema
+            .attributes
+            .iter()
+            .filter(|(_, a)| a.sensitive)
+            .map(|(n, _)| n.clone())
+            .collect(),
     }
 }
 

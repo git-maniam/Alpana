@@ -47,6 +47,9 @@ pub enum Review {
         resources: usize,
         /// Modules drawn as one group.
         modules: usize,
+        /// Connections added and removed.
+        links_added: Vec<String>,
+        links_removed: Vec<String>,
         /// Resources drawn now that become text.
         becoming_kept: Vec<String>,
         /// The diagram changed after the draft was started.
@@ -144,6 +147,8 @@ pub fn show(ctx: &Context, review: &Review) -> Option<Answer> {
                 resources,
                 modules,
                 becoming_kept,
+                links_added,
+                links_removed,
                 outdated,
                 pasted: _,
                 kept,
@@ -173,6 +178,12 @@ pub fn show(ctx: &Context, review: &Review) -> Option<Answer> {
                     .show(ui, |ui| {
                         for address in removals {
                             ui.colored_label(warn, format!("\u{2212} {address}"));
+                        }
+                        for link in links_removed {
+                            ui.colored_label(warn, format!("\u{2212} {link}"));
+                        }
+                        for link in links_added {
+                            ui.label(format!("+ {link}"));
                         }
                         for address in becoming_kept {
                             ui.colored_label(
