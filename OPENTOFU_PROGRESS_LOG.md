@@ -12,20 +12,21 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Slice T1a: provider schema evidence with the installed `tofu` 1.13.11 (scratch dir, nothing in the repo yet).
+- Slice T1b: `docs/adr/0029-opentofu.md`.
 
 ## Next action
 
-- `tofu init` + `tofu providers schema -json` for aws 6.75.0 in the scratchpad; check §10.1 and §17.2 AWS rows.
+- Write ADR-0029, commit, then T2a: add `tofu` to `LayoutSidecar` (`alp-core/src/layout.rs`), starting with byte fixtures of the current writer's output.
 
 ## Done
 
-- (commits listed here)
+- `99aa86e` progress log.
+- T1a schema evidence (next commit): `docs/opentofu/evidence-{aws,azurerm,google}.md`, `tools/tofu-schema/evidence.py`, fmt goldens; spec §8 alignment rule corrected, §17.2 note. `tofu console` confirmed the A12 escapes; duplicate `required_providers` is rejected.
 
 ## Blocked
 
-- none yet
+- Not in the provider schema, needs docs before T4 goldens (§17.2): conflict/paired-argument rules, built-in role names, subnet-count rules, AKS identity for Key Vault.
 
 ## Order
 
-T1a evidence → ADR-0029 → T2a sidecar (needs only the ADR) → T1 Azure/GCP evidence → T2b catalogue (AWS first) → T3 … T7.
+T1a evidence → ADR-0029 → T2a sidecar → T1 remaining doc checks → T2b catalogue (AWS first) → T3 … T7.

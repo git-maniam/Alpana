@@ -132,7 +132,7 @@ Persist optional `tofu` in `%% @alpana`. Omit it when all values are defaults. O
 
 ## 8. Generation
 
-- Canonical `tofu fmt` style, deterministic: an unchanged model gives identical text. Align `=` across each contiguous group of top-level or block-level attribute lines unbroken by blank lines, `#` comments or nested blocks (padding each key to `max_key_len + 1`, including keys whose values open multiline `[` or `{` literals).
+- Canonical `tofu fmt` style, deterministic: an unchanged model gives identical text. Align `=` across each contiguous group of single-line attribute lines unbroken by blank lines, `#` comments or nested blocks (padding each key to `max_key_len + 1`). A line whose value opens a multiline `[` or `{` literal is not padded and ends the group (verified with `tofu fmt` 1.13.11; goldens in [opentofu/fmt-goldens](opentofu/fmt-goldens/)).
 - Route generated declarations strictly into the five D9 sections (`versions`, `providers`, `variables`, `main`, `outputs`): `terraform` → `versions.tofu`, `provider` → `providers.tofu`, `variable` → `variables.tofu`, generated `resource`s (primary + companion) → `main.tofu`, `output` → `outputs.tofu`. Within every section, emit **all generated blocks first**, followed by **all kept entries routed to that section in their exact original relative source order**. Route kept `locals`, `data`, `module`, kept `resource`, `ephemeral`, `import`, `moved`, `removed` and `check` blocks to `main.tofu` in their original order.
 - Target 1.13.x with `required_version = "~> 1.13.0"` ([version constraints](https://opentofu.org/docs/language/expressions/version-constraints/)). Use explicit `hashicorp/aws`, `hashicorp/azurerm` or `hashicorp/google` sources. Keep the provider major bounds (6, 5, 8 respectively) and set one minimum per cloud from the catalogue (the lowest version verified for **all** its fields, constant for an app release, not per diagram): write `"~> <major>.<minor>"` when patch is `0` (covering `>= X.Y.0, < {X+1}.0.0`) or `">= <major>.<minor>.<patch>, < {major+1}.0.0"` when patch is non-zero.
 - References are expressions (`aws_vpc.main.id`), never copied literals.
@@ -524,6 +524,16 @@ These checks cover the listed fields only. They do not certify the remaining arg
 Independent re-check (2026-12-17): the Cloud SQL page (quoted) has `root_password_wo` / `root_password_wo_version` (password required for MS SQL Server only), `region` optional and `settings` required unless `clone`; the `aws_lb` page requires one of `subnets` or `subnet_mapping`. Confirmed: the [string escapes](https://opentofu.org/docs/v1.13/language/expressions/strings/) and [`.tofu` precedence](https://opentofu.org/docs/v1.13/language/files/). The AWS `aws_lb` page states no two-AZ rule; T1 needs another source. The AzureRM AKS and Key Vault pages and the AWS `db_instance` page could not be fetched, so the AKS row above and every Key Vault and RDS field remain **unverified by this review**.
 
 ### 17.2 Remaining T1 work (blocking S1–S3 and T2+)
+
+**Schema evidence (2026-12-17).** Every §10 type exists in the pinned providers. Required blocks and write-only fields are recorded for [AWS](opentofu/evidence-aws.md), [AzureRM](opentofu/evidence-azurerm.md) and [Google](opentofu/evidence-google.md). Where these differ from §10, the schema wins:
+
+- `aws_ecs_service` requires only `name` (not `cluster`).
+- `azurerm_virtual_network.address_space` and `azurerm_subnet.address_prefixes` are not schema-required. Treat them as asked.
+- `azurerm_kubernetes_cluster.identity` is not schema-required.
+- `azurerm_function_app_flex_consumption` also requires `runtime_name`, `runtime_version`, the three `storage_*` arguments and `[site_config]`.
+- `google_compute_instance_template` requires `[disk]` but not `network_interface`.
+
+The schema cannot express conflicts, at-least-one or paired-argument rules, built-in role names or topology rules (such as subnet counts). Those items below remain open.
 
 Before declaring **T1** complete or implementing `S1`–`S3`, verify and freeze the following unverified provider facts in ADR-0029 and the offline catalogues:
 
