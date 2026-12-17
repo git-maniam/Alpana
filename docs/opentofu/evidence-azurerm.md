@@ -80,3 +80,7 @@ Not modelled, because they depend on another value or sit inside a block: rules 
 when/unless/if" (MSSQL and PostgreSQL administrator settings, Cosmos DB staleness, identity IDs),
 `network` or `subnetwork` on a Compute Engine interface, the boot disk source, and firewall source
 ranges, tags or service accounts.
+
+`azurerm_kubernetes_cluster` needs a `node_provisioning_profile` block (schema) with at least one of
+`mode` or `default_node_pools` ([docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/kubernetes_cluster.html.markdown));
+the catalogue asks for `mode`.

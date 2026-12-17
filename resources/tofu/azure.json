@@ -116,35 +116,80 @@
       "icons": [
         "azure:10067-icon-service-network-security-groups"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_application_security_group",
       "icons": [
         "azure:10244-icon-service-application-security-groups"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_public_ip",
       "icons": [
         "azure:10069-icon-service-public-ip-addresses"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_nat_gateway",
       "icons": [
         "azure:10310-icon-service-nat"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_application_gateway",
       "icons": [
         "azure:10076-icon-service-application-gateways"
       ],
-      "args": [],
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ],
       "blocks": [
         {
           "name": "backend_http_settings"
@@ -185,7 +230,16 @@
       "icons": [
         "azure:10062-icon-service-load-balancers"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_windows_virtual_machine",
@@ -199,7 +253,11 @@
         },
         {
           "name": "resource_group_name",
-          "asked": true
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
         },
         {
           "name": "location",
@@ -221,6 +279,9 @@
       "blocks": [
         {
           "name": "source_image_reference"
+        },
+        {
+          "name": "identity"
         }
       ],
       "one_of": [
@@ -238,14 +299,32 @@
       "icons": [
         "azure:10080-icon-service-network-interfaces"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_linux_virtual_machine_scale_set",
       "icons": [
         "azure:10034-icon-service-vm-scale-sets"
       ],
-      "args": [],
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ],
       "blocks": [
         {
           "name": "admin_ssh_key"
@@ -276,10 +355,40 @@
       "icons": [
         "azure:10023-icon-service-kubernetes-services"
       ],
-      "args": [],
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ],
       "blocks": [
         {
           "name": "identity"
+        },
+        {
+          "name": "node_provisioning_profile",
+          "args": [
+            {
+              "name": "mode",
+              "asked": true
+            }
+          ]
+        },
+        {
+          "name": "default_node_pool",
+          "args": [
+            {
+              "name": "vnet_subnet_id",
+              "ref": [
+                "azurerm_subnet.id"
+              ],
+              "parent": true
+            }
+          ]
         }
       ],
       "one_of": [
@@ -304,43 +413,116 @@
       "icons": [
         "azure:02989-icon-service-container-apps-environments"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_container_app",
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_service_plan",
       "icons": [
         "azure:00046-icon-service-app-service-plans"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_linux_web_app",
       "icons": [
         "azure:10035-icon-service-app-services"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ],
+      "blocks": [
+        {
+          "name": "identity"
+        }
+      ]
     },
     {
       "type": "azurerm_linux_function_app",
       "icons": [
         "azure:10029-icon-service-function-apps"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ],
+      "blocks": [
+        {
+          "name": "identity"
+        }
+      ]
     },
     {
       "type": "azurerm_function_app_flex_consumption",
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_storage_account",
       "icons": [
         "azure:10086-icon-service-storage-accounts"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_storage_container",
@@ -355,6 +537,14 @@
         "azure:10132-icon-service-sql-server"
       ],
       "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        },
         {
           "name": "administrator_login_password",
           "asked": true,
@@ -379,6 +569,14 @@
       ],
       "args": [
         {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        },
+        {
           "name": "administrator_password",
           "asked": true,
           "secret": {
@@ -393,28 +591,64 @@
       "icons": [
         "azure:10121-icon-service-azure-cosmos-db"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_managed_redis",
       "icons": [
         "azure:03675-icon-service-azure-managed-redis"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_redis_cache",
       "icons": [
         "azure:10137-icon-service-cache-redis"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_key_vault",
       "icons": [
         "azure:10245-icon-service-key-vaults"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_key_vault_key",
@@ -425,7 +659,16 @@
       "icons": [
         "azure:10227-icon-service-entra-managed-identities"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_role_assignment",
@@ -445,70 +688,160 @@
       "icons": [
         "azure:10836-icon-service-azure-service-bus"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_eventhub_namespace",
       "icons": [
         "azure:00039-icon-service-event-hubs"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_eventgrid_system_topic",
       "icons": [
         "azure:02073-icon-service-system-topic"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_api_management",
       "icons": [
         "azure:10042-icon-service-api-management-services"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_cdn_frontdoor_profile",
       "icons": [
         "azure:10073-icon-service-front-door-and-cdn-profiles"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_dns_zone",
       "icons": [
         "azure:10064-icon-service-dns-zones"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_firewall",
       "icons": [
         "azure:10084-icon-service-firewalls"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_log_analytics_workspace",
       "icons": [
         "azure:00009-icon-service-log-analytics-workspaces"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_application_insights",
       "icons": [
         "azure:00012-icon-service-application-insights"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_disk_encryption_set",
       "icons": [
         "azure:00398-icon-service-disk-encryption-sets"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_storage_account_customer_managed_key",
@@ -516,7 +849,16 @@
     },
     {
       "type": "azurerm_network_security_rule",
-      "args": []
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ]
     },
     {
       "type": "azurerm_subnet_network_security_group_association",
@@ -532,7 +874,16 @@
     },
     {
       "type": "azurerm_linux_virtual_machine",
-      "args": [],
+      "args": [
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        }
+      ],
       "icons": [
         "azure:10021-icon-service-virtual-machine"
       ],
@@ -542,6 +893,9 @@
         },
         {
           "name": "source_image_reference"
+        },
+        {
+          "name": "identity"
         }
       ],
       "one_of": [

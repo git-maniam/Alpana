@@ -54,8 +54,12 @@ pub struct BlockControl {
     pub primary_inherited: bool,
 }
 
+/// The name filter guards free-form additions; a field the provider requires or the catalogue
+/// asks for (such as `secret_id`) is governed by the provider's sensitive flag.
 fn writable(field: &Field) -> bool {
-    !field.sensitive && field.secret.is_none() && input::safe_key(&field.name)
+    !field.sensitive
+        && field.secret.is_none()
+        && (field.required || field.asked || input::safe_key(&field.name))
 }
 
 fn rows(
@@ -157,14 +161,14 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
         let link = data.and_then(|d| relations::live(r, d).find(|l| data_key(d, l) == Some(k)));
         let (source, target) = link.map_or((from, to), |l| (&l.source, &l.target));
         let options = offered(r, cat, source, target);
-        for name in link.map_or(&[][..], |l| link_fields(&l.relation)) {
+        for name in link.map_or(&[][..], |l| link_fields(cloud, &l.relation)) {
             fields.push(TofuField {
                 name: (*name).to_owned(),
                 value: link
                     .and_then(|l| l.args.get(*name))
                     .and_then(input::display)
                     .unwrap_or_default(),
-                required: !matches!(*name, "to_port" | "arn_suffixes"),
+                required: !matches!(*name, "to_port" | "arn_suffixes" | "account_id"),
                 hint: link_hint(name).into(),
                 editable: true,
                 inherited: None,
@@ -354,10 +358,13 @@ fn offered(r: &Resolution, cat: &Catalogue, source: &str, target: &str) -> Vec<S
         })
 }
 
-fn link_fields(relation: &str) -> &'static [&'static str] {
-    match relation {
-        relations::NETWORK => &["protocol", "from_port", "to_port"],
-        relations::IAM => &["actions", "arn_suffixes"],
+fn link_fields(cloud: &str, relation: &str) -> &'static [&'static str] {
+    match (cloud, relation) {
+        (_, relations::NETWORK) => &["protocol", "from_port", "to_port"],
+        ("aws", relations::IAM) => &["actions", "arn_suffixes"],
+        ("azure", relations::IAM) => &["role"],
+        // The grant is made on the whole project.
+        ("gcp", relations::IAM) => &["role", "account_id"],
         _ => &[],
     }
 }
@@ -367,6 +374,8 @@ fn link_hint(name: &str) -> &'static str {
         "protocol" => "tcp or udp",
         "actions" => r#"["service:Action"]"#,
         "arn_suffixes" => r#"["", "/*"]"#,
+        "role" => "Role name",
+        "account_id" => "6 to 30: a-z, 0-9, -",
         _ => "1 to 65535",
     }
 }
@@ -378,7 +387,7 @@ fn link_arg(args: &mut Args, name: &str, text: &str) -> Result<(), String> {
         return Ok(());
     }
     let value = match name {
-        "protocol" => TofuValue::String {
+        "protocol" | "role" | "account_id" => TofuValue::String {
             value: text.to_owned(),
         },
         "actions" | "arn_suffixes" => {
@@ -390,7 +399,11 @@ fn link_arg(args: &mut Args, name: &str, text: &str) -> Result<(), String> {
         TofuValue::List { value: all } => all.len() == access::strings(Some(&value), keep).len(),
         _ => false,
     };
+    let typed =
+        |keep: fn(&str) -> bool| matches!(&value, TofuValue::String { value } if keep(value));
     let good = match name {
+        "role" => typed(access::is_role),
+        "account_id" => typed(access::is_account_id),
         "protocol" => access::protocol(Some(&value)).is_some(),
         "actions" => count(access::is_action),
         "arn_suffixes" => count(access::is_suffix),
@@ -451,7 +464,7 @@ fn link_edit(
         }
         Some(name) => {
             let mut link = current.ok_or(stale)?;
-            if !link_fields(&link.relation).contains(&name) {
+            if !link_fields(&cat.cloud, &link.relation).contains(&name) {
                 return Err(stale.into());
             }
             link_arg(&mut link.args, name, text)?;

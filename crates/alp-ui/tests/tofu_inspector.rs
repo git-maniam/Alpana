@@ -459,3 +459,55 @@ fn strict_leaves_out_and_reports_what_opentofu_cannot_hold() {
     ed.step_code_history(true).unwrap();
     assert!(ed.engine().tofu_resolution().unwrap().excluded.is_empty());
 }
+
+#[test]
+fn azure_and_google_grants_use_the_principals_identity() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    service aks(azure:10023-icon-service-kubernetes-services)[AKS]\n    service kv(azure:10245-icon-service-key-vaults)[KV]\n    aks:R --> L:kv\n",
+    );
+    let link = "azure/link/aks→kv#0";
+    change(&mut ed, link, Some("@relation"), "iam");
+    let generated = ed.engine().tofu_generate().unwrap();
+    assert!(generated
+        .summary
+        .iter()
+        .any(|s| s.missing.iter().any(|m| m == "role on kv")));
+    assert!(!generated.files[3].contains("azurerm_role_assignment"));
+    change(&mut ed, link, Some("role"), "Key Vault Secrets User");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    for expected in [
+        "resource \"azurerm_role_assignment\" \"aks_kv\"",
+        "principal_id         = azurerm_kubernetes_cluster.aks.identity[0].principal_id",
+        "scope                = azurerm_key_vault.kv.id",
+        "rbac_authorization_enabled = true",
+        "type = \"SystemAssigned\"",
+    ] {
+        assert!(main.contains(expected), "missing {expected}\n{main}");
+    }
+    assert!(!main.contains("identity or service_principal"), "{main}");
+
+    let mut ed = Editor::new(
+        "architecture-beta\n    service run(gcp:cloud-run)[Run]\n    service db(gcp:cloud-sql)[DB]\n    run:R --> L:db\n",
+    );
+    let link = "gcp/link/run→db#0";
+    change(&mut ed, "gcp/provider", Some("project"), "demo-project");
+    change(&mut ed, link, Some("@relation"), "iam");
+    change(&mut ed, link, Some("role"), "roles/cloudsql.client");
+    change(&mut ed, link, Some("account_id"), "run-client");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    for expected in [
+        "resource \"google_service_account\" \"run_sa\"",
+        "account_id = \"run-client\"",
+        "service_account = google_service_account.run_sa.email",
+        "member  = google_service_account.run_sa.member",
+        "project = \"demo-project\"",
+    ] {
+        assert!(main.contains(expected), "missing {expected}\n{main}");
+    }
+    let edit = InspectorEdit::Tofu {
+        target: link.into(),
+        key: Some("account_id".into()),
+        value: "Bad Id".into(),
+    };
+    assert!(ed.apply_inspector_edit(edit).is_err());
+}

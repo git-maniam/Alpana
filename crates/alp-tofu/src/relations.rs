@@ -14,11 +14,39 @@ pub const NETWORK: &str = "network";
 /// The source may act on the target: a role and its policy.
 pub const IAM: &str = "iam";
 
+const AZURE_PRINCIPALS: [&str; 5] = [
+    "azurerm_linux_virtual_machine",
+    "azurerm_windows_virtual_machine",
+    "azurerm_kubernetes_cluster",
+    "azurerm_linux_web_app",
+    "azurerm_linux_function_app",
+];
+const GCP_PRINCIPALS: [&str; 2] = ["google_compute_instance", "google_cloud_run_v2_service"];
+
 /// The relations a connection between these two resource types can carry.
 pub fn offered(catalogue: &Catalogue, source: &str, target: &str) -> Vec<&'static str> {
     let mut out = vec![DEPENDENCY];
-    if catalogue.cloud != "aws" {
-        return out;
+    let has = |t: &str, attribute: &str| {
+        catalogue
+            .get(t)
+            .is_some_and(|r| r.attributes.contains(attribute))
+    };
+    match catalogue.cloud.as_str() {
+        // Resources that can carry a system-assigned identity.
+        "azure" => {
+            if AZURE_PRINCIPALS.contains(&source) && has(target, "id") {
+                out.push(IAM);
+            }
+            return out;
+        }
+        "gcp" => {
+            if GCP_PRINCIPALS.contains(&source) {
+                out.push(IAM);
+            }
+            return out;
+        }
+        "aws" => {}
+        _ => return out,
     }
     let guarded = |t: &str| {
         catalogue.get(t).is_some_and(|r| {

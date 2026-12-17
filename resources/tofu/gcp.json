@@ -125,6 +125,17 @@
               "parent": true
             }
           ]
+        },
+        {
+          "name": "service_account",
+          "args": [
+            {
+              "name": "email",
+              "ref": [
+                "google_service_account.email"
+              ]
+            }
+          ]
         }
       ]
     },
@@ -151,7 +162,31 @@
       "icons": [
         "gcp:cloud-run"
       ],
-      "args": []
+      "args": [],
+      "blocks": [
+        {
+          "name": "template",
+          "args": [
+            {
+              "name": "service_account",
+              "ref": [
+                "google_service_account.email"
+              ]
+            }
+          ],
+          "blocks": [
+            {
+              "name": "containers",
+              "args": [
+                {
+                  "name": "image",
+                  "asked": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
       "type": "google_cloudfunctions2_function",
@@ -176,7 +211,13 @@
       ],
       "blocks": [
         {
-          "name": "settings"
+          "name": "settings",
+          "args": [
+            {
+              "name": "tier",
+              "asked": true
+            }
+          ]
         }
       ],
       "one_of": [
@@ -320,7 +361,17 @@
       "icons": [
         "gcp:secret-manager"
       ],
-      "args": []
+      "args": [],
+      "blocks": [
+        {
+          "name": "replication",
+          "blocks": [
+            {
+              "name": "auto"
+            }
+          ]
+        }
+      ]
     },
     {
       "type": "google_secret_manager_secret_version",

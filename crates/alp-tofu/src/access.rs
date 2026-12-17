@@ -36,6 +36,21 @@ pub(crate) fn is_action(a: &str) -> bool {
     a == "*" || a.split_once(':').is_some_and(|(s, n)| word(s) && word(n))
 }
 
+/// A role name as typed: one line, not empty.
+pub(crate) fn is_role(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control)
+}
+
+/// The provider's rule for a Google service account id.
+pub(crate) fn is_account_id(s: &str) -> bool {
+    let b = s.as_bytes();
+    (6..=30).contains(&b.len())
+        && b[0].is_ascii_lowercase()
+        && b[b.len() - 1] != b'-'
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
 /// Strings of a stored list that pass `keep`.
 pub(crate) fn strings(v: Option<&TofuValue>, keep: fn(&str) -> bool) -> Vec<&str> {
     match v {

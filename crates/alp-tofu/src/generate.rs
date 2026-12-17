@@ -240,7 +240,8 @@ fn members<'a>(
             .fields
             .iter()
             .any(|f| f.parent && cx.parent_ref(f).is_some());
-        let minimum = spec.initial_count().max(usize::from(inherited));
+        let attached = spec.fields.iter().any(|f| cx.attached_ref(f).is_some());
+        let minimum = spec.initial_count().max(usize::from(inherited || attached));
         if found.len() < minimum {
             found.resize(minimum, &empty);
         }
@@ -404,7 +405,21 @@ fn derived<const N: usize>(
 fn append(d: &mut Draft, name: &str, expression: String) {
     d.summary.missing.retain(|m| m != name);
     d.body.text = d.body.text.replace(&format!("  # TODO: {name}\n"), "");
-    d.body.attributes(&[(name.to_owned(), expression)]);
+    // Rewrite the attribute lines it joins, so that their `=` stay aligned.
+    let mut pairs = Vec::new();
+    let mut lines: Vec<&str> = d.body.text.lines().collect();
+    while let Some((key, value)) = lines.last().and_then(|l| {
+        let (key, value) = l.strip_prefix("  ")?.split_once(" = ")?;
+        let single = !value.ends_with('{') && !value.ends_with('[') && !value.ends_with('(');
+        let plain = !key.starts_with([' ', '#', '}']);
+        (plain && single).then(|| (key.trim_end().to_owned(), value.to_owned()))
+    }) {
+        pairs.insert(0, (key, value));
+        lines.pop();
+    }
+    d.body.text = lines.iter().map(|l| format!("{l}\n")).collect();
+    pairs.push((name.to_owned(), expression));
+    d.body.attributes(&pairs);
 }
 
 /// The security groups, rules, roles and policies of the connections.
@@ -493,7 +508,7 @@ fn connect(
         }
     }
     for (principal, links) in &access.grants {
-        let Some(o) = owners.get(*principal) else {
+        let Some(o) = owners.get(*principal).filter(|_| catalogue.cloud == "aws") else {
             continue;
         };
         let Some(role) = o.attach.get("aws_iam_role") else {
@@ -577,6 +592,196 @@ fn connect(
             ],
             &[],
         ));
+    }
+}
+
+fn address(o: &Owner) -> String {
+    format!("{}.{}", o.resource_type, o.name)
+}
+
+fn text(v: &str) -> TofuValue {
+    TofuValue::String {
+        value: v.to_owned(),
+    }
+}
+
+/// The role typed on a connection; a grant without one is reported and left out.
+fn role(link: &alp_core::TofuLink) -> Option<&str> {
+    match link.args.get("role") {
+        Some(TofuValue::String { value }) if access::is_role(value) => Some(value),
+        _ => None,
+    }
+}
+
+/// A role assignment per grant, from the principal's system-assigned identity.
+fn grant_azure(
+    catalogue: &Catalogue,
+    access: &Access<'_>,
+    owners: &BTreeMap<String, Owner>,
+    names: &mut HashSet<(String, String)>,
+    drafts: &mut Vec<Draft>,
+) {
+    if catalogue.cloud != "azure" {
+        return;
+    }
+    let mut made = HashSet::new();
+    for (principal, links) in &access.grants {
+        let Some(source) = owners.get(*principal) else {
+            continue;
+        };
+        let source_address = address(source);
+        for link in links {
+            let Some(target) = owners.get(link.target.as_str()) else {
+                continue;
+            };
+            let Some(role) = role(link) else {
+                if let Some(d) = find(drafts, &source_address) {
+                    let what = format!("role on {}", target.name);
+                    d.body.comment(&format!("TODO: {what}"));
+                    d.summary.missing.push(what);
+                }
+                continue;
+            };
+            let target_address = address(target);
+            if !made.insert((
+                source_address.clone(),
+                target_address.clone(),
+                role.to_owned(),
+            )) {
+                continue;
+            }
+            let label = format!("{}_{}", source.name, target.name);
+            let name = unique(names, "azurerm_role_assignment", &label);
+            drafts.extend(derived(
+                catalogue,
+                "azurerm_role_assignment",
+                &name,
+                [
+                    ("scope", Some(reference(&target_address, "id"))),
+                    ("role_definition_name", Some(text(role))),
+                    (
+                        "principal_id",
+                        Some(reference(&source_address, "identity[0].principal_id")),
+                    ),
+                ],
+                &[],
+            ));
+            if target.resource_type == "azurerm_key_vault" {
+                if let Some(d) = find(drafts, &target_address) {
+                    require_rbac(d);
+                }
+            }
+        }
+        if let Some(d) = find(drafts, &source_address) {
+            require_identity(d);
+        }
+    }
+}
+
+fn find<'a>(drafts: &'a mut [Draft], address: &str) -> Option<&'a mut Draft> {
+    drafts.iter_mut().find(|d| d.summary.address == address)
+}
+
+/// Key Vault accepts role assignments only with role-based access control on.
+fn require_rbac(d: &mut Draft) {
+    const NAME: &str = "rbac_authorization_enabled";
+    if d.summary.missing.iter().any(|m| m == NAME) {
+        append(d, NAME, "true".to_owned());
+    } else if d
+        .body
+        .text
+        .lines()
+        .any(|l| l.trim_start().starts_with(NAME) && l.ends_with("false"))
+    {
+        d.summary
+            .conflicting
+            .push(format!("{NAME} = false and a role assignment"));
+    }
+}
+
+fn require_identity(d: &mut Draft) {
+    // A stored identity block is the user's; only its type is checked.
+    if d.body.text.contains("  identity {\n") {
+        if !d.body.text.contains("\"SystemAssigned") {
+            d.summary
+                .conflicting
+                .push("identity type and a role assignment".to_owned());
+        }
+    } else {
+        let mut inner = Body::new(2);
+        inner.attributes(&[("type".to_owned(), "\"SystemAssigned\"".to_owned())]);
+        d.body.block("identity", &inner);
+    }
+    // The identity also satisfies "identity or service_principal".
+    let rule = "identity or service_principal";
+    d.summary.missing.retain(|m| m != rule);
+    d.body.text = d.body.text.replace(&format!("  # TODO: {rule}\n"), "");
+}
+
+/// A service account per principal and a project grant for each role.
+fn grant_google(
+    catalogue: &Catalogue,
+    data: Option<&TofuData>,
+    access: &Access<'_>,
+    owners: &BTreeMap<String, Owner>,
+    names: &mut HashSet<(String, String)>,
+    drafts: &mut Vec<Draft>,
+) {
+    if catalogue.cloud != "gcp" {
+        return;
+    }
+    let project = data
+        .and_then(|d| d.provider.get("project"))
+        .filter(|v| matches!(v, TofuValue::String { .. }));
+    for (principal, links) in &access.grants {
+        let Some(source) = owners.get(*principal) else {
+            continue;
+        };
+        let Some(account) = source.attach.get("google_service_account") else {
+            continue;
+        };
+        let account_address = format!("google_service_account.{account}");
+        let id = links.iter().find_map(|l| match l.args.get("account_id") {
+            Some(TofuValue::String { value }) if access::is_account_id(value) => Some(text(value)),
+            _ => None,
+        });
+        let Some(mut head) = derived(
+            catalogue,
+            "google_service_account",
+            account,
+            [("account_id", id)],
+            &[],
+        ) else {
+            continue;
+        };
+        let mut roles = BTreeSet::new();
+        for link in links {
+            match role(link) {
+                Some(r) => {
+                    roles.insert(r);
+                }
+                None => {
+                    head.body.comment("TODO: role on the connection");
+                    head.summary.missing.push("role".to_owned());
+                }
+            }
+        }
+        drafts.push(head);
+        for role in roles {
+            let base = format!("{}_grant", source.name);
+            let name = unique(names, "google_project_iam_member", &base);
+            drafts.extend(derived(
+                catalogue,
+                "google_project_iam_member",
+                &name,
+                [
+                    ("project", project.cloned()),
+                    ("role", Some(text(role))),
+                    ("member", Some(reference(&account_address, "member"))),
+                ],
+                &[],
+            ));
+        }
     }
 }
 
@@ -829,7 +1034,12 @@ fn visit_resources(
             let own = unique(&mut names, "aws_security_group", &format!("{name}_sg"));
             cx.attach.insert("aws_security_group", own);
         }
-        if access.grants.contains_key(key) {
+        if access.grants.contains_key(key) && catalogue.cloud == "gcp" {
+            let base = format!("{name}_sa");
+            let account = unique(&mut names, "google_service_account", &base);
+            cx.attach.insert("google_service_account", account);
+        }
+        if access.grants.contains_key(key) && catalogue.cloud == "aws" {
             let role = unique(&mut names, "aws_iam_role", &format!("{name}_role"));
             cx.attach.insert("aws_iam_role", role);
             if m.resource_type == "aws_instance" {
@@ -958,6 +1168,8 @@ pub fn generate(
         },
     );
     connect(catalogue, &access, &owners, &mut names, &mut drafts);
+    grant_azure(catalogue, &access, &owners, &mut names, &mut drafts);
+    grant_google(catalogue, data, &access, &owners, &mut names, &mut drafts);
     let mut out = Generated::default();
     if let Some(data) = data {
         depend(&mut drafts, resolution, data, &mut out.cycles);

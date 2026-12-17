@@ -2,7 +2,7 @@
 
 Spec: [docs/OPENTOFU.md](docs/OPENTOFU.md) (§15 milestones, §17 open evidence, §20 plan).
 
-## Bookmark (2026-12-18, T4 forms done)
+## Bookmark (2026-12-18, T4 slices 1–8 done; see Next action)
 
 - Codex's forms work is committed in `9c40c61`. Baseline `f6673f5` includes the initial AWS region control. Ravi confirmed he authored `3779b3f`.
 - **Read [§5.1](docs/OPENTOFU.md#51-element-and-diagram-opentofu-forms-owner-requirement-t4) and A27–A30 first.** Ravi wants the same Element and Diagram OpenTofu forms on AWS, Azure and GCP. Extra JSON arguments must become editable fields and generate typed HCL. Do not revert to an AWS-only region control.
@@ -19,7 +19,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Slice 7: Azure and GCP IAM. Verify: `cargo test -p alp-tofu -p alp-sync -p alp-ui`.
+Nothing.
 
 ## T4 slices (one commit each)
 
@@ -29,13 +29,22 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 4. ~~AWS Network and IAM relations with companions.~~ Done.
 5. ~~Secret fix (D10, A7).~~ Done for inspector-made values.
 6. ~~Strict (A6, A16, S5).~~ Done except canvas markers.
-7. Azure and GCP IAM.
-8. S1–S3 goldens.
+7. ~~Azure and GCP IAM.~~ Done.
+8. ~~S1–S3 goldens.~~ Done (`alp-ui/tests/tofu_scenarios.rs`, `docs/opentofu/goldens/`).
 
 ## Next action
 
-- Provider extras are restricted to supported settings in `trim.py`. Keep credentials out.
-- Continue T4 relations, companions, Strict, diagnostics, secret fixes and the S1–S3 goldens. The new fields alone do not establish deployable diagrams.
+T4 is **not complete** against the spec. The eight slices are done; these remain:
+
+- Relations not built: Load-balancer target (A-S1 uses Network, so no listener or target group is
+  generated and the load balancer forwards nothing), Event trigger (so A11 is open), Encryption key,
+  and Network on Azure and GCP.
+- IAM principals are EC2, Lambda, Azure VM, AKS and web/function app, Compute Engine and Cloud Run.
+- A20: a second subnet for a load balancer or database can only be typed as an ID, not picked.
+- Strict: no canvas markers, no Infrastructure Connectors palette section.
+- S3 has no Secret Manager secret version fed by the database variable.
+- The new inspector controls have not been checked by eye.
+- After T4: T5 (read OpenTofu, including the A7 fix for pasted literals), T6 (export), T7.
 
 ## Done
 
@@ -77,8 +86,11 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 - Slice 6: Strict toggle on the Diagram tab; palette shows only mappable icons and hides Other Shapes; Problems lists `tofu.*`; status chip counts excluded items. **Still owed:** markers on the canvas, the Infrastructure Connectors palette section, and a by-eye check.
 
+- Slices 7–8 (2026-12-18): Azure role assignment from a system-assigned identity (Key Vault gets RBAC), Google service account and project grant; S1–S3 goldens pass `tofu fmt` and `tofu validate` with the pinned providers. `secret_id`-style required names are now writable.
+
 ## Choices made (owner may override)
 
+- Azure resources follow their containing resource group, and AKS its subnet, by reference.
 - `tofu.*` entries appear in Problems only once a diagram has OpenTofu data, and excluded items only with Strict on, so opening an existing vendor diagram warns about nothing.
 - IAM actions and ports are always typed; nothing is derived from labels.
 
