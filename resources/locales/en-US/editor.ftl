@@ -132,3 +132,8 @@ redraw-yes = Yes
 redraw-no = No
 toolbar-auto-adjust = Auto-Adjust
 toolbar-redraw-canvas = Redraw Canvas
+
+# Canvas library and drawing controls
+library-shapes = Shapes
+library-layers = Layers
+canvas-draw-item = Draw { $name }

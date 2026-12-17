@@ -1,4 +1,37 @@
-# UI direction: "Threshold and floor"
+# Alpana UI direction
+
+## CR-011 approved canvas
+
+Approved 17 December 2026. This section and [spec §7.3](../Alpana_Specification.md#73-document-window-layout) supersede the earlier document-window guidance below. Keep the existing egui renderer. daisyUI was used to prototype the controls. It is not a runtime dependency.
+
+| [Light](ui/Alpana-accent-light.png) | [Dark](ui/Alpana-accent-dark.png) |
+|---|---|
+| ![Light editor showing the order flow and selected inventory check](ui/Alpana-accent-light.png) | ![Dark editor with the same flow and selection](ui/Alpana-accent-dark.png) |
+
+### Behaviour by annotation
+
+1. **Document toolbar.** Keep navigation and document actions in the title bar. Centre the Canvas / Code switch where space permits. Disable unavailable history actions. Retain the existing Redraw confirmation.
+2. **Document tabs.** Keep the selected file visible on switch. Keep titles readable with truncation and full-name tooltips. Preserve close, new tab and dirty indicators.
+3. **Shape library.** Use three labelled columns when the content width reaches 210 pt and two below. Keep the normal glyphs monochrome and preserve cloud artwork. The Layers list selects an element and centres it without changing the zoom or document order.
+4. **Drawing tools.** Select and Hand cancel armed placement. Show only supported shortcuts. Reuse the existing edge mode, exit banner, keyboard shortcuts and placement rules. The pen sketch in the mockup does not define a new freehand gesture.
+5. **Canvas.** Preserve the subtle grid, visible connection targets, resize handles and user styling. Indigo indicates selection. The example uses teal for endpoints and amber for decisions. Do not infer business status from node names or shapes.
+6. **Inspector.** Separate sections with hairlines. Offer neutral, indigo, teal, amber, rose and lavender fills alongside the custom picker. Flowchart appearance and text choices use the existing layout sidecar. Explicit choices survive save and reopen. Respect supplied Mermaid styles when no override exists. Keep controls specific to the selected element and diagram type.
+7. **Navigation.** Keep zoom and fit near the canvas. Percentage resets zoom to 100%. Do not let overlays consume a palette drag or create a node underneath a button. Maintain the minimap’s collision avoidance and drag behaviour.
+8. **Status.** Show valid state with a check and text. Keep errors and warnings distinct. Preserve Problems, grid, minimap, Auto, Light and Dark controls.
+
+The Mermaid preview uses the app appearance as its default theme. Refresh the preview on appearance changes without rewriting the source or adding an undo entry.
+
+### Acceptance
+
+- Compare the same file and zoom in both appearances. Check a narrow window and a large window, long labels, multiple documents, collapsed docks, Free Hand and a diagram without flowchart tools.
+- Exercise keyboard focus, labels, shape placement, connector cancellation, Layers, history, fit, sidecar edits and save/reopen. Confirm older documents open without acquiring styles.
+- Check body text at 4.5:1 and essential glyphs at 3:1. The wireframe legends, example labels and individual colour choices are review material. Do not render the annotations in the app.
+
+## Historical direction
+
+The following notes record prior designs. Continue to use the gallery, brand and motion guidance where it does not conflict with CR-011.
+
+### Threshold and floor
 
 Supersedes docs/UI_OVERHAUL.md §F (the white-floating-card restyle, which the user rejected). Design lead output, Dec 2026. egui/eframe on glow stays. Verify every change by eye with the off-screen screenshot hook (CLAUDE.md "Screenshots") and fix what looks wrong before handing back.
 

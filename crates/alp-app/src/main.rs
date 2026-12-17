@@ -15,7 +15,6 @@ mod preview;
 mod shot;
 mod welcome;
 
-use alp_canvas::Tool;
 use alp_io::TextFile;
 use alp_mermaid_common::lex::{highlight_all, LexConfig, LineComment};
 use alp_mermaid_common::{apply_edits, HighlightSpan, Severity, TokenClass};
@@ -27,8 +26,8 @@ use alp_ui::editor::Editor;
 use alp_ui::gallery::{Gallery, GalleryEvent};
 use alp_ui::problems::{paint_severity_icon, ProblemAction, ProblemsPanel};
 use alp_ui::theme::chrome::{
-    band_frame, bindu_tabs_hued, dock_frame, focus_ring, paint_band_edge, paint_band_glass,
-    paint_glass_highlight, primary_button, Surface, BAND_H,
+    band_frame, bindu_tabs_hued, dock_frame, focus_ring, paint_band_edge, primary_button, Surface,
+    BAND_H,
 };
 use alp_ui::theme::{font, AppearancePreference, Hue, Role, Theme, RADIUS_ROW, S4, S5, S6};
 use alp_ui::toolbar::{icon_button_on, icon_only_on, icon_only_sized, paint_icon, ToolIcon};
@@ -205,7 +204,10 @@ fn tab_from_name(name: &str) -> Option<Tab> {
 
 /// The labels of the two tabs in the band (Canvas and Code; the preview is a pane of Code).
 fn band_tab_labels() -> [(Option<ToolIcon>, &'static str); 2] {
-    [(None, "Canvas"), (None, "Code")]
+    [
+        (Some(ToolIcon::Canvas), "Canvas"),
+        (Some(ToolIcon::Code), "Code"),
+    ]
 }
 
 /// What the preview pane of the Code tab shows (CR-005).
@@ -1749,11 +1751,9 @@ impl App {
 }
 
 /// Status bar height including its top separator.
-const STATUS_H: f32 = 24.0;
+const STATUS_H: f32 = 28.0;
 /// Height of the validity chip in the status bar.
 const CHIP_H: f32 = 18.0;
-/// Space between the groups of the band and between the status bar's facts.
-const GROUP_GAP: f32 = 20.0;
 /// Width of the longest left margin the band keeps for the traffic lights.
 const BAND_LEFT: f32 = 78.0;
 /// Right margin of the band (see `band_frame`).
@@ -1775,9 +1775,7 @@ enum ChipGlyph {
     Severity(Severity),
 }
 
-/// A clickable status bar chip: 18 pt high and fully round, tinted by what it reports (colour
-/// system v2): valid on the leaf tint in leaf ink, warnings on the turmeric tint in turmeric ink,
-/// errors on `error_soft` in primary text. Hover and press deepen the tint.
+/// A clickable status indicator. Only warnings and errors need a tinted background.
 fn status_chip(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -1789,10 +1787,7 @@ fn status_chip(
     const GAP: f32 = 4.0;
     const PAD: f32 = 8.0;
     let (bg, color) = match glyph {
-        ChipGlyph::Check => (
-            theme.hue_soft(Hue::Leaf.index()),
-            theme.hue_ink(Hue::Leaf.index()),
-        ),
+        ChipGlyph::Check => (theme.panel_bg(), theme.success()),
         ChipGlyph::Severity(Severity::Error) => (theme.error_soft(), theme.text_primary()),
         ChipGlyph::Severity(_) => (
             theme.hue_soft(Hue::Turmeric.index()),
@@ -1828,7 +1823,7 @@ fn status_chip(
         );
         match glyph {
             ChipGlyph::Check => {
-                let stroke = egui::Stroke::new(1.5, theme.hue(Hue::Leaf.index()));
+                let stroke = egui::Stroke::new(1.5, theme.success());
                 paint_icon(ui.painter(), ToolIcon::Check, g, stroke);
             }
             ChipGlyph::Severity(s) => paint_severity_icon(ui.painter(), g, s, ui.visuals()),
@@ -1927,39 +1922,27 @@ impl App {
                 }
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    let max_title_w = (full.width() * 0.17).clamp(90.0, 220.0);
+                    let canvas = self.doc.tab == Tab::Canvas;
+                    if canvas {
+                        let flag = self.doc.panels().0;
+                        if icon_only_on(ui, Surface::Band, ToolIcon::SidebarLeft, "Palette", *flag)
+                            .clicked()
+                        {
+                            *flag = !*flag;
+                        }
+                        ui.add_space(8.0);
+                    }
+                    let compact = full.width() < 1080.0;
+                    let max_title_w = if compact { 155.0 } else { 220.0 };
                     self.band_left(ui, theme, &name, dirty, max_title_w);
-                    let left_end = ui.cursor().left();
-
-                    let layout_id = ui.scope_id().with("band_layout_widths");
-                    let (prev_tools_w, prev_right_w): (f32, f32) =
-                        ctx.data(|d| d.get_temp(layout_id)).unwrap_or((68.0, 380.0));
-
                     if self.doc.tab == Tab::Canvas {
-                        let right_start =
-                            (inner.right() - prev_right_w).max(left_end + prev_tools_w + 16.0);
-                        let ideal_left = full.center().x - prev_tools_w / 2.0;
-                        let min_left = left_end + 12.0;
-                        let max_left = (right_start - prev_tools_w - 12.0).max(min_left);
-                        let tools_left = ideal_left.clamp(min_left, max_left);
-                        let gap = (tools_left - left_end).max(8.0);
-                        ui.add_space(gap);
-                        let tools_start = ui.cursor().left();
-                        self.band_tools(ui, theme);
-                        let tools_w = (ui.cursor().left() - tools_start).max(1.0);
-
-                        let avail_for_right = (inner.right() - ui.cursor().left()).max(0.0);
-                        let compact_gap = ((avail_for_right - 310.0) / 3.0).clamp(8.0, GROUP_GAP);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let r_start = ui.cursor().right();
-                            self.band_right(ui, theme, compact_gap);
-                            let right_w = (r_start - ui.cursor().right()).max(1.0);
-                            ctx.data_mut(|d| d.insert_temp(layout_id, (tools_w, right_w)));
+                            self.band_right(ui, theme, compact);
                         });
                     }
                 });
             });
-        paint_band_glass(ui.painter(), out.response.rect, theme);
+
         paint_band_edge(
             ui.painter(),
             out.response.rect.translate(egui::vec2(0.0, -0.5)),
@@ -1995,7 +1978,9 @@ impl App {
                 .circle_filled(rect.center(), 3.0, theme.band_text_muted());
             resp.on_hover_text("Edited");
         }
-        ui.add_space(16.0);
+        // Leave room for document actions to the right of the view switch.
+        let centre = ctx.content_rect().center().x;
+        ui.add_space((centre - 94.0 - ui.cursor().left()).max(12.0));
         let before = self.doc.tab;
         let tabs = band_tab_labels();
         let selected = match self.doc.tab {
@@ -2022,38 +2007,9 @@ impl App {
         }
     }
 
-    /// Select / Hand, as icon-only tabs (Canvas tab).
-    fn band_tools(&mut self, ui: &mut egui::Ui, theme: &Theme) {
-        let tools = [
-            (Some(ToolIcon::Select), "Select (V)"),
-            (Some(ToolIcon::Hand), "Hand (H)"),
-        ];
-        let selected = usize::from(self.doc.view().tool == Tool::Hand);
-        let hues = [
-            theme.band_hue(Hue::Teal.index()),
-            theme.band_hue(Hue::Leaf.index()),
-        ];
-        match bindu_tabs_hued(
-            ui,
-            theme,
-            Surface::Band,
-            "tools",
-            &tools,
-            selected,
-            true,
-            &hues,
-        ) {
-            Some(0) => self.doc.view().tool = Tool::Select,
-            Some(_) => self.doc.view().tool = Tool::Hand,
-            None => {}
-        }
-    }
-
-    /// Zoom controls, arrange/export and the panel toggles. Added right to left, so the first
-    /// control added ends up rightmost.
-    fn band_right(&mut self, ui: &mut egui::Ui, theme: &Theme, group_gap: f32) {
-        let ctx = ui.ctx().clone();
-        ui.spacing_mut().item_spacing.x = 4.0;
+    /// Document actions, laid out from the inspector toggle towards the centre.
+    fn band_right(&mut self, ui: &mut egui::Ui, theme: &Theme, compact: bool) {
+        ui.spacing_mut().item_spacing.x = 5.0;
         let band = Surface::Band;
         if icon_only_on(
             ui,
@@ -2067,41 +2023,26 @@ impl App {
             let flag = self.doc.panels().1;
             *flag = !*flag;
         }
-        if icon_only_on(
-            ui,
-            band,
-            ToolIcon::SidebarLeft,
-            "Palette",
-            *self.doc.panels().0,
-        )
-        .clicked()
-        {
-            let flag = self.doc.panels().0;
-            *flag = !*flag;
-        }
-        ui.add_space((group_gap - 4.0).max(4.0));
         if primary_button(ui, theme, "Export")
             .on_hover_text("Export PNG / SVG / Mermaid + icon packs\u{2026}")
             .clicked()
         {
             self.export_diagram();
         }
-        if icon_button_on(
-            ui,
-            band,
-            ToolIcon::Arrange,
-            &alp_i18n::tr("toolbar-auto-adjust"),
-            false,
-        )
-        .clicked()
-        {
+        let action = |ui: &mut egui::Ui, icon, label: &str| {
+            if compact {
+                icon_only_on(ui, band, icon, label, false)
+            } else {
+                icon_button_on(ui, band, icon, label, false)
+            }
+        };
+        if action(ui, ToolIcon::Arrange, &alp_i18n::tr("toolbar-auto-adjust")).clicked() {
             self.flush_code();
             self.doc.arrange();
         }
-        let can_redraw = self.doc.can_redraw();
         let redraw = ui
-            .add_enabled_ui(can_redraw, |ui| {
-                icon_button_on(
+            .add_enabled_ui(self.doc.can_redraw(), |ui| {
+                icon_only_on(
                     ui,
                     band,
                     ToolIcon::Redraw,
@@ -2114,49 +2055,44 @@ impl App {
             self.flush_code();
             self.doc.redraw_confirm = true;
         }
-        ui.add_space((group_gap - 4.0).max(4.0));
-        let zoom = format!("{:.0}%", self.doc.view().camera.zoom_percent());
-        let dark = theme.appearance.is_dark();
-        let pill_stroke = if dark {
-            egui::Stroke::new(1.0, egui::Color32::from_white_alpha(28))
-        } else {
-            egui::Stroke::new(1.0, theme.border())
-        };
-        egui::Frame::new()
-            .fill(theme.band_field())
-            .stroke(pill_stroke)
-            .corner_radius(egui::CornerRadius::same(14))
-            .inner_margin(egui::Margin::symmetric(6, 1))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    if icon_only_on(
-                        ui,
-                        band,
-                        ToolIcon::Fit,
-                        "Zoom to Fit \u{21e7}\u{2318}1",
-                        false,
-                    )
-                    .clicked()
-                    {
-                        self.doc.view().request_fit_all();
+        ui.add_space(6.0);
+        for (undo, icon, label) in [
+            (false, ToolIcon::Redo, "Redo (⇧⌘Z)"),
+            (true, ToolIcon::Undo, "Undo (⌘Z)"),
+        ] {
+            let available = match &self.doc.diagram {
+                Some(d) => {
+                    if undo {
+                        d.view.doc.can_undo()
+                    } else {
+                        d.view.doc.can_redo()
                     }
-                    if icon_only_on(ui, band, ToolIcon::ActualSize, "Actual Size (100%)", false)
-                        .clicked()
-                    {
-                        self.doc.view().request_zoom_100();
+                }
+                None => {
+                    if undo {
+                        self.doc.editor.can_undo()
+                    } else {
+                        self.doc.editor.can_redo()
                     }
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(zoom)
-                                .font(font(&ctx, Role::Label))
-                                .color(theme.band_text_muted()),
-                        )
-                        .selectable(false),
-                    );
-                    ui.add_space(4.0);
-                });
-            });
+                }
+            };
+            if ui
+                .add_enabled_ui(available, |ui| icon_only_on(ui, band, icon, label, false))
+                .inner
+                .clicked()
+            {
+                let action = if undo {
+                    alp_canvas::CanvasAction::Undo
+                } else {
+                    alp_canvas::CanvasAction::Redo
+                };
+                if let Some(d) = &mut self.doc.diagram {
+                    d.view.doc.apply(&[action]);
+                } else {
+                    let _ = self.doc.editor.dispatch(action);
+                }
+            }
+        }
     }
 }
 
@@ -2730,7 +2666,7 @@ impl App {
         self.doc.preview_drawn = true;
         // The applied source, not the buffer: the pane follows the document, not half-typed text.
         let text = self.doc.editor.source().to_owned();
-        self.preview.set_source(&text);
+        self.preview.set_source(&text, theme.appearance.is_dark());
         self.preview.tick(ui.ctx());
         let mut fit = false;
         ui.horizontal_wrapped(|ui| {
@@ -2965,7 +2901,6 @@ impl App {
                                 ui.spacing_mut().item_spacing.x = 4.0;
                                 let room = (ui.available_width() - TAB_STRIP_H).max(96.0);
                                 let w = (room / labels.len() as f32).clamp(112.0, 190.0);
-                                let dark = theme.appearance.is_dark();
                                 for (i, (name, edited)) in labels.iter().enumerate() {
                                     let (rect, resp) = ui.allocate_exact_size(
                                         egui::vec2(w, TAB_STRIP_H - 4.0),
@@ -2976,28 +2911,14 @@ impl App {
                                         resp.scroll_to_me(None);
                                     }
                                     let p = ui.painter();
-                                    let tab_r = egui::CornerRadius::same(8);
                                     if on {
-                                        p.rect_filled(rect, tab_r, theme.card_bg());
-                                        paint_glass_highlight(p, rect, 8, dark);
-                                        p.rect_stroke(
-                                            rect,
-                                            tab_r,
-                                            egui::Stroke::new(1.0, theme.border()),
-                                            egui::StrokeKind::Inside,
-                                        );
+                                        p.rect_filled(rect, 3.0, theme.canvas_bg());
                                         p.line_segment(
-                                            [
-                                                egui::pos2(rect.left() + 10.0, rect.bottom() - 1.5),
-                                                egui::pos2(
-                                                    rect.right() - 10.0,
-                                                    rect.bottom() - 1.5,
-                                                ),
-                                            ],
-                                            egui::Stroke::new(2.0, theme.accent()),
+                                            [rect.left_bottom(), rect.right_bottom()],
+                                            egui::Stroke::new(1.5, theme.accent()),
                                         );
                                     } else if resp.hovered() {
-                                        p.rect_filled(rect, tab_r, theme.control_hover());
+                                        p.rect_filled(rect, 3.0, theme.control_hover());
                                     }
                                     let close_r = egui::Rect::from_center_size(
                                         egui::pos2(rect.right() - 14.0, rect.center().y),

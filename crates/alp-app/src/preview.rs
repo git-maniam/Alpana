@@ -242,6 +242,7 @@ pub const MAX_ZOOM: f32 = 8.0;
 /// The tab's whole state.
 pub struct Preview {
     sched: Scheduler,
+    dark: bool,
     scripts: Option<Result<Vec<String>, ()>>,
     #[cfg(target_os = "macos")]
     view: Option<crate::macos::webview::PreviewView>,
@@ -258,6 +259,7 @@ impl Default for Preview {
     fn default() -> Self {
         Self {
             sched: Scheduler::default(),
+            dark: false,
             scripts: None,
             #[cfg(target_os = "macos")]
             view: None,
@@ -274,11 +276,19 @@ impl Default for Preview {
 impl Preview {
     /// True while a render is queued or running; the screenshot holds until this clears.
     pub fn pending(&self) -> bool {
-        self.sched.pending()
+        !matches!(self.scripts, Some(Err(()))) && self.sched.pending()
     }
 
     /// Tell the preview what the document says now. Call every frame the tab is open.
-    pub fn set_source(&mut self, text: &str) {
+    pub fn set_source(&mut self, text: &str, dark: bool) {
+        if self.dark != dark {
+            self.dark = dark;
+            // The same source needs a fresh render. Retain the generation counter so a
+            // late answer from the previous appearance cannot replace the new drawing.
+            self.sched.sent_text = None;
+            self.drawing = None;
+            self.texture = None;
+        }
         if text.len() > MAX_INPUT {
             self.notice = Some(Notice::TooLarge);
             return;
@@ -315,7 +325,8 @@ impl Preview {
                 if let Some(view) = &self.view {
                     let inbox = self.inbox.clone();
                     let ctx = ctx.clone();
-                    view.render(generation, &text, "", move |g, r| {
+                    let theme = if self.dark { "dark" } else { "default" };
+                    view.render(generation, &text, theme, move |g, r| {
                         inbox.borrow_mut().push((g, r));
                         ctx.request_repaint();
                     });
@@ -329,7 +340,7 @@ impl Preview {
         }
         let answers: Vec<_> = self.inbox.borrow_mut().drain(..).collect();
         for (generation, result) in answers {
-            if !self.sched.accept(generation) {
+            if !self.sched.accept(generation) || self.sched.sent_text.is_none() {
                 continue;
             }
             match result {
@@ -396,6 +407,30 @@ mod tests {
 
     fn t(ms: u64, base: Instant) -> Instant {
         base + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn appearance_switch_requeues_the_same_source_and_missing_assets_stop_waiting() {
+        let mut preview = Preview::default();
+        preview.set_source("flowchart TD", false);
+        let now = Instant::now() + DEBOUNCE;
+        assert_eq!(
+            preview.sched.poll(now, true),
+            Action::Send(1, "flowchart TD".into())
+        );
+        preview.set_source("flowchart TD", true);
+        assert!(preview.sched.accept(1));
+        assert!(preview.pending());
+        assert_eq!(
+            preview.sched.poll(now, true),
+            Action::Send(2, "flowchart TD".into())
+        );
+        assert!(preview.sched.accept(2));
+        preview.set_source("flowchart TD", true);
+        assert!(!preview.pending());
+        preview.set_source("flowchart LR", true);
+        preview.scripts = Some(Err(()));
+        assert!(!preview.pending());
     }
 
     #[test]

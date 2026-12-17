@@ -198,3 +198,75 @@ fn oracle_serializer_output_renders() {
     }
     assert!(failures.is_empty(), "{} of {} failed:\n{}", failures.len(), names.len(), failures.join("\n\n"));
 }
+
+#[test]
+fn canvas_style_overrides_node_without_changing_mermaid() {
+    use alp_core::layout::{Geometry, LayoutOptions, SceneContext, StyleMap};
+    use alp_render::text::ApproxMeasurer;
+    use alp_render::{Color, Lod, Prim};
+    use std::collections::HashMap;
+
+    let src = "flowchart TD\n A[Example]\n";
+    let (model, _, _) = parse(src);
+    let before = model.serialize(&SerializeStyle::default());
+    let fixed = Geometry::default();
+    let geometry = super::KIND.auto_layout(
+        &model,
+        &LayoutOptions {
+            measurer: &ApproxMeasurer,
+            node_spacing: 50.0,
+            rank_spacing: 50.0,
+            fixed: &fixed,
+            place: &[],
+        },
+    );
+    let empty = serde_json::json!({});
+    let cfg = EffectiveConfig::resolve(
+        ConfigSources {
+            frontmatter: &empty,
+            directives: &empty,
+            site: &empty,
+        },
+        &super::KIND.defaults(),
+    );
+    let mut styles = StyleMap::default();
+    styles.insert(
+        "A".into(),
+        [
+            ("fill".into(), "#293553".into()),
+            ("stroke".into(), "#91A8EB".into()),
+            ("width".into(), "3".into()),
+            ("dash".into(), "dotted".into()),
+            ("weight".into(), "bold".into()),
+            ("fontSize".into(), "14".into()),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let preview = HashMap::new();
+    let scene = super::KIND.build_scene(
+        &model,
+        &geometry,
+        &SceneContext {
+            styles: &styles,
+            lod: Lod::Full,
+            visible: None,
+            preview: &preview,
+            measurer: &ApproxMeasurer,
+            config: &cfg,
+        },
+    );
+    assert!(scene.prims.iter().any(|p| matches!(p, Prim::Path {
+        fill: Some(Color(41, 53, 83, 255)), stroke: Some(stroke), ..
+    } if stroke.color == Color(145, 168, 235, 255) && stroke.width == 3.0 && stroke.dash == Some((1.5, 3.0)))));
+    assert!(scene.prims.iter().any(|p| matches!(
+        p,
+        Prim::Text {
+            color: Color(255, 255, 255, 255),
+            bold: true,
+            size: 14.0,
+            ..
+        }
+    )));
+    assert_eq!(model.serialize(&SerializeStyle::default()), before);
+}

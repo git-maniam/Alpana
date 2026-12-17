@@ -17,7 +17,7 @@ use egui::{
 };
 use kurbo::{PathEl, Shape as _};
 
-use crate::theme::chrome::{empty_state, focus_ring, paint_glass_highlight};
+use crate::theme::chrome::{empty_state, focus_ring};
 use crate::theme::{font, Role, Theme, CORNER_RADIUS, S2, S4, SMALL_SIZE};
 use crate::toolbar::{icon_only, paint_icon, ToolIcon, ICON_ONLY_SIZE};
 
@@ -575,8 +575,6 @@ impl PalettePanel {
         force_open: bool,
         body: impl FnOnce(&mut Self, &mut Ui),
     ) {
-        let hue = section_hue(salt);
-        let dot_color = theme.hue(hue);
         let chevron_color = theme.text_secondary();
         let (font_id, color) = match level {
             Level::Top => (font(ui.ctx(), Role::Heading), theme.text_primary()),
@@ -594,21 +592,8 @@ impl PalettePanel {
                         ToolIcon::ChevronRight
                     };
                     let center = response.rect.center();
-                    if level == Level::Top {
-                        ui.painter().circle_filled(
-                            Pos2::new(center.x - 4.0, center.y),
-                            3.0,
-                            dot_color,
-                        );
-                        let r = Rect::from_center_size(
-                            Pos2::new(center.x + 5.0, center.y),
-                            egui::vec2(9.0, 9.0),
-                        );
-                        paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron_color));
-                    } else {
-                        let r = Rect::from_center_size(center, egui::vec2(10.0, 10.0));
-                        paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron_color));
-                    }
+                    let r = Rect::from_center_size(center, egui::vec2(10.0, 10.0));
+                    paint_icon(ui.painter(), icon, r, Stroke::new(1.3, chevron_color));
                 });
         if force_open {
             header = header.open(Some(true));
@@ -644,8 +629,13 @@ impl PalettePanel {
         events: &mut Vec<PaletteEvent>,
     ) {
         let gap = 6.0;
-        let tile_w = ((ui.available_width() - gap) / 2.0).clamp(72.0, 136.0);
-        let tile_h = 60.0;
+        let columns = if ui.available_width() >= 210.0 {
+            3.0
+        } else {
+            2.0
+        };
+        let tile_w = ((ui.available_width() - gap * (columns - 1.0)) / columns).max(52.0);
+        let tile_h = 64.0;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
             for item in items {
@@ -698,15 +688,7 @@ impl PalettePanel {
         resp.dnd_set_drag_payload(PaletteDragPayload(id.clone()));
 
         if ui.is_rect_visible(rect) {
-            self.paint_cell(
-                ui,
-                rect,
-                item,
-                &resp,
-                (selected, section_hue(section)),
-                theme,
-                icon,
-            );
+            self.paint_cell(ui, rect, item, &resp, selected, theme, icon);
         }
         if resp.dragged() {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
@@ -774,57 +756,24 @@ impl PalettePanel {
         rect: Rect,
         item: &PaletteItem,
         resp: &egui::Response,
-        (selected, hue): (bool, usize),
+        selected: bool,
         theme: &Theme,
         icon: &dyn Fn(&PaletteItem) -> Option<Scene>,
     ) {
         let painter = ui.painter();
-        let radius_u8 = 10u8;
-        let radius = egui::CornerRadius::same(radius_u8);
-        let dark = theme.appearance.is_dark();
-        let pressed = resp.is_pointer_button_down_on();
-        let hue_color = theme.hue(hue);
+        let radius = egui::CornerRadius::same(5);
         if selected {
-            painter.rect_filled(rect, radius, theme.hue_soft(hue));
-            paint_glass_highlight(painter, rect, radius_u8, dark);
+            painter.rect_filled(rect, radius, theme.selection_fill());
             painter.rect_stroke(
                 rect,
                 radius,
-                Stroke::new(1.5, hue_color),
+                Stroke::new(1.0, theme.accent()),
                 egui::StrokeKind::Inside,
             );
-        } else if pressed {
+        } else if resp.is_pointer_button_down_on() {
             painter.rect_filled(rect, radius, theme.control_fill());
-            painter.rect_stroke(
-                rect,
-                radius,
-                Stroke::new(1.0, theme.border_strong()),
-                egui::StrokeKind::Inside,
-            );
         } else if resp.hovered() {
-            painter.rect_filled(
-                rect,
-                radius,
-                theme
-                    .card_bg()
-                    .blend(theme.hue_soft(hue).gamma_multiply(0.45)),
-            );
-            paint_glass_highlight(painter, rect, radius_u8, dark);
-            painter.rect_stroke(
-                rect,
-                radius,
-                Stroke::new(1.0, hue_color),
-                egui::StrokeKind::Inside,
-            );
-        } else {
-            painter.rect_filled(rect, radius, theme.card_bg());
-            paint_glass_highlight(painter, rect, radius_u8, dark);
-            painter.rect_stroke(
-                rect,
-                radius,
-                Stroke::new(1.0, theme.border()),
-                egui::StrokeKind::Inside,
-            );
+            painter.rect_filled(rect, radius, theme.control_hover());
         }
         if resp.has_focus() {
             focus_ring(painter, rect, theme);
@@ -832,7 +781,7 @@ impl PalettePanel {
 
         let icon_rect = Rect::from_min_size(
             Pos2::new(rect.left() + 10.0, rect.top() + 8.0),
-            egui::vec2(rect.width() - 20.0, ICON_H + 4.0),
+            egui::vec2(rect.width() - 20.0, ICON_H),
         );
         paint_item_icon(
             painter,
@@ -840,39 +789,24 @@ impl PalettePanel {
             item,
             icon(item).as_ref(),
             theme,
-            Some(hue_color),
+            Some(theme.text_secondary()),
         );
 
-        // Tile labels are a size smaller than section labels; the full name is in the tooltip.
-        let mut label_font = font(ui.ctx(), Role::Label);
-        label_font.size = (label_font.size - 2.0).max(9.0);
+        let label_font = font(ui.ctx(), Role::Label);
         // At most two lines, cut with an ellipsis: a long name must not climb over the icon.
         let mut job = egui::text::LayoutJob::simple(
             item.name.clone(),
             label_font,
-            if selected {
-                theme.hue_ink(hue)
-            } else {
-                theme.text_primary()
-            },
-            rect.width() - 10.0,
+            theme.text_secondary(),
+            rect.width() - 3.0,
         );
         job.wrap.max_rows = 2;
-        job.wrap.break_anywhere = true;
+        job.wrap.break_anywhere = false;
+        job.halign = egui::Align::Center;
         let galley = painter.layout_job(job);
-        let label_pos = Pos2::new(
-            (rect.center().x - galley.size().x / 2.0).max(rect.left() + 4.0),
-            rect.bottom() - galley.size().y - 6.0,
-        );
+        let label_pos = Pos2::new(rect.center().x, rect.top() + 34.0);
         painter.galley(label_pos, galley, theme.text_primary());
     }
-}
-
-/// The pigment of a palette section: a stable pick from its id, so a section keeps its colour.
-fn section_hue(salt: &str) -> usize {
-    salt.bytes().fold(3usize, |a, b| {
-        a.wrapping_mul(31).wrapping_add(usize::from(b))
-    })
 }
 
 /// Finds an item by id in any section.

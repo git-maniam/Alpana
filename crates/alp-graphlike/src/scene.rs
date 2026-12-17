@@ -326,7 +326,7 @@ pub fn build_scene(
     for n in f.nodes.values() {
         if visible(n.eid) {
             if let Some(r) = rect_of(n.eid) {
-                scene_node(&mut scene, f, n, r, &theme, cx.lod, cx.measurer);
+                scene_node(&mut scene, f, n, r, &theme, cx);
                 if let (Some(badges), Lod::Full) = (hooks.node_badges, cx.lod) {
                     for p in badge_prims(&badges(f, n), r, &theme) {
                         scene.push(p);
@@ -466,10 +466,42 @@ fn scene_node(
     n: &Node,
     r: Rect,
     t: &Theme,
-    lod: Lod,
-    measurer: &dyn TextMeasurer,
+    cx: &SceneContext<'_>,
 ) {
-    let css = css_for(f, &n.name, &f.effective_classes(&n.name));
+    let lod = cx.lod;
+    let measurer = cx.measurer;
+    let overrides = cx.styles.get(&n.name);
+    let setting = |key: &str| overrides.and_then(|s| s.get(key)).map(String::as_str);
+    let mut css = css_for(f, &n.name, &f.effective_classes(&n.name));
+    let explicit_fill = setting("fill").and_then(style::parse_color);
+    if let Some(fill) = explicit_fill {
+        css.fill = style::Paint::Color(fill);
+    }
+    if let Some(stroke) = setting("stroke").and_then(style::parse_color) {
+        css.stroke = style::Paint::Color(stroke);
+    }
+    if let Some(width) = setting("width")
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| (1.0..=8.0).contains(v))
+    {
+        css.stroke_width = Some(width);
+    }
+    css.dash = match setting("dash") {
+        Some("solid") => None,
+        Some("dashed") => Some((6.0, 4.0)),
+        Some("dotted") => Some((1.5, 3.0)),
+        _ => css.dash,
+    };
+    if css.color == style::Paint::Unset {
+        if let Some(Color(r, g, b, _)) = explicit_fill {
+            let luminance = (u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114) / 1000;
+            css.color = style::Paint::Color(if luminance < 128 {
+                Color(255, 255, 255, 255)
+            } else {
+                Color(28, 34, 46, 255)
+            });
+        }
+    }
     let fill = css.fill.or(Some(t.node_fill));
     let stroke_color = css.stroke.or(Some(t.node_stroke));
     let stroke = stroke_color.map(|color| Stroke {
@@ -519,7 +551,24 @@ fn scene_node(
     let color = css.color.or(Some(t.text)).unwrap_or(t.text);
     let area = shape_paths::label_rect(geom, r);
     if lod == Lod::Full {
-        for p in text_prims(&text, area.center(), FONT, color, false) {
+        let bold = setting("weight") == Some("bold");
+        let size = match setting("fontSize") {
+            Some("12") => 12.0,
+            Some("14") => 14.0,
+            Some("15") => 15.0,
+            _ => FONT,
+        };
+        for mut p in text_prims(&text, area.center(), size, color, bold) {
+            if let (Some(align @ ("left" | "right")), Prim::Text { center, text, .. }) =
+                (setting("align"), &mut p)
+            {
+                let margin = (area.width() - measurer.measure(text, size, bold).width) / 2.0 - 4.0;
+                center.x += if align == "left" {
+                    -margin.max(0.0)
+                } else {
+                    margin.max(0.0)
+                };
+            }
             scene.push(p);
         }
     } else {

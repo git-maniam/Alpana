@@ -1,12 +1,10 @@
 //! Brand theme (spec Appendix F, section 7.9).
 //!
 //! Colours come from `resources/brand/tokens.json` through the generated [`brand`] module and are
-//! exposed as semantic accessors on [`Theme`]. The window follows "Threshold and floor"
-//! (docs/UI_DIRECTION.md): a dark earthen band on top, panels in warm lime-washed stone, and a
-//! rice-paper floor (canvas and code editor) that is always the brightest surface. Colour system
-//! v2 (section 8 there) adds eight pigment [`Hue`]s for tabs, headings, categories, chips and
-//! pulli dots; vermilion keeps the primary action and teal is the canvas selection. No
-//! fonts are loaded here: [`Theme::style`] only sets sizes on the text styles the application
+//! exposed as semantic accessors on [`Theme`]. See docs/UI_DIRECTION.md, CR-011.
+//! Neutral surfaces and indigo controls are shared across appearances. The eight
+//! pigment hues are reserved for artwork, gallery categories and semantic details.
+//! No fonts are loaded here: [`Theme::style`] only sets sizes on the text styles the application
 //! installed, and [`font`] picks the semibold and rounded families when the app registered them.
 
 pub mod brand;
@@ -306,13 +304,13 @@ impl Theme {
     }
 
     accessors! {
-        /// Canvas background: rice paper (light) or earth floor (dark).
+        /// Canvas background in the active appearance.
         canvas_bg,
         /// Canvas dot grid (the pulli echo).
         grid_dot,
-        /// Default line work on the canvas: earth on light, rice-white on dark (F.2 #2).
+        /// Default line work on the canvas.
         line_work,
-        /// Primary accent: vermilion. Selection, focus rings, primary buttons.
+        /// Primary accent: indigo. Selection, focus rings, primary buttons.
         accent,
         /// Text and glyphs drawn on top of [`Theme::accent`].
         on_accent,
@@ -378,7 +376,7 @@ impl Theme {
         current_line,
         /// Gallery creeper band stroke (never exported).
         brand_band,
-        /// The threshold band: dark earth at the top of the window.
+        /// Document toolbar surface.
         band,
         /// One pixel line under the band (dark appearance only).
         band_edge,
@@ -392,15 +390,26 @@ impl Theme {
         band_pressed,
         /// Text field fill on the band.
         band_field,
-        /// The bindu on the band (vermilion, lightened to stay readable on earth).
+        /// Active toolbar control.
         band_accent,
-        /// Canvas selection: outlines, handle rings, marquee edge and the minimap viewport (teal,
-        /// so it never reads as the vermilion bindu or the system-red error).
+        /// Indigo outlines, handles, marquee edge and minimap viewport.
         canvas_select,
         /// Translucent canvas selection wash (marquee, drop target).
         canvas_select_fill,
         /// Opaque error tint behind error chips and error rows.
         error_soft,
+        /// Suggested neutral fill for explicit inspector edits.
+        fill_neutral,
+        /// Suggested indigo fill for explicit inspector edits.
+        fill_indigo,
+        /// Suggested teal fill for explicit inspector edits.
+        fill_teal,
+        /// Suggested amber fill for explicit inspector edits.
+        fill_amber,
+        /// Suggested rose fill for explicit inspector edits.
+        fill_rose,
+        /// Suggested lavender fill for explicit inspector edits.
+        fill_lavender,
     }
 
     /// The raw hue palette (colour system v2).

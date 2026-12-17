@@ -523,6 +523,64 @@ mod pointer {
     }
 
     #[test]
+    fn floating_tools_do_not_place_shapes_under_controls() {
+        let mut h = harness("flowchart TD\n");
+        h.get_by_label("Draw Decision").click();
+        h.run();
+        assert_eq!(h.state().view.armed.as_deref(), Some("shape:diam"));
+        h.get_by_label("Hand (H)").click();
+        h.run();
+        assert_eq!(h.state().view.tool, alp_canvas::Tool::Hand);
+        assert!(h.state().view.armed.is_none());
+        h.get_by_label("Select (V)").click();
+        h.run();
+        let zoom = h.state().view.camera.zoom;
+        h.get_by_label("Zoom in").click();
+        h.run();
+        assert!(h.state().view.camera.zoom > zoom);
+        assert!(ids(h.state()).is_empty());
+        assert!(!h.state().dirty());
+        h.get_by_label("Draw Decision").click();
+        h.run();
+        click_at(&mut h, empty_spot());
+        h.run();
+        assert_eq!(ids(h.state()).len(), 1);
+        assert!(h.state().source().contains('{'));
+    }
+
+    #[test]
+    fn layers_select_without_editing_and_swatch_survives_reopen() {
+        let src = "flowchart TD\n    A[Invoice] --> B[Paid]\n";
+        let mut h = harness(src);
+        h.get_by_label("Layers").click();
+        h.run();
+        let before = h.state().view.camera.zoom;
+        h.get_all_by_label("Invoice")
+            .find(|el| el.rect().center().x < 252.0)
+            .expect("layer row")
+            .click();
+        h.run();
+        assert_eq!(h.state().view.camera.zoom, before);
+        let id = h.state().engine().elements()[0].id;
+        assert_eq!(h.state().selection(), &[id]);
+        assert!(!h.state().dirty());
+        h.get_by_label("Fill: Teal").click();
+        h.run();
+        let fill = h
+            .state()
+            .engine()
+            .style_of(id, "fill")
+            .expect("fill")
+            .to_owned();
+        assert!(h.state().dirty());
+        assert_eq!(h.state().source(), src);
+        let reopened = Editor::new(&h.state().save_text());
+        assert_eq!(reopened.engine().style_of(id, "fill"), Some(fill.as_str()));
+        h.state_mut().dispatch(CanvasAction::Undo).unwrap();
+        assert_eq!(h.state().engine().style_of(id, "fill"), None);
+    }
+
+    #[test]
     fn dragging_a_palette_item_onto_the_canvas_creates_it_under_the_cursor() {
         let mut h = harness("flowchart TD\n");
         let start = h

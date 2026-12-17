@@ -660,42 +660,18 @@ A modal sheet (⌘N) or start window, 880 × 620 pt. The header carries a thin c
 
 ## 7.3 Document window layout
 
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ ● ● ●  order-flow.mmd  Canvas  Code  Select Hand  Fit 100%  Auto-Adjust Redraw Export │
-├────────────┬─────────────────────────────────────────────────┬───────────────┤
-│ PALETTE    │                                                 │ INSPECTOR     │
-│ 🔍 shapes… │                                                 │ ┌───────────┐ │
-│ ▸ Basic    │          ┌─────────────┐      ◇                 │ │ Element │ │ │
-│  ▭ Process │          │Receive order│────▶ In stock? ──▶ … │ │ Diagram   │ │
-│  ◇ Decision│          └─────────────┘                        │ └───────────┘ │
-│  ⬭ Terminal│                                                 │ Id    n1      │
-│  ⌸ Database│                                                 │ Label Receive…│
-│ ▸ Flow     │                                                 │ Shape Process▾│
-│ ▸ Data     │                                                 │ ── Style ──   │
-│ ▸ Special  │                                     ┌────────┐  │ Fill  ■ #fff  │
-│ ── Edges ──│                                     │minimap │  │ Stroke■ #333  │
-│  ⟶ Arrow   │                                     └────────┘  │ Class  —   ▾  │
-│  ─ Line    │                                                 │ ── Link ──    │
-│  ⇢ Dotted  │                                                 │ Click URL …   │
-│  ⟹ Thick   │                                                 │               │
-├────────────┴─────────────────────────────────────────────────┴───────────────┤
-│ Flowchart    TD    12 nodes    14 edges            ✓ Valid Mermaid   ▦  ▭  ◐   │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
-
-The visual direction (threshold band, bindu, pulli floor, type roles, tokens) is specified in [docs/UI_DIRECTION.md](docs/UI_DIRECTION.md), which wins over the sketch above and the table below where they differ.
-
-Regions:
+**CR-011 · Approved canvas design, 17 December 2026.** The [light wireframe](docs/ui/Alpana-accent-light.png) and [dark wireframe](docs/ui/Alpana-accent-dark.png) show the same selection at the same zoom. The numbered annotations belong to the design review. The native window renders only the editor. See [UI direction](docs/UI_DIRECTION.md#cr-011-approved-canvas) for interaction and acceptance details.
 
 | Region | Default size | Behaviour |
 |---|---|---|
-| Threshold band (title bar and toolbar merged) | 40 pt, earth fill | Document name with an edited dot, Canvas and Code tabs, tools (Select V, Hand H), Fit, Actual Size, zoom readout, Auto-arrange, Export, Palette and Inspector toggles. The current tab and tool are solid pigment pills (Canvas turmeric, Code indigo, Select teal, Hand leaf) with an earth bindu, and a line of pulli dots in the eight pigments runs along the band's foot (UI_DIRECTION §8). Traffic lights sit in the band; dragging an empty part moves the window |
-| Palette (left) | 232 pt, resizable 180–380, collapsible (⌥⌘1) | Diagram-specific (§7.4). Search field at the top. Sections collapsible. Items are draggable |
-| Canvas / Code (centre) | flexible | The tab content (the Code tab has a Preview pane on its right, §7.6). In **Split** mode the canvas is on the left and the code editor on the right (or top/bottom, user choice); both are live |
-| Inspector (right) | 280 pt, resizable 240–420, collapsible (⌥⌘0) | Two sub-tabs: **Element** (selection) and **Diagram** (diagram-level config). Schema-driven (§7.5) |
-| Minimap | 180 × 120 pt, bottom-right of canvas, toggle ⇧⌘M | Shows the whole diagram's bounds and the viewport rectangle; drag to pan |
-| Status bar | 24 pt | Left: kind, direction, element count, then status or the last error. Right: a validity chip ("Valid Mermaid", or the error and warning counts; clicking opens the Problems panel), then Snap to grid, Minimap and Appearance (Auto, Light, Dark) controls |
+| Document toolbar | 44 pt high | Keep native traffic lights and window dragging. Show palette toggle, document name, edited indicator, Canvas / Code switch, undo, redo, Redraw Canvas, Auto-Adjust, Export and inspector toggle. Compact actions retain accessible names and tooltips. |
+| Document tabs | 44 pt high | Keep document switching, edited indicators, close and new document available. Scroll horizontally when necessary. |
+| Palette | 252 pt, resizable 180–380 | Shapes and Layers on Mermaid documents. Preserve search, recent items, all drag actions, other shapes and pinned connectors on Free Hand. |
+| Drawing tools | Top centre of canvas | Select and Hand plus available shape, arrow and text shortcuts. Use the active palette and existing placement gestures. |
+| Canvas / Code | Remaining space | Canvas content fills the space between docks. Code retains its Preview pane and Problems. |
+| Inspector | 284 pt, resizable 240–420 | Underlined Element and Diagram tabs, collapsible sections and schema-driven fields. Preserve existing editing, validation and undo. |
+| Navigation | Lower corners | Zoom out, percentage (actual size), zoom in and fit on the left. Prefer bottom right for the 136 × 92 pt minimap. Move it clear of content and controls or hide it if there is no room. |
+| Status | 28 pt high | Kind, direction, count and current message on the left. Validity or Problems, grid snapping, minimap and appearance on the right. |
 
 ## 7.4 Palette
 
@@ -782,12 +758,10 @@ Switching tabs MUST be instant (< 16 ms) — the code is always up to date in me
 
 ## 7.9 Visual design of the app chrome
 
-The visual direction ("Threshold and floor") lives in [docs/UI_DIRECTION.md](docs/UI_DIRECTION.md): the earthen threshold band, the vermilion bindu, round pulli dots on the canvas floor, lime-washed stone docks, and the type roles (title, heading, body, label, code). Its tokens are in `resources/brand/tokens.json`. The bullets below that it contradicts are superseded.
+Follow [CR-011](docs/UI_DIRECTION.md#cr-011-approved-canvas) for document windows. Use neutral surfaces and restrained indigo selection, teal success and amber warnings. Use the same geometry in both appearances. The shared semantic colours live in `resources/brand/tokens.json` (§F.4).
 
-- Follow macOS Human Interface Guidelines: system font (San Francisco on 10.11+), 13 pt body, 11 pt secondary, standard control sizes, translucent sidebars where supported.
-- Light and dark appearances. The brand accent is **Sindoor Vermilion** `#C8372D` (Appendix F.3); the Preferences option "Use system accent colour" (default off) switches to the system accent on 10.14+.
-- Canvas background (light): **Rice Paper** `#FBF8F1` with a subtle dot grid every 20 pt in `#E6DFD0` (lines every 100 pt at high zoom). Dark: **Earth Floor** `#2B2420` with a dot grid in `#4A3F37`. The dark canvas recalls white lines on an earthen floor, and the dot grid echoes the *pulli* (dot) grid that kolams are drawn on (Appendix F.4).
-- Selection colour: brand accent; handles are 8 × 8 pt rice-white squares with an accent border; connection handles are 10 pt circles that "bloom" (scale 0.6 → 1.0 over 120 ms) when they appear.
+- Keep the native Rust and egui implementation, macOS fonts, keyboard access and VoiceOver labels. Use flat, flush docks with fine separators. Provide a visible focus ring and a second selection cue such as an underline, handle or outline.
+- Preserve Mermaid themes and user-defined diagram colours. Wireframe node colours illustrate explicit style choices. Appearance changes must not edit a diagram, change its undo history or add colour declarations to exported Mermaid.
 - Animations: 120–200 ms ease-out for panel toggles, zoom-to-fit and auto-arrange (elements glide to new positions). New connectors are drawn as if traced by a fingertip (the stroke reveals itself from source to target over 180 ms). Respect "Reduce motion": no stroke reveal, no bloom.
 - Brand motifs (the kolam lotus, rice-sheaf border, concentric circles) appear only in brand surfaces: app icon, About window, gallery header, empty states, splash and the Preferences header. They MUST NOT appear inside diagrams or exports unless the user picks the "Alpana" theme preset (§13.4). The rules are in Appendix F.
 
@@ -2984,21 +2958,24 @@ Rules:
 - All text/background pairs MUST meet WCAG AA (4.5:1 for body text, 3:1 for large text and UI glyphs). Automated contrast tests run on the token table.
 - Define the tokens once in `alp-ui/src/theme/brand.rs` (generated from `resources/brand/tokens.json`) and use them through semantic tokens (`accent`, `canvasBg`, `gridDot`, `success`, …). No hard-coded hex values elsewhere.
 - Values are proposals for the designer to refine. Changing a hex value must not need code changes outside the token file.
-- **Colour system v2** (docs/UI_DIRECTION.md §8): the chrome also uses eight categorical pigment hues (vermilion, turmeric, leaf, indigo, lotus, teal, marigold, jamun), each with a vivid, a soft and an ink value per appearance, in the `hues` table of `tokens.json` (`Theme::hue`, `hue_soft`, `hue_ink`, `band_hue`). They colour tabs, section headers, gallery categories, chips, pulli dots and the empty-canvas lotus, never diagrams or exports. Canvas selection uses teal (`canvasSelect`), so it never reads as the bindu or an error.
+- Keep the brand palette for artwork, gallery categories and intentional diagram themes. Document controls follow the semantic mapping below.
 
 ## F.4 Light and dark appearance mapping
 
 | Semantic token | Light | Dark |
 |---|---|---|
-| `canvasBg` | `#FCF6EA` (rice, one step warmer; v2) | `brand.earth` |
-| `gridDot` | `#E5D5BA` (v2; every fifth dot takes a pigment hue) | `brand.earth2` |
-| `canvasSelect` | `#0E7F78` teal (v2) | `#45C6BA` |
-| `accent` | `brand.vermilion` | `#E0574C` (lightened vermilion for contrast on dark) |
-| `success` | `brand.leaf` | `#6FAE7F` |
-| `info/link` | `brand.indigo` | `#8C98E8` |
-| `motifStroke` (empty states) | `brand.terracotta` at 6 % | `brand.rice` at 8 % |
+| `canvasBg`, `editorBg` | `#FFFFFF` | `#191C21` |
+| `panelBg`, `band` | `#FAFAFC` | `#22252B` |
+| `gridDot` | `#E1E4ED` | `#333840` |
+| `accent`, `canvasSelect`, `link` | `#495DB3` | `#A5B7FF` |
+| `accentSoft` | `#EDF1FF` | `#293553` |
+| `textPrimary` | `#1C222E` | `#EDF0F5` |
+| `textSecondary` | `#545E6E` | `#BCC4D1` |
+| `success` | `#205B4C` | `#ABE2D0` |
+| `fillTeal` | `#E8F6F1` | `#1B3531` |
+| `fillAmber` | `#FFF5E2` | `#392F21` |
 
-Panels, inspector and code editor keep the standard macOS window and control colours, so they look native on every macOS version. On 10.12/10.13, which have no system Dark Mode, the "Dark canvas" preference (§14) changes only the canvas.
+Follow macOS appearance in Auto mode. A manual Light or Dark choice overrides Auto. Appendix F.3 remains the source for brand artwork.
 
 ## F.5 Motif library
 
@@ -3135,7 +3112,7 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 | Structured kind folders | Sequence, ZenUML, GitGraph, Gantt, Timeline, Journey, Kanban, Event Modeling and Packet are each a `<kind>.rs` file plus a private `<kind>/` folder. Shared drawing is in `alp-render::{lifeline, bands, mermaid_theme}`, shared parsing helpers in `alp-mermaid-common::{indent, meta}` | ADR-0007, M5_PLAN §3 |
 | Gantt refusal | Dragging a bar whose start is `after X` (or follows the previous task) is refused with a reason; there is no "Convert to a fixed start date?" dialog | ADR-0012 (§12.9) |
 | GitGraph connectors | A `connector` property (`merge` or `cherry-pick`) set from the palette connectors replaces the ⌥-drag cherry-pick | §12.14 |
-| UI direction | "Threshold and floor": 40 pt earth band merged with the title bar, bindu, pulli floor, stone docks, type roles. Supersedes `docs/UI_OVERHAUL.md` §F | docs/UI_DIRECTION.md (§7.3, §7.9) |
+| UI direction | CR-011 replaces the former threshold band and pigment controls for the document editor | docs/UI_DIRECTION.md (§7.3, §7.9) |
 | Deferred, M5 kinds | Sequence: box membership by drag, a box inside a fragment, palette items for `autonumber`, `title`, `link` and `create`/`destroy`, "Surround with" (⌥⌘L), moving a branch on its own, moving the message after a `create`/`destroy`, math and markdown in text, `mirrorActors`/`wrap`/other layout keys. ZenUML: re-nesting by drag into a call without a block, assignment-type editing, markdown in comments, comment elements, `group`/`ref`/dividers, stereotype and width fields, several statements on a line, `{` on the next line, activation bars for calls without a block, moving head participants by drag. GitGraph: drag-to-empty creates a branch, lane reorder by drag, rotated labels, per-branch theme variables. Gantt: date picker, live today line, `click` through the canvas, ids outside `[\w-]`. Timeline: styling and `Connect`. Journey: editing `accTitle`/`accDescr` and styling through the canvas. Kanban: `:::class`, `::icon(…)`, the `)`, `))`, `-)` and `(-` openers, markdown strings, multi-line titles, nested block metadata. Event Modeling: a code editor for data blocks, dragging a frame to another lane, editing `entity`, `note` and `gwt` on the canvas. Packet: none beyond the hit-target gap below | each kind's `//!` header |
 | Other Shapes, type switch | The palette offers every other type's shapes; using one switches the type as one undo step, keeping the old body as `%%` comments (not translated into the new type). Deferred: Recent does not remember shapes of other types; no "convert elements" mapping between types | ADR-0013 (§5.5, §7.4) |
 | Known canvas gaps, M5 | Closed in M6 prep (ADR-0012, "M6 prep"): `Geometry::parts` makes every row of a wrapped Packet field hit-testable, `Geometry::extent` puts the Event Modeling lane headers into fit and export bounds, and `DiagramKind::slot_button` makes Kanban's "+ Add task" slot add a task. Closed in M8: Sequence and ZenUML messages end on the activation-bar edge (`alp_render::lifeline::activation_edge_x`; scene only, routes and end-drag still use the lifeline centre). Still open: a header for a created participant. | §12.4, §12.22, §12.23, §12.26 |
@@ -3171,6 +3148,7 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 | **CR-008** | **Branch connector for Hierarchy types** | The Mindmap, Tree View, Treemap and Ishikawa palettes get an edge item (**Branch**) in an `Edges` section placed after the shapes (so quick-add and double-click still offer shapes first). Armed like any connector (CR-002: crosshair, HUD, Esc), the user drags from a parent node to another existing node, which re-parents it under the source, or from a parent to blank canvas, which opens the shape list and adds the chosen shape as a new child. A branch must start on a node and never becomes an unattached draft; a drag from blank canvas does nothing. Behind the scenes `Connect` in these kinds is a `Reparent` (and a new child is one `AddElement` under the source), so the Mermaid text changes only by indentation (and one new line for a new child), no edge statement is written, and the document stays valid. Refused with a message: a node to itself, a node onto one of its own descendants ("that would make the node its own ancestor"), and a node already under that parent ("already a branch of this node"). Each kind adds its own drop rule: Tree View only a folder or a row that already has children can be the parent; Treemap only a section ("a leaf cannot hold other tiles"); Ishikawa nothing nests under the effect and a category cannot be moved under anything. Drag-and-drop re-parenting keeps working, and the tree lines on the canvas stay as the layout draws them. Choosing a palette item with one node selected adds it as a child of that node. The Branch item is not offered from the "Other Shapes" lists of other types. Dropping a foreign shape on these types keeps its existing behaviour (a foreign link). | § 5.4, § 5.5, § 8.3, § 8.5, § 12.16, § 12.27, § 12.29, § 12.32 |
 | **CR-009** | **Pinned connectors on the Free Hand canvas palette** | The Free Hand Canvas (`.alpdiag`) left palette shows a **Connectors** section pinned at the top, always visible and not hidden by search or by collapsing other sections: Line, Arrow, Double arrow, Dotted line, Dotted arrow, Thick line, Thick arrow, Curved line and Curved arrow. Clicking one arms edge drawing as in CR-002 (crosshair, HUD, `Esc` cancel); a connector can start and end on any shape, block or empty canvas, and snaps onto shapes. The style (line type, arrowheads, curved or straight) is stored in the `.alpdiag` link and written to the generated Python. | § 8.3, § 8.5, docs/DAC_SPEC.md |
 | **CR-010** | **OpenTofu for the Enterprise (HLD) diagrams** | The AWS, Azure and Google Cloud diagrams also generate and read OpenTofu v1.13, with per-resource properties, typed connectors, a Strict mode and folder export. Specified in [docs/OPENTOFU.md](docs/OPENTOFU.md); not yet implemented. | §7.2, §7.6, §9.8 |
+| **CR-011** | **Canvas editor redesign** | Approved light and dark wireframes, accessible floating controls, flat docks, Layers and explicit node styling. Preserve the behaviours of CR-004 to CR-009. | §7.3–7.5, §7.9, F.4 |
 
 ---
 

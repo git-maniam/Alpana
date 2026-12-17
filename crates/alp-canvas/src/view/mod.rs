@@ -59,8 +59,8 @@ fn choose_minimap_rect(
 ) -> Option<egui::Rect> {
     let margin = 12.0_f32.min(viewport.width().min(viewport.height()).max(0.0) / 2.0);
     let size = egui::vec2(
-        180.0_f32.min((viewport.width() - margin * 2.0).max(0.0)),
-        120.0_f32.min((viewport.height() - margin * 2.0).max(0.0)),
+        136.0_f32.min((viewport.width() - margin * 2.0).max(0.0)),
+        92.0_f32.min((viewport.height() - margin * 2.0).max(0.0)),
     );
     let lo = viewport.min + egui::vec2(margin, margin);
     let hi = viewport.max - egui::vec2(margin, margin) - size;
@@ -845,6 +845,16 @@ impl CanvasView {
     /// asked for this frame; the host applies it to the document and bumps the source's
     /// revision. The canvas never mutates the document itself.
     pub fn show(&mut self, ui: &mut egui::Ui, src: &dyn CanvasSource) -> Vec<CanvasAction> {
+        self.show_with_overlays(ui, src, &[])
+    }
+
+    /// Keep the minimap clear of controls painted by the host in screen coordinates.
+    pub fn show_with_overlays(
+        &mut self,
+        ui: &mut egui::Ui,
+        src: &dyn CanvasSource,
+        overlays: &[egui::Rect],
+    ) -> Vec<CanvasAction> {
         let t0 = std::time::Instant::now();
         let mut out = Vec::new();
         let avail = ui.available_rect_before_wrap();
@@ -859,9 +869,9 @@ impl CanvasView {
         let has_content = !src.elements().is_empty() || !src.draft_edges().is_empty();
         let mm_rect = if matches!(self.drag, Drag::Minimap) {
             self.minimap_drag_rect
-                .or_else(|| self.minimap_rect(rect, src))
+                .or_else(|| self.minimap_rect(rect, src, overlays))
         } else {
-            self.minimap_rect(rect, src)
+            self.minimap_rect(rect, src, overlays)
         };
         let mm_rect = (self.show_minimap && has_content)
             .then_some(mm_rect)
@@ -2089,7 +2099,12 @@ impl CanvasView {
 
     // --- minimap ---------------------------------------------------------------------------
 
-    fn minimap_rect(&self, rect: egui::Rect, src: &dyn CanvasSource) -> Option<egui::Rect> {
+    fn minimap_rect(
+        &self,
+        rect: egui::Rect,
+        src: &dyn CanvasSource,
+        overlays: &[egui::Rect],
+    ) -> Option<egui::Rect> {
         let obstacles = src
             .elements()
             .iter()
@@ -2122,7 +2137,10 @@ impl CanvasView {
                 };
                 std::iter::once(shape).chain(label)
             });
-        choose_minimap_rect(rect, obstacles)
+        choose_minimap_rect(
+            rect,
+            obstacles.chain(overlays.iter().copied().filter(|r| r.is_positive())),
+        )
     }
 
     fn minimap_map(&self, src: &dyn CanvasSource, mm: egui::Rect) -> crate::minimap::MinimapMap {

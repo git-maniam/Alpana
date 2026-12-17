@@ -5,7 +5,7 @@ use crate::inspector::{InspectorEdit, InspectorSelection, ShapeCatalogue};
 use crate::palette::PaletteEvent;
 use crate::theme::chrome::dock_frame;
 use crate::theme::{Appearance, Theme, BODY_SIZE, RADIUS_POPUP, S3, S4, S5};
-use alp_canvas::{CanvasAction, CanvasColors, EguiMeasurer, ElementClass};
+use alp_canvas::{CanvasAction, CanvasColors, CanvasSource, EguiMeasurer, ElementClass};
 use alp_core::{ElementId, PropValue};
 use alp_i18n::tr;
 use kurbo::Point;
@@ -59,12 +59,16 @@ impl Editor {
                 .frame(dock_frame(theme))
                 .show_separator_line(true)
                 .resizable(true)
-                .default_size(232.0)
+                .default_size(252.0)
                 .size_range(180.0..=380.0)
                 .show(ui, |ui| {
                     let avail = ui.available_size();
                     let top_h = (avail.y - crate::badge::STRIP_H - 4.0).max(80.0);
                     ui.allocate_ui(egui::vec2(avail.x, top_h), |ui| {
+                        if self.library_tabs(ui, theme) {
+                            self.layer_list(ui, theme);
+                            return;
+                        }
                         let palette = self.cache.palette().clone();
                         let kind = self.engine.kind().or_else(|| {
                             super::source::is_blank(&self.engine)
@@ -100,7 +104,8 @@ impl Editor {
                 .frame(dock_frame(theme))
                 .show_separator_line(true)
                 .resizable(true)
-                .default_size(280.0)
+                .default_size(284.0)
+                .size_range(240.0..=420.0)
                 .show(ui, |ui| {
                     edits = self.inspector_ui(ui, theme);
                 });
@@ -116,7 +121,17 @@ impl Editor {
                 self.view_size = (avail.x, avail.y);
                 self.view.colors = Some(canvas_colors(theme));
                 let src = self.cache.source(&self.engine, &*self.measurer);
-                actions = self.view.show(ui, &src);
+                let controls = super::controls::Controls::new(
+                    canvas_rect,
+                    src.palette(),
+                    self.view.armed_edge.is_some()
+                        || self.engine.has_errors()
+                        || self.last_error.is_some(),
+                );
+                actions = self.view.show_with_overlays(ui, &src, &controls.rects);
+                if !modal_open {
+                    events.extend(controls.show(ui, theme, &mut self.view));
+                }
                 // Notices float over the canvas and take no layout space.
                 let mut top = canvas_rect.top() + NOTICE_TOP;
                 if self.engine.has_errors() && !super::source::is_blank(&self.engine) {
@@ -150,6 +165,48 @@ impl Editor {
         }
         self.type_switch_dialog(ui, theme);
         self.foreign_dialog(ui, theme);
+    }
+
+    fn library_tabs(&mut self, ui: &mut egui::Ui, theme: &Theme) -> bool {
+        let tabs = [
+            (false, tr("library-shapes"), true),
+            (true, tr("library-layers"), true),
+        ];
+        if let Some(layers) = crate::theme::chrome::dock_tabs(ui, theme, self.layers_open, tabs) {
+            self.layers_open = layers;
+        }
+        self.layers_open
+    }
+
+    fn layer_list(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        let elements = self.engine.elements();
+        egui::ScrollArea::vertical()
+            .id_salt("layers")
+            .auto_shrink([false, false])
+            .show_rows(ui, 24.0, elements.len(), |ui, rows| {
+                for el in &elements[rows] {
+                    let label = if el.label.trim().is_empty() {
+                        &el.layout_key
+                    } else {
+                        &el.label
+                    };
+                    let row = egui::Button::new(
+                        egui::RichText::new(label.lines().next().unwrap_or_default())
+                            .color(theme.text_primary()),
+                    )
+                    .selected(self.view.selection.contains(&el.id))
+                    .frame(false)
+                    .truncate();
+                    if ui
+                        .add_sized([ui.available_width(), 24.0], row)
+                        .on_hover_text(&el.layout_key)
+                        .clicked()
+                    {
+                        self.view.set_selection(vec![el.id]);
+                        self.view.focus_element(el.id);
+                    }
+                }
+            });
     }
 
     fn inspector_ui(&mut self, ui: &mut egui::Ui, theme: &Theme) -> Vec<InspectorEdit> {

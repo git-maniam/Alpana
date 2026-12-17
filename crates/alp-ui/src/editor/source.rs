@@ -398,8 +398,22 @@ fn foreign_scene(
         let label_h = 16.0_f64.min(r.height() / 3.0);
         let icon_box = Rect::new(r.x0 + 6.0, r.y0 + 4.0, r.x1 - 6.0, r.y1 - label_h - 2.0);
         if let Some(icon) = crate::editor::source::icon_of(&f.kind, &f.item) {
-            let fitted = icon.fitted(icon_box, theme.node_stroke, 1.5);
-            scene.prims.extend(fitted.prims);
+            // Scene::fitted only fits path outlines. Keep vendor artwork as a native icon.
+            if let [Prim::Icon { code, .. }] = icon.prims.as_slice() {
+                let side = icon_box.width().min(icon_box.height());
+                if side > 0.0 {
+                    scene.push(Prim::Icon {
+                        code: code.clone(),
+                        rect: Rect::from_center_size(icon_box.center(), (side, side)),
+                        dark: theme.dark_mode,
+                        tint: theme.text,
+                        plate: theme.text,
+                    });
+                }
+            } else {
+                let fitted = icon.fitted(icon_box, theme.node_stroke, 1.5);
+                scene.prims.extend(fitted.prims);
+            }
         }
         scene.push(Prim::Text {
             center: Point::new(r.center().x, r.y1 - label_h / 2.0 - 2.0),

@@ -2659,13 +2659,13 @@ impl CompositeView {
         self.palette_panel
             .set_edge_style(self.view.armed_edge.as_ref().map(|e| e.item.clone()));
         changed |= self.inspector_ui(ui, theme);
+        let mut events = Vec::new();
         if self.show_palette {
-            let mut events = Vec::new();
             egui::Panel::left("alp_composite_palette")
                 .frame(crate::theme::chrome::dock_frame(theme))
                 .show_separator_line(true)
                 .resizable(true)
-                .default_size(232.0)
+                .default_size(252.0)
                 .size_range(180.0..=380.0)
                 .show(ui, |ui| {
                     let palette = self.doc.palette.clone();
@@ -2691,58 +2691,66 @@ impl CompositeView {
                     };
                     events = self.palette_panel.show(ui, &palette, theme, &thumbnail);
                 });
-            for event in events {
-                match event {
-                    PaletteEvent::Arm(id) => {
-                        self.view.arm_edge(None);
-                        self.view.armed = Some(id);
-                    }
-                    PaletteEvent::Disarm => self.view.armed = None,
-                    PaletteEvent::PlaceAtCentre(item) => {
-                        self.view.armed = None;
-                        let at = self.view.visible_centre();
-                        changed |= self.doc.apply(&[CanvasAction::AddFromPalette {
-                            item,
-                            at,
-                            parent: None,
-                        }]);
-                    }
-                    PaletteEvent::EdgeStyle(id) => {
-                        // A second click on the armed connector disarms it.
-                        let was_armed = self.view.armed_edge.as_ref().is_some_and(|e| e.item == id);
-                        let name = self
-                            .doc
-                            .palette
-                            .sections
-                            .iter()
-                            .flat_map(|s| &s.items)
-                            .find(|i| i.id == id)
-                            .map(|i| i.name.clone());
-                        let _ = self
-                            .doc
-                            .apply(&[CanvasAction::SetDefaultEdgeFromPalette(id.clone())]);
-                        self.palette_panel.set_edge_style(Some(id.clone()));
-                        if was_armed {
-                            self.view.arm_edge(None);
-                        } else if let Some(label) = name {
-                            self.view.arm_edge(Some(alp_canvas::ArmedEdge {
-                                item: id,
-                                label,
-                                props: Vec::new(),
-                                dangling: true,
-                            }));
-                        }
-                    }
-                }
-            }
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 self.view.colors = Some(super::ui::canvas_colors(theme));
-                let actions = self.view.show(ui, &self.doc.source());
+                let controls = super::controls::Controls::new(
+                    ui.available_rect_before_wrap(),
+                    &self.doc.palette,
+                    self.view.armed_edge.is_some(),
+                );
+                let actions = self
+                    .view
+                    .show_with_overlays(ui, &self.doc.source(), &controls.rects);
+                events.extend(controls.show(ui, theme, &mut self.view));
                 changed |= self.doc.apply(&actions);
             });
+        for event in events {
+            match event {
+                PaletteEvent::Arm(id) => {
+                    self.view.arm_edge(None);
+                    self.view.armed = Some(id);
+                }
+                PaletteEvent::Disarm => self.view.armed = None,
+                PaletteEvent::PlaceAtCentre(item) => {
+                    self.view.armed = None;
+                    let at = self.view.visible_centre();
+                    changed |= self.doc.apply(&[CanvasAction::AddFromPalette {
+                        item,
+                        at,
+                        parent: None,
+                    }]);
+                }
+                PaletteEvent::EdgeStyle(id) => {
+                    // A second click on the armed connector disarms it.
+                    let was_armed = self.view.armed_edge.as_ref().is_some_and(|e| e.item == id);
+                    let name = self
+                        .doc
+                        .palette
+                        .sections
+                        .iter()
+                        .flat_map(|s| &s.items)
+                        .find(|i| i.id == id)
+                        .map(|i| i.name.clone());
+                    let _ = self
+                        .doc
+                        .apply(&[CanvasAction::SetDefaultEdgeFromPalette(id.clone())]);
+                    self.palette_panel.set_edge_style(Some(id.clone()));
+                    if was_armed {
+                        self.view.arm_edge(None);
+                    } else if let Some(label) = name {
+                        self.view.arm_edge(Some(alp_canvas::ArmedEdge {
+                            item: id,
+                            label,
+                            props: Vec::new(),
+                            dangling: true,
+                        }));
+                    }
+                }
+            }
+        }
         changed
     }
 }

@@ -8,6 +8,7 @@
 mod actions;
 pub mod composite;
 mod composite_thumbs;
+mod controls;
 mod inspect;
 pub mod source;
 pub mod switch;
@@ -74,6 +75,7 @@ pub struct Editor {
     /// The canvas view (camera, tool, selection, in-place label editor).
     pub view: CanvasView,
     pub(crate) palette_panel: PalettePanel,
+    layers_open: bool,
     pub(crate) inspector: InspectorPanel,
     pub(crate) measurer: Arc<dyn TextMeasurer + Send + Sync>,
     pub(crate) egui_measurer: bool,
@@ -128,6 +130,7 @@ impl Editor {
             cache: SourceCache::new(),
             view,
             palette_panel: PalettePanel::new(),
+            layers_open: false,
             inspector: InspectorPanel::new(),
             measurer,
             egui_measurer,

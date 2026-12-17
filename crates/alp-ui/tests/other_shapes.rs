@@ -585,3 +585,39 @@ fn a_foreign_link_draws_the_armed_style_at_once() {
     }
     assert!(widths[1] > widths[0], "thick is wider: {widths:?}");
 }
+
+#[test]
+fn confirmed_ec2_drop_renders_the_vendor_icon_in_both_themes() {
+    use alp_canvas::CanvasSource;
+    use alp_render::{text::ApproxMeasurer, Lod, Prim};
+
+    let mut h = editor_harness(FLOW);
+    let code = "aws:arch-amazon-ec2";
+    h.state_mut()
+        .dispatch(CanvasAction::AddFromPalette {
+            item: foreign_item_id("architecture", code),
+            at: Point::new(240.0, 100.0),
+            parent: None,
+        })
+        .unwrap();
+    h.run();
+    h.get_by_label(&foreign_strings::yes()).click();
+    h.run();
+    let ed = h.state();
+    assert_eq!(ed.source(), FLOW);
+    let (id, shape) = ed.engine().foreign()[0];
+    let mut cache = alp_ui::editor::SourceCache::new();
+    for dark in [false, true] {
+        cache.set_dark(dark);
+        let source = cache.source(ed.engine(), &ApproxMeasurer);
+        let scene = source.scene(&[id], &Default::default(), Lod::Full);
+        assert!(
+            scene.prims.iter().any(|p| matches!(p,
+                Prim::Icon { code: actual, rect, dark: variant, .. }
+                    if actual == code && *variant == dark && rect.width() > 0.0
+                        && rect.width() == rect.height() && shape.rect.contains_rect(*rect)
+            )),
+            "missing EC2 icon for dark={dark}"
+        );
+    }
+}

@@ -33,6 +33,13 @@ pub enum ToolIcon {
     ChevronDown,
     ChevronRight,
     Check,
+    Minus,
+    Undo,
+    Redo,
+    Rectangle,
+    Diamond,
+    Arrow,
+    Text,
     Plus,
     Folder,
 }
@@ -106,6 +113,10 @@ pub fn icon_only_sized(
         let pressed = response.is_pointer_button_down_on();
         paint_button_fill(ui, rect, surface, &theme, pressed, hover);
         let mut color = button_color(&theme, surface, selected, hover > 0.0);
+        if selected && enabled && surface == Surface::Panel && !pressed {
+            ui.painter().rect_filled(rect, 4.0, theme.accent_soft());
+            color = theme.accent();
+        }
         if !enabled {
             color = surface.muted(&theme).gamma_multiply(0.5);
         }
@@ -378,6 +389,42 @@ pub fn paint_icon(p: &Painter, icon: ToolIcon, r: Rect, s: Stroke) {
         ToolIcon::ChevronDown => poly(&[at(0.15, 0.35), at(0.5, 0.7), at(0.85, 0.35)], false),
         ToolIcon::ChevronRight => poly(&[at(0.35, 0.15), at(0.7, 0.5), at(0.35, 0.85)], false),
         ToolIcon::Check => poly(&[at(0.1, 0.55), at(0.38, 0.82), at(0.92, 0.2)], false),
+        ToolIcon::Minus => {
+            line(at(0.1, 0.5), at(0.9, 0.5));
+        }
+        ToolIcon::Undo | ToolIcon::Redo => {
+            let pt = |x: f32, y| at(if icon == ToolIcon::Undo { x } else { 1.0 - x }, y);
+            poly(&[pt(0.34, 0.1), pt(0.08, 0.36), pt(0.34, 0.62)], false);
+            poly(
+                &[
+                    pt(0.08, 0.36),
+                    pt(0.68, 0.36),
+                    pt(0.84, 0.42),
+                    pt(0.92, 0.58),
+                    pt(0.88, 0.75),
+                    pt(0.72, 0.86),
+                    pt(0.37, 0.86),
+                ],
+                false,
+            );
+        }
+        ToolIcon::Rectangle => boxr(0.06, 0.12, 0.94, 0.88),
+        ToolIcon::Diamond => poly(
+            &[at(0.5, 0.04), at(0.96, 0.5), at(0.5, 0.96), at(0.04, 0.5)],
+            true,
+        ),
+        ToolIcon::Arrow => {
+            line(at(0.12, 0.88), at(0.86, 0.14));
+            poly(&[at(0.34, 0.14), at(0.86, 0.14), at(0.86, 0.66)], false);
+        }
+        ToolIcon::Text => {
+            poly(
+                &[at(0.12, 0.3), at(0.12, 0.1), at(0.88, 0.1), at(0.88, 0.3)],
+                false,
+            );
+            line(at(0.5, 0.1), at(0.5, 0.9));
+            line(at(0.3, 0.9), at(0.7, 0.9));
+        }
         ToolIcon::Plus => {
             line(at(0.5, 0.1), at(0.5, 0.9));
             line(at(0.1, 0.5), at(0.9, 0.5));

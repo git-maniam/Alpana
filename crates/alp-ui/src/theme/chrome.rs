@@ -108,18 +108,6 @@ pub fn paint_band_glass(painter: &Painter, rect: Rect, theme: &Theme) {
     );
 }
 
-fn contrast_fg(fill: Color32) -> Color32 {
-    let lum = (0.2126 * f32::from(fill.r())
-        + 0.7152 * f32::from(fill.g())
-        + 0.0722 * f32::from(fill.b()))
-        / 255.0;
-    if lum > 0.42 {
-        Color32::from_rgb(15, 23, 42)
-    } else {
-        Color32::WHITE
-    }
-}
-
 /// Frame of the flush docks (palette, inspector, problems): `panel_bg`, 12 x 10 pt margin, no
 /// stroke and no shadow. Show the panel with `show_separator_line(true)` for its edge line.
 pub fn dock_frame(theme: &Theme) -> Frame {
@@ -261,11 +249,61 @@ pub fn pulli_line(painter: &Painter, x0: f32, x1: f32, y: f32, colour: impl Fn(u
     }
 }
 
-/// Text tabs with a bindu under the current one. Selected text is [`Surface::text`], the others
-/// [`Surface::muted`] (the weight never changes, so widths never shift); the bindu slides to a
-/// new selection over [`ANIM_TIME`]. `items` are `(icon, label)`; with `icon_only` the label
-/// becomes the tooltip and widget name of icon items. Returns the segment clicked this frame
-/// (also when it was already selected). One button widget per tab, labelled with its label text.
+/// Two equal-width, underlined tabs for a dock. Each tuple holds a value, label and enabled flag.
+pub(crate) fn dock_tabs<T: Copy + Eq>(
+    ui: &mut Ui,
+    theme: &Theme,
+    current: T,
+    tabs: [(T, String, bool); 2],
+) -> Option<T> {
+    let font = super::font(ui.ctx(), Role::HeadingLarge);
+    let mut clicked = None;
+    let tab_w = ((ui.available_width() - 2.0) / 2.0).max(0.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (tab, label, enabled) in tabs {
+            let (rect, resp) = ui.allocate_exact_size(
+                egui::vec2(tab_w, TAB_H),
+                if enabled {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                },
+            );
+            let selected = current == tab;
+            resp.widget_info(|| {
+                WidgetInfo::selected(egui::Role::Button, enabled, selected, label.as_str())
+            });
+            let color = if !enabled {
+                theme.text_secondary().gamma_multiply(0.55)
+            } else if selected {
+                theme.accent()
+            } else {
+                theme.text_secondary()
+            };
+            let galley = ui.painter().layout_no_wrap(label, font.clone(), color);
+            ui.painter()
+                .galley(rect.center() - galley.size() / 2.0, galley, color);
+            if selected {
+                ui.painter().line_segment(
+                    [rect.left_bottom(), rect.right_bottom()],
+                    Stroke::new(2.0, theme.accent()),
+                );
+            }
+            if resp.has_focus() {
+                focus_ring(ui.painter(), rect, theme);
+            }
+            if enabled && resp.clicked() {
+                clicked = Some(tab);
+            }
+        }
+    });
+    ui.add_space(S2);
+    clicked
+}
+
+/// Segmented tabs with a tinted active surface and an outline. Icon-only
+/// controls retain their full label as a tooltip and accessibility name.
 pub fn bindu_tabs(
     ui: &mut Ui,
     theme: &Theme,
@@ -278,12 +316,8 @@ pub fn bindu_tabs(
     bindu_tabs_hued(ui, theme, surface, id, items, selected, icon_only, &[])
 }
 
-/// [`bindu_tabs`] where tab `i` owns the colour `hues[i]` (colour system v2). Selected on the
-/// band: a solid pill of the hue with label, glyph and bindu in the band's earth. Selected on a
-/// panel: a [`HUE_WASH`] wash of the hue, the bindu and an icon tab's glyph in it, the label in
-/// [`Surface::text`]. The pill shape marks the state, so it is never colour alone. Pass
-/// [`Theme::band_hue`] values on the band and [`Theme::hue`] values on a panel; tabs without an
-/// entry fall back to [`Surface::bindu`].
+/// Underline selection with a consistent indigo outline and wash. Panel glyphs
+/// may additionally carry a semantic hue supplied by the caller.
 #[allow(clippy::too_many_arguments)]
 pub fn bindu_tabs_hued(
     ui: &mut Ui,
@@ -315,16 +349,10 @@ pub fn bindu_tabs_hued(
             Surface::Band => theme.band_field(),
             Surface::Panel => theme.control_fill(),
         };
-        let dark = theme.appearance.is_dark();
-        let track_stroke = if dark {
-            Stroke::new(1.0, Color32::from_white_alpha(28))
-        } else {
-            Stroke::new(1.0, theme.border())
-        };
         Frame::new()
             .fill(track_fill)
-            .stroke(track_stroke)
-            .corner_radius(CornerRadius::same(14))
+            .stroke(Stroke::new(1.0, theme.separator()))
+            .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::same(2))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -351,44 +379,15 @@ pub fn bindu_tabs_hued(
                                 resp.hovered() && enabled && !is_sel,
                                 ANIM_TIME,
                             );
-                            let radius_u8 = 11u8;
-                            let radius = CornerRadius::same(radius_u8);
-                            let hue = hues.get(i).copied().filter(|_| is_sel && enabled);
-                            let solid = surface == Surface::Band && hue.is_some();
-                            let mut solid_fill = None;
+                            let radius = CornerRadius::same(4);
                             if is_sel && enabled {
-                                match surface {
-                                    Surface::Band => {
-                                        let fill = hue.unwrap_or_else(|| theme.band_accent());
-                                        solid_fill = Some(fill);
-                                        ui.painter().rect_filled(rect, radius, fill);
-                                        paint_glass_highlight(ui.painter(), rect, radius_u8, dark);
-                                        let rim = if dark {
-                                            Color32::from_white_alpha(55)
-                                        } else {
-                                            Color32::from_black_alpha(20)
-                                        };
-                                        ui.painter().rect_stroke(
-                                            rect,
-                                            radius,
-                                            Stroke::new(1.0, rim),
-                                            StrokeKind::Inside,
-                                        );
-                                    }
-                                    Surface::Panel => {
-                                        ui.painter().rect_filled(rect, radius, theme.card_bg());
-                                        paint_glass_highlight(ui.painter(), rect, radius_u8, dark);
-                                        ui.painter().rect_stroke(
-                                            rect,
-                                            radius,
-                                            Stroke::new(1.0, theme.border()),
-                                            StrokeKind::Inside,
-                                        );
-                                    }
-                                }
-                            } else if let Some(h) = hue {
-                                let fill = if solid { h } else { h.gamma_multiply(HUE_WASH) };
-                                ui.painter().rect_filled(rect, radius, fill);
+                                ui.painter().rect_filled(rect, radius, theme.accent_soft());
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    radius,
+                                    Stroke::new(1.0, theme.accent()),
+                                    StrokeKind::Inside,
+                                );
                             }
                             if resp.is_pointer_button_down_on() && enabled && !is_sel {
                                 ui.painter()
@@ -400,21 +399,16 @@ pub fn bindu_tabs_hued(
                                     surface.hover_fill(theme).gamma_multiply(hover),
                                 );
                             }
-                            let mut color =
-                                tab_color(theme, surface, is_sel, enabled, resp.hovered());
-                            let mut glyph = color;
-                            match hue {
-                                Some(_) if solid => {
-                                    let fg = solid_fill.map_or(theme.band_text(), contrast_fg);
-                                    color = fg;
-                                    glyph = fg;
-                                }
-                                Some(h) if surface == Surface::Panel => {
-                                    color = theme.text_primary();
-                                    glyph = h;
-                                }
-                                _ => {}
-                            }
+                            let color = if is_sel && enabled {
+                                theme.accent()
+                            } else {
+                                tab_color(theme, surface, is_sel, enabled, resp.hovered())
+                            };
+                            let glyph = if surface == Surface::Panel && is_sel && enabled {
+                                hues.get(i).copied().unwrap_or(color)
+                            } else {
+                                color
+                            };
                             let mut x = rect.center().x - (icon_w + gap + text_w) / 2.0;
                             if let Some(icon) = icon {
                                 let ir = Rect::from_min_size(
@@ -541,19 +535,7 @@ fn action_button(
     let (rect, resp) = ui.allocate_exact_size(vec2(w, BUTTON_H), Sense::click());
     if ui.is_rect_visible(rect) {
         let (fill, fg) = colours(enabled, resp.hovered(), resp.is_pointer_button_down_on());
-        let radius_u8 = 14u8;
-        let radius = CornerRadius::same(radius_u8);
-        ui.painter().rect_filled(rect, radius, fill);
-        if enabled {
-            paint_glass_highlight(ui.painter(), rect, radius_u8, theme.appearance.is_dark());
-        }
-        let rim = if theme.appearance.is_dark() {
-            Color32::from_white_alpha(38)
-        } else {
-            Color32::from_black_alpha(18)
-        };
-        ui.painter()
-            .rect_stroke(rect, radius, Stroke::new(1.0, rim), StrokeKind::Inside);
+        ui.painter().rect_filled(rect, CornerRadius::same(5), fill);
         let pos = rect.center() - galley.size() / 2.0;
         ui.painter().galley(pos, galley, fg);
         if resp.has_focus() {

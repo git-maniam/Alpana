@@ -25,35 +25,14 @@ use alp_mermaid_common::config::{
 };
 use alp_render::Scene;
 use egui::{
-    Color32, CornerRadius, DragValue, Frame, Id, Key, Margin, Pos2, Rect, RichText, ScrollArea,
-    Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo,
+    Color32, CornerRadius, DragValue, Id, Key, Pos2, Rect, RichText, ScrollArea, Sense, Stroke,
+    TextEdit, Ui, WidgetInfo,
 };
 use serde_json::Value;
 
-use crate::theme::chrome::{
-    empty_state, focus_ring, hairline, paint_glass_highlight, Surface, ANIM_TIME, TAB_H,
-};
-use crate::theme::{font, Hue, Role, Theme, BODY_SIZE, CORNER_RADIUS, S1, S2};
+use crate::theme::chrome::{empty_state, focus_ring, hairline};
+use crate::theme::{font, Role, Theme, BODY_SIZE, CORNER_RADIUS, S1, S2};
 
-/// Colours of consecutive inspector sections (colour system v2): each section's chevron and
-/// heading take the next pigment, so the panel reads as a sequence of coloured bands.
-const SECTION_HUES: [Hue; 8] = [
-    Hue::Indigo,
-    Hue::Marigold,
-    Hue::Leaf,
-    Hue::Lotus,
-    Hue::Teal,
-    Hue::Jamun,
-    Hue::Turmeric,
-    Hue::Vermilion,
-];
-/// Hues of the Element and Diagram tabs. Element shares teal with the canvas selection.
-const TAB_HUES: [Hue; 2] = [Hue::Teal, Hue::Indigo];
-
-/// Frame-local counter of the sections drawn so far, reset by [`tab_switch`].
-fn section_counter_id() -> Id {
-    Id::unique("alp_insp_section_counter")
-}
 use crate::toolbar::{paint_icon, ToolIcon};
 
 mod presets;
@@ -988,70 +967,38 @@ fn section(
     default_open: bool,
     body: impl FnOnce(&mut Ui),
 ) {
-    let n = ui.ctx().data_mut(|d| {
-        let c = d.get_temp_mut_or_default::<usize>(section_counter_id());
-        *c += 1;
-        *c - 1
-    });
-    let hue = SECTION_HUES[n % SECTION_HUES.len()].index();
-    let dot_color = theme.hue(hue);
-    let chevron = theme.text_secondary();
-    let dark = theme.appearance.is_dark();
     ui.add_space(S2);
-    let card_resp = Frame::new()
-        .fill(theme.card_bg())
-        .stroke(Stroke::new(1.0, theme.border()))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(10, 8))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.spacing_mut().indent = 0.0;
-            ui.spacing_mut().icon_spacing = 10.0;
-            ui.spacing_mut().interact_size.y = SECTION_H;
-            egui::CollapsingHeader::new(
-                RichText::new(title)
-                    .font(font(ui.ctx(), Role::Heading))
-                    .color(theme.text_primary()),
-            )
-            .id_salt(id_salt)
-            .default_open(default_open)
-            .icon(move |ui, openness, response| {
-                let icon = if openness > 0.5 {
-                    ToolIcon::ChevronDown
-                } else {
-                    ToolIcon::ChevronRight
-                };
-                let c = response.rect.center();
-                ui.painter()
-                    .circle_filled(Pos2::new(c.x - 4.0, c.y), 3.0, dot_color);
-                let r = Rect::from_center_size(Pos2::new(c.x + 5.0, c.y), egui::vec2(9.0, 9.0));
-                paint_icon(ui.painter(), icon, r, Stroke::new(1.4, chevron));
-            })
-            .show(ui, |ui| {
-                ui.add_space(S1);
-                body(ui);
-                ui.add_space(S1);
-            });
+    ui.scope(|ui| {
+        ui.spacing_mut().indent = 0.0;
+        ui.spacing_mut().icon_spacing = 8.0;
+        ui.spacing_mut().interact_size.y = SECTION_H;
+        let chevron = theme.text_secondary();
+        egui::CollapsingHeader::new(
+            RichText::new(title)
+                .font(font(ui.ctx(), Role::Heading))
+                .color(theme.text_primary()),
+        )
+        .id_salt(id_salt)
+        .default_open(default_open)
+        .icon(move |ui, openness, response| {
+            let icon = if openness > 0.5 {
+                ToolIcon::ChevronDown
+            } else {
+                ToolIcon::ChevronRight
+            };
+            let r = Rect::from_center_size(response.rect.center(), egui::vec2(10.0, 10.0));
+            paint_icon(ui.painter(), icon, r, Stroke::new(1.4, chevron));
         })
-        .response;
-    let rim = if dark {
-        Color32::from_white_alpha(28)
-    } else {
-        Color32::from_white_alpha(180)
-    };
-    ui.painter().line_segment(
-        [
-            Pos2::new(card_resp.rect.left() + 8.0, card_resp.rect.top() + 0.5),
-            Pos2::new(card_resp.rect.right() - 8.0, card_resp.rect.top() + 0.5),
-        ],
-        Stroke::new(1.0, rim),
-    );
+        .show(ui, |ui| {
+            ui.add_space(S1);
+            body(ui);
+            ui.add_space(S1);
+        });
+    });
+    hairline(ui, theme);
 }
 
-/// Element | Diagram tabs, full-width segmented pill.
-/// across the panel. One button per tab labelled with its text; Element is disabled when
-/// nothing is selected (the shared `bindu_tabs` has no per-tab enabled state, so the panel
-/// draws its own with the same metrics). Returns the clicked tab.
+/// Underline the active tab. Element is disabled when nothing is selected.
 fn tab_switch(
     ui: &mut Ui,
     theme: &Theme,
@@ -1066,90 +1013,7 @@ fn tab_switch(
         ),
         (InspectorTab::Diagram, tr("inspector-tab-diagram"), true),
     ];
-    ui.ctx()
-        .data_mut(|d| d.insert_temp(section_counter_id(), 0usize));
-    let surface = Surface::Panel;
-    let font = font(ui.ctx(), Role::HeadingLarge);
-    let pill_radius_u8 = 11u8;
-    let radius = CornerRadius::same(pill_radius_u8);
-    let dark = theme.appearance.is_dark();
-    let mut clicked = None;
-    Frame::new()
-        .fill(theme.control_fill())
-        .stroke(Stroke::new(1.0, theme.border()))
-        .corner_radius(CornerRadius::same(14))
-        .inner_margin(Margin::same(2))
-        .show(ui, |ui| {
-            let tab_w = ((ui.available_width() - 2.0) / 2.0).max(56.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for (k, (tab, label, enabled)) in tabs.into_iter().enumerate() {
-                    let hue = TAB_HUES[k].index();
-                    let galley = ui.painter().layout_no_wrap(
-                        label.to_owned(),
-                        font.clone(),
-                        Color32::PLACEHOLDER,
-                    );
-                    let size = egui::vec2(tab_w, TAB_H - 2.0);
-                    let sense = if enabled {
-                        Sense::click()
-                    } else {
-                        Sense::hover()
-                    };
-                    let (rect, resp) = ui.allocate_exact_size(size, sense);
-                    let selected = current == tab;
-                    resp.widget_info(|| {
-                        WidgetInfo::selected(egui::Role::Button, enabled, selected, label.as_str())
-                    });
-                    let hover = ui.ctx().animate_bool_with_time(
-                        resp.id.with("hover"),
-                        resp.hovered() && enabled && !selected,
-                        ANIM_TIME,
-                    );
-                    if selected && enabled {
-                        ui.painter().rect_filled(rect, radius, theme.card_bg());
-                        paint_glass_highlight(ui.painter(), rect, pill_radius_u8, dark);
-                        ui.painter().rect_stroke(
-                            rect,
-                            radius,
-                            Stroke::new(1.0, theme.border()),
-                            StrokeKind::Inside,
-                        );
-                    } else if resp.is_pointer_button_down_on() && enabled {
-                        ui.painter()
-                            .rect_filled(rect, radius, surface.pressed_fill(theme));
-                    } else if hover > 0.0 {
-                        ui.painter().rect_filled(
-                            rect,
-                            radius,
-                            surface.hover_fill(theme).gamma_multiply(hover),
-                        );
-                    }
-                    let color = if !enabled {
-                        surface.muted(theme).gamma_multiply(0.55)
-                    } else if selected {
-                        theme.hue_ink(hue)
-                    } else if resp.hovered() {
-                        surface.text(theme)
-                    } else {
-                        surface.muted(theme)
-                    };
-                    let pos = egui::pos2(
-                        rect.center().x - galley.size().x / 2.0,
-                        rect.center().y - galley.size().y / 2.0,
-                    );
-                    ui.painter().galley(pos, galley, color);
-                    if resp.has_focus() {
-                        focus_ring(ui.painter(), rect, theme);
-                    }
-                    if resp.clicked() {
-                        clicked = Some(tab);
-                    }
-                }
-            });
-        });
-    ui.add_space(S2);
-    clicked
+    crate::theme::chrome::dock_tabs(ui, theme, current, tabs)
 }
 
 fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
@@ -1194,20 +1058,26 @@ fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
         FieldType::Int { min, max } => int_field(ui, env, field, &pc, *min, *max),
         FieldType::Bool => bool_field(ui, env, field, &pc),
         FieldType::Enum(options) => {
-            let cur = pc.current.as_str().map(str::to_owned);
+            // Match the renderer without adding defaults to an untouched document.
+            let cur = pc.current.as_str().or(match field.key.as_str() {
+                "style.weight" => Some("regular"),
+                "style.fontSize" => Some("16"),
+                "style.align" => Some("center"),
+                "style.dash" => Some("default"),
+                _ => None,
+            });
             let shown = if pc.mixed {
                 MIXED.to_owned()
             } else {
-                cur.as_deref()
-                    .map(|v| {
-                        tr_schema(
-                            options
-                                .iter()
-                                .find(|(val, _)| val == v)
-                                .map_or(v, |(_, label)| label.as_str()),
-                        )
-                    })
-                    .unwrap_or_default()
+                cur.map(|v| {
+                    tr_schema(
+                        options
+                            .iter()
+                            .find(|(val, _)| val == v)
+                            .map_or(v, |(_, label)| label.as_str()),
+                    )
+                })
+                .unwrap_or_default()
             };
             let theme = *env.theme;
             let picked = field_row(
@@ -1225,13 +1095,17 @@ fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
                         label_id,
                         &shown,
                         options,
-                        if pc.mixed { None } else { cur.as_deref() },
+                        if pc.mixed { None } else { cur },
                     )
                 },
             );
             if let Some(chosen) = picked {
-                env.edits
-                    .push(pc.target.edit(&pc.key, PropValue::Str(chosen)));
+                let value = if pc.key == "style.dash" && chosen == "default" {
+                    PropValue::None
+                } else {
+                    PropValue::Str(chosen)
+                };
+                env.edits.push(pc.target.edit(&pc.key, value));
             }
         }
         FieldType::Color => color_field(ui, env, field, &pc),
@@ -1476,6 +1350,65 @@ fn color_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
             });
         },
     );
+
+    // Offer quick fills on fill fields while retaining the custom hex and picker controls.
+    if pc.key == "fill" || pc.key.ends_with(".fill") {
+        let choices = [
+            ("Neutral", theme.fill_neutral()),
+            ("Indigo", theme.fill_indigo()),
+            ("Teal", theme.fill_teal()),
+            ("Amber", theme.fill_amber()),
+            ("Rose", theme.fill_rose()),
+            ("Lavender", theme.fill_lavender()),
+        ];
+        ui.horizontal_wrapped(|ui| {
+            for (name, color) in choices {
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::vec2(CONTROL_H, CONTROL_H), Sense::click());
+                let selected = !pc.mixed && hex_to_color(&current) == Some(color);
+                response.widget_info(|| {
+                    WidgetInfo::selected(
+                        egui::Role::Button,
+                        true,
+                        selected,
+                        format!("{}: {name}", field.label),
+                    )
+                });
+                let center = rect.center();
+                ui.painter().circle_filled(center, 9.0, color);
+                ui.painter().circle_stroke(
+                    center,
+                    if selected { 11.0 } else { 9.0 },
+                    Stroke::new(
+                        if selected { 2.0 } else { 1.0 },
+                        if selected {
+                            theme.accent()
+                        } else {
+                            theme.border_strong()
+                        },
+                    ),
+                );
+                if selected {
+                    paint_icon(
+                        ui.painter(),
+                        ToolIcon::Check,
+                        Rect::from_center_size(center, egui::vec2(11.0, 11.0)),
+                        Stroke::new(1.5, theme.text_primary()),
+                    );
+                }
+                if response.has_focus() {
+                    focus_ring(ui.painter(), rect, &theme);
+                }
+                if response.clicked() {
+                    let hex = format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b());
+                    if let Ok(Some(edit)) = finish(&hex) {
+                        env.edits.push(edit);
+                    }
+                }
+                response.on_hover_text(name);
+            }
+        });
+    }
 
     // The picker popup commits when it closes.
     if let Some(swatch) = swatch_resp {

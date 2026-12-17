@@ -32,8 +32,8 @@ use alp_core::{
     ParseInput, ParseOutcome, SceneContext, Since, SyntaxStatus, TextMeasurerRef,
 };
 use alp_graphlike::palette::{
-    animation_fields, container_fields, container_item, diagram_section, direction_field,
-    edge_fields, edge_items, icon_fields, node_fields, section, shape_sections,
+    animation_fields, choices, container_fields, container_item, diagram_section, direction_field,
+    edge_fields, edge_items, field, icon_fields, node_fields, section, shape_sections,
 };
 use alp_graphlike::{ContainerKw, Dialect, GraphModel, IdRule, MetaPolicy, SceneHooks};
 use alp_mermaid_common::cst::Cst;
@@ -208,6 +208,55 @@ impl DiagramKind for Flowchart {
         InspectorSchema {
             sections: vec![
                 section("Node", &["node"], node_fields()),
+                section(
+                    "Appearance",
+                    &["node"],
+                    vec![
+                        field("style.fill", "Fill", alp_core::schema::FieldType::Color),
+                        field("style.stroke", "Stroke", alp_core::schema::FieldType::Color),
+                        field(
+                            "style.width",
+                            "Stroke width",
+                            alp_core::schema::FieldType::Int { min: 1, max: 8 },
+                        ),
+                        field(
+                            "style.dash",
+                            "Line style",
+                            choices(&[
+                                ("default", "Default"),
+                                ("solid", "Solid"),
+                                ("dashed", "Dashed"),
+                                ("dotted", "Dotted"),
+                            ]),
+                        ),
+                    ],
+                ),
+                section(
+                    "Text",
+                    &["node"],
+                    vec![
+                        field(
+                            "style.weight",
+                            "Weight",
+                            choices(&[("regular", "Regular"), ("bold", "Bold")]),
+                        ),
+                        field(
+                            "style.fontSize",
+                            "Size",
+                            choices(&[
+                                ("12", "12 px"),
+                                ("14", "14 px"),
+                                ("15", "15 px"),
+                                ("16", "16 px"),
+                            ]),
+                        ),
+                        field(
+                            "style.align",
+                            "Alignment",
+                            choices(&[("left", "Left"), ("center", "Centre"), ("right", "Right")]),
+                        ),
+                    ],
+                ),
                 section("Icon and image", &["node"], icon_fields()),
                 section("Edge", &["edge"], edge_fields()),
                 section("Animation", &["edge"], animation_fields()),

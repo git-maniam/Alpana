@@ -127,11 +127,11 @@ fn spec_palette_values_are_unchanged() {
     assert_eq!(hex(VERMILION_DARK), "#E0574C");
     assert_eq!(hex(LEAF_DARK), "#88C698");
     assert_eq!(hex(INDIGO_DARK), "#A6AFF0");
-    // Golden Gate Glass light & dark surfaces.
-    assert_eq!(hex(LIGHT.canvas_bg), "#FCFDFE");
-    assert_eq!(hex(DARK.canvas_bg), "#2B303A");
-    assert_eq!(hex(LIGHT.grid_dot), "#CBD5E1");
-    assert_eq!(hex(DARK.grid_dot), "#434B5B");
+    // Approved document surfaces (spec §7.9).
+    assert_eq!(hex(LIGHT.canvas_bg), "#FFFFFF");
+    assert_eq!(hex(DARK.canvas_bg), "#191C21");
+    assert_eq!(hex(LIGHT.grid_dot), "#E1E4ED");
+    assert_eq!(hex(DARK.grid_dot), "#333840");
     assert_eq!(LIGHT.motif_stroke.a, 26); // 10 %
     assert_eq!(DARK.motif_stroke.a, 26); // 10 %
 }
@@ -238,20 +238,20 @@ fn only_floating_things_have_a_shadow_and_it_is_the_popup_shadow() {
 #[test]
 fn band_tokens_match_the_design() {
     let hex = |c: Rgba| format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b);
-    assert_eq!(hex(LIGHT.band), "#EBF0F7");
-    assert_eq!(hex(DARK.band), "#242933");
-    assert_eq!(hex(LIGHT.band_edge), "#CBD5E1");
-    assert_eq!(hex(DARK.band_edge), "#3A4252");
-    assert_eq!(hex(LIGHT.band_text), "#0F172A");
-    assert_eq!(hex(DARK.band_text), "#F8FAFC");
-    assert_eq!(hex(LIGHT.band_accent), "#0066FF");
-    assert_eq!(hex(DARK.band_accent), "#7DD3FC");
+    assert_eq!(hex(LIGHT.band), "#FAFAFC");
+    assert_eq!(hex(DARK.band), "#22252B");
+    assert_eq!(hex(LIGHT.band_edge), "#D9DCE3");
+    assert_eq!(hex(DARK.band_edge), "#3D434D");
+    assert_eq!(hex(LIGHT.band_text), "#1C222E");
+    assert_eq!(hex(DARK.band_text), "#EDF0F5");
+    assert_eq!(hex(LIGHT.band_accent), "#495DB3");
+    assert_eq!(hex(DARK.band_accent), "#A5B7FF");
     assert_eq!(LIGHT.band_text_muted.a, 255);
     assert_eq!(DARK.band_text_muted.a, 255);
-    assert_eq!(hex(LIGHT.panel_bg), "#F1F5FA");
-    assert_eq!(hex(DARK.panel_bg), "#373E4B");
-    assert_eq!(hex(LIGHT.gutter_bg), "#F5F8FC");
-    assert_eq!(hex(DARK.gutter_bg), "#313743");
+    assert_eq!(hex(LIGHT.panel_bg), "#FAFAFC");
+    assert_eq!(hex(DARK.panel_bg), "#22252B");
+    assert_eq!(hex(LIGHT.gutter_bg), "#FAFAFC");
+    assert_eq!(hex(DARK.gutter_bg), "#22252B");
     assert_eq!(hex(LIGHT.error), "#D70015");
 }
 
@@ -380,7 +380,9 @@ const PAIRS: &[(&str, &str, f64)] = &[
     ("accent", "controlFill", GLYPH),
     ("accent", "controlActive", GLYPH),
     ("accent", "handleFill", GLYPH),
-    ("success", "panelBg", GLYPH),
+    ("accent", "accentSoft", TEXT),
+    ("success", "panelBg", TEXT),
+    ("success", "fillTeal", TEXT),
     ("warning", "panelBg", GLYPH),
     ("error", "panelBg", GLYPH),
     ("error", "canvasBg", GLYPH),
@@ -467,28 +469,6 @@ fn hue_accessors_wrap_and_match_the_tokens() {
     }
 }
 
-/// A pair the spec's own values cannot satisfy. Recorded, not silently fixed: the hex values are
-/// the designer's (F.3). `floor` is the lowest ratio we accept for it; the test also fails if the
-/// pair starts passing, so the entry gets removed.
-struct KnownException {
-    dark: bool,
-    fg: &'static str,
-    bg: &'static str,
-    min: f64,
-    floor: f64,
-    why: &'static str,
-}
-
-const KNOWN_EXCEPTIONS: &[KnownException] = &[KnownException {
-    dark: false,
-    fg: "warning",
-    bg: "panelBg",
-    min: GLYPH,
-    floor: 1.8,
-    why: "F.3 turmeric #E3A21A is 1.9:1 on light panels. Use it only as a fill with a text-safe \
-              label (warningText), never as a lone glyph.",
-}];
-
 fn pal(dark: bool) -> &'static Palette {
     if dark {
         &DARK
@@ -497,42 +477,16 @@ fn pal(dark: bool) -> &'static Palette {
     }
 }
 
-fn exception(dark: bool, fg: &str, bg: &str, min: f64) -> Option<&'static KnownException> {
-    KNOWN_EXCEPTIONS
-        .iter()
-        .find(|e| e.dark == dark && e.fg == fg && e.bg == bg && e.min == min)
-}
-
 #[test]
-fn contrast_meets_wcag_aa_except_documented_pairs() {
-    let mut stale = Vec::new();
+fn contrast_meets_wcag_aa() {
     let mut failures = Vec::new();
     for dark in [false, true] {
         let p = pal(dark);
         for &(fg, bg, min) in PAIRS {
             let (f, b) = (p.get(fg).unwrap(), p.get(bg).unwrap());
             let ratio = f.contrast(b);
-            match exception(dark, fg, bg, min) {
-                Some(e) => {
-                    if ratio >= min {
-                        stale.push(format!(
-                            "{fg}/{bg} dark={dark} now passes ({ratio:.2}); remove the exception"
-                        ));
-                    }
-                    assert!(
-                        ratio >= e.floor,
-                        "{fg}/{bg} dark={dark}: {ratio:.2} below recorded floor {}",
-                        e.floor
-                    );
-                    eprintln!(
-                        "known exception: {fg} on {bg} dark={dark} = {ratio:.2}:1 (< {min}). {}",
-                        e.why
-                    );
-                }
-                None if ratio < min => {
-                    failures.push(format!("{fg} on {bg} dark={dark}: {ratio:.2} < {min}"))
-                }
-                None => {}
+            if ratio < min {
+                failures.push(format!("{fg} on {bg} dark={dark}: {ratio:.2} < {min}"));
             }
         }
     }
@@ -541,7 +495,6 @@ fn contrast_meets_wcag_aa_except_documented_pairs() {
         "contrast failures:\n{}",
         failures.join("\n")
     );
-    assert!(stale.is_empty(), "stale exceptions:\n{}", stale.join("\n"));
 }
 
 #[test]
