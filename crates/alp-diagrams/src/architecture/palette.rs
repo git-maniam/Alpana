@@ -185,16 +185,25 @@ fn set_rank(set: &str) -> u8 {
     }
 }
 
+fn cloud_container(code: &str) -> bool {
+    matches!(code,
+        "azure:10007-icon-service-resource-groups" |
+        "azure:10061-icon-service-virtual-networks" |
+        "azure:02742-icon-service-subnet" |
+        "gcp:virtual-private-cloud")
+}
+
 fn build_palette() -> Palette {
     let reg = registry();
     let mut sections = vec![basic()];
     for p in alp_icons::presets() {
         let vendor = short_vendor(&p.name);
-        let common = p
+        let mut common: Vec<PaletteItem> = p
             .common
             .iter()
-            .filter_map(|c| reg.meta(c).map(|m| service_item(c, &m.name)))
+            .filter_map(|c| reg.meta(c).map(|m| if cloud_container(c) { group_item(c, &m.name) } else { service_item(c, &m.name) }))
             .collect();
+        if p.prefix == "gcp" { common.push(group_item("gcp:cloud-network", "Subnet")); }
         sections.push(PaletteSection { title: format!("{vendor}{SEP}Common"), items: common });
         for (cat, codes) in reg.categories(&p.prefix) {
             // Services and resources of one category share a section (resources only add what
@@ -207,7 +216,7 @@ fn build_palette() -> Palette {
                     "Category" => format!("{vendor}{SEP}Category icons"),
                     _ => titled(&p.name, &cat),
                 };
-                let it = if m.set == "Group" { group_item(&code, &m.name) } else { service_item(&code, &m.name) };
+                let it = if m.set == "Group" || cloud_container(&code) { group_item(&code, &m.name) } else { service_item(&code, &m.name) };
                 match sections.iter_mut().find(|sec| sec.title == title) {
                     Some(sec) => {
                         let key = it.name.to_lowercase();

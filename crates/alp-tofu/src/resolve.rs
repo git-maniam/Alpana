@@ -3,7 +3,7 @@
 
 use crate::catalogue::{self, Catalogue};
 use alp_core::{InfraGraph, TofuData, TofuSidecar};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// A problem code from the closed set of `docs/OPENTOFU.md` §16. Wording belongs to the UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,15 +70,24 @@ pub struct Resolution {
     pub available: bool,
     /// Resources in diagram order.
     pub resources: Vec<Mapped>,
+    /// Layout keys whose icon requires an explicit type choice.
+    pub choices: std::collections::BTreeMap<String, Vec<String>>,
+    /// Generated parent references by node and inspector path.
+    pub inherited: BTreeMap<String, BTreeMap<String, String>>,
     /// Connections a relation can be attached to: direct, with a resource at both ends.
     pub relatable: Vec<String>,
     /// Problems in diagram order.
     pub problems: Vec<Problem>,
 }
 
-/// The catalogue of a cloud. Only AWS has one so far.
+/// The catalogue of a cloud.
 pub fn catalogue_for(cloud: &str) -> Option<&'static Catalogue> {
-    (cloud == "aws").then(catalogue::aws)
+    match cloud {
+        "aws" => Some(catalogue::aws()),
+        "azure" => Some(catalogue::azure()),
+        "gcp" => Some(catalogue::gcp()),
+        _ => None,
+    }
 }
 
 /// The HCL name for a new resource on the node `key`, before making it unique.
@@ -154,6 +163,8 @@ pub fn resolve(
         let icon = node.icon.as_deref().unwrap_or("");
         let types: Vec<&str> = catalogue
             .types_for_icon(icon)
+            // The generic Cloud Network artwork also exists as an unrelated service.
+            .filter(|t| node.group || t.resource_type != "google_compute_subnetwork")
             .map(|r| r.resource_type.as_str())
             .collect();
         if let Some(entry) = data.and_then(|d| d.resources.get(&node.key)) {
@@ -169,6 +180,12 @@ pub fn resolve(
                     .push(problem(Code::TypeMismatch, Some(&node.key)));
             }
             continue;
+        }
+        if types.len() > 1 {
+            out.choices.insert(
+                node.key.clone(),
+                types.iter().map(|t| (*t).to_owned()).collect(),
+            );
         }
         match types[..] {
             [] if node.junction => {}
@@ -212,5 +229,6 @@ pub fn resolve(
     if data.is_some_and(|d| !d.unresolved_links.is_empty()) {
         out.problems.push(problem(Code::AmbiguousLink, None));
     }
+    out.inherited = crate::generate::inherited(graph, &out, catalogue);
     out
 }

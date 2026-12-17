@@ -85,7 +85,7 @@ impl Context<'_> {
     }
 }
 
-fn is_list(field: &Field) -> bool {
+pub(crate) fn is_list(field: &Field) -> bool {
     matches!(
         field.value_type.get(0).and_then(|k| k.as_str()),
         Some("list" | "set")
@@ -180,15 +180,20 @@ fn members<'a>(
             .iter()
             .filter(|b| b.block_type == spec.name)
             .collect();
-        let wanted = spec.required
-            || spec
-                .fields
-                .iter()
-                .any(|f| f.asked || (f.parent && cx.parent_ref(f).is_some()));
-        if found.is_empty() && wanted {
-            found.push(&empty);
+        let inherited = spec
+            .fields
+            .iter()
+            .any(|f| f.parent && cx.parent_ref(f).is_some());
+        let minimum = spec.initial_count().max(usize::from(inherited));
+        if found.len() < minimum {
+            found.resize(minimum, &empty);
         }
-        for stored in found {
+        // A single containment edge describes only the first instance (e.g. a VM's primary NIC).
+        let detached = Context {
+            ancestors: Vec::new(),
+            via: BTreeMap::new(),
+        };
+        for (ordinal, stored) in found.into_iter().enumerate() {
             let mut inner = Body::new(depth + 1);
             members(
                 &mut inner,
@@ -197,7 +202,7 @@ fn members<'a>(
                 &spec.blocks,
                 stored.args.iter(),
                 &stored.blocks,
-                cx,
+                if ordinal == 0 { cx } else { &detached },
                 &format!("{prefix}{}.", spec.name),
                 (needs, summary),
             );
@@ -323,12 +328,20 @@ fn versions(catalogue: &Catalogue) -> String {
     } else {
         format!(">= {major}.{minor}.{patch}, < {}.0.0", major + 1)
     };
-    let cloud = &catalogue.cloud;
+    let cloud = provider_name(catalogue);
     format!(
         "terraform {{\n  required_version = \"~> 1.13.0\"\n\n  required_providers {{\n    {cloud} = {{\n      source  = {}\n      version = {}\n    }}\n  }}\n}}\n",
         quoted(&catalogue.source),
         quoted(&constraint),
     )
+}
+
+fn provider_name(catalogue: &Catalogue) -> &str {
+    catalogue
+        .source
+        .rsplit('/')
+        .next()
+        .unwrap_or(&catalogue.cloud)
 }
 
 fn provider(catalogue: &Catalogue, data: Option<&TofuData>, out: &mut Generated) -> String {
@@ -343,15 +356,26 @@ fn provider(catalogue: &Catalogue, data: Option<&TofuData>, out: &mut Generated)
             }
         }
     }
-    for k in data.iter().flat_map(|d| d.provider.keys()) {
+    for (k, v) in data.iter().flat_map(|d| d.provider.iter()) {
         if !catalogue.provider_args.contains(k) {
-            out.provider_ignored.push(shown(k));
+            if catalogue
+                .provider_fields
+                .iter()
+                .any(|f| f.name == *k && f.extra && crate::input::matches_type(v, &f.value_type))
+            {
+                attrs.push((k.clone(), value(v)));
+            } else {
+                out.provider_ignored.push(shown(k));
+            }
         }
     }
     body.attributes(&attrs);
+    if catalogue.cloud == "azure" {
+        body.block("features", &Body::new(2));
+    }
     format!(
         "provider {} {{\n{}}}\n",
-        quoted(&catalogue.cloud),
+        quoted(provider_name(catalogue)),
         body.text
     )
 }
@@ -411,20 +435,13 @@ fn with_kept(mut text: String, data: Option<&TofuData>, section: &str) -> String
     text
 }
 
-/// Generates the files, or `None` when [`Resolution::available`] is false.
-pub fn generate(
+// Both the inspector and the writer must use identical companion names and ancestor order.
+fn visit_resources(
     graph: &InfraGraph,
     resolution: &Resolution,
-    tofu: Option<&TofuSidecar>,
     catalogue: &Catalogue,
-) -> Option<Generated> {
-    if !resolution.available {
-        return None;
-    }
-    let data = match tofu {
-        Some(TofuSidecar::V1(d)) => Some(&**d),
-        _ => None,
-    };
+    mut visit: impl FnMut(&Resource, &str, Option<&str>, &Context<'_>),
+) {
     let mapped: HashMap<&str, (&str, String)> = resolution
         .resources
         .iter()
@@ -448,7 +465,6 @@ pub fn generate(
         .map(|(t, n)| ((*t).to_owned(), n.clone()))
         .collect();
 
-    let mut drafts = Vec::new();
     for m in &resolution.resources {
         let (Some(spec), Some((_, name))) =
             (catalogue.get(&m.resource_type), mapped.get(m.key.as_str()))
@@ -481,13 +497,77 @@ pub fn generate(
                 ancestors: cx.ancestors.clone(),
                 via: BTreeMap::new(),
             };
-            drafts.push(draft(companion, own.clone(), None, None, &inner));
+            visit(companion, &own, None, &inner);
             cx.via.insert(companion.resource_type.clone(), own);
         }
-        let stored = data.and_then(|d| d.resources.get(&m.key));
-        drafts.push(draft(spec, name.clone(), Some(&m.key), stored, &cx));
+        visit(spec, name, Some(&m.key), &cx);
     }
+}
 
+pub(crate) fn inherited(
+    graph: &InfraGraph,
+    resolution: &Resolution,
+    catalogue: &Catalogue,
+) -> BTreeMap<String, BTreeMap<String, String>> {
+    fn collect(
+        out: &mut BTreeMap<String, String>,
+        prefix: &str,
+        fields: &[Field],
+        blocks: &[Block],
+        cx: &Context<'_>,
+    ) {
+        for field in fields.iter().filter(|f| f.parent) {
+            if let Some(reference) = cx.parent_ref(field) {
+                out.insert(format!("{prefix}{}", field.name), value(&reference));
+            }
+        }
+        for block in blocks {
+            let index = if block.max_items == Some(1) {
+                ""
+            } else {
+                "[0]"
+            };
+            collect(
+                out,
+                &format!("{prefix}{}{index}.", block.name),
+                &block.fields,
+                &block.blocks,
+                cx,
+            );
+        }
+    }
+    let mut result = BTreeMap::new();
+    visit_resources(graph, resolution, catalogue, |spec, _, key, cx| {
+        if let Some(key) = key.filter(|_| !cx.ancestors.is_empty()) {
+            let mut refs = BTreeMap::new();
+            collect(&mut refs, "", &spec.fields, &spec.blocks, cx);
+            if !refs.is_empty() {
+                result.insert(key.to_owned(), refs);
+            }
+        }
+    });
+    result
+}
+
+/// Generates the files, or `None` when [`Resolution::available`] is false.
+pub fn generate(
+    graph: &InfraGraph,
+    resolution: &Resolution,
+    tofu: Option<&TofuSidecar>,
+    catalogue: &Catalogue,
+) -> Option<Generated> {
+    if !resolution.available {
+        return None;
+    }
+    let data = match tofu {
+        Some(TofuSidecar::V1(d)) => Some(&**d),
+        _ => None,
+    };
+    let mut drafts = Vec::new();
+    visit_resources(graph, resolution, catalogue, |spec, name, key, cx| {
+        let stored = key.and_then(|k| data?.resources.get(k));
+        drafts.push(draft(spec, name.to_owned(), key, stored, cx));
+    });
     let mut out = Generated::default();
     let mut main = Vec::new();
     for d in ordered(drafts) {

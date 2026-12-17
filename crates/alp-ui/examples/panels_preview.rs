@@ -198,8 +198,11 @@ impl Column {
     }
 
     fn apply(&mut self, edit: InspectorEdit) {
-        self.log.push(format!("{edit:?}"));
+        if !matches!(edit, InspectorEdit::Tofu { .. }) {
+            self.log.push(format!("{edit:?}"));
+        }
         match edit {
+            InspectorEdit::Tofu { .. } => return,
             InspectorEdit::Element { ids, key, value } => {
                 for id in ids {
                     self.values.insert((id.0, key.clone()), value.clone());

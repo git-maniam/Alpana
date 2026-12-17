@@ -65,6 +65,15 @@ def main(catalogue_path, schema_path):
                 wanted.setdefault(item, {})
         out[name] = trim(resources[name]["block"], wanted)
     document = {"source": source, "version": catalogue["provider"]["version"], "resources": out}
+    # Keep only provider settings suitable for a diagram. Exclude credentials, endpoint
+    # overrides and filesystem inputs, even when a provider omits the sensitive flag.
+    allowed = {
+        "aws": "region profile allowed_account_ids forbidden_account_ids max_retries retry_mode s3_use_path_style",
+        "azure": "subscription_id tenant_id environment resource_provider_registrations auxiliary_tenant_ids",
+        "gcp": "project region zone billing_project user_project_override request_timeout default_labels",
+    }[catalogue["cloud"]].split()
+    attrs = attributes(schema["provider"]["block"])
+    document["provider"] = {"attributes": {k: attrs[k] for k in allowed if k in attrs}}
     json.dump(document, sys.stdout, separators=(",", ":"), sort_keys=True)
     sys.stdout.write("\n")
 

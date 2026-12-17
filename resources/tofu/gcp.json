@@ -1,0 +1,353 @@
+{
+  "cloud": "gcp",
+  "provider": {
+    "source": "hashicorp/google",
+    "version": "8.12.0",
+    "args": [
+      {
+        "name": "project",
+        "asked": true
+      },
+      {
+        "name": "region",
+        "asked": true
+      }
+    ]
+  },
+  "resources": [
+    {
+      "type": "google_compute_network",
+      "icons": [
+        "gcp:virtual-private-cloud"
+      ],
+      "container": true,
+      "args": [
+        {
+          "name": "name",
+          "asked": true
+        }
+      ]
+    },
+    {
+      "type": "google_compute_subnetwork",
+      "container": true,
+      "args": [
+        {
+          "name": "name",
+          "asked": true
+        },
+        {
+          "name": "network",
+          "asked": true,
+          "ref": [
+            "google_compute_network.id"
+          ],
+          "parent": true
+        },
+        {
+          "name": "ip_cidr_range",
+          "asked": true
+        },
+        {
+          "name": "region",
+          "asked": true
+        }
+      ],
+      "icons": [
+        "gcp:cloud-network"
+      ]
+    },
+    {
+      "type": "google_compute_firewall",
+      "icons": [
+        "gcp:cloud-firewall-rules"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_compute_router",
+      "icons": [
+        "gcp:cloud-router"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_compute_address",
+      "icons": [
+        "gcp:cloud-external-ip-addresses"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_compute_instance",
+      "icons": [
+        "gcp:compute-engine"
+      ],
+      "args": [
+        {
+          "name": "name",
+          "asked": true
+        },
+        {
+          "name": "machine_type",
+          "asked": true
+        },
+        {
+          "name": "zone",
+          "asked": true
+        }
+      ],
+      "blocks": [
+        {
+          "name": "boot_disk",
+          "args": [
+            {
+              "name": "source",
+              "asked": true
+            },
+            {
+              "name": "auto_delete"
+            }
+          ]
+        },
+        {
+          "name": "network_interface",
+          "args": [
+            {
+              "name": "network",
+              "asked": true
+            },
+            {
+              "name": "subnetwork",
+              "ref": [
+                "google_compute_subnetwork.id"
+              ],
+              "parent": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "google_compute_backend_service",
+      "icons": [
+        "gcp:cloud-load-balancing"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_container_cluster",
+      "icons": [
+        "gcp:google-kubernetes-engine"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_container_node_pool",
+      "args": []
+    },
+    {
+      "type": "google_cloud_run_v2_service",
+      "icons": [
+        "gcp:cloud-run"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_cloudfunctions2_function",
+      "icons": [
+        "gcp:cloud-functions"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_sql_database_instance",
+      "icons": [
+        "gcp:cloud-sql"
+      ],
+      "args": [
+        {
+          "name": "root_password",
+          "secret": {
+            "write_only": "root_password_wo",
+            "version": "root_password_wo_version"
+          }
+        }
+      ]
+    },
+    {
+      "type": "google_sql_database",
+      "args": []
+    },
+    {
+      "type": "google_sql_user",
+      "args": [
+        {
+          "name": "password",
+          "secret": {
+            "write_only": "password_wo",
+            "version": "password_wo_version"
+          }
+        }
+      ]
+    },
+    {
+      "type": "google_spanner_instance",
+      "icons": [
+        "gcp:cloud-spanner"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_bigtable_instance",
+      "icons": [
+        "gcp:bigtable"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_firestore_database",
+      "icons": [
+        "gcp:firestore"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_redis_instance",
+      "icons": [
+        "gcp:memorystore"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_storage_bucket",
+      "icons": [
+        "gcp:cloud-storage"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_storage_bucket_iam_member",
+      "args": []
+    },
+    {
+      "type": "google_bigquery_dataset",
+      "icons": [
+        "gcp:bigquery"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_bigquery_table",
+      "args": []
+    },
+    {
+      "type": "google_pubsub_topic",
+      "icons": [
+        "gcp:pubsub"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_pubsub_subscription",
+      "args": []
+    },
+    {
+      "type": "google_eventarc_trigger",
+      "icons": [
+        "gcp:eventarc"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_service_account",
+      "icons": [
+        "gcp:identity-and-access-management"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_project_iam_member",
+      "args": []
+    },
+    {
+      "type": "google_kms_key_ring",
+      "icons": [
+        "gcp:key-management-service"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_kms_crypto_key",
+      "args": []
+    },
+    {
+      "type": "google_kms_crypto_key_iam_member",
+      "args": []
+    },
+    {
+      "type": "google_secret_manager_secret",
+      "icons": [
+        "gcp:secret-manager"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_secret_manager_secret_version",
+      "args": [
+        {
+          "name": "secret_data",
+          "secret": {
+            "write_only": "secret_data_wo",
+            "version": "secret_data_wo_version"
+          }
+        }
+      ]
+    },
+    {
+      "type": "google_dns_managed_zone",
+      "icons": [
+        "gcp:cloud-dns"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_compute_security_policy",
+      "icons": [
+        "gcp:cloud-armor"
+      ],
+      "args": []
+    },
+    {
+      "type": "google_compute_router_nat",
+      "args": [],
+      "icons": [
+        "gcp:cloud-nat"
+      ]
+    },
+    {
+      "type": "google_compute_instance_template",
+      "args": []
+    },
+    {
+      "type": "google_compute_region_instance_group_manager",
+      "args": []
+    },
+    {
+      "type": "google_compute_url_map",
+      "args": []
+    },
+    {
+      "type": "google_compute_target_https_proxy",
+      "args": []
+    },
+    {
+      "type": "google_compute_global_forwarding_rule",
+      "args": []
+    },
+    {
+      "type": "google_compute_region_network_endpoint_group",
+      "args": []
+    }
+  ]
+}

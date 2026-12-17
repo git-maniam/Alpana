@@ -62,6 +62,12 @@ const MAX_ID_LEN: usize = 128;
 /// A change the user committed in the inspector.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InspectorEdit {
+    /// Edit an OpenTofu field or add a JSON object.
+    Tofu {
+        target: String,
+        key: Option<String>,
+        value: String,
+    },
     /// Set a property on every id in one step (`SetProperty`). `PropValue::None` resets it.
     Element {
         /// Targets: every selected element.
@@ -240,12 +246,18 @@ struct Guard {
     finish: Finish,
 }
 
+use alp_sync::tofu_form::TofuForm;
+
 /// State of the inspector: the active tab and the text field being edited.
 #[derive(Default)]
 pub struct InspectorPanel {
     tab: InspectorTab,
     last_ids: Vec<ElementId>,
     guard: Option<Guard>,
+    tofu_provider: Option<TofuForm>,
+    tofu_element: Option<TofuForm>,
+    tofu_provider_json: String,
+    tofu_element_json: String,
 }
 
 impl std::fmt::Debug for InspectorPanel {
@@ -311,6 +323,33 @@ impl InspectorPanel {
         Self::default()
     }
 
+    pub(crate) fn set_tofu_forms(&mut self, provider: Option<TofuForm>, element: Option<TofuForm>) {
+        if self.tofu_provider.as_ref().map(|f| &f.target) != provider.as_ref().map(|f| &f.target) {
+            self.tofu_provider_json.clear();
+        }
+        if self.tofu_element.as_ref().map(|f| &f.target) != element.as_ref().map(|f| &f.target) {
+            self.tofu_element_json.clear();
+        }
+        self.tofu_provider = provider;
+        self.tofu_element = element;
+    }
+
+    pub(crate) fn clear_tofu_draft(&mut self, provider: bool) {
+        if provider {
+            self.tofu_provider_json.clear();
+        } else {
+            self.tofu_element_json.clear();
+        }
+    }
+
+    pub(crate) fn reset_tofu(&mut self) {
+        self.tofu_provider = None;
+        self.tofu_element = None;
+        self.tofu_provider_json.clear();
+        self.tofu_element_json.clear();
+        self.guard = None;
+    }
+
     /// The tab the user chose (the Diagram tab is shown regardless while nothing is selected).
     pub fn tab(&self) -> InspectorTab {
         self.tab
@@ -365,9 +404,18 @@ impl InspectorPanel {
         ScrollArea::vertical()
             .id_salt("alp_inspector_scroll")
             .auto_shrink([false, false])
-            .show(ui, |ui| match tab {
-                InspectorTab::Element => element_tab(ui, &mut env, schema, sel),
-                InspectorTab::Diagram => diagram_tab(ui, &mut env, schema, diagram, config),
+            .show(ui, |ui| {
+                let (form, draft) = match tab {
+                    InspectorTab::Element => (&self.tofu_element, &mut self.tofu_element_json),
+                    InspectorTab::Diagram => (&self.tofu_provider, &mut self.tofu_provider_json),
+                };
+                if let Some(form) = form {
+                    tofu_form(ui, &mut env, form, draft);
+                }
+                match tab {
+                    InspectorTab::Element => element_tab(ui, &mut env, schema, sel),
+                    InspectorTab::Diagram => diagram_tab(ui, &mut env, schema, diagram, config),
+                }
             });
 
         // A field that was being edited but neither kept focus nor lost it in view (the selection
@@ -383,6 +431,148 @@ impl InspectorPanel {
         self.guard = env.next.take();
         env.edits
     }
+}
+
+// Keep zero-based indices in edit paths, but number instances from one in the inspector.
+fn block_label(path: &str) -> String {
+    path.split('.')
+        .map(|part| {
+            let (name, index) = part.split_once('[').unwrap_or((part, ""));
+            let label = name.replace('_', " ");
+            match index.trim_end_matches(']').parse::<usize>() {
+                Ok(n) => format!("{label} {}", n + 1),
+                Err(_) => label,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String) {
+    let theme = *env.theme;
+    section(
+        ui,
+        &theme,
+        ("alp_tofu", &form.target),
+        "OpenTofu",
+        true,
+        |ui| {
+            if !form.choices.is_empty() {
+                ui.label("Choose a resource type");
+                for ty in &form.choices {
+                    if ui.button(ty).clicked() {
+                        env.edits.push(InspectorEdit::Tofu {
+                            target: form.target.clone(),
+                            key: Some("@type".into()),
+                            value: ty.clone(),
+                        });
+                    }
+                }
+                return;
+            }
+            if let Some((_, path)) = form.target.split_once('/') {
+                if let Some((ty, _)) = path.split_once('/') {
+                    ui.weak(ty);
+                }
+            }
+            let mut section_path = "";
+            for field in &form.fields {
+                let (path, name) = field.name.rsplit_once('.').unwrap_or(("", &field.name));
+                if path != section_path {
+                    ui.separator();
+                    ui.strong(block_label(path));
+                    section_path = path;
+                }
+                let label = if field.name == "region" && form.target.starts_with("aws/") {
+                    tr("inspector-field-tofu-region")
+                } else {
+                    name.replace('_', " ")
+                };
+                let label = if field.required {
+                    format!("{label} *")
+                } else {
+                    label
+                };
+                let target = form.target.clone();
+                let key = field.name.clone();
+                let original = field.value.clone();
+                let finish: Finish = Arc::new(move |value| {
+                    Ok((value != original).then(|| InspectorEdit::Tofu {
+                        target: target.clone(),
+                        key: Some(key.clone()),
+                        value: value.to_owned(),
+                    }))
+                });
+                if let Some(reference) = &field.inherited {
+                    ui.label(&label).on_hover_text(&field.name);
+                    ui.monospace(reference);
+                    if !field.editable {
+                        continue;
+                    }
+                }
+                ui.add_enabled_ui(field.editable, |ui| {
+                    let caption = if field.inherited.is_some() {
+                        "Additional IDs"
+                    } else {
+                        &label
+                    };
+                    let label_response = ui.label(caption).on_hover_text(&field.name);
+                    text_core(
+                        ui,
+                        env,
+                        env.base.with(("tofu", &form.target, &field.name)),
+                        &TextCore {
+                            display: field.value.clone(),
+                            hint: field.hint.clone(),
+                            multiline: false,
+                            mixed: false,
+                            finish,
+                        },
+                    )
+                    .labelled_by(label_response.id);
+                });
+            }
+            for control in &form.controls {
+                let label = block_label(&control.path);
+                let submit = |key| InspectorEdit::Tofu {
+                    target: form.target.clone(),
+                    key: Some(key),
+                    value: control.count.to_string(),
+                };
+                ui.horizontal_wrapped(|ui| {
+                    if control.can_add && ui.button(format!("Add {label}")).clicked() {
+                        env.edits.push(submit(format!("{}.@add", control.path)));
+                    }
+                    if control.count > control.minimum {
+                        ui.menu_button(format!("Remove {label}"), |ui| {
+                            for i in usize::from(control.primary_inherited)..control.count {
+                                if ui.button(format!("{label} {}", i + 1)).clicked() {
+                                    env.edits
+                                        .push(submit(format!("{}[{i}].@remove", control.path)));
+                                    ui.close();
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+            ui.separator();
+            ui.label("Add properties as JSON");
+            ui.add(
+                egui::TextEdit::multiline(json)
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY)
+                    .hint_text(r#"{"name": "value"}"#),
+            );
+            if ui.button("Add properties").clicked() && !json.trim().is_empty() {
+                env.edits.push(InspectorEdit::Tofu {
+                    target: form.target.clone(),
+                    key: None,
+                    value: json.clone(),
+                });
+            }
+        },
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

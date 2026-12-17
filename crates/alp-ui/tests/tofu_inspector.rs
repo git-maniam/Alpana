@@ -1,13 +1,13 @@
-use alp_core::PropValue;
 use alp_ui::{editor::Editor, inspector::InspectorEdit};
 
 #[test]
 fn aws_region_edits_generate_and_undo() {
     let mut editor = Editor::new("architecture-beta\n    service vm(aws:arch-amazon-ec2)[VM]\n");
     editor
-        .apply_inspector_edit(InspectorEdit::Diagram {
-            key: "tofu-region".into(),
-            value: PropValue::Str("ap-south-1".into()),
+        .apply_inspector_edit(InspectorEdit::Tofu {
+            target: "aws/provider".into(),
+            key: Some("region".into()),
+            value: "ap-south-1".into(),
         })
         .unwrap();
     let reopened = Editor::new(&editor.save_text());
@@ -44,4 +44,224 @@ fn region_waits_for_layout_storage_and_disappears_on_document_switch() {
     h.state_mut().open_text("flowchart TD\n A --> B\n");
     h.run();
     assert!(h.query_by_label("AWS region").is_none());
+}
+
+fn change(ed: &mut Editor, target: &str, key: Option<&str>, value: &str) {
+    ed.apply_inspector_edit(InspectorEdit::Tofu {
+        target: target.into(),
+        key: key.map(str::to_owned),
+        value: value.into(),
+    })
+    .unwrap();
+}
+
+#[test]
+fn typed_extras_remain_editable_on_both_tabs_for_each_provider() {
+    for (cloud, icon, ty, provider, property, extra, field) in [
+        (
+            "aws",
+            "aws:arch-amazon-ec2",
+            "aws_instance",
+            "aws",
+            r#"{"profile":"engineering"}"#,
+            r#"{"monitoring":true,"tags":{"Environment":"dev"}}"#,
+            "monitoring",
+        ),
+        (
+            "azure",
+            "azure:10021-icon-service-virtual-machine",
+            "azurerm_linux_virtual_machine",
+            "azurerm",
+            r#"{"tenant_id":"example"}"#,
+            r#"{"tags":{"Environment":"dev"}}"#,
+            "tags",
+        ),
+        (
+            "gcp",
+            "gcp:compute-engine",
+            "google_compute_instance",
+            "google",
+            r#"{"zone":"us-east1-b"}"#,
+            r#"{"labels":{"environment":"dev"}}"#,
+            "labels",
+        ),
+    ] {
+        let src = format!("architecture-beta\n    service vm({icon})[VM]\n");
+        let mut ed = Editor::new(&src);
+        let target = format!("{cloud}/{ty}/vm");
+        if cloud == "azure" {
+            change(&mut ed, "azure/choose/vm", Some("@type"), ty);
+        }
+        change(&mut ed, &format!("{cloud}/provider"), None, property);
+        change(&mut ed, &target, None, extra);
+        assert_eq!(ed.source(), src);
+        let mut reopened = Editor::new(&ed.save_text());
+        let g = reopened.engine().tofu_generate().unwrap();
+        assert!(g.files[0].contains(&format!("hashicorp/{provider}")));
+        assert!(g.files[1].contains(&format!("provider \"{provider}\"")));
+        assert!(g.files[1].contains(property.split('"').nth(1).unwrap()));
+        assert!(g.provider_ignored.is_empty());
+        if cloud == "azure" {
+            assert_eq!(g.files[1].matches("features {").count(), 1);
+        }
+        assert!(g.files[3].contains(&format!("resource \"{ty}\" \"vm\"")));
+        assert!(g.files[3].contains("dev"));
+        let Some(alp_core::TofuSidecar::V1(data)) = reopened.engine().tofu() else {
+            panic!()
+        };
+        let r = reopened.engine().tofu_resolution().unwrap();
+        let form = alp_sync::tofu_form::form(&r, Some(data), Some("vm")).unwrap();
+        assert!(form.fields.iter().any(|f| f.name == field && f.editable));
+        if cloud == "gcp" {
+            change(&mut reopened, &target, Some("boot_disk.source"), "disk1");
+            assert!(reopened.engine().tofu_generate().unwrap().files[3].contains("\"disk1\""));
+        }
+        change(&mut reopened, &target, Some(field), "");
+        assert!(
+            !reopened.engine().tofu_generate().unwrap().files[3].contains(&format!("{field} ="))
+        );
+        reopened.dispatch(alp_canvas::CanvasAction::Undo).unwrap();
+        assert!(reopened.engine().tofu_generate().unwrap().files[3].contains(field));
+    }
+}
+
+#[test]
+fn invalid_or_sensitive_json_never_partially_updates_a_resource() {
+    let mut ed = Editor::new("architecture-beta\n    service vm(aws:arch-amazon-ec2)[VM]\n");
+    let target = "aws/aws_instance/vm";
+    let before = ed.save_text();
+    for text in [
+        r#"{"monitoring":true,"bogus":1}"#,
+        r#"{"monitoring":"yes"}"#,
+        r#"{"arn":"bad"}"#,
+        r#"{"password":"bad"}"#,
+        r#"{"provisioner":"bad"}"#,
+        "{}",
+    ] {
+        assert!(ed
+            .apply_inspector_edit(InspectorEdit::Tofu {
+                target: target.into(),
+                key: None,
+                value: text.into()
+            })
+            .is_err());
+        assert_eq!(ed.save_text(), before);
+    }
+    change(&mut ed, target, Some("ami"), "${file(\"example\")}");
+    assert!(ed.engine().tofu_generate().unwrap().files[3].contains("$${file"));
+}
+
+#[test]
+fn repeated_interfaces_preserve_their_own_subnets_and_respect_limits() {
+    let source = "architecture-beta\n group net(gcp:virtual-private-cloud)[Network]\n group sub(gcp:cloud-network)[Subnet] in net\n service vm(gcp:compute-engine)[VM] in sub\n";
+    let mut ed = Editor::new(source);
+    let target = "gcp/google_compute_instance/vm";
+    let first = "network_interface[0].subnetwork";
+    let second = "network_interface[1].subnetwork";
+    let r = ed.engine().tofu_resolution().unwrap();
+    let form = alp_sync::tofu_form::form(&r, None, Some("vm")).unwrap();
+    assert!(form
+        .fields
+        .iter()
+        .any(|f| f.name == first && !f.editable && f.value == "google_compute_subnetwork.sub.id"));
+    for (key, value) in [
+        (first, "bad"),
+        ("network_interface[0].@remove", "1"),
+        ("network_interface.@add", "0"),
+        ("boot_disk.@add", "1"),
+        (second, "bad"),
+    ] {
+        assert!(ed
+            .apply_inspector_edit(InspectorEdit::Tofu {
+                target: target.into(),
+                key: Some(key.into()),
+                value: value.into()
+            })
+            .is_err());
+        assert!(ed.engine().tofu().is_none());
+    }
+    change(&mut ed, target, Some("network_interface.@add"), "1");
+    change(&mut ed, target, Some(second), "secondary");
+    let mut reopened = Editor::new(&ed.save_text());
+    let main = &reopened.engine().tofu_generate().unwrap().files[3];
+    assert_eq!(main.matches("network_interface {").count(), 2);
+    assert_eq!(main.matches("google_compute_subnetwork.sub.id").count(), 1);
+    assert!(main.contains("\"secondary\""));
+    change(
+        &mut reopened,
+        target,
+        Some("network_interface[1].@remove"),
+        "2",
+    );
+    assert_eq!(
+        reopened.engine().tofu_generate().unwrap().files[3]
+            .matches("network_interface {")
+            .count(),
+        1
+    );
+    reopened.dispatch(alp_canvas::CanvasAction::Undo).unwrap();
+    assert_eq!(&reopened.engine().tofu_generate().unwrap().files[3], main);
+}
+
+#[test]
+fn ec2_ebs_disks_are_independent_and_optional() {
+    let mut ed = Editor::new("architecture-beta\n service vm(aws:arch-amazon-ec2)[VM]\n");
+    let target = "aws/aws_instance/vm";
+    for (i, device) in ["/dev/sdb", "/dev/sdc"].iter().enumerate() {
+        change(
+            &mut ed,
+            target,
+            Some("ebs_block_device.@add"),
+            &i.to_string(),
+        );
+        change(
+            &mut ed,
+            target,
+            Some(&format!("ebs_block_device[{i}].device_name")),
+            device,
+        );
+    }
+    change(&mut ed, target, Some("ebs_block_device[0].@remove"), "2");
+    let main = &ed.engine().tofu_generate().unwrap().files[3];
+    assert!(main.contains("/dev/sdc") && !main.contains("/dev/sdb"));
+    change(&mut ed, target, Some("ebs_block_device[0].@remove"), "1");
+    assert!(!ed.engine().tofu_generate().unwrap().files[3].contains("ebs_block_device"));
+}
+
+#[test]
+fn azure_gateway_enforces_its_two_configuration_limit() {
+    let mut ed = Editor::new(
+        "architecture-beta\n service gw(azure:10076-icon-service-application-gateways)[GW]\n",
+    );
+    let target = "azure/azurerm_application_gateway/gw";
+    change(&mut ed, target, Some("gateway_ip_configuration.@add"), "1");
+    let before = ed.save_text();
+    assert!(ed
+        .apply_inspector_edit(InspectorEdit::Tofu {
+            target: target.into(),
+            key: Some("gateway_ip_configuration.@add".into()),
+            value: "2".into()
+        })
+        .is_err());
+    assert_eq!(ed.save_text(), before);
+}
+
+#[test]
+fn ec2_disk_controls_add_and_remove_an_instance() {
+    use egui_kittest::{kittest::Queryable, Harness};
+    let mut ed = Editor::new("architecture-beta\n service vm(aws:arch-amazon-ec2)[VM]\n");
+    ed.select(vec![ed.engine().elements()[0].id]);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1300.0, 1500.0))
+        .build_ui_state(|ui, ed: &mut Editor| ed.ui(ui), ed);
+    h.run();
+    h.get_by_label("Add ebs block device").click();
+    h.run();
+    assert!(h.state().engine().tofu_generate().unwrap().files[3].contains("ebs_block_device {"));
+    h.get_by_label("Remove ebs block device").click();
+    h.run();
+    h.get_by_role_and_label(egui::Role::Button, "ebs block device 1")
+        .click();
+    h.run();
+    assert!(!h.state().engine().tofu_generate().unwrap().files[3].contains("ebs_block_device {"));
 }

@@ -181,12 +181,14 @@ fn shared_icons_ask_for_a_type_and_names_never_collide() {
 }
 
 #[test]
-fn a_cloud_without_a_catalogue_is_reported_as_unavailable() {
+fn gcp_cloud_run_resolves_with_the_embedded_catalogue() {
     let r = resolution(&open(
         "architecture-beta\n    service a(gcp:cloud-run)[A]\n",
     ));
     assert_eq!(r.cloud.as_deref(), Some("gcp"));
-    assert!(!r.available && r.resources.is_empty() && r.problems.is_empty());
+    assert!(r.available);
+    assert_eq!(r.resources[0].resource_type, "google_cloud_run_v2_service");
+    assert!(alp_sync::catalogue_for("unknown").is_none());
 }
 
 #[test]

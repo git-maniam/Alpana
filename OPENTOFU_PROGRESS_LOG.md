@@ -4,8 +4,8 @@ Spec: [docs/OPENTOFU.md](docs/OPENTOFU.md) (§15 milestones, §17 open evidence,
 
 ## Bookmark (2026-12-17, T4 started)
 
-- Last pushed baseline `0e32055` includes T1a, T2 (AWS), T3 and the handoff. Ravi confirmed he authored `3779b3f`.
-- Continue T4 on AWS. [ADR-0029](docs/adr/0029-opentofu.md#aws-three-tier-constraints) records the S1 provider checks. Azure and GCP catalogues (T2b-3) remain queued.
+- Baseline `f6673f5` includes the initial AWS region control. Ravi confirmed he authored `3779b3f`.
+- **Read [§5.1](docs/OPENTOFU.md#51-element-and-diagram-opentofu-forms-owner-requirement-t4) and A27–A30 first.** Ravi wants the same Element and Diagram OpenTofu forms on AWS, Azure and GCP. Extra JSON arguments must become editable fields and generate typed HCL. Do not revert to an AWS-only region control.
 - Open with Ravi — timing of `tofu.*` diagnostics in Problems and the four items under “Choices made”.
 - **Small bug seen, not fixed:** the close button of both Code tab preview panes (`pane_close_button` in `alp-app/src/main.rs`) draws an odd glyph instead of a cross.
 
@@ -19,13 +19,16 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- T4a (AWS), local and uncommitted. Verified S1 conditions in ADR-0029 and added peer presence rules in both directions. Diagram → OpenTofu → AWS region now edits the provider, with a layout-storage prompt, undo and reopen coverage.
-- Focused checks passed — 13 alp-tofu tests, 26 alp-sync tests (tofu, tofu_resolve, tofu_generate, pre_tofu_bytes with ALPANA_REQUIRE_TOFU=1), 3 alp-ui tofu_inspector tests. Full CI not rerun.
+- T4 follow-up — repeated nested blocks, schema limits, parent reference display and Azure/GCP container mappings. The GCP Subnet group uses `gcp:cloud-network` while an ordinary service using that icon stays unmapped. See A15 and A30.
+
+- T4 and T2b-3, local working tree. Shared `alp-tofu/src/form.rs` and `input.rs` support provider and resource edits, schema-checked JSON additions, type selection, nested fields and the A17 storage gate. The inspector caches forms by revision and selection. The AWS, AzureRM and Google catalogues use pinned offline schemas. Run `tools/tofu-schema/trim.py` for each catalogue if the schema changes.
+- Verified EC2 visually and tested AWS EC2, Azure Linux VM and GCP Compute Engine through generation, save/reopen, removal and undo. [ADR-0029](docs/adr/0029-opentofu.md#aws-three-tier-constraints) records the S1 provider checks.
+- `ALPANA_REQUIRE_TOFU=1 cargo xtask ci` passed with 2,222 passed, 23 ignored and no failures. The additional EC2 add/remove UI test passed separately. Oracle and preview assets skipped because the dependencies were absent. ARM64 release build passed.
 
 ## Next action
 
-- Continue AWS catalogue-driven resource forms, then relations, companions, Strict, diagnostics and secret fixes. Reuse the A17 storage guard for resource edits.
-- T2b-3 later covers Azure and GCP catalogues, preset and palette containers (A15), and `catalogue_for`.
+- Continue the conditional-field audit for Azure/GCP and review decimal fidelity for JSON numbers. Provider extras are restricted to supported settings in `trim.py`. Keep credentials out.
+- Continue T4 relations, companions, Strict, diagnostics, secret fixes and the S1–S3 goldens. The new fields alone do not establish deployable diagrams.
 
 ## Done
 

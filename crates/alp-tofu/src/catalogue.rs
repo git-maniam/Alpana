@@ -44,6 +44,8 @@ pub struct Field {
     pub required: bool,
     /// Shown first in the inspector and reported when empty.
     pub asked: bool,
+    /// Optional schema argument shown only once supplied.
+    pub extra: bool,
     /// Marked sensitive by the provider.
     pub sensitive: bool,
     /// Inline check.
@@ -63,10 +65,21 @@ pub struct Block {
     pub name: String,
     /// Required by the provider.
     pub required: bool,
+    /// Instance bounds from the provider schema. No maximum means repeatable.
+    pub min_items: usize,
+    pub max_items: Option<usize>,
     /// Arguments in output order.
     pub fields: Vec<Field>,
     /// Child blocks in output order.
     pub blocks: Vec<Block>,
+}
+
+impl Block {
+    /// Required instances and the first suggested instance appear before any edit.
+    pub fn initial_count(&self) -> usize {
+        self.min_items
+            .max(usize::from(self.fields.iter().any(|f| f.asked)))
+    }
 }
 
 /// One resource type.
@@ -111,6 +124,8 @@ pub struct Catalogue {
     pub version: String,
     /// Provider block arguments the user is asked for.
     pub provider_args: Vec<String>,
+    /// Writable settings, including supported optional JSON additions.
+    pub provider_fields: Vec<Field>,
     /// Resource types in catalogue order.
     pub resources: Vec<Resource>,
 }
@@ -159,9 +174,17 @@ impl Catalogue {
             resources.push(resource(spec, block, &file.cloud, &mut errors));
         }
         check_refs(&resources, &mut errors);
+        let (provider_fields, _) = members(
+            "provider",
+            &file.provider.args,
+            &[],
+            &schema.provider,
+            &mut errors,
+        );
 
         if errors.is_empty() {
             Ok(Self {
+                provider_fields,
                 cloud: file.cloud,
                 source: file.provider.source,
                 version: file.provider.version,
@@ -174,20 +197,38 @@ impl Catalogue {
     }
 }
 
-/// The embedded AWS catalogue.
-///
-/// # Panics
-/// If the embedded files do not validate, which the tests rule out.
-pub fn aws() -> &'static Catalogue {
-    static C: OnceLock<Catalogue> = OnceLock::new();
-    C.get_or_init(|| {
-        Catalogue::load(
-            include_str!("../../../resources/tofu/aws.json"),
-            include_str!("../../../resources/tofu/aws.schema.json"),
-        )
-        .unwrap_or_else(|errors| panic!("broken AWS catalogue: {}", errors.join("; ")))
-    })
+macro_rules! embedded {
+    ($cloud:ident) => {
+        #[doc = concat!("The embedded ", stringify!($cloud), " catalogue.")]
+        pub fn $cloud() -> &'static Catalogue {
+            static C: OnceLock<Catalogue> = OnceLock::new();
+            C.get_or_init(|| {
+                Catalogue::load(
+                    include_str!(concat!(
+                        "../../../resources/tofu/",
+                        stringify!($cloud),
+                        ".json"
+                    )),
+                    include_str!(concat!(
+                        "../../../resources/tofu/",
+                        stringify!($cloud),
+                        ".schema.json"
+                    )),
+                )
+                .unwrap_or_else(|errors| {
+                    panic!(
+                        "broken {} catalogue: {}",
+                        stringify!($cloud),
+                        errors.join("; ")
+                    )
+                })
+            })
+        }
+    };
 }
+embedded!(aws);
+embedded!(azure);
+embedded!(gcp);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -258,6 +299,7 @@ struct OneOf {
 
 #[derive(Deserialize)]
 struct SchemaFile {
+    provider: SchemaBlock,
     source: String,
     version: String,
     resources: BTreeMap<String, SchemaBlock>,
@@ -269,7 +311,8 @@ struct SchemaBlock {
     #[serde(default)]
     blocks: BTreeMap<String, SchemaBlock>,
     #[serde(default)]
-    min_items: u32,
+    min_items: usize,
+    max_items: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -320,7 +363,12 @@ fn members(
         fields.push(field(arg, attr));
     }
     for (name, attr) in &schema.attributes {
-        if attr.required && !fields.iter().any(|f| &f.name == name) {
+        let extra = attr.optional
+            && !attr.sensitive
+            && !attr.write_only
+            && crate::input::safe_key(name)
+            && !name.ends_with("_wo_version");
+        if (attr.required || extra) && !fields.iter().any(|f| &f.name == name) {
             let plain = ArgSpec {
                 name: name.clone(),
                 asked: false,
@@ -329,9 +377,20 @@ fn members(
                 parent: false,
                 secret: None,
             };
-            fields.push(field(&plain, attr));
+            let mut f = field(&plain, attr);
+            f.extra = !attr.required;
+            fields.push(f);
         }
-        if attr.write_only && !covered(args, name) {
+        // Azure subnet association IDs have non-secret write-only variants.
+        // Do not expose them as ordinary writable properties.
+        if attr.write_only
+            && !covered(args, name)
+            && !(path == "azurerm_subnet"
+                && matches!(
+                    name.as_str(),
+                    "network_security_group_id_wo" | "route_table_id_wo"
+                ))
+        {
             errors.push(format!(
                 "{path}.{name}: write-only argument without a secret"
             ));
@@ -349,6 +408,8 @@ fn members(
         out.push(Block {
             name: spec.name.clone(),
             required: child.min_items > 0,
+            min_items: child.min_items,
+            max_items: child.max_items,
             fields,
             blocks,
         });
@@ -360,6 +421,8 @@ fn members(
             out.push(Block {
                 name: name.clone(),
                 required: true,
+                min_items: child.min_items,
+                max_items: child.max_items,
                 fields,
                 blocks,
             });
@@ -382,6 +445,7 @@ fn field(arg: &ArgSpec, attr: &Attribute) -> Field {
         value_type: attr.value_type.clone(),
         required: attr.required,
         asked: arg.asked,
+        extra: false,
         sensitive: attr.sensitive,
         check: arg.check,
         refs: arg.refs.clone(),

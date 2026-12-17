@@ -1,0 +1,413 @@
+{
+  "cloud": "azure",
+  "provider": {
+    "source": "hashicorp/azurerm",
+    "version": "5.16.0",
+    "args": [
+      {
+        "name": "subscription_id",
+        "asked": true
+      }
+    ]
+  },
+  "resources": [
+    {
+      "type": "azurerm_resource_group",
+      "icons": [
+        "azure:10007-icon-service-resource-groups"
+      ],
+      "container": true,
+      "args": []
+    },
+    {
+      "type": "azurerm_virtual_network",
+      "icons": [
+        "azure:10061-icon-service-virtual-networks"
+      ],
+      "container": true,
+      "args": [
+        {
+          "name": "name",
+          "asked": true
+        },
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        },
+        {
+          "name": "location",
+          "asked": true
+        },
+        {
+          "name": "address_space",
+          "asked": true
+        }
+      ]
+    },
+    {
+      "type": "azurerm_subnet",
+      "container": true,
+      "args": [
+        {
+          "name": "name",
+          "asked": true
+        },
+        {
+          "name": "resource_group_name",
+          "asked": true,
+          "ref": [
+            "azurerm_resource_group.name"
+          ],
+          "parent": true
+        },
+        {
+          "name": "virtual_network_name",
+          "asked": true,
+          "ref": [
+            "azurerm_virtual_network.name"
+          ],
+          "parent": true
+        },
+        {
+          "name": "address_prefixes",
+          "asked": true
+        }
+      ],
+      "icons": [
+        "azure:02742-icon-service-subnet"
+      ]
+    },
+    {
+      "type": "azurerm_network_security_group",
+      "icons": [
+        "azure:10067-icon-service-network-security-groups"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_application_security_group",
+      "icons": [
+        "azure:10244-icon-service-application-security-groups"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_public_ip",
+      "icons": [
+        "azure:10069-icon-service-public-ip-addresses"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_nat_gateway",
+      "icons": [
+        "azure:10310-icon-service-nat"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_application_gateway",
+      "icons": [
+        "azure:10076-icon-service-application-gateways"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_lb",
+      "icons": [
+        "azure:10062-icon-service-load-balancers"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_windows_virtual_machine",
+      "icons": [
+        "azure:10021-icon-service-virtual-machine"
+      ],
+      "args": [
+        {
+          "name": "name",
+          "asked": true
+        },
+        {
+          "name": "resource_group_name",
+          "asked": true
+        },
+        {
+          "name": "location",
+          "asked": true
+        },
+        {
+          "name": "size",
+          "asked": true
+        },
+        {
+          "name": "admin_username",
+          "asked": true
+        },
+        {
+          "name": "network_interface_ids",
+          "asked": true
+        }
+      ]
+    },
+    {
+      "type": "azurerm_network_interface",
+      "icons": [
+        "azure:10080-icon-service-network-interfaces"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_linux_virtual_machine_scale_set",
+      "icons": [
+        "azure:10034-icon-service-vm-scale-sets"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_kubernetes_cluster",
+      "icons": [
+        "azure:10023-icon-service-kubernetes-services"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_container_app_environment",
+      "icons": [
+        "azure:02989-icon-service-container-apps-environments"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_container_app",
+      "args": []
+    },
+    {
+      "type": "azurerm_service_plan",
+      "icons": [
+        "azure:00046-icon-service-app-service-plans"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_linux_web_app",
+      "icons": [
+        "azure:10035-icon-service-app-services"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_linux_function_app",
+      "icons": [
+        "azure:10029-icon-service-function-apps"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_function_app_flex_consumption",
+      "args": []
+    },
+    {
+      "type": "azurerm_storage_account",
+      "icons": [
+        "azure:10086-icon-service-storage-accounts"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_storage_container",
+      "icons": [
+        "azure:10839-icon-service-storage-container"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_mssql_server",
+      "icons": [
+        "azure:10132-icon-service-sql-server"
+      ],
+      "args": [
+        {
+          "name": "administrator_login_password",
+          "asked": true,
+          "secret": {
+            "write_only": "administrator_login_password_wo",
+            "version": "administrator_login_password_wo_version"
+          }
+        }
+      ]
+    },
+    {
+      "type": "azurerm_mssql_database",
+      "icons": [
+        "azure:10130-icon-service-sql-database"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_postgresql_flexible_server",
+      "icons": [
+        "azure:10131-icon-service-azure-database-postgresql-server"
+      ],
+      "args": [
+        {
+          "name": "administrator_password",
+          "asked": true,
+          "secret": {
+            "write_only": "administrator_password_wo",
+            "version": "administrator_password_wo_version"
+          }
+        }
+      ]
+    },
+    {
+      "type": "azurerm_cosmosdb_account",
+      "icons": [
+        "azure:10121-icon-service-azure-cosmos-db"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_managed_redis",
+      "icons": [
+        "azure:03675-icon-service-azure-managed-redis"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_redis_cache",
+      "icons": [
+        "azure:10137-icon-service-cache-redis"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_key_vault",
+      "icons": [
+        "azure:10245-icon-service-key-vaults"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_key_vault_key",
+      "args": []
+    },
+    {
+      "type": "azurerm_user_assigned_identity",
+      "icons": [
+        "azure:10227-icon-service-entra-managed-identities"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_role_assignment",
+      "args": []
+    },
+    {
+      "type": "azurerm_servicebus_namespace",
+      "icons": [
+        "azure:10836-icon-service-azure-service-bus"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_eventhub_namespace",
+      "icons": [
+        "azure:00039-icon-service-event-hubs"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_eventgrid_system_topic",
+      "icons": [
+        "azure:02073-icon-service-system-topic"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_api_management",
+      "icons": [
+        "azure:10042-icon-service-api-management-services"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_cdn_frontdoor_profile",
+      "icons": [
+        "azure:10073-icon-service-front-door-and-cdn-profiles"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_dns_zone",
+      "icons": [
+        "azure:10064-icon-service-dns-zones"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_firewall",
+      "icons": [
+        "azure:10084-icon-service-firewalls"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_log_analytics_workspace",
+      "icons": [
+        "azure:00009-icon-service-log-analytics-workspaces"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_application_insights",
+      "icons": [
+        "azure:00012-icon-service-application-insights"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_disk_encryption_set",
+      "icons": [
+        "azure:00398-icon-service-disk-encryption-sets"
+      ],
+      "args": []
+    },
+    {
+      "type": "azurerm_storage_account_customer_managed_key",
+      "args": []
+    },
+    {
+      "type": "azurerm_network_security_rule",
+      "args": []
+    },
+    {
+      "type": "azurerm_subnet_network_security_group_association",
+      "args": []
+    },
+    {
+      "type": "azurerm_lb_backend_address_pool",
+      "args": []
+    },
+    {
+      "type": "azurerm_network_interface_backend_address_pool_association",
+      "args": []
+    },
+    {
+      "type": "azurerm_linux_virtual_machine",
+      "args": [],
+      "icons": [
+        "azure:10021-icon-service-virtual-machine"
+      ]
+    },
+    {
+      "type": "azurerm_eventgrid_event_subscription",
+      "args": []
+    }
+  ]
+}

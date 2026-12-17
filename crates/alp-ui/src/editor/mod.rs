@@ -41,6 +41,8 @@ pub enum EditorError {
     /// A shape or connector of another kind cannot take part in this action (ADR-0028), or the
     /// document's type has no Python for such a shape; carries the message to show.
     ForeignRefused(String),
+    /// Invalid OpenTofu argument or stale target.
+    Tofu(String),
 }
 
 impl std::fmt::Display for EditorError {
@@ -55,7 +57,7 @@ impl std::fmt::Display for EditorError {
                 )
             }
             EditorError::NothingToDo => write!(f, "{}", tr("editor-error-nothing-to-do")),
-            EditorError::ForeignRefused(m) => write!(f, "{m}"),
+            EditorError::Tofu(m) | EditorError::ForeignRefused(m) => write!(f, "{m}"),
         }
     }
 }
@@ -72,7 +74,7 @@ impl From<EngineError> for EditorError {
 pub struct Editor {
     pub(crate) engine: DocumentEngine,
     pub(crate) cache: SourceCache,
-    pub(crate) tofu_inspector_cache: Option<(u64, bool)>,
+    pub(crate) tofu_inspector_cache: Option<(u64, Option<ElementId>, bool, bool)>,
     /// The canvas view (camera, tool, selection, in-place label editor).
     pub view: CanvasView,
     pub(crate) palette_panel: PalettePanel,
@@ -160,6 +162,7 @@ impl Editor {
         );
         self.cache.invalidate();
         self.tofu_inspector_cache = None;
+        self.inspector.reset_tofu();
         self.default_edge.clear();
         self.group_seq = 0;
         self.view.forget_last_item();

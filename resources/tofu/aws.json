@@ -151,8 +151,15 @@
         { "name": "ami", "asked": true },
         { "name": "instance_type", "asked": true },
         { "name": "vpc_security_group_ids", "ref": ["aws_security_group.id"] },
-        { "name": "iam_instance_profile", "ref": ["aws_iam_instance_profile.name"] }
-      ]
+        { "name": "iam_instance_profile", "ref": ["aws_iam_instance_profile.name"] },
+        { "name": "key_name" },
+        { "name": "availability_zone" },
+        { "name": "associate_public_ip_address" }
+      ],
+      "blocks": [{
+        "name": "ebs_block_device",
+        "args": [{ "name": "device_name" }, { "name": "volume_size" }, { "name": "volume_type" }, { "name": "encrypted" }]
+      }]
     },
     {
       "type": "aws_launch_template",

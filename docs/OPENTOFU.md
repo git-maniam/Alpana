@@ -3,7 +3,7 @@
 Status: **Draft for review** · Owner: product · Date: 2026-12-17
 Builds on [ENTERPRISE_HLD_SPEC.md](ENTERPRISE_HLD_SPEC.md); spec-writing plan and owner Q&A in [OPENTOFU_PLAN.md](OPENTOFU_PLAN.md). Independent review: §19. Implementation plan: §20.
 
-The AWS, Azure and Google Cloud diagrams (`architecture-beta` with a vendor preset) also produce and read **OpenTofu v1.13** code, next to Mermaid and Python. Drawing and setting properties generates OpenTofu; pasting OpenTofu redraws the canvas. Specification only: nothing here is implemented.
+The AWS, Azure and Google Cloud diagrams (`architecture-beta` with a vendor preset) also produce and read **OpenTofu v1.13** code, next to Mermaid and Python. Drawing and setting properties generates OpenTofu; pasting OpenTofu redraws the canvas. See the [progress log](../OPENTOFU_PROGRESS_LOG.md) for implementation status. Section 5.1 defines the cross-cloud inspector contract.
 
 ## How to implement this draft
 
@@ -80,6 +80,57 @@ These are the original research notes. Treat version numbers as candidate baseli
 - **Preview pane (OpenTofu side):** a resource summary (type, name, count, missing arguments), not a drawing.
 - **Status chip** and Problems codes `tofu.*`.
 
+### 5.1 Element and Diagram OpenTofu forms (owner requirement, T4)
+
+Apply this contract to **AWS, Azure and Google Cloud**. The three clouds share the same
+interaction and persistence rules. The active provider schema determines the fields.
+A region-only control or a read-only code preview does not complete T4.
+
+| Right inspector | What the user edits | Storage in the §7 sidecar | Generated destination |
+|---|---|---|---|
+| **Element → OpenTofu** | One selected, mapped infrastructure node or group | `tofu.resources[layout_key].args` and `.blocks` | Its own `resource` in `main.tofu` |
+| **Diagram → OpenTofu** | The active cloud provider, even while a node is selected | `tofu.provider` | The provider block in `providers.tofu` |
+
+1. **Discover fields.** Show every applicable required argument and required nested block,
+   then the catalogue's commonly used inputs. Mark provider requirements separately from
+   recommended inputs. Show type hints, existing values and missing inputs. Reflect derived
+   references without silently overriding an edit. If an icon has several possible resource
+   types, ask which one before editing. Never apply a draft to a different selection, document
+   or provider. Multi-selection must not write to several resources implicitly.
+2. **Examples.** EC2 exposes AMI, instance type, subnet, security groups and instance profile.
+   Azure VM asks for Linux or Windows, then shows that type's name, resource group, location,
+   size, network interfaces and OS disk. Compute Engine includes name, machine type, boot disk
+   and network interfaces. Diagram fields include AWS region, Azure subscription ID and
+   Google Cloud project and region. Keep Azure location on the resource. Generate AzureRM
+   `features {}` once. Never invent IDs, regions or credentials.
+3. **Add properties as JSON** is available in **both** sections. Accept a nonempty JSON object
+   of extra argument names and literal values. For example, add
+   `{"monitoring":true,"tags":{"Environment":"dev"}}` on EC2, or `{"profile":"engineering"}`
+   on an AWS diagram. Each key becomes its own editable field immediately and generates one
+   typed HCL argument. A map remains a map. Do not emit a quoted JSON blob. Reuse the normal
+   field editor to change or clear a value. Clearing an optional extra removes its generated
+   argument and field. A cleared required input stays visible and missing.
+4. **Validate before writing.** “Extra” means absent from the initial form but writable in the
+   pinned schema for this exact type and scope. Reject the whole addition on a duplicate,
+   existing value, malformed JSON, wrong type, unknown or computed-only argument, secret,
+   write-only field, raw HCL, meta-argument or unsupported block. Identify the offending field
+   without repeating its value. Preserve the draft on error. Follow D10 for secrets. Treat
+   interpolation-like strings as literals (§8). Never execute expressions or accept a pasted
+   sidecar as an edit. Preserve unrelated or future data (§7).
+5. **Commit atomically.** One submission is one undo step. Refresh the form, generated files
+   and missing-field summary together. Keep Mermaid source unchanged. Apply A17 before edits.
+   Values and custom fields survive deselection, switching tabs, save/reopen and rename.
+   Opening the inspector alone must not materialize a resource or dirty the diagram.
+6. **Repeated blocks.** Give each instance its own numbered fields. Allow adding and
+   removing instances within the pinned schema bounds. Preserve sibling values and block
+   order through save, reopen, undo and redo. Opening a form may show required placeholders
+   without writing them. Emit each instance as an HCL block. For example, two EC2 EBS disks
+   generate two `ebs_block_device` blocks.
+7. **Containment.** Show the same parent references as the generated HCL. Derived scalar
+   references are read-only. Keep user-entered additional IDs editable for lists. For a
+   VM inside a subnet, only the primary interface inherits that subnet. Keep this interface
+   in place while the VM remains inside the group. Other interfaces can use explicit subnets.
+
 ## 6. Usability guidelines
 
 1. Never lose user text. Show any normalisation of mapped HCL in the Redraw diff.
@@ -136,7 +187,7 @@ Persist optional `tofu` in `%% @alpana`. Omit it when all values are defaults. O
 - Route generated declarations strictly into the five D9 sections (`versions`, `providers`, `variables`, `main`, `outputs`): `terraform` → `versions.tofu`, `provider` → `providers.tofu`, `variable` → `variables.tofu`, generated `resource`s (primary + companion) → `main.tofu`, `output` → `outputs.tofu`. Within every section, emit **all generated blocks first**, followed by **all kept entries routed to that section in their exact original relative source order**. Route kept `locals`, `data`, `module`, kept `resource`, `ephemeral`, `import`, `moved`, `removed` and `check` blocks to `main.tofu` in their original order.
 - Target 1.13.x with `required_version = "~> 1.13.0"` ([version constraints](https://opentofu.org/docs/language/expressions/version-constraints/)). Use explicit `hashicorp/aws`, `hashicorp/azurerm` or `hashicorp/google` sources. Keep the provider major bounds (6, 5, 8 respectively) and set one minimum per cloud from the catalogue (the lowest version verified for **all** its fields, constant for an app release, not per diagram): write `"~> <major>.<minor>"` when patch is `0` (covering `>= X.Y.0, < {X+1}.0.0`) or `">= <major>.<minor>.<patch>, < {major+1}.0.0"` when patch is non-zero.
 - References are expressions (`aws_vpc.main.id`), never copied literals.
-- Provider block: `region` (AWS), `project` and `region` (GCP) are asked fields with no default (`# TODO` and `tofu.missing_argument` when empty). AzureRM always emits `features {}` (T1 verifies this and `subscription_id`, §17.2).
+- Provider block: `region` (AWS), `project` and `region` (GCP) are asked fields with no default (`# TODO` and `tofu.missing_argument` when empty). AzureRM asks for `subscription_id` and always emits `features {}` (§5.1).
 - M-TOFU1 generates no `output` blocks. A generated `variable` emits `type`, `description`, `sensitive`, `ephemeral` in that order, omitting false flags.
 - A node has one visual parent, but some arguments need several targets (load balancer subnets, DB subnet group `subnet_ids`). Such arguments are typed reference **lists** chosen in the inspector. The containment parent is always the first member and cannot be removed there; further members are explicit. Missing members raise `tofu.missing_argument`; never pick them automatically.
 - Companion resources are implicit: security group per endpoint, instance profile, target group attachment, S3 encryption resource. Name companions deterministically from owner address + role (`<owner_name>_<role>`, deduplicated `_2`, `_3` against existing and kept addresses). Use one S3 bucket notification resource per bucket (§17). Group destinations as nested blocks. If an imported configuration already owns that bucket, require an explicit merge or keep the new edge in `tofu.unresolved_links`.
@@ -336,7 +387,7 @@ As with Azure, `manifest.json` has zero `Group`-set GCP icons, so T2 must regist
 
 | Type | Icon | Required |
 |---|---|---|
-| compute_network / compute_subnetwork | virtual-private-cloud (group) / generic subnet group (icon resolved in T1) | name / name, network (and `ip_cidr_range` conditional check in T1) |
+| compute_network / compute_subnetwork | virtual-private-cloud (group) / cloud-network (Subnet group only, keep ordinary services unmapped) | name / name, network (and `ip_cidr_range` conditional check in T1) |
 | compute_firewall | cloud-firewall-rules | name, network |
 | compute_router, router_nat | cloud-router, cloud-nat | name; name, router, source_subnetwork_ip_ranges_to_nat |
 | compute_address | cloud-external-ip-addresses | name |
@@ -490,6 +541,10 @@ Attach each Problem to a canvas key or source span with severity, stable code an
 | A24 | Paste on the OpenTofu side a resource with a heredoc containing `import diagrams` and a `provisioner "local-exec"` | Parsed as HCL, kept, flagged `tofu.unsafe_kept` in review and export; foreign shapes remain. |
 | A25 | Two catalogue builds; generate variables (ephemeral, sensitive) and provider blocks with and without a region | Identical version constraint per cloud whatever resources are used; `type`, `description`, `sensitive`, `ephemeral` order; no region default and no `output`. |
 | A26 | Export Mermaid without the layout block from a diagram with `tofu` data; cancel, then accept | A confirmation names the loss; cancel writes nothing. |
+| A27 | On each cloud, select a compute node, edit required inputs, switch to Diagram and back | §5.1 fields match the chosen type and provider. Only the intended resource or provider changes. Resolve ambiguous types explicitly. |
+| A28 | Add typed JSON at both scopes on all three clouds, edit, undo/redo, rename, reopen and clear | Each extra appears as a field and exactly once in the right file. Types survive. No Mermaid edits. A17 applies. |
+| A29 | Mix a valid property with an invalid, duplicate, secret, computed or executable one. Switch documents with a pending draft | No partial change, no leak or execution, useful error. No draft crosses documents. |
+| A30 | Add two EC2 disks and remove the first. Add a GCP interface inside a subnet. Try a third Azure Application Gateway IP configuration | Disk values stay separate. Only the first interface inherits the subnet. The two-instance Azure limit is enforced. Check undo and reopen. |
 
 ### Decision coverage
 
@@ -608,7 +663,7 @@ Method: §18, checked against the repository at `ffbc7cb` and the sources in §1
 | T2a | ADR-0029 | `alp-core/src/layout.rs` types; `alp-io/src/layout_block.rs`; `alp-sync/src/sidecar.rs`, `document.rs` (all §7 wiring points); tests for old readers, byte identity, undo, key remap, future version; A18 with a two-type stub catalogue | A13, A17, A18, `cargo test -p alp-sync` |
 | T2b | T2a, T1 per cloud | `alp-tofu` catalogue loader and validator; `resources/tofu/aws.json` first; container list in presets and `architecture/palette.rs`; capability on `DiagramKind` | All icon codes and references validate offline; A1, A15, A21–A23 |
 | T3 | T2b | `alp-tofu` generator and section model; `alp-ui/src/hcl_highlight.rs`; `CodeLang::OpenTofu` and resource-summary pane in `alp-app/src/main.rs`; token in `resources/brand/tokens.json`; Fluent strings | §8.1 bytes, per-preset headers, `$$${` and alignment goldens |
-| T4 | T3 | Inspector forms from the catalogue; relations and companions; Strict; Problem codes; secret fix | S1–S3 goldens, A2, A6, A7, A11, A16, A20, A25 |
+| T4 | T3 | Both inspector scopes and JSON fields (§5.1, A27–A30); relations and companions; Strict; Problem codes; secret fix | S1–S3 goldens, A2, A6, A7, A11, A16, A20, A25 |
 | T5 | T3 | `alp-tofu` lexer and parser with caps and fuzz target; `Review::OpenTofu` in `alp-ui/src/paste_dialog.rs`; reconcile and one-transaction Redraw | A3–A5, A9, A10, A12, A14, A19, A24; fuzz run |
 | T6 | T5 | Five-file export with staging and rollback; `ExportFormat::OpenTofu`; optional `fmt`; Mermaid-export confirmation | A8, A26, export byte comparison, symlink refusal |
 | T7 | T4–T6 | Screenshots of the three Code sides, keyboard and VoiceOver pass, `README`/`CLAUDE.md`, `cargo xtask ci` | Untested cases reported |
