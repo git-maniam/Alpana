@@ -12,7 +12,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-- Nothing. T2b-2 (catalogue connected to the diagram) is finished.
+- Slice T3b: `crates/alp-ui/src/hcl_highlight.rs` and the OpenTofu side of the Code tab (`alp-app/src/main.rs`, Fluent strings), read-only until T5.
 
 ## Next action (owner chooses)
 
@@ -36,6 +36,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 - T2b-2c/d: parent through a subnet-group companion (`aws_elasticache_subnet_group` added, 22 companions); A21 layering check in `cargo xtask ci`.
 
 - `tofu.unmapped` for nodes and groups without a resource (junctions excluded); `Resolution::relatable` lists the connections that can carry a relation; the cloud is forgotten when a diagram has no vendor icons.
+
+- T3a: `alp-tofu/src/{generate,write}.rs`, `DocumentEngine::tofu_generate`. Output passes `tofu fmt`; the starter's only `tofu validate` errors are unfilled required values. Not yet generated: relations and their companions, Strict (T4). A subnet-group companion has no inspector, so `aws_elasticache_subnet_group.name` stays a TODO until T4 decides.
 
 ## Choices made (owner may override)
 

@@ -367,6 +367,7 @@ version = "0.1.0"
 dependencies = [
  "alp-core",
  "alp-icons",
+ "indexmap",
  "serde",
  "serde_json",
 ]

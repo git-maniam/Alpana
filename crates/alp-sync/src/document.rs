@@ -40,7 +40,7 @@ use alp_mermaid_common::preamble::{
 };
 use alp_mermaid_common::{Diagnostic, Severity};
 use alp_render::text::{ApproxMeasurer, TextMeasurer};
-use alp_tofu::Resolution;
+use alp_tofu::{Generated, Resolution};
 use indexmap::{IndexMap, IndexSet};
 use kurbo::{Point, Rect, Vec2};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1536,6 +1536,14 @@ impl DocumentEngine {
             self.sidecar.preset.as_deref(),
             self.cloud_lock.as_deref(),
         ))
+    }
+
+    /// The OpenTofu files of the diagram (CR-010), or `None` when it has none to offer.
+    pub fn tofu_generate(&self) -> Option<Generated> {
+        let graph = self.infra_graph()?;
+        let resolution = self.tofu_resolution()?;
+        let catalogue = alp_tofu::catalogue_for(resolution.cloud.as_deref()?)?;
+        alp_tofu::generate(&graph, &resolution, self.sidecar.tofu.as_ref(), catalogue)
     }
 
     fn infra_graph(&self) -> Option<InfraGraph> {

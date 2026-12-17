@@ -1,0 +1,505 @@
+//! The five files of a diagram (`docs/OPENTOFU.md` §8). Deterministic: the same diagram and
+//! data give the same bytes. Nothing is guessed: a required value that is not known becomes a
+//! `# TODO` line.
+//!
+//! Relations (and the companions they need) and Strict exclusion are not generated yet.
+
+use crate::catalogue::{Block, Catalogue, Field, Resource};
+use crate::resolve::{hcl_name, Resolution};
+use crate::write::{is_identifier, is_traversal, quoted, value, Body};
+use alp_core::{InfraGraph, TofuBlock, TofuData, TofuResource, TofuSidecar, TofuValue};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+/// The section names, which are also the file names without `.tofu`.
+pub const SECTIONS: [&str; 5] = ["versions", "providers", "variables", "main", "outputs"];
+
+/// What one resource still needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Summary {
+    /// `type.name`.
+    pub address: String,
+    /// Layout key of its node; `None` for a companion.
+    pub key: Option<String>,
+    /// Arguments the provider requires that have no value (`tofu.missing_argument`).
+    pub missing: Vec<String>,
+    /// Arguments worth filling that have no value.
+    pub to_fill: Vec<String>,
+}
+
+/// Generated code.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Generated {
+    /// Text of each of [`SECTIONS`]; empty or ending in one newline.
+    pub files: [String; 5],
+    /// Provider arguments without a value.
+    pub provider_missing: Vec<String>,
+    /// One entry per resource block, in output order.
+    pub summary: Vec<Summary>,
+}
+
+/// One resource block before ordering.
+struct Draft {
+    resource_type: String,
+    name: String,
+    body: Body,
+    needs: BTreeSet<String>,
+    summary: Summary,
+}
+
+/// What a field or block can draw on.
+struct Context<'a> {
+    /// Addresses of the node's ancestors, nearest first, as `(type, name)`.
+    ancestors: Vec<(&'a str, &'a str)>,
+    /// Companions that hold this node's parent, by type.
+    via: BTreeMap<String, String>,
+}
+
+impl Context<'_> {
+    /// The reference that containment gives a field, if any.
+    fn parent_ref(&self, field: &Field) -> Option<TofuValue> {
+        for target in &field.refs {
+            let (t, attribute) = target.split_once('.')?;
+            let name = self
+                .via
+                .get(t)
+                .map(String::as_str)
+                .or_else(|| self.ancestors.iter().find(|a| a.0 == t).map(|a| a.1));
+            if let Some(name) = name {
+                return Some(TofuValue::Ref {
+                    address: format!("{t}.{name}"),
+                    path: attribute.to_owned(),
+                });
+            }
+        }
+        None
+    }
+}
+
+fn is_list(field: &Field) -> bool {
+    matches!(
+        field.value_type.get(0).and_then(|k| k.as_str()),
+        Some("list" | "set")
+    )
+}
+
+/// The value of a catalogue field: containment first, then the stored value.
+fn field_value(field: &Field, stored: Option<&TofuValue>, cx: &Context<'_>) -> Option<TofuValue> {
+    let parent = field.parent.then(|| cx.parent_ref(field)).flatten();
+    match parent {
+        None => stored.cloned(),
+        Some(first) if is_list(field) => {
+            let mut items = vec![first];
+            if let Some(TofuValue::List { value }) = stored {
+                for v in value {
+                    if !items.contains(v) {
+                        items.push(v.clone());
+                    }
+                }
+            }
+            Some(TofuValue::List { value: items })
+        }
+        Some(only) => Some(only),
+    }
+}
+
+/// Addresses a value refers to.
+fn collect_refs(v: &TofuValue, out: &mut BTreeSet<String>) {
+    match v {
+        TofuValue::Ref { address, .. } if is_traversal(address) => {
+            out.insert(address.clone());
+        }
+        TofuValue::List { value } => value.iter().for_each(|v| collect_refs(v, out)),
+        TofuValue::Object { value } => value.values().for_each(|v| collect_refs(v, out)),
+        _ => {}
+    }
+}
+
+/// Writes the arguments and blocks of one block level. Returns whether anything was written.
+#[allow(clippy::too_many_arguments)]
+fn members<'a>(
+    body: &mut Body,
+    depth: usize,
+    fields: &[Field],
+    blocks: &[Block],
+    args: impl Iterator<Item = (&'a String, &'a TofuValue)> + Clone,
+    stored_blocks: &[TofuBlock],
+    cx: &Context<'_>,
+    prefix: &str,
+    draft: (&mut BTreeSet<String>, &mut Summary),
+) {
+    let (needs, summary) = draft;
+    let mut attrs: Vec<(String, TofuValue)> = Vec::new();
+    for f in fields {
+        let stored = args.clone().find(|(k, _)| **k == f.name).map(|(_, v)| v);
+        match field_value(f, stored, cx) {
+            Some(v) => attrs.push((f.name.clone(), v)),
+            None => {
+                let name = format!("{prefix}{}", f.name);
+                if f.required {
+                    body.comment(&format!("TODO: {name}"));
+                    summary.missing.push(name);
+                } else if f.asked {
+                    summary.to_fill.push(name);
+                }
+            }
+        }
+    }
+    for (k, v) in args {
+        if is_identifier(k) && !fields.iter().any(|f| &f.name == k) {
+            attrs.push((k.clone(), v.clone()));
+        }
+    }
+    for (_, v) in &attrs {
+        collect_refs(v, needs);
+    }
+    let lines: Vec<(String, String)> = attrs.iter().map(|(k, v)| (k.clone(), value(v))).collect();
+    body.attributes(&lines);
+
+    let empty = TofuBlock::default();
+    for spec in blocks {
+        let mut found: Vec<&TofuBlock> = stored_blocks
+            .iter()
+            .filter(|b| b.block_type == spec.name)
+            .collect();
+        let wanted = spec.required
+            || spec
+                .fields
+                .iter()
+                .any(|f| f.asked || (f.parent && cx.parent_ref(f).is_some()));
+        if found.is_empty() && wanted {
+            found.push(&empty);
+        }
+        for stored in found {
+            let mut inner = Body::new(depth + 1);
+            members(
+                &mut inner,
+                depth + 1,
+                &spec.fields,
+                &spec.blocks,
+                stored.args.iter(),
+                &stored.blocks,
+                cx,
+                &format!("{prefix}{}.", spec.name),
+                (needs, summary),
+            );
+            body.block(&spec.name, &inner);
+        }
+    }
+    for b in stored_blocks {
+        if is_identifier(&b.block_type) && !blocks.iter().any(|s| s.name == b.block_type) {
+            let mut inner = Body::new(depth + 1);
+            members(
+                &mut inner,
+                depth + 1,
+                &[],
+                &[],
+                b.args.iter(),
+                &b.blocks,
+                cx,
+                &format!("{prefix}{}.", b.block_type),
+                (needs, summary),
+            );
+            let labels: String = b.labels.iter().map(|l| format!(" {}", quoted(l))).collect();
+            body.block(&format!("{}{labels}", b.block_type), &inner);
+        }
+    }
+}
+
+fn draft(
+    spec: &Resource,
+    name: String,
+    key: Option<&str>,
+    stored: Option<&TofuResource>,
+    cx: &Context<'_>,
+) -> Draft {
+    let mut body = Body::new(1);
+    let mut needs = BTreeSet::new();
+    let mut summary = Summary {
+        address: format!("{}.{name}", spec.resource_type),
+        key: key.map(str::to_owned),
+        missing: Vec::new(),
+        to_fill: Vec::new(),
+    };
+    let args = stored.map(|r| &r.args);
+    let blocks = stored.map_or(&[][..], |r| &r.blocks[..]);
+    // A rule that one of several names must be present, such as a load balancer's subnets.
+    for rule in &spec.one_of {
+        let present = rule.iter().any(|n| {
+            args.is_some_and(|a| a.contains_key(n))
+                || blocks.iter().any(|b| &b.block_type == n)
+                || spec
+                    .field(n)
+                    .is_some_and(|f| f.parent && cx.parent_ref(f).is_some())
+        });
+        if !present {
+            let names = rule.join(" or ");
+            body.comment(&format!("TODO: {names}"));
+            summary.missing.push(names);
+        }
+    }
+    static NONE: std::sync::LazyLock<indexmap::IndexMap<String, TofuValue>> =
+        std::sync::LazyLock::new(indexmap::IndexMap::new);
+    members(
+        &mut body,
+        1,
+        &spec.fields,
+        &spec.blocks,
+        args.unwrap_or(&NONE).iter(),
+        blocks,
+        cx,
+        "",
+        (&mut needs, &mut summary),
+    );
+    Draft {
+        resource_type: spec.resource_type.clone(),
+        name,
+        body,
+        needs,
+        summary,
+    }
+}
+
+/// Containment parents that need a companion (a subnet group), for one resource.
+fn companions<'a>(
+    catalogue: &'a Catalogue,
+    spec: &Resource,
+    cx: &Context<'_>,
+) -> Vec<(&'a Resource, &'static str)> {
+    spec.fields
+        .iter()
+        .filter(|f| f.parent)
+        .flat_map(|f| &f.refs)
+        .filter_map(|r| catalogue.get(r.split('.').next()?))
+        .filter(|c| !c.drawable())
+        // Only when the node really sits in something the companion can list.
+        .filter(|c| {
+            c.fields
+                .iter()
+                .any(|f| f.parent && cx.parent_ref(f).is_some())
+        })
+        .map(|c| (c, "subnet_group"))
+        .collect()
+}
+
+/// Emits the smallest `(type, name)` whose references have all been emitted, until none is left.
+fn ordered(mut drafts: Vec<Draft>) -> Vec<Draft> {
+    drafts.sort_by(|a, b| (&a.resource_type, &a.name).cmp(&(&b.resource_type, &b.name)));
+    let known: HashSet<String> = drafts.iter().map(|d| d.summary.address.clone()).collect();
+    let mut done: HashSet<String> = HashSet::new();
+    let mut out = Vec::with_capacity(drafts.len());
+    while !drafts.is_empty() {
+        let ready = drafts.iter().position(|d| {
+            d.needs
+                .iter()
+                .all(|n| done.contains(n) || !known.contains(n))
+        });
+        // A cycle has nothing ready; keep the sorted order rather than lose a block.
+        let d = drafts.remove(ready.unwrap_or(0));
+        done.insert(d.summary.address.clone());
+        out.push(d);
+    }
+    out
+}
+
+fn versions(catalogue: &Catalogue) -> String {
+    let parts: Vec<u64> = catalogue
+        .version
+        .split('.')
+        .filter_map(|p| p.parse().ok())
+        .collect();
+    let part = |i: usize| parts.get(i).copied().unwrap_or(0);
+    let (major, minor, patch) = (part(0), part(1), part(2));
+    let constraint = if patch == 0 {
+        format!("~> {major}.{minor}")
+    } else {
+        format!(">= {major}.{minor}.{patch}, < {}.0.0", major + 1)
+    };
+    let cloud = &catalogue.cloud;
+    format!(
+        "terraform {{\n  required_version = \"~> 1.13.0\"\n\n  required_providers {{\n    {cloud} = {{\n      source  = {}\n      version = {}\n    }}\n  }}\n}}\n",
+        quoted(&catalogue.source),
+        quoted(&constraint),
+    )
+}
+
+fn provider(catalogue: &Catalogue, data: Option<&TofuData>, missing: &mut Vec<String>) -> String {
+    let mut body = Body::new(1);
+    let mut attrs = Vec::new();
+    for name in &catalogue.provider_args {
+        match data.and_then(|d| d.provider.get(name)) {
+            Some(v) => attrs.push((name.clone(), value(v))),
+            None => {
+                body.comment(&format!("TODO: {name}"));
+                missing.push(name.clone());
+            }
+        }
+    }
+    for (k, v) in data.iter().flat_map(|d| &d.provider) {
+        if is_identifier(k) && !catalogue.provider_args.contains(k) {
+            attrs.push((k.clone(), value(v)));
+        }
+    }
+    body.attributes(&attrs);
+    format!(
+        "provider {} {{\n{}}}\n",
+        quoted(&catalogue.cloud),
+        body.text
+    )
+}
+
+fn variables(data: Option<&TofuData>) -> String {
+    let mut all: Vec<_> = data
+        .iter()
+        .flat_map(|d| &d.variables)
+        .filter(|(name, _)| is_identifier(name))
+        .collect();
+    all.sort_by_key(|(name, _)| name.as_str());
+    let blocks: Vec<String> = all
+        .into_iter()
+        .map(|(name, v)| {
+            let type_name = match v.variable_type.as_str() {
+                t @ ("number" | "bool") => t,
+                _ => "string",
+            };
+            let mut attrs = vec![("type".to_owned(), type_name.to_owned())];
+            if !v.description.is_empty() {
+                attrs.push(("description".to_owned(), quoted(&v.description)));
+            }
+            if v.sensitive {
+                attrs.push(("sensitive".to_owned(), "true".to_owned()));
+            }
+            if v.ephemeral {
+                attrs.push(("ephemeral".to_owned(), "true".to_owned()));
+            }
+            let mut body = Body::new(1);
+            body.attributes(&attrs);
+            format!("variable {} {{\n{}}}\n", quoted(name), body.text)
+        })
+        .collect();
+    blocks.join("\n")
+}
+
+/// Puts the kept declarations of a section after the generated ones, untouched.
+fn with_kept(mut text: String, data: Option<&TofuData>, section: &str) -> String {
+    let mut kept: Vec<_> = data
+        .iter()
+        .flat_map(|d| &d.kept)
+        .filter(|k| k.section == section)
+        .collect();
+    kept.sort_by_key(|k| k.order);
+    for k in kept {
+        if !text.is_empty() {
+            if !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push('\n');
+        }
+        text.push_str(&k.text);
+    }
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text
+}
+
+/// Generates the files, or `None` when [`Resolution::available`] is false.
+pub fn generate(
+    graph: &InfraGraph,
+    resolution: &Resolution,
+    tofu: Option<&TofuSidecar>,
+    catalogue: &Catalogue,
+) -> Option<Generated> {
+    if !resolution.available {
+        return None;
+    }
+    let data = match tofu {
+        Some(TofuSidecar::V1(d)) => Some(&**d),
+        _ => None,
+    };
+    let mapped: HashMap<&str, (&str, String)> = resolution
+        .resources
+        .iter()
+        .map(|m| {
+            // A stored name is untrusted: an unusable one is made usable.
+            let name = if is_identifier(&m.name) {
+                m.name.clone()
+            } else {
+                hcl_name(&m.name)
+            };
+            (m.key.as_str(), (m.resource_type.as_str(), name))
+        })
+        .collect();
+    let parents: HashMap<&str, Option<&str>> = graph
+        .nodes
+        .iter()
+        .map(|n| (n.key.as_str(), n.parent.as_deref()))
+        .collect();
+    let mut names: HashSet<(String, String)> = mapped
+        .values()
+        .map(|(t, n)| ((*t).to_owned(), n.clone()))
+        .collect();
+
+    let mut drafts = Vec::new();
+    for m in &resolution.resources {
+        let (Some(spec), Some((_, name))) =
+            (catalogue.get(&m.resource_type), mapped.get(m.key.as_str()))
+        else {
+            continue;
+        };
+        let mut ancestors = Vec::new();
+        let mut seen = HashSet::new();
+        let mut at = parents.get(m.key.as_str()).copied().flatten();
+        // Unmapped groups in between are skipped over; `seen` stops a containment loop.
+        while let Some(key) = at.filter(|k| seen.insert(*k)) {
+            if let Some((t, n)) = mapped.get(key) {
+                ancestors.push((*t, n.as_str()));
+            }
+            at = parents.get(key).copied().flatten();
+        }
+        let mut cx = Context {
+            ancestors,
+            via: BTreeMap::new(),
+        };
+        for (companion, role) in companions(catalogue, spec, &cx) {
+            let base = format!("{name}_{role}");
+            let mut own = base.clone();
+            let mut n = 1;
+            while !names.insert((companion.resource_type.clone(), own.clone())) {
+                n += 1;
+                own = format!("{base}_{n}");
+            }
+            let inner = Context {
+                ancestors: cx.ancestors.clone(),
+                via: BTreeMap::new(),
+            };
+            drafts.push(draft(companion, own.clone(), None, None, &inner));
+            cx.via.insert(companion.resource_type.clone(), own);
+        }
+        let stored = data.and_then(|d| d.resources.get(&m.key));
+        drafts.push(draft(spec, name.clone(), Some(&m.key), stored, &cx));
+    }
+
+    let mut out = Generated::default();
+    let mut main = Vec::new();
+    for d in ordered(drafts) {
+        main.push(format!(
+            "resource {} {} {{\n{}}}\n",
+            quoted(&d.resource_type),
+            quoted(&d.name),
+            d.body.text
+        ));
+        out.summary.push(d.summary);
+    }
+    let provider = provider(catalogue, data, &mut out.provider_missing);
+    let generated = [
+        versions(catalogue),
+        provider,
+        variables(data),
+        main.join("\n"),
+        String::new(),
+    ];
+    for (i, text) in generated.into_iter().enumerate() {
+        out.files[i] = with_kept(text, data, SECTIONS[i]);
+    }
+    Some(out)
+}
