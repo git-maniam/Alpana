@@ -279,31 +279,65 @@ enum CodeLang {
     OpenTofu,
 }
 
-/// OpenTofu text being edited.
+/// OpenTofu text being edited: one editor for each of the five files.
 struct TofuDraft {
-    text: String,
-    /// What it was made from.
-    start: String,
-    /// The document revision it was made from.
+    parts: [String; 5],
+    /// What they were made from.
+    start: [String; 5],
+    /// The parts ahead of a paste, put back by "Keep old code".
+    previous: Option<[String; 5]>,
+    /// The document revision the draft was made from.
     revision: u64,
 }
 
 impl TofuDraft {
+    fn new(parts: [String; 5], revision: u64) -> Self {
+        Self {
+            start: parts.clone(),
+            parts,
+            previous: None,
+            revision,
+        }
+    }
+
     fn edited(&self) -> bool {
-        self.text != self.start
+        self.parts != self.start
+    }
+
+    /// The five files as one text, with a blank line between them.
+    fn text(&self) -> String {
+        let parts: Vec<_> = self.parts.iter().filter(|p| !p.trim().is_empty()).collect();
+        let ended = |p: &&String| format!("{}\n", p.trim_end_matches('\n'));
+        parts.iter().map(ended).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The file and line that line `line` of [`Self::text`] came from.
+    fn place(&self, line: usize) -> String {
+        let mut left = line;
+        for (name, part) in alp_sync::SECTIONS.iter().zip(&self.parts) {
+            if part.trim().is_empty() {
+                continue;
+            }
+            let lines = part.trim_end_matches('\n').split('\n').count() + 1;
+            if left <= lines {
+                return format!("{name}.tofu, line {left}");
+            }
+            left -= lines;
+        }
+        format!("line {line}")
     }
 }
 
 /// Why OpenTofu text cannot be read, for the dialog.
-fn tofu_error(e: &alp_sync::TofuImportError) -> String {
+fn tofu_error(e: &alp_sync::TofuImportError, draft: &TofuDraft) -> String {
     use alp_sync::TofuImportError as E;
     match e {
         E::Parse(p) => {
             let code = if p.limit { "tofu.limit" } else { "tofu.parse" };
-            format!("{code}, line {}: {}", p.line, p.message)
+            format!("{code}, {}: {}", draft.place(p.line), p.message)
         }
         E::Duplicate { address, line } => {
-            format!("tofu.duplicate_address, line {line}: {address}")
+            format!("tofu.duplicate_address, {}: {address}", draft.place(*line))
         }
         E::Cloud => alp_i18n::tr("code-tofu-conflict"),
         E::Empty => alp_i18n::tr("paste-tofu-empty"),
@@ -590,7 +624,9 @@ impl Doc {
             // The draft is not the document: keeping the old code leaves it for editing.
             CodeLang::OpenTofu => {
                 if let Some(draft) = self.tofu_draft.as_mut() {
-                    draft.text = p.before;
+                    if let Some(previous) = draft.previous.take() {
+                        draft.parts = previous;
+                    }
                 }
             }
         }
@@ -2724,15 +2760,15 @@ impl App {
     }
 
     /// Work out what applying the OpenTofu draft would do and ask. It is always read as HCL.
-    /// `before` is the draft as it was ahead of a paste, to put back on "Keep old code".
-    fn begin_tofu_review(&mut self, before: Option<String>) {
+    /// `pasted` when a paste asked for it, so "Keep old code" can put the draft back.
+    fn begin_tofu_review(&mut self, pasted: bool) {
         use alp_ui::paste_dialog::Review;
         let Some(draft) = self.doc.tofu_draft.as_ref() else {
             return;
         };
-        let text = draft.text.as_str();
+        let text = draft.text();
         let outdated = draft.revision != self.doc.editor.engine().revision();
-        let (review, tofu) = match alp_sync::tofu_import::review(self.doc.editor.engine(), text) {
+        let (review, tofu) = match alp_sync::tofu_import::review(self.doc.editor.engine(), &text) {
             Ok(r) => (
                 Review::OpenTofu {
                     additions: r.additions.clone(),
@@ -2741,7 +2777,7 @@ impl App {
                     resources: r.imported.nodes.iter().filter(|n| !n.module).count(),
                     becoming_kept: r.becoming_kept.clone(),
                     outdated,
-                    pasted: before.is_some(),
+                    pasted,
                     modules: r.imported.nodes.iter().filter(|n| n.module).count(),
                     kept: r.imported.kept.clone(),
                     replaced_secrets: r.imported.replaced_secrets.clone(),
@@ -2749,11 +2785,11 @@ impl App {
                 },
                 Some(Box::new(r)),
             ),
-            Err(e) => (Review::Error(tofu_error(&e)), None),
+            Err(e) => (Review::Error(tofu_error(&e, draft)), None),
         };
         self.doc.pending_paste = Some(PendingPaste {
             side: CodeLang::OpenTofu,
-            before: before.unwrap_or_else(|| text.to_owned()),
+            before: String::new(),
             caret: 0,
             review,
             graph: None,
@@ -2990,7 +3026,7 @@ impl App {
         let errors = self.doc.editor.engine().has_errors();
         let storable = self.doc.editor.store_layout_in_file();
         let (mut apply, mut discard, mut edit) = (false, false, false);
-        let mut pasted: Option<String> = None;
+        let mut pasted = false;
         let revision = self.doc.editor.engine().revision();
         let Doc {
             tofu,
@@ -3027,20 +3063,26 @@ impl App {
                             matches!(e, egui::Event::Paste(t) if t.len() >= 40 || t.contains('\n'))
                         })
                     });
-                    let before = large.then(|| draft.text.clone());
+                    let before = large.then(|| draft.parts.clone());
+                    let mut changed = false;
                     egui::ScrollArea::vertical()
                         .auto_shrink(false)
                         .show(ui, |ui| {
-                            let edited = ui.add(
-                                egui::TextEdit::multiline(&mut draft.text)
+                            for (name, part) in alp_sync::SECTIONS.iter().zip(&mut draft.parts) {
+                                ui.add_space(8.0);
+                                ui.label(egui::RichText::new(format!("{name}.tofu")).strong());
+                                let edit = egui::TextEdit::multiline(part)
+                                    .id_salt(("tofu_draft", name))
                                     .code_editor()
                                     .desired_width(f32::INFINITY)
-                                    .desired_rows(24),
-                            );
-                            if edited.changed() && storable && !errors {
-                                pasted = before;
+                                    .desired_rows(2);
+                                changed |= ui.add(edit).changed();
                             }
                         });
+                    if changed && storable && !errors && before.is_some() {
+                        draft.previous = before;
+                        pasted = true;
+                    }
                     return;
                 }
                 edit = ui.button(alp_i18n::tr("code-tofu-edit")).clicked();
@@ -3074,23 +3116,13 @@ impl App {
                 .tofu
                 .as_ref()
                 .and_then(|p| p.generated.as_ref())
-                .map(|g| {
-                    let files: Vec<_> = g.files.iter().filter(|f| !f.is_empty()).cloned().collect();
-                    let text = files.join("\n");
-                    TofuDraft {
-                        start: text.clone(),
-                        text,
-                        revision,
-                    }
-                });
+                .map(|g| TofuDraft::new(g.files.clone(), revision));
         }
         if discard {
             self.doc.tofu_draft = None;
         }
-        if apply {
-            self.begin_tofu_review(None);
-        } else if let Some(before) = pasted {
-            self.begin_tofu_review(Some(before));
+        if apply || pasted {
+            self.begin_tofu_review(pasted);
         }
     }
 
@@ -3915,12 +3947,12 @@ fn main() -> eframe::Result<()> {
                 };
                 if app.doc.code_lang == CodeLang::OpenTofu {
                     let revision = app.doc.editor.engine().revision();
-                    app.doc.tofu_draft = Some(TofuDraft {
-                        start: String::new(),
-                        text,
-                        revision,
-                    });
-                    app.begin_tofu_review(None);
+                    let mut draft = TofuDraft::new(Default::default(), revision);
+                    draft.parts[3] = text;
+                    // Not an edit of the user's: quitting after a screenshot must not ask.
+                    draft.start = draft.parts.clone();
+                    app.doc.tofu_draft = Some(draft);
+                    app.begin_tofu_review(false);
                 } else {
                     app.doc.buffer.clone_from(&text);
                     app.begin_paste(side, before, 0, &text);

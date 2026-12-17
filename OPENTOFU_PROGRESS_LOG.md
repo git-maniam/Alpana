@@ -21,6 +21,28 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 Nothing.
 
+## T5 (read OpenTofu): core done, not closed against the spec
+
+Built: parser (`alp-tofu/src/hcl.rs`), importer (`import.rs`), one-step Redraw
+(`alp-sync/src/tofu_import.rs`), five section editors with Apply/Discard and a review in the Code tab.
+
+| Criterion | State |
+|---|---|
+| A3, A4, A7, A9, A10, A12, A14, A19, A24, §9.2 | pass |
+| A5 (limits) | pass, but Redraw of 2,000 resources takes about 7 s on the UI thread |
+| Round trip S1–S3 | pass, byte for byte |
+| Fuzz run | **owed**: `cargo-fuzz`/nightly not installed; target `alp-tofu/fuzz` (`cargo +nightly fuzz run parse_hcl`); a seeded mutation test stands in |
+
+Still open:
+- No export banner for an unapplied draft (closing and quitting ask; not clicked through by hand).
+- Apply, Discard and paste have not been clicked through by hand; the review was checked by screenshot.
+- The review does not list affected links.
+- Pasting a whole multi-file buffer into one section leaves the other four, so repeated blocks are
+  reported as duplicates.
+- Redraw adds elements one command at a time (the 7 s above; small diagrams are instant).
+- `tofu.unsafe_kept` goes by argument names, so a provider-sensitive argument with a plain name
+  (such as `custom_data`) is kept without a warning. A secret in a kept block is saved as written.
+
 ## T4 slices (one commit each)
 
 1. ~~Azure/GCP conditional rules (evidence and catalogue).~~ Done 2026-12-18.
@@ -44,9 +66,8 @@ T4 is **not complete** against the spec. Remaining:
 - A20: a second subnet for a load balancer or database can only be typed as an ID, not picked (the S1 golden types a made-up second subnet ID, so it is a regression lock, not S1 acceptance).
 - Strict: no canvas markers, no Infrastructure Connectors palette section.
 - No S3 (GCP) Secret Manager secret version fed by the database variable.
-- Status bar error and warning chips do not count `tofu.*` entries; tofu diagnostics are recomputed every frame while Problems is open.
 - The new inspector controls have not been checked by eye.
-- After T4 and the T5 gaps above: T6 (export), T7.
+- After T4 and the T5 items above: T6 (export), T7.
 
 ## Done
 
