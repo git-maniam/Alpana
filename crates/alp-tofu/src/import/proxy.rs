@@ -207,11 +207,6 @@ fn reference(a: &str, b: &str, label: &str) -> TofuLink {
     link
 }
 
-/// Humanises an argument name: `workspace_id` → `workspace`.
-fn argument_label(name: &str) -> String {
-    name.strip_suffix("_id").unwrap_or(name).replace('_', " ")
-}
-
 pub(super) fn plan(
     items: &[Item],
     catalogue: &Catalogue,
@@ -402,7 +397,7 @@ pub(super) fn plan(
     };
     for (address, found) in &mentions {
         let a = canvas[*address].proxy;
-        for (target, argument, direct) in found {
+        for (target, _, _) in found {
             let b = canvas[target].proxy;
             if !(a || b) || canvas[target].container || in_the_same_place(address, target) {
                 continue;
@@ -410,15 +405,8 @@ pub(super) fn plan(
             if known(&links, address, target) {
                 continue;
             }
-            links.push(reference(
-                address,
-                target,
-                &if *direct {
-                    argument_label(argument)
-                } else {
-                    String::new()
-                },
-            ));
+            // A bare reference carries no label: a role (below) says what the link means.
+            links.push(reference(address, target, ""));
         }
     }
     for item in items {
