@@ -4,8 +4,8 @@
 //! (`r/s3_bucket_server_side_encryption_configuration` of the pinned provider).
 
 use super::{
-    address, append, derived, find, reference, require_identity, require_rbac, text, unique,
-    write_derived, Draft, Owner,
+    address, append, derived, draft, find, reference, require_identity, require_rbac, text, unique,
+    write_derived, Context, Draft, Owner,
 };
 use crate::access::Access;
 use crate::catalogue::Catalogue;
@@ -51,6 +51,7 @@ pub(super) fn keyed(
     drafts: &mut Vec<Draft>,
 ) {
     let mut made: HashMap<String, String> = HashMap::new();
+    let mut cloud_run_keys: HashMap<String, String> = HashMap::new();
     for link in &access.encryption {
         let (Some(holder), Some(target)) = (
             owners.get(link.source.as_str()),
@@ -150,6 +151,78 @@ pub(super) fn keyed(
             }
             let vault = address(holder);
             allow_key(catalogue, names, drafts, &vault, target, &key_address);
+            continue;
+        }
+        if target.resource_type == "google_cloud_run_v2_service" {
+            let Some(d) = find(drafts, &target_address) else {
+                continue;
+            };
+            if cloud_run_keys
+                .get(&target_address)
+                .is_some_and(|key| key != &key_address)
+            {
+                d.summary
+                    .conflicting
+                    .push("template.encryption_key and multiple encryption connections".into());
+                continue;
+            }
+            let mut stored = target.stored.clone().unwrap_or_default();
+            let templates: Vec<_> = stored
+                .blocks
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| b.block_type == "template")
+                .map(|(i, _)| i)
+                .collect();
+            if templates.len() > 1 {
+                d.summary
+                    .conflicting
+                    .push("template and its encryption connection".into());
+                continue;
+            }
+            let index = match templates.first() {
+                Some(index) => *index,
+                None => {
+                    stored.blocks.push(TofuBlock {
+                        block_type: "template".into(),
+                        ..Default::default()
+                    });
+                    stored.blocks.len() - 1
+                }
+            };
+            let key = reference(&key_address, "id");
+            let args = &mut stored.blocks[index].args;
+            if args
+                .get("encryption_key")
+                .is_some_and(|value| value != &key)
+            {
+                d.summary
+                    .conflicting
+                    .push("template.encryption_key and its encryption connection".into());
+                continue;
+            }
+            args.insert("encryption_key".into(), key);
+            let Some(spec) = catalogue.get(&target.resource_type) else {
+                continue;
+            };
+            let cx = Context {
+                ancestors: target
+                    .ancestors
+                    .iter()
+                    .map(|(t, n)| (t.as_str(), n.as_str()))
+                    .collect(),
+                via: target.via.clone(),
+                attach: target.attach.clone(),
+                stored: None,
+            };
+            *d = draft(
+                spec,
+                target.name.clone(),
+                d.summary.key.as_deref(),
+                Some(&stored),
+                &cx,
+            );
+            cloud_run_keys.insert(target_address, key_address);
             continue;
         }
         let Some((block, argument)) = key_argument(&target.resource_type) else {

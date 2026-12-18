@@ -968,6 +968,11 @@ fn a_load_balancer_forwards_to_functions_and_groups_and_checks_health() {
     change(&mut ed, to_web, Some("health_path"), "/health");
     change(&mut ed, to_web, Some("health_matcher"), "200-299");
     let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert_eq!(
+        main.matches("resource \"aws_lb_listener\"").count(),
+        2,
+        "{main}"
+    );
     assert!(main.contains("target_type = \"lambda\""), "{main}");
     assert!(
         main.contains("principal     = \"elasticloadbalancing.amazonaws.com\""),
@@ -1013,6 +1018,72 @@ fn a_load_balancer_forwards_to_functions_and_groups_and_checks_health() {
     let r = ed.engine().tofu_resolution().unwrap();
     let data = data_of(&ed).cloned().unwrap();
     assert!(alp_sync::tofu_form::edit(&r, data, to_web, Some("health_path"), "health").is_err());
+
+    let original = ed.engine().tofu_generate().unwrap().files;
+    let mut imported = alp_sync::DocumentEngine::from_registry(
+        "architecture-beta\n",
+        alp_sync::EngineSettings::default(),
+    );
+    imported.set_preset(Some("aws"));
+    let reviewed = alp_sync::tofu_import::review(&imported, &original.join("\n")).unwrap();
+    alp_sync::tofu_import::apply(&mut imported, &reviewed, &alp_render::text::ApproxMeasurer)
+        .unwrap();
+    let roundtrip = imported.tofu_generate().unwrap().files.join("\n");
+    assert_eq!(
+        roundtrip.matches("resource \"aws_lb_listener\"").count(),
+        2,
+        "{roundtrip}"
+    );
+    assert!(roundtrip.contains("port              = 80"), "{roundtrip}");
+    assert!(roundtrip.contains("port              = 81"), "{roundtrip}");
+}
+
+#[test]
+fn multiple_ec2_target_listeners_are_drawn_back() {
+    let mut ed = Editor::new("architecture-beta\n    group net(aws:virtual-private-cloud-vpc)[Net]\n    service lb(aws:arch-elastic-load-balancing)[LB] in net\n    service a(aws:arch-amazon-ec2)[A] in net\n    service b(aws:arch-amazon-ec2)[B] in net\n    lb:R --> L:a\n    lb:B --> T:b\n");
+    for (target, port) in [("a", "80"), ("b", "81")] {
+        let link = format!("aws/link/lb→{target}#0");
+        for (key, value) in [
+            ("@relation", "target"),
+            ("listener_port", port),
+            ("listener_protocol", "HTTP"),
+            ("target_port", "8080"),
+            ("target_protocol", "HTTP"),
+        ] {
+            change(&mut ed, &link, Some(key), value);
+        }
+    }
+    let files = ed.engine().tofu_generate().unwrap().files;
+    let mut imported = alp_sync::DocumentEngine::from_registry(
+        "architecture-beta\n",
+        alp_sync::EngineSettings::default(),
+    );
+    imported.set_preset(Some("aws"));
+    let reviewed = alp_sync::tofu_import::review(&imported, &files.join("\n")).unwrap();
+    alp_sync::tofu_import::apply(&mut imported, &reviewed, &alp_render::text::ApproxMeasurer)
+        .unwrap();
+    let Some(alp_core::TofuSidecar::V1(data)) = imported.tofu() else {
+        panic!("no data")
+    };
+    assert_eq!(
+        data.links
+            .values()
+            .filter(|l| l.relation == "target")
+            .count(),
+        2,
+        "{:?}",
+        reviewed.imported.kept
+    );
+    let ports: std::collections::BTreeSet<_> = data
+        .links
+        .values()
+        .filter(|l| l.relation == "target")
+        .filter_map(|l| match l.args.get("listener_port") {
+            Some(alp_core::TofuValue::Number { value }) => Some(value.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ports, ["80", "81"].into_iter().collect());
 }
 
 #[test]
@@ -1481,6 +1552,7 @@ fn a_load_balancer_registers_private_ip_targets_without_a_node() {
         ("@ip_listener_port", "http"),
         ("@ip_listener_protocol", "ftp"),
         ("@ip_certificate", "not an arn"),
+        ("@ip_availability_zone", "us-east-1a"),
     ] {
         let refused = ed.apply_inspector_edit(InspectorEdit::Tofu {
             target: lb.into(),
@@ -1523,6 +1595,9 @@ fn a_load_balancer_registers_private_ip_targets_without_a_node() {
     assert_eq!(text.matches("resource \"aws_lb_listener\"").count(), 1);
     assert_eq!(text.matches("cidr_ipv4").count(), 1, "{text}");
     assert!(!text.contains("0.0.0.0/0"), "{text}");
+    assert!(!text.contains("availability_zone"), "{text}");
+    change(&mut ed, lb, Some("@ip_availability_zone"), "all");
+    assert_eq!(main(&ed).matches("availability_zone = \"all\"").count(), 2);
     // Redrawing the written text keeps the addresses with the balancer: same blocks, no node.
     let files = ed.engine().tofu_generate().unwrap().files;
     let mut fresh = alp_sync::DocumentEngine::from_registry(
@@ -1543,6 +1618,33 @@ fn a_load_balancer_registers_private_ip_targets_without_a_node() {
     assert_eq!(
         blocks(&fresh.tofu_generate().unwrap().files),
         blocks(&files)
+    );
+    // A mixed per-target choice cannot fit the shared field and must remain in the output.
+    let mixed = files.join("\n").replacen(
+        "availability_zone = \"all\"",
+        "availability_zone = \"us-east-1a\"",
+        1,
+    );
+    let mut mixed_engine = alp_sync::DocumentEngine::from_registry(
+        "architecture-beta\n",
+        alp_sync::EngineSettings::default(),
+    );
+    mixed_engine.set_preset(Some("aws"));
+    let reviewed = alp_sync::tofu_import::review(&mixed_engine, &mixed).unwrap();
+    alp_sync::tofu_import::apply(
+        &mut mixed_engine,
+        &reviewed,
+        &alp_render::text::ApproxMeasurer,
+    )
+    .unwrap();
+    let mixed_output = mixed_engine.tofu_generate().unwrap().files.join("\n");
+    assert!(
+        mixed_output.contains("availability_zone = \"us-east-1a\""),
+        "{mixed_output}"
+    );
+    assert!(
+        mixed_output.contains("availability_zone = \"all\""),
+        "{mixed_output}"
     );
     let Some(alp_core::TofuSidecar::V1(data)) = fresh.tofu() else {
         panic!("no data")

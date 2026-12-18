@@ -570,6 +570,89 @@ fn key_connections_on_google_and_azure_are_read_back() {
 }
 
 #[test]
+fn cloud_run_encryption_keeps_the_template_on_round_trip() {
+    let text = r#"resource "google_kms_key_ring" "ring" {
+  name     = "ring"
+  location = "us-central1"
+}
+
+resource "google_kms_crypto_key" "ring_key" {
+  name     = "ring-key"
+  key_ring = google_kms_key_ring.ring.id
+  # TODO: let the service agent of google_cloud_run_v2_service.app use this key (roles/cloudkms.cryptoKeyEncrypterDecrypter, which needs the project number)
+}
+
+resource "google_cloud_run_v2_service" "app" {
+  name     = "app"
+  location = "us-central1"
+
+  template {
+    encryption_key = google_kms_crypto_key.ring_key.id
+
+    containers {
+      image = "example/image"
+    }
+  }
+}
+"#;
+    let mut engine = empty("gcp");
+    let reviewed = review(&engine, text).unwrap();
+    assert!(
+        reviewed.imported.kept.is_empty(),
+        "{:?}",
+        reviewed.imported.kept
+    );
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let Some(TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    assert!(data.links.values().any(|l| l.relation == "encryption"));
+    let generated = files(&engine);
+    assert!(generated[3].contains("encryption_key = google_kms_crypto_key.ring_key.id"));
+    assert!(generated[3].contains("image = \"example/image\""));
+    assert_eq!(files(&reopen(&engine)), generated);
+
+    let mut conflict = (**data).clone();
+    let service = conflict
+        .resources
+        .values_mut()
+        .find(|r| r.resource_type == "google_cloud_run_v2_service")
+        .unwrap();
+    let template = service
+        .blocks
+        .iter_mut()
+        .find(|b| b.block_type == "template")
+        .unwrap();
+    template.args.insert(
+        "encryption_key".into(),
+        TofuValue::String {
+            value: "external-key".into(),
+        },
+    );
+    engine.set_tofu(conflict);
+    let result = engine.tofu_generate().unwrap();
+    assert!(result.files[3].contains("external-key"));
+    assert!(result.summary.iter().any(|s| s
+        .conflicting
+        .iter()
+        .any(|c| c.contains("template.encryption_key"))));
+
+    let Some(TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    let mut absent = (**data).clone();
+    let service = absent
+        .resources
+        .values_mut()
+        .find(|r| r.resource_type == "google_cloud_run_v2_service")
+        .unwrap();
+    service.blocks.retain(|b| b.block_type != "template");
+    engine.set_tofu(absent);
+    let result = engine.tofu_generate().unwrap();
+    assert!(result.files[3].contains("encryption_key = google_kms_crypto_key.ring_key.id"));
+}
+
+#[test]
 fn more_google_keys_and_an_azure_disk_set_round_trip() {
     let todo = |t: &str| {
         format!("  # TODO: let the service agent of {t} use this key (roles/cloudkms.cryptoKeyEncrypterDecrypter, which needs the project number)\n")

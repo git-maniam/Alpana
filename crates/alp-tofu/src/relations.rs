@@ -108,7 +108,7 @@ const AZURE_PRINCIPALS: [&str; 5] = [
 ];
 /// What a key vault or key ring can encrypt on Azure and Google: the owner of the key, then the
 /// target. The generator writes the key itself (`generate/encryption.rs`).
-pub(crate) const KEYED: [(&str, &str); 10] = [
+pub(crate) const KEYED: [(&str, &str); 11] = [
     ("azurerm_key_vault", "azurerm_disk_encryption_set"),
     ("azurerm_key_vault", "azurerm_storage_account"),
     ("google_kms_key_ring", "google_sql_database_instance"),
@@ -119,6 +119,7 @@ pub(crate) const KEYED: [(&str, &str); 10] = [
     ("google_kms_key_ring", "google_redis_instance"),
     ("google_kms_key_ring", "google_firestore_database"),
     ("google_kms_key_ring", "google_container_cluster"),
+    ("google_kms_key_ring", "google_cloud_run_v2_service"),
 ];
 
 /// The Azure built-in role "Key Vault Crypto Service Encryption User" (read a key, wrap and unwrap;

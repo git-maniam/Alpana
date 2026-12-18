@@ -446,6 +446,8 @@ struct Owner {
     name: String,
     attach: BTreeMap<&'static str, String>,
     ancestors: Vec<(String, String)>,
+    via: BTreeMap<String, String>,
+    stored: Option<TofuResource>,
     /// The companions the user attached (client ingress, an IP target), with only the variables
     /// that are declared.
     held: indexmap::IndexMap<String, indexmap::IndexMap<String, TofuValue>>,
@@ -1681,6 +1683,8 @@ pub fn generate(
                         },
                         name: name.to_owned(),
                         attach: cx.attach.clone(),
+                        via: cx.via.clone(),
+                        stored: stored.cloned(),
                         ancestors: cx
                             .ancestors
                             .iter()

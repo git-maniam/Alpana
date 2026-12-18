@@ -641,6 +641,16 @@ fn ip_target_edit(
                     value: text.to_owned(),
                 }
             }
+            "@ip_availability_zone" => {
+                if text != "all" {
+                    return Err(
+                        "Enter all for private targets outside the VPC, or leave blank".into(),
+                    );
+                }
+                TofuValue::String {
+                    value: text.to_owned(),
+                }
+            }
             _ => {
                 if !matches!(text, "HTTP" | "HTTPS" | "TCP" | "TLS") {
                     return Err("The protocol is HTTP, HTTPS, TCP or TLS".into());

@@ -13,12 +13,18 @@ use alp_core::{TofuBlock, TofuResource, TofuValue};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// The form fields of a balancer for its IP targets: (field, companion, argument, hint).
-pub const IP_FIELDS: [(&str, &str, &str, &str); 6] = [
+pub const IP_FIELDS: [(&str, &str, &str, &str); 7] = [
     (
         "@ip_targets",
         "aws_lb_target_group_attachment",
         "target_id",
         "Private IP addresses, comma-separated, of targets that are not nodes in the diagram",
+    ),
+    (
+        "@ip_availability_zone",
+        "aws_lb_target_group_attachment",
+        "availability_zone",
+        "Enter all when these private targets are outside the load balancer VPC",
     ),
     (
         "@ip_listener_port",
@@ -112,6 +118,8 @@ pub(super) fn ip_targets(
         let listener_protocol = protocol("aws_lb_listener");
         let target_port = access::port(held("aws_lb_target_group", "port"));
         let target_protocol = protocol("aws_lb_target_group");
+        let zone = string(held("aws_lb_target_group_attachment", "availability_zone"))
+            .filter(|z| *z == "all");
         let vpc = lb
             .ancestors
             .iter()
@@ -210,6 +218,7 @@ pub(super) fn ip_targets(
                 args: present([
                     ("target_group_arn", Some(reference(&group_address, "arn"))),
                     ("target_id", Some(text(ip))),
+                    ("availability_zone", zone.map(text)),
                 ]),
                 ..Default::default()
             };

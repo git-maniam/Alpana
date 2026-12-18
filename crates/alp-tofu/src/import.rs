@@ -1398,9 +1398,12 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
         let [(_, listener, group)] = &listeners[..] else {
             continue;
         };
-        let ips: Vec<TofuValue> = of("aws_lb_target_group_attachment")
+        let attachments: Vec<_> = of("aws_lb_target_group_attachment")
             .into_iter()
             .filter(|(_, b)| target_of(b.get("target_group_arn"), "arn").as_ref() == Some(group))
+            .collect();
+        let ips: Vec<TofuValue> = attachments
+            .iter()
             .filter_map(|(_, b)| match b.get("target_id") {
                 Some(Expr::Str(v)) => Some(text(v)),
                 _ => None,
@@ -1432,6 +1435,16 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
             .entry("aws_lb_target_group_attachment".to_owned())
             .or_default()
             .insert("target_id".to_owned(), TofuValue::List { value: ips });
+        if attachments
+            .iter()
+            .all(|(_, b)| matches!(b.get("availability_zone"), Some(Expr::Str(v)) if v == "all"))
+        {
+            c.resource
+                .companions
+                .get_mut("aws_lb_target_group_attachment")
+                .unwrap()
+                .insert("availability_zone".to_owned(), text("all"));
+        }
     }
     let expected: HashMap<&String, String> =
         bodies.iter().map(|(a, b)| (a, canonical(b))).collect();

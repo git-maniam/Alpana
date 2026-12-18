@@ -66,6 +66,7 @@ preview-timeout = The renderer was stopped after { $seconds } seconds.
 preview-failed = The renderer failed: { $message }
 code-preview-edited-note = The preview draws the generated program, not your edits.
 code-preview-toggle = Preview
+code-preview-close = Close preview
 code-preview-show-hint = The window is too narrow for the preview. Make it wider to show it.
 code-preview-mermaid-foreign = Mermaid cannot draw this diagram: it has shapes that are not Mermaid. Only the Python preview is available.
 code-preview-python-unavailable = This diagram has no Python output to preview.

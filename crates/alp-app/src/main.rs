@@ -3015,8 +3015,15 @@ impl App {
         let painter = ui.painter();
         painter.line_segment([c + egui::vec2(-d, -d), c + egui::vec2(d, d)], stroke);
         painter.line_segment([c + egui::vec2(-d, d), c + egui::vec2(d, -d)], stroke);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                ui.is_enabled(),
+                alp_i18n::tr("code-preview-close"),
+            )
+        });
         response
-            .on_hover_text(alp_i18n::tr("code-preview-toggle"))
+            .on_hover_text(alp_i18n::tr("code-preview-close"))
             .clicked()
     }
 
