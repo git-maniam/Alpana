@@ -13,6 +13,8 @@ pub const DEPENDENCY: &str = "dependency";
 pub const NETWORK: &str = "network";
 /// A load balancer forwards to the target: listener, target group, attachment and rules.
 pub const TARGET: &str = "target";
+/// A bucket calls a function when objects change: a notification and a permission.
+pub const EVENT: &str = "event";
 /// The source may act on the target: a role and its policy.
 pub const IAM: &str = "iam";
 
@@ -70,6 +72,9 @@ pub fn offered(catalogue: &Catalogue, source: &str, target: &str) -> Vec<&'stati
     // Other targets need resources the catalogue does not have.
     if source == "aws_lb" && target == "aws_instance" {
         out.push(TARGET);
+    }
+    if source == "aws_s3_bucket" && target == "aws_lambda_function" {
+        out.push(EVENT);
     }
     if matches!(source, "aws_instance" | "aws_lambda_function")
         && catalogue

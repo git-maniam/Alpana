@@ -102,6 +102,7 @@ inspector-tofu-relation-dependency = Depends on
 inspector-tofu-relation-network = Network traffic
 inspector-tofu-relation-iam = IAM permission
 inspector-tofu-relation-target = Load-balancer target
+inspector-tofu-relation-event = Event trigger
 inspector-tofu-relation-reverse = Reverse direction
 tofu-summary-cycle = Dependency cycle, not written: { $names }
 code-tofu-edit = Edit

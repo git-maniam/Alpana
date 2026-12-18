@@ -55,6 +55,8 @@ pub struct Generated {
     pub summary: Vec<Summary>,
 }
 
+mod events;
+
 /// One resource block before ordering.
 struct Draft {
     resource_type: String,
@@ -599,6 +601,7 @@ fn connect(
         }
     }
     forward(catalogue, access, owners, names, drafts);
+    events::notify(catalogue, access, owners, names, drafts);
     for (principal, links) in &access.grants {
         let Some(o) = owners.get(*principal).filter(|_| catalogue.cloud == "aws") else {
             continue;

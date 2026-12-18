@@ -20,7 +20,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 ## In progress
 
 T4 close-out (2026-12-18, owner asked for everything missing from T4), in this order, one commit each:
-A20 subnet picker, A11 event trigger, Strict canvas markers + palette section, encryption key, Azure/GCP network, LB targets and health checks, Google IAM targets, S3 GCP secret version, by-eye pass. Done: **A20** (subnet picker, `min` rule, `TofuResource.companions`, importer reads a group's extra subnets, S1 golden regenerated). Current: **A11**.
+A20 subnet picker, A11 event trigger, Strict canvas markers + palette section, encryption key, Azure/GCP network, LB targets and health checks, Google IAM targets, S3 GCP secret version, by-eye pass. Done: **A20** (subnet picker, `min` rule, `TofuResource.companions`, importer reads a group's extra subnets, S1 golden regenerated). Done: **A11** (S3 → Lambda; `generate/events.rs`, one notification per bucket with `depends_on` its permissions, importer reads it back). Current: **Strict canvas markers + Infrastructure Connectors palette section**.
 
 ## T5 (read OpenTofu): core done, not closed against the spec
 
@@ -59,7 +59,7 @@ Noted for later:
 T4 is **not complete** against the spec. Remaining:
 
 - Load-balancer targets other than EC2 (Auto Scaling, Lambda, IP), health checks, and client ingress: a load balancer's security group has no rule for callers, on purpose (never default to a public CIDR).
-- Event trigger (A11 open).
+- Event trigger: only S3 bucket → Lambda is built. SQS and SNS targets need `aws_sqs_queue_policy` / `aws_sns_topic_policy` (not in the catalogue yet) before they can work, so they are not offered.
 - Encryption key relations.
 - Network on Azure and GCP.
 - Google IAM for targets other than bucket and Cloud SQL.

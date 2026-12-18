@@ -709,3 +709,68 @@ fn a_picked_subnet_that_leaves_the_diagram_is_dropped() {
     let main = reopened.engine().tofu_generate().unwrap().files[3].clone();
     assert!(!main.contains("aws_subnet.b"), "{main}");
 }
+
+const BUCKET_EVENTS: &str = "architecture-beta
+    service files(aws:arch-amazon-simple-storage-service)[Files]
+    service one(aws:arch-aws-lambda)[One]
+    service two(aws:arch-aws-lambda)[Two]
+    files:R --> L:one
+    files:B --> T:two
+";
+
+#[test]
+fn bucket_events_share_one_notification_and_leave_with_their_connections() {
+    let mut ed = Editor::new(BUCKET_EVENTS);
+    change(&mut ed, "aws/provider", Some("region"), "us-east-1");
+    let (first, second) = ("aws/link/files→one#0", "aws/link/files→two#0");
+    let main = |ed: &Editor| ed.engine().tofu_generate().unwrap().files[3].clone();
+    change(&mut ed, first, Some("@relation"), "event");
+    change(&mut ed, first, Some("events"), r#"["s3:ObjectCreated:*"]"#);
+    change(&mut ed, first, Some("filter_suffix"), ".log");
+    let text = main(&ed);
+    assert_eq!(
+        text.matches("aws_s3_bucket_notification").count(),
+        1,
+        "{text}"
+    );
+    assert_eq!(text.matches("lambda_function {").count(), 1, "{text}");
+    assert!(
+        text.contains("source_arn    = aws_s3_bucket.files.arn"),
+        "{text}"
+    );
+    assert!(
+        text.contains("depends_on = [aws_lambda_permission.one_from_files]"),
+        "{text}"
+    );
+
+    change(&mut ed, second, Some("@relation"), "event");
+    // The second destination has no events yet: reported, not guessed.
+    let reported = ed.engine().tofu_diagnostics();
+    assert!(
+        reported.iter().any(|d| d.code == "tofu.missing_argument"),
+        "{reported:?}"
+    );
+    change(&mut ed, second, Some("events"), r#"["s3:ObjectRemoved:*"]"#);
+    let text = main(&ed);
+    assert_eq!(
+        text.matches("aws_s3_bucket_notification").count(),
+        1,
+        "{text}"
+    );
+    assert_eq!(text.matches("lambda_function {").count(), 2, "{text}");
+    assert_eq!(text.matches("aws_lambda_permission\"").count(), 2, "{text}");
+
+    change(&mut ed, first, Some("@relation"), "");
+    let text = main(&ed);
+    assert_eq!(text.matches("lambda_function {").count(), 1, "{text}");
+    change(&mut ed, second, Some("@relation"), "");
+    let text = main(&ed);
+    assert!(
+        !text.contains("aws_s3_bucket_notification") && !text.contains("aws_lambda_permission"),
+        "{text}"
+    );
+    // A bad event name is refused.
+    let r = ed.engine().tofu_resolution().unwrap();
+    let data = data_of(&ed).cloned().unwrap();
+    assert!(alp_sync::tofu_form::edit(&r, data, first, Some("events"), r#"["nope"]"#).is_err());
+}

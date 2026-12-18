@@ -232,7 +232,12 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                     .unwrap_or_default(),
                 required: !matches!(
                     *name,
-                    "to_port" | "arn_suffixes" | "account_id" | "certificate_arn"
+                    "to_port"
+                        | "arn_suffixes"
+                        | "account_id"
+                        | "certificate_arn"
+                        | "filter_prefix"
+                        | "filter_suffix"
                 ),
                 hint: link_hint(name).into(),
                 editable: true,
@@ -499,6 +504,7 @@ fn link_fields(cloud: &str, relation: &str) -> &'static [&'static str] {
             "target_protocol",
             "target_port",
         ],
+        ("aws", relations::EVENT) => &["events", "filter_prefix", "filter_suffix"],
         ("aws", relations::IAM) => &["actions", "arn_suffixes"],
         ("azure", relations::IAM) => &["role"],
         // The grant is made on the whole project.
@@ -513,6 +519,8 @@ fn link_hint(name: &str) -> &'static str {
         "listener_protocol" | "target_protocol" => "HTTP, HTTPS, TCP or TLS",
         "certificate_arn" => "Needed for HTTPS or TLS",
         "actions" => r#"["service:Action"]"#,
+        "events" => r#"["s3:ObjectCreated:*"]"#,
+        "filter_prefix" | "filter_suffix" => "Key prefix or suffix, optional",
         "arn_suffixes" => r#"["", "/*"]"#,
         "role" => "Role name",
         "account_id" => "6 to 30: a-z, 0-9, -",
@@ -528,10 +536,10 @@ fn link_arg(args: &mut Args, name: &str, text: &str) -> Result<(), String> {
     }
     let value = match name {
         "protocol" | "role" | "account_id" | "listener_protocol" | "target_protocol"
-        | "certificate_arn" => TofuValue::String {
+        | "certificate_arn" | "filter_prefix" | "filter_suffix" => TofuValue::String {
             value: text.to_owned(),
         },
-        "actions" | "arn_suffixes" => {
+        "actions" | "arn_suffixes" | "events" => {
             input::parse_field(text, &serde_json::json!(["list", "string"]))?
         }
         _ => input::parse_field(text, &serde_json::json!("number"))?,
@@ -549,6 +557,8 @@ fn link_arg(args: &mut Args, name: &str, text: &str) -> Result<(), String> {
         "account_id" => typed(access::is_account_id),
         "protocol" => access::protocol(Some(&value)).is_some(),
         "actions" => count(access::is_action),
+        "events" => count(access::is_event),
+        "filter_prefix" | "filter_suffix" => typed(access::is_filter),
         "arn_suffixes" => count(access::is_suffix),
         _ => access::port(Some(&value)).is_some(),
     };

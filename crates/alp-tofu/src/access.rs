@@ -5,7 +5,7 @@
 //! and `ec2.amazonaws.com` / `lambda.amazonaws.com` assume instance and function roles
 //! (`resources/r/security_group`, `iam_role`, `lambda_function` of the pinned provider docs).
 
-use crate::relations::{self, IAM, NETWORK, TARGET};
+use crate::relations::{self, EVENT, IAM, NETWORK, TARGET};
 use crate::resolve::Resolution;
 use crate::write::{quoted, Body};
 use alp_core::{TofuData, TofuLink, TofuValue};
@@ -34,6 +34,22 @@ pub(crate) fn is_action(a: &str) -> bool {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'*' | b'?'))
     };
     a == "*" || a.split_once(':').is_some_and(|(s, n)| word(s) && word(n))
+}
+
+/// An S3 event name such as `s3:ObjectCreated:*`.
+pub(crate) fn is_event(s: &str) -> bool {
+    s.strip_prefix("s3:").is_some_and(|rest| {
+        !rest.is_empty()
+            && rest.len() <= 128
+            && rest
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b':' | b'*' | b'-' | b'_'))
+    })
+}
+
+/// A key prefix or suffix: one line.
+pub(crate) fn is_filter(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 1024 && !s.chars().any(char::is_control)
 }
 
 /// A listener or target protocol this relation supports.
@@ -97,6 +113,8 @@ pub(crate) struct Access<'a> {
     pub network: Vec<&'a TofuLink>,
     /// Load-balancer target connections.
     pub targets: Vec<&'a TofuLink>,
+    /// Event triggers: bucket to function.
+    pub events: Vec<&'a TofuLink>,
     /// IAM connections by principal.
     pub grants: BTreeMap<&'a str, Vec<&'a TofuLink>>,
     /// Nodes that need a security group.
@@ -132,6 +150,8 @@ pub(crate) fn access<'a>(resolution: &'a Resolution, data: Option<&'a TofuData>)
             out.guarded.insert(&link.source);
             out.guarded.insert(&link.target);
             out.targets.push(link);
+        } else if link.relation == EVENT {
+            out.events.push(link);
         } else if link.relation == IAM {
             out.grants.entry(&link.source).or_default().push(link);
         }

@@ -291,3 +291,49 @@ fn a_sensitive_argument_with_a_plain_name_is_flagged() {
         ["azurerm_linux_virtual_machine.vm"]
     );
 }
+
+#[test]
+fn a11_bucket_events_round_trip_and_stay_one_configuration() {
+    let function = |n: &str| {
+        format!(
+            "resource \"aws_lambda_function\" \"{n}\" {{\n  function_name = \"{n}\"\n  role          = \"arn:aws:iam::000000000000:role/x\"\n}}\n\n"
+        )
+    };
+    let permission = |n: &str| {
+        format!(
+            "resource \"aws_lambda_permission\" \"{n}_from_files\" {{\n  function_name = aws_lambda_function.{n}.arn\n  action        = \"lambda:InvokeFunction\"\n  principal     = \"s3.amazonaws.com\"\n  source_arn    = aws_s3_bucket.files.arn\n}}\n\n"
+        )
+    };
+    let text = format!(
+        "{}{}resource \"aws_s3_bucket\" \"files\" {{\n  bucket = \"example-files\"\n}}\n\n{}{}resource \"aws_s3_bucket_notification\" \"files_events\" {{\n  bucket = aws_s3_bucket.files.id\n\n  lambda_function {{\n    lambda_function_arn = aws_lambda_function.one.arn\n    events              = [\"s3:ObjectCreated:*\"]\n    filter_suffix       = \".log\"\n  }}\n\n  lambda_function {{\n    lambda_function_arn = aws_lambda_function.two.arn\n    events              = [\"s3:ObjectRemoved:*\"]\n  }}\n\n  depends_on = [aws_lambda_permission.one_from_files, aws_lambda_permission.two_from_files]\n}}\n",
+        function("one"),
+        function("two"),
+        permission("one"),
+        permission("two"),
+    );
+    let mut engine = empty("aws");
+    let reviewed = review(&engine, &text).unwrap();
+    assert!(
+        reviewed.imported.kept.is_empty(),
+        "{:?}",
+        reviewed.imported.kept
+    );
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let Some(alp_core::TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    let events = data
+        .links
+        .values()
+        .filter(|l| l.relation == "event")
+        .count();
+    assert_eq!(events, 2);
+    let generated = files(&engine);
+    assert_eq!(
+        generated[3].matches("aws_s3_bucket_notification").count(),
+        1
+    );
+    assert_eq!(generated[3].matches("lambda_function {").count(), 2);
+    assert!(generated[3].contains("filter_suffix       = \".log\""));
+    let _ = reopen(&engine);
+}

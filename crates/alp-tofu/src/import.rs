@@ -565,6 +565,31 @@ fn suggest(
             .or_default()
             .push(l);
     }
+    for (_, notification) in of_type("aws_s3_bucket_notification") {
+        let Some(bucket) = target_of(notification.get("bucket"), "id") else {
+            continue;
+        };
+        for block in notification
+            .blocks
+            .iter()
+            .filter(|b| b.kind == "lambda_function")
+        {
+            let Some(function) = target_of(block.body.get("lambda_function_arn"), "arn") else {
+                continue;
+            };
+            let l = link(
+                relations::EVENT,
+                &bucket,
+                &function,
+                &[
+                    ("events", block.body.get("events")),
+                    ("filter_prefix", block.body.get("filter_prefix")),
+                    ("filter_suffix", block.body.get("filter_suffix")),
+                ],
+            );
+            groups.entry(format!("event {bucket}")).or_default().push(l);
+        }
+    }
     for (_, attachment) in of_type("aws_iam_role_policy_attachment") {
         let (Some(role), Some(policy)) = (
             target_of(attachment.get("role"), "name"),

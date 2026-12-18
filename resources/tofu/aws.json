@@ -320,7 +320,16 @@
     },
     {
       "type": "aws_s3_bucket_notification",
-      "args": [{ "name": "bucket", "ref": ["aws_s3_bucket.id"] }]
+      "args": [{ "name": "bucket", "ref": ["aws_s3_bucket.id"] }],
+      "blocks": [{
+        "name": "lambda_function",
+        "args": [
+          { "name": "lambda_function_arn", "ref": ["aws_lambda_function.arn"] },
+          { "name": "events" },
+          { "name": "filter_prefix" },
+          { "name": "filter_suffix" }
+        ]
+      }]
     },
     {
       "type": "aws_cloudfront_distribution",
