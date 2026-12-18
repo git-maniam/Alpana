@@ -66,8 +66,14 @@ resource "aws_subnet" "back" {
   availability_zone = "us-east-1b"
 }
 
+resource "aws_subnet" "front" {
+  vpc_id            = aws_vpc.net.id
+  cidr_block        = "10.0.1.0/24"
+  availability_zone = "us-east-1a"
+}
+
 resource "aws_db_subnet_group" "db_subnet_group" {
-  subnet_ids = [aws_subnet.back.id]
+  subnet_ids = [aws_subnet.back.id, aws_subnet.front.id]
 }
 
 resource "aws_db_instance" "db" {
@@ -81,12 +87,6 @@ resource "aws_db_instance" "db" {
   vpc_security_group_ids = [aws_security_group.db_sg.id]
 }
 
-resource "aws_subnet" "front" {
-  vpc_id            = aws_vpc.net.id
-  cidr_block        = "10.0.1.0/24"
-  availability_zone = "us-east-1a"
-}
-
 resource "aws_instance" "app" {
   subnet_id              = aws_subnet.front.id
   ami                    = "ami-example"
@@ -96,7 +96,7 @@ resource "aws_instance" "app" {
 }
 
 resource "aws_lb" "lb" {
-  subnets            = [aws_subnet.front.id, "subnet-example-second-zone"]
+  subnets            = [aws_subnet.front.id, aws_subnet.back.id]
   load_balancer_type = "application"
   security_groups    = [aws_security_group.lb_sg.id]
 }

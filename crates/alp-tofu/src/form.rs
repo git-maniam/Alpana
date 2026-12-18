@@ -22,6 +22,9 @@ pub struct TofuField {
     /// A secret, with whether it already reads a variable.
     pub secret: Option<bool>,
     list: bool,
+    /// Resources of the diagram this list may name, and whether each is named. Edit with the
+    /// key `@pick:` + `name` and the address as text.
+    pub picks: Vec<(String, bool)>,
 }
 
 #[derive(Clone, Debug)]
@@ -56,6 +59,59 @@ pub struct BlockControl {
     pub primary_inherited: bool,
 }
 
+/// A list without its references to other resources; any other value as it is.
+fn literal_items(value: &TofuValue) -> TofuValue {
+    match value {
+        TofuValue::List { value } => TofuValue::List {
+            value: value
+                .iter()
+                .filter(|v| !matches!(v, TofuValue::Ref { .. }))
+                .cloned()
+                .collect(),
+        },
+        other => other.clone(),
+    }
+}
+
+/// The references a list holds.
+fn reference_items(value: Option<&TofuValue>) -> Vec<TofuValue> {
+    match value {
+        Some(TofuValue::List { value }) => value
+            .iter()
+            .filter(|v| matches!(v, TofuValue::Ref { .. }))
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The resources a reference list could name: drawn resources of the types its field refers to.
+fn candidates(
+    r: &Resolution,
+    field: &Field,
+    owner: &str,
+    named: &[TofuValue],
+    parent: Option<&str>,
+) -> Vec<(String, bool)> {
+    let types: Vec<&str> = field
+        .refs
+        .iter()
+        .filter_map(|t| t.split_once('.').map(|(t, _)| t))
+        .collect();
+    r.resources
+        .iter()
+        .filter(|m| m.key != owner && types.contains(&m.resource_type.as_str()))
+        .map(|m| format!("{}.{}", m.resource_type, m.name))
+        .filter(|a| !parent.is_some_and(|p| p.starts_with(&format!("{a}."))))
+        .map(|a| {
+            let on = named
+                .iter()
+                .any(|v| matches!(v, TofuValue::Ref { address, .. } if *address == a));
+            (a, on)
+        })
+        .collect()
+}
+
 /// The name filter guards free-form additions; a field the provider requires or the catalogue
 /// asks for (such as `secret_id`) is governed by the provider's sensitive flag.
 fn writable(field: &Field) -> bool {
@@ -76,6 +132,9 @@ fn rows(
     let start = out.len();
     for field in fields {
         let current = args.and_then(|a| a.get(&field.name));
+        // The members of a list that name resources are chosen with the picker, not typed.
+        let literals = current.map(literal_items);
+        let current = literals.as_ref().or(current);
         if field.extra && current.is_none() {
             continue;
         }
@@ -108,6 +167,7 @@ fn rows(
             hint: hint.into(),
             editable,
             inherited: None,
+            picks: Vec::new(),
             list: crate::generate::is_list(field),
         });
     }
@@ -178,6 +238,7 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                 editable: true,
                 inherited: None,
                 secret: None,
+                picks: Vec::new(),
                 list: false,
             });
         }
@@ -231,6 +292,66 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                         } else {
                             f.hint = "Additional IDs as JSON".into();
                         }
+                    }
+                }
+            }
+            let own = r.inherited.get(k);
+            for field in spec.fields.iter().filter(|f| {
+                crate::generate::is_list(f)
+                    && !f.refs.is_empty()
+                    && !f.sensitive
+                    && f.secret.is_none()
+            }) {
+                let named = reference_items(stored.and_then(|s| s.args.get(&field.name)));
+                let parent = own.and_then(|m| m.get(&field.name)).map(String::as_str);
+                let picks = candidates(r, field, k, &named, parent);
+                if let Some(row) = fields.iter_mut().find(|row| row.name == field.name) {
+                    row.editable = true;
+                    row.picks = picks;
+                    if field.min > 1 {
+                        row.hint = format!("At least {} (picked or typed IDs)", field.min);
+                    }
+                }
+            }
+            // A companion (a subnet group) takes its members from the owner.
+            for field in spec.fields.iter().filter(|f| f.parent) {
+                for companion in field
+                    .refs
+                    .iter()
+                    .filter_map(|t| cat.get(t.split('.').next()?))
+                    .filter(|c| !c.drawable())
+                {
+                    let sits = own.is_some_and(|m| {
+                        m.values()
+                            .any(|v| v.starts_with(&format!("{}.", companion.resource_type)))
+                    });
+                    for inner in companion
+                        .fields
+                        .iter()
+                        .filter(|f| f.parent && crate::generate::is_list(f) && !f.refs.is_empty())
+                    {
+                        if !sits {
+                            continue;
+                        }
+                        let held = stored
+                            .and_then(|s| s.companions.get(&companion.resource_type))
+                            .and_then(|a| a.get(&inner.name));
+                        let named = reference_items(held);
+                        fields.push(TofuField {
+                            name: format!("{}/{}", companion.resource_type, inner.name),
+                            value: String::new(),
+                            required: false,
+                            hint: if inner.min > 1 {
+                                format!("At least {} with this resource's own", inner.min)
+                            } else {
+                                "Additional".into()
+                            },
+                            editable: false,
+                            inherited: None,
+                            secret: None,
+                            picks: candidates(r, inner, k, &named, None),
+                            list: true,
+                        });
                     }
                 }
             }
@@ -551,16 +672,34 @@ fn set(
     };
     if let Some(name) = key {
         let f = lookup(name)?;
-        if args.get(name).is_some_and(|v| input::display(v).is_none()) {
+        if args
+            .get(name)
+            .is_some_and(|v| input::display(&literal_items(v)).is_none())
+        {
             return Err("Cannot replace a managed reference".into());
         }
-        if text.is_empty() {
-            args.shift_remove(name);
+        // Typing replaces the typed members; the picked references stay.
+        let named = reference_items(args.get(name));
+        let typed = if text.is_empty() {
+            None
         } else {
-            args.insert(
-                name.into(),
-                input::parse_field(text, &f.value_type).map_err(|e| format!("{name}: {e}"))?,
-            );
+            Some(input::parse_field(text, &f.value_type).map_err(|e| format!("{name}: {e}"))?)
+        };
+        let value = match (typed, named.is_empty()) {
+            (typed, true) => typed,
+            (Some(TofuValue::List { value }), false) => Some(TofuValue::List {
+                value: value.into_iter().chain(named).collect(),
+            }),
+            (None, false) => Some(TofuValue::List { value: named }),
+            (Some(other), false) => Some(other),
+        };
+        match value {
+            Some(v) => {
+                args.insert(name.into(), v);
+            }
+            None => {
+                args.shift_remove(name);
+            }
         }
     } else {
         for (name, v) in input::parse_object(text)? {
@@ -580,6 +719,91 @@ fn set(
             }
             args.insert(name, v);
         }
+    }
+    Ok(())
+}
+
+/// Names a drawn resource in a list (`text` is its address), or takes it out again.
+fn pick(
+    r: &Resolution,
+    cat: &Catalogue,
+    spec: &crate::catalogue::Resource,
+    res: &mut TofuResource,
+    owner: &str,
+    name: &str,
+    text: &str,
+) -> Result<(), String> {
+    let stale = "The OpenTofu selection changed";
+    let (field, args) = match name.split_once('/') {
+        Some((companion, field)) => {
+            // Only a companion this resource really has.
+            let held = spec.fields.iter().any(|f| {
+                f.parent
+                    && f.refs
+                        .iter()
+                        .any(|t| t.starts_with(&format!("{companion}.")))
+            });
+            let field = cat
+                .get(companion)
+                .filter(|c| held && !c.drawable())
+                .and_then(|c| c.field(field))
+                .filter(|f| f.parent)
+                .ok_or(stale)?;
+            (field, res.companions.entry(companion.into()).or_default())
+        }
+        None => (spec.field(name).ok_or(stale)?, &mut res.args),
+    };
+    if !crate::generate::is_list(field) || field.refs.is_empty() {
+        return Err(stale.into());
+    }
+    let (resource_type, _) = text.split_once('.').ok_or(stale)?;
+    let target = r
+        .resources
+        .iter()
+        .find(|m| m.key != owner && m.resource_type == resource_type)
+        .and(
+            r.resources
+                .iter()
+                .find(|m| m.key != owner && format!("{}.{}", m.resource_type, m.name) == text),
+        )
+        .ok_or(stale)?;
+    let attribute = field
+        .refs
+        .iter()
+        .find_map(|t| {
+            t.split_once('.')
+                .filter(|(t, _)| *t == target.resource_type)
+                .map(|(_, a)| a)
+        })
+        .ok_or(stale)?;
+    let item = TofuValue::Ref {
+        address: text.to_owned(),
+        path: attribute.to_owned(),
+    };
+    let leaf = name.rsplit('/').next().unwrap_or(name);
+    let mut items = match args.get(leaf) {
+        Some(TofuValue::List { value }) => value.clone(),
+        None => Vec::new(),
+        Some(_) => return Err("This value is not a list".into()),
+    };
+    if let Some(at) = items.iter().position(|v| *v == item) {
+        items.remove(at);
+    } else {
+        items.push(item);
+    }
+    // Typed members first, then the references in a fixed order.
+    let (mut named, literal): (Vec<_>, Vec<_>) = items
+        .into_iter()
+        .partition(|v| matches!(v, TofuValue::Ref { .. }));
+    named.sort_by_key(|v| match v {
+        TofuValue::Ref { address, .. } => address.clone(),
+        _ => String::new(),
+    });
+    let all: Vec<_> = literal.into_iter().chain(named).collect();
+    if all.is_empty() {
+        args.shift_remove(leaf);
+    } else {
+        args.insert(leaf.to_owned(), TofuValue::List { value: all });
     }
     Ok(())
 }
@@ -679,6 +903,10 @@ pub fn edit(
             name: m.name.clone(),
             ..Default::default()
         });
+    if let Some(name) = key.and_then(|k| k.strip_prefix("@pick:")) {
+        pick(r, cat, spec, res, k, name, text)?;
+        return Ok(data);
+    }
     let (mut args, mut blocks) = (&mut res.args, &mut res.blocks);
     let (mut fields, mut children) = (&spec.fields, &spec.blocks);
     let mut path = key;

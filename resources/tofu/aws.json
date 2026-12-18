@@ -100,7 +100,7 @@
       "type": "aws_lb",
       "icons": ["aws:arch-elastic-load-balancing"],
       "args": [
-        { "name": "subnets", "ref": ["aws_subnet.id"], "parent": true, "asked": true },
+        { "name": "subnets", "ref": ["aws_subnet.id"], "parent": true, "asked": true, "min": 2 },
         { "name": "name", "asked": true, "check": "name" },
         { "name": "internal", "asked": true },
         { "name": "load_balancer_type", "asked": true },
@@ -243,7 +243,7 @@
     },
     {
       "type": "aws_db_subnet_group",
-      "args": [{ "name": "subnet_ids", "ref": ["aws_subnet.id"], "parent": true }]
+      "args": [{ "name": "subnet_ids", "ref": ["aws_subnet.id"], "parent": true, "min": 2 }]
     },
     {
       "type": "aws_elasticache_subnet_group",

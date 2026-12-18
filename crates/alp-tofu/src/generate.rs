@@ -72,6 +72,8 @@ struct Context<'a> {
     via: BTreeMap<String, String>,
     /// Companions its connections give it (a security group, a role), by type.
     attach: BTreeMap<&'static str, String>,
+    /// For a companion: the arguments its owner stores for it.
+    stored: Option<&'a indexmap::IndexMap<String, TofuValue>>,
 }
 
 impl Context<'_> {
@@ -155,6 +157,54 @@ fn shown(name: &str) -> String {
     }
 }
 
+/// The data without references to resources that are no longer drawn, or `None` if all are.
+fn without_dangling(
+    data: &TofuData,
+    resolution: &Resolution,
+    catalogue: &Catalogue,
+) -> Option<TofuData> {
+    let drawn: BTreeSet<String> = resolution
+        .resources
+        .iter()
+        .map(|m| format!("{}.{}", m.resource_type, m.name))
+        .collect();
+    fn list(
+        args: &mut indexmap::IndexMap<String, TofuValue>,
+        drawn: &BTreeSet<String>,
+        catalogue: &Catalogue,
+    ) -> bool {
+        let mut changed = false;
+        for v in args.values_mut() {
+            if let TofuValue::List { value } = v {
+                let before = value.len();
+                // Only references to drawable kinds can go stale; companions and kept text stay.
+                value.retain(|i| match i {
+                    TofuValue::Ref { address, .. } => {
+                        drawn.contains(address)
+                            || !address
+                                .split('.')
+                                .next()
+                                .and_then(|t| catalogue.get(t))
+                                .is_some_and(|c| c.drawable())
+                    }
+                    _ => true,
+                });
+                changed |= value.len() != before;
+            }
+        }
+        changed
+    }
+    let mut out = data.clone();
+    let mut changed = false;
+    for r in out.resources.values_mut() {
+        changed |= list(&mut r.args, &drawn, catalogue);
+        for c in r.companions.values_mut() {
+            changed |= list(c, &drawn, catalogue);
+        }
+    }
+    changed.then_some(out)
+}
+
 /// Writes the catalogue's arguments and blocks of one block level.
 #[allow(clippy::too_many_arguments)]
 fn members<'a>(
@@ -200,7 +250,21 @@ fn members<'a>(
                 .conflicting
                 .push(format!("{prefix}{} and its connection", f.name));
         }
-        match field_value(f, stored, cx) {
+        let value = field_value(f, stored, cx);
+        // A list shorter than the documented minimum is reported, not hidden. A network or
+        // gateway load balancer needs only one subnet.
+        let only_one = matches!(
+            find("load_balancer_type"),
+            Some(TofuValue::String { value }) if value == "network" || value == "gateway"
+        );
+        if let (Some(TofuValue::List { value: items }), true) = (&value, f.min > 1 && !only_one) {
+            if items.len() < f.min {
+                let name = format!("{prefix}{} ({} needed)", f.name, f.min);
+                body.comment(&format!("TODO: {name}"));
+                summary.missing.push(name);
+            }
+        }
+        match value {
             Some(v) => attrs.push((f.name.clone(), v)),
             None => {
                 let name = format!("{prefix}{}", f.name);
@@ -250,6 +314,7 @@ fn members<'a>(
             ancestors: Vec::new(),
             via: BTreeMap::new(),
             attach: BTreeMap::new(),
+            stored: None,
         };
         for (ordinal, stored) in found.into_iter().enumerate() {
             let mut inner = Body::new(depth + 1);
@@ -294,7 +359,7 @@ fn draft(
         literal_secrets: Vec::new(),
         ignored: Vec::new(),
     };
-    let args = stored.map(|r| &r.args);
+    let args = stored.map(|r| &r.args).or(cx.stored);
     let blocks = stored.map_or(&[][..], |r| &r.blocks[..]);
     // A rule that one of several names must be present, such as a load balancer's subnets.
     for rule in &spec.one_of {
@@ -414,6 +479,7 @@ fn write_derived(
             .collect(),
         via: BTreeMap::new(),
         attach: BTreeMap::new(),
+        stored: None,
     };
     Some(draft(spec, name.to_owned(), None, Some(&stored), &cx))
 }
@@ -1209,6 +1275,7 @@ fn visit_resources(
     resolution: &Resolution,
     catalogue: &Catalogue,
     access: &Access<'_>,
+    data: Option<&TofuData>,
     mut visit: impl FnMut(&Resource, &str, Option<&str>, &Context<'_>),
 ) -> HashSet<(String, String)> {
     let mapped: HashMap<&str, (&str, String)> = resolution
@@ -1254,6 +1321,7 @@ fn visit_resources(
             ancestors,
             via: BTreeMap::new(),
             attach: BTreeMap::new(),
+            stored: None,
         };
         let key = m.key.as_str();
         if access.guarded.contains(key) {
@@ -1284,6 +1352,9 @@ fn visit_resources(
                 ancestors: cx.ancestors.clone(),
                 via: BTreeMap::new(),
                 attach: BTreeMap::new(),
+                stored: data
+                    .and_then(|d| d.resources.get(m.key.as_str()))
+                    .and_then(|r| r.companions.get(&companion.resource_type)),
             };
             visit(companion, &own, None, &inner);
             cx.via.insert(companion.resource_type.clone(), own);
@@ -1338,15 +1409,22 @@ pub(crate) fn inherited(
     }
     let mut result = BTreeMap::new();
     let none = Access::default();
-    visit_resources(graph, resolution, catalogue, &none, |spec, _, key, cx| {
-        if let Some(key) = key.filter(|_| !cx.ancestors.is_empty()) {
-            let mut refs = BTreeMap::new();
-            collect(&mut refs, "", &spec.fields, &spec.blocks, cx);
-            if !refs.is_empty() {
-                result.insert(key.to_owned(), refs);
+    visit_resources(
+        graph,
+        resolution,
+        catalogue,
+        &none,
+        None,
+        |spec, _, key, cx| {
+            if let Some(key) = key.filter(|_| !cx.ancestors.is_empty()) {
+                let mut refs = BTreeMap::new();
+                collect(&mut refs, "", &spec.fields, &spec.blocks, cx);
+                if !refs.is_empty() {
+                    result.insert(key.to_owned(), refs);
+                }
             }
-        }
-    });
+        },
+    );
     result
 }
 
@@ -1364,6 +1442,9 @@ pub fn generate(
         Some(TofuSidecar::V1(d)) => Some(&**d),
         _ => None,
     };
+    // A picked resource that has left the diagram is dropped, not written.
+    let pruned = data.and_then(|d| without_dangling(d, resolution, catalogue));
+    let data = pruned.as_ref().or(data);
     let mut drafts = Vec::new();
     let access = access::access(resolution, data);
     // What each connected node was given, with the address of the node.
@@ -1373,6 +1454,7 @@ pub fn generate(
         resolution,
         catalogue,
         &access,
+        data,
         |spec, name, key, cx| {
             let stored = key.and_then(|k| data?.resources.get(k));
             drafts.push(draft(spec, name.to_owned(), key, stored, cx));

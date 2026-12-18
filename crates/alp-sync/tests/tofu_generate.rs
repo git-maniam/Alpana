@@ -114,7 +114,7 @@ fn the_starter_generates_valid_code_with_todos_and_subnet_groups() {
     assert!(g.files[1].contains("# TODO: region"));
     for want in [
         "resource \"aws_subnet\" \"priv\" {\n  vpc_id = aws_vpc.vpc.id\n}",
-        "resource \"aws_db_subnet_group\" \"db_subnet_group\" {\n  subnet_ids = [aws_subnet.priv.id]\n}",
+        "resource \"aws_db_subnet_group\" \"db_subnet_group\" {\n  # TODO: subnet_ids (2 needed)\n  subnet_ids = [aws_subnet.priv.id]\n}",
         "db_subnet_group_name = aws_db_subnet_group.db_subnet_group.name",
         "subnet_group_name = aws_elasticache_subnet_group.cache_subnet_group.name",
         "subnets = [aws_subnet.pub.id]",

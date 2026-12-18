@@ -19,7 +19,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-Nothing.
+T4 close-out (2026-12-18, owner asked for everything missing from T4), in this order, one commit each:
+A20 subnet picker, A11 event trigger, Strict canvas markers + palette section, encryption key, Azure/GCP network, LB targets and health checks, Google IAM targets, S3 GCP secret version, by-eye pass. Done: **A20** (subnet picker, `min` rule, `TofuResource.companions`, importer reads a group's extra subnets, S1 golden regenerated). Current: **A11**.
 
 ## T5 (read OpenTofu): core done, not closed against the spec
 
@@ -62,7 +63,6 @@ T4 is **not complete** against the spec. Remaining:
 - Encryption key relations.
 - Network on Azure and GCP.
 - Google IAM for targets other than bucket and Cloud SQL.
-- A20: a second subnet for a load balancer or database can only be typed as an ID, not picked (the S1 golden types a made-up second subnet ID, so it is a regression lock, not S1 acceptance).
 - Strict: no canvas markers, no Infrastructure Connectors palette section.
 - No S3 (GCP) Secret Manager secret version fed by the database variable.
 - The new inspector controls have not been checked by eye.

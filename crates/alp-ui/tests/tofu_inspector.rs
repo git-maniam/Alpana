@@ -590,3 +590,122 @@ fn targets_share_a_listener_and_group_and_leave_with_their_connections() {
     let main = ed.engine().tofu_generate().unwrap().files[3].clone();
     assert!(!main.contains("aws_lb_listener") && !main.contains("aws_lb_target_group"));
 }
+
+const TWO_SUBNETS: &str = "architecture-beta
+    group cloud(aws:aws-cloud)[Cloud]
+    group net(aws:virtual-private-cloud-vpc)[Net] in cloud
+    group a(aws:public-subnet)[A] in net
+    group b(aws:private-subnet)[B] in net
+    service lb(aws:arch-elastic-load-balancing)[LB] in a
+    service db(aws:arch-amazon-rds)[DB] in b
+";
+
+fn data_of(ed: &Editor) -> Option<&alp_core::TofuData> {
+    match ed.engine().tofu() {
+        Some(alp_core::TofuSidecar::V1(d)) => Some(d),
+        _ => None,
+    }
+}
+
+fn form_of(ed: &Editor, key: &str) -> alp_sync::tofu_form::TofuForm {
+    let r = ed.engine().tofu_resolution().unwrap();
+    alp_sync::tofu_form::form(&r, data_of(ed), Some(key)).unwrap()
+}
+
+#[test]
+fn a_second_subnet_is_picked_not_typed_and_one_is_reported() {
+    let mut ed = Editor::new(TWO_SUBNETS);
+    let lb = "aws/aws_lb/lb";
+    let missing = |ed: &Editor| {
+        ed.engine()
+            .tofu_diagnostics()
+            .iter()
+            .filter(|d| d.code == "tofu.missing_argument")
+            .map(|d| d.message.clone())
+            .collect::<Vec<_>>()
+    };
+    change(&mut ed, "aws/provider", Some("region"), "us-east-1");
+    // One subnet each: reported.
+    let before = missing(&ed);
+    assert!(
+        before.iter().any(|m| m.contains("subnets (2 needed)")),
+        "{before:?}"
+    );
+    assert!(
+        before.iter().any(|m| m.contains("subnet_ids (2 needed)")),
+        "{before:?}"
+    );
+    // The picker offers the other subnet, not the load balancer's own.
+    let field = form_of(&ed, "lb")
+        .fields
+        .into_iter()
+        .find(|f| f.name == "subnets")
+        .unwrap();
+    assert_eq!(field.picks, [("aws_subnet.b".to_owned(), false)]);
+
+    change(&mut ed, lb, Some("@pick:subnets"), "aws_subnet.b");
+    change(
+        &mut ed,
+        "aws/aws_db_instance/db",
+        Some("@pick:aws_db_subnet_group/subnet_ids"),
+        "aws_subnet.a",
+    );
+    assert!(
+        missing(&ed).iter().all(|m| !m.contains("needed")),
+        "{:?}",
+        missing(&ed)
+    );
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(
+        main.contains("subnets = [aws_subnet.a.id, aws_subnet.b.id]"),
+        "{main}"
+    );
+    assert!(
+        main.contains("subnet_ids = [aws_subnet.b.id, aws_subnet.a.id]"),
+        "{main}"
+    );
+
+    // Typing IDs keeps the picked subnet; picking again takes it out.
+    change(&mut ed, lb, Some("subnets"), r#"["subnet-x"]"#);
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(
+        main.contains(r#"[aws_subnet.a.id, "subnet-x", aws_subnet.b.id]"#),
+        "{main}"
+    );
+    change(&mut ed, lb, Some("@pick:subnets"), "aws_subnet.b");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(main.contains(r#"[aws_subnet.a.id, "subnet-x"]"#), "{main}");
+
+    // Only drawn resources can be picked.
+    let r = ed.engine().tofu_resolution().unwrap();
+    let data = data_of(&ed).cloned().unwrap();
+    assert!(alp_sync::tofu_form::edit(
+        &r,
+        data,
+        "aws/aws_lb/lb",
+        Some("@pick:subnets"),
+        "aws_subnet.nope"
+    )
+    .is_err());
+}
+
+#[test]
+fn a_picked_subnet_that_leaves_the_diagram_is_dropped() {
+    let mut ed = Editor::new(TWO_SUBNETS);
+    change(
+        &mut ed,
+        "aws/aws_lb/lb",
+        Some("@pick:subnets"),
+        "aws_subnet.b",
+    );
+    let text = ed
+        .save_text()
+        .replace("    group b(aws:private-subnet)[B] in net\n", "")
+        .replace(
+            "service db(aws:arch-amazon-rds)[DB] in b",
+            "service db(aws:arch-amazon-rds)[DB] in a",
+        );
+    let reopened = Editor::new(&text);
+    let main = reopened.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(!main.contains("aws_subnet.b"), "{main}");
+}

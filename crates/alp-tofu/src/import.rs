@@ -958,6 +958,52 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
         provider = p.clone();
     }
 
+    // A subnet group may list more subnets than the one its owner sits in; the others belong
+    // to the owner (`TofuResource::companions`).
+    for c in drawn.values_mut() {
+        let Some(spec) = catalogue.get(&c.resource.resource_type) else {
+            continue;
+        };
+        let owner = bodies.get(&format!("{}.{}", spec.resource_type, c.resource.name));
+        for field in spec.fields.iter().filter(|f| f.parent) {
+            let named = owner
+                .and_then(|b| b.get(&field.name))
+                .and_then(|e| match e {
+                    Expr::Ref(path) => split_ref(path).map(|(a, _)| a),
+                    _ => None,
+                });
+            let Some(companion) = named
+                .as_deref()
+                .and_then(|a| bodies.get(a).zip(a.split('.').next()))
+            else {
+                continue;
+            };
+            let Some(inner) = catalogue.get(companion.1).filter(|c| !c.drawable()) else {
+                continue;
+            };
+            for f in inner
+                .fields
+                .iter()
+                .filter(|f| f.parent && crate::generate::is_list(f))
+            {
+                let Some(Expr::List(items)) = companion.0.get(&f.name) else {
+                    continue;
+                };
+                let extra: Option<Vec<TofuValue>> = items
+                    .iter()
+                    .skip(1)
+                    .map(|e| to_value(e, &known).filter(|v| matches!(v, TofuValue::Ref { .. })))
+                    .collect();
+                if let Some(extra) = extra.filter(|e| !e.is_empty()) {
+                    c.resource
+                        .companions
+                        .entry(inner.resource_type.clone())
+                        .or_default()
+                        .insert(f.name.clone(), TofuValue::List { value: extra });
+                }
+            }
+        }
+    }
     let expected: HashMap<&String, String> =
         bodies.iter().map(|(a, b)| (a, canonical(b))).collect();
     // Draw only what would be written back the same; dropping one can change another.

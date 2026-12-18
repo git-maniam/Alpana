@@ -80,7 +80,12 @@ fn s1_aws_three_tier() {
             ("aws/aws_subnet/back", "cidr_block", "10.0.2.0/24"),
             ("aws/aws_subnet/back", "availability_zone", "us-east-1b"),
             (lb, "load_balancer_type", "application"),
-            (lb, "subnets", r#"["subnet-example-second-zone"]"#),
+            (lb, "@pick:subnets", "aws_subnet.back"),
+            (
+                db,
+                "@pick:aws_db_subnet_group/subnet_ids",
+                "aws_subnet.front",
+            ),
             (app, "ami", "ami-example"),
             (app, "instance_type", "t3.micro"),
             (db, "engine", "postgres"),

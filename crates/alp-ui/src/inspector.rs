@@ -569,8 +569,31 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
                     }
                     continue;
                 }
+                let companion = field.name.contains('/');
+                if !field.picks.is_empty() || companion {
+                    let shown = field.name.replace(['_', '/'], " ");
+                    ui.label(if companion { &shown } else { &label })
+                        .on_hover_text(&field.name);
+                    if field.picks.is_empty() {
+                        ui.weak("No other resource of this kind in the diagram");
+                    }
+                    for (address, on) in &field.picks {
+                        let mut now = *on;
+                        if ui.checkbox(&mut now, address).changed() {
+                            env.edits.push(InspectorEdit::Tofu {
+                                target: form.target.clone(),
+                                key: Some(format!("@pick:{}", field.name)),
+                                value: address.clone(),
+                            });
+                        }
+                    }
+                    ui.weak(&field.hint);
+                    if companion {
+                        continue;
+                    }
+                }
                 ui.add_enabled_ui(field.editable, |ui| {
-                    let caption = if field.inherited.is_some() {
+                    let caption = if field.inherited.is_some() || !field.picks.is_empty() {
                         "Additional IDs"
                     } else {
                         &label

@@ -274,6 +274,9 @@ pub struct TofuResource {
     /// Nested blocks in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<TofuBlock>,
+    /// Arguments of the companions this resource brings along (its subnet group), by type.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub companions: IndexMap<String, IndexMap<String, TofuValue>>,
     /// Unknown fields, preserved.
     #[serde(flatten)]
     pub extra: Map<String, Value>,

@@ -56,6 +56,8 @@ pub struct Field {
     pub parent: bool,
     /// Write-only counterpart, for a secret.
     pub secret: Option<Secret>,
+    /// Fewest list members; a shorter list is reported as missing.
+    pub min: usize,
 }
 
 /// One nested block.
@@ -288,6 +290,9 @@ struct ArgSpec {
     parent: bool,
     #[serde(default)]
     secret: Option<Secret>,
+    /// Fewest list members OpenTofu documents as usable (a spec rule, `docs/OPENTOFU.md` A20).
+    #[serde(default)]
+    min: usize,
 }
 
 #[derive(Deserialize)]
@@ -389,6 +394,7 @@ fn members(
                 refs: Vec::new(),
                 parent: false,
                 secret: None,
+                min: 0,
             };
             let mut f = field(&plain, attr);
             f.extra = !attr.required;
@@ -464,6 +470,7 @@ fn field(arg: &ArgSpec, attr: &Attribute) -> Field {
         refs: arg.refs.clone(),
         parent: arg.parent,
         secret: arg.secret.clone(),
+        min: arg.min,
     }
 }
 
