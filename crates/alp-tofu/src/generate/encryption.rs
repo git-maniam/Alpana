@@ -4,12 +4,12 @@
 //! (`r/s3_bucket_server_side_encryption_configuration` of the pinned provider).
 
 use super::{
-    address, append, derived, find, reference, require_identity, text, unique, write_derived,
-    Draft, Owner,
+    address, append, derived, find, reference, require_identity, require_rbac, text, unique,
+    write_derived, Draft, Owner,
 };
 use crate::access::Access;
 use crate::catalogue::Catalogue;
-use crate::relations::KEYED;
+use crate::relations::{KEYED, KEY_ROLE};
 use crate::write::Body;
 use alp_core::{TofuBlock, TofuResource, TofuValue};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -21,10 +21,23 @@ fn key_argument(target: &str) -> Option<(&'static str, &'static str)> {
         "azurerm_disk_encryption_set" => ("", "key_vault_key_id"),
         "google_sql_database_instance" => ("", "encryption_key_name"),
         "google_pubsub_topic" => ("", "kms_key_name"),
+        "google_cloudfunctions2_function" => ("", "kms_key_name"),
+        "google_redis_instance" => ("", "customer_managed_key"),
         "google_storage_bucket" => ("encryption", "default_kms_key_name"),
         "google_bigquery_dataset" => ("default_encryption_configuration", "kms_key_name"),
+        "google_firestore_database" => ("cmek_config", "kms_key_name"),
+        "google_container_cluster" => ("database_encryption", "key_name"),
         _ => return None,
     })
+}
+
+/// Arguments a key block needs next to the key itself, with the value the provider documents
+/// (`google_container_cluster.database_encryption.state`: "ENCRYPTED" or "DECRYPTED").
+fn block_constants(target: &str) -> &'static [(&'static str, &'static str)] {
+    match target {
+        "google_container_cluster" => &[("state", "\"ENCRYPTED\"")],
+        _ => &[],
+    }
 }
 
 /// A key vault or key ring that encrypts a target gets one key of its own, shared by what it
@@ -135,6 +148,8 @@ pub(super) fn keyed(
             if let Some(d) = find(drafts, &target_address) {
                 require_identity(d);
             }
+            let vault = address(holder);
+            allow_key(catalogue, names, drafts, &vault, target, &key_address);
             continue;
         }
         let Some((block, argument)) = key_argument(&target.resource_type) else {
@@ -160,10 +175,64 @@ pub(super) fn keyed(
             append(d, argument, expression);
         } else {
             let mut inner = Body::new(2);
-            inner.attributes(&[(argument.to_owned(), expression)]);
+            let mut attributes: Vec<(String, String)> = block_constants(&target.resource_type)
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            attributes.push((argument.to_owned(), expression));
+            inner.attributes(&attributes);
             d.body.block(block, &inner);
         }
-        // A disk encryption set picks its own identity type: it stays a missing argument.
+        if target.resource_type == "azurerm_disk_encryption_set" {
+            let vault = address(holder);
+            allow_key(catalogue, names, drafts, &vault, target, &key_address);
+        }
+    }
+}
+
+/// Let the system-assigned identity of a storage account or disk encryption set use the key of
+/// its vault: one role assignment on the vault.
+fn allow_key(
+    catalogue: &Catalogue,
+    names: &mut HashSet<(String, String)>,
+    drafts: &mut Vec<Draft>,
+    vault: &str,
+    target: &Owner,
+    key_address: &str,
+) {
+    let target_address = address(target);
+    if let Some(k) = find(drafts, key_address) {
+        // The grant below replaces the comment that asked the owner for one.
+        let todo = format!(
+            "  # TODO: let the identity of {target_address} use this key (a role assignment or an access policy)\n"
+        );
+        k.body.text = k.body.text.replace(&todo, "");
+    }
+    let name = unique(
+        names,
+        "azurerm_role_assignment",
+        &format!("{}_key", target.name),
+    );
+    let made = derived(
+        catalogue,
+        "azurerm_role_assignment",
+        &name,
+        [
+            ("scope", Some(reference(vault, "id"))),
+            ("role_definition_name", Some(text(KEY_ROLE))),
+            (
+                "principal_id",
+                Some(reference(&target_address, "identity[0].principal_id")),
+            ),
+        ],
+        &[],
+    );
+    drafts.extend(made);
+    if let Some(d) = find(drafts, vault) {
+        require_rbac(d);
+    }
+    if let Some(d) = find(drafts, &target_address) {
+        require_identity(d);
     }
 }
 

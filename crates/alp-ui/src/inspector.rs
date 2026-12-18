@@ -529,7 +529,7 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
                 let label = if field.name == "region" && form.target.starts_with("aws/") {
                     tr("inspector-field-tofu-region")
                 } else {
-                    name.replace('_', " ")
+                    name.trim_start_matches('@').replace('_', " ")
                 };
                 let label = if field.required {
                     format!("{label} *")

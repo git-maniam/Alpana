@@ -58,6 +58,7 @@ pub struct Generated {
 mod encryption;
 mod events;
 mod firewall;
+mod iptargets;
 mod nsg;
 mod secrets;
 
@@ -533,7 +534,8 @@ fn connect(
         let name = o.attach.get("aws_security_group")?;
         Some(format!("aws_security_group.{name}"))
     };
-    for o in access.guarded.iter().filter_map(|k| owners.get(*k)) {
+    // Every owner that was given a group, whether a connection or its own listener guards it.
+    for o in owners.values() {
         if let Some(name) = o.attach.get("aws_security_group") {
             drafts.extend(derived(
                 catalogue,
@@ -813,6 +815,15 @@ fn require_rbac(d: &mut Draft) {
 }
 
 fn require_identity(d: &mut Draft) {
+    // An identity block the catalogue made for its missing type: the grant names the type.
+    const OPEN: &str = "  identity {\n    # TODO: identity.type\n";
+    if d.body.text.contains(OPEN) {
+        d.body.text = d
+            .body
+            .text
+            .replace(OPEN, "  identity {\n    type = \"SystemAssigned\"\n");
+        d.summary.missing.retain(|m| m != "identity.type");
+    }
     // A stored identity block is the user's; only its type is checked.
     if d.body.text.contains("  identity {\n") {
         if !d.body.text.contains("\"SystemAssigned") {
@@ -928,6 +939,8 @@ fn grant_google(
     }
 }
 
+pub use iptargets::{addresses as ip_target_addresses, is_target_address, IP_FIELDS};
+
 /// The companion that holds who may call a load balancer: an ingress rule whose address comes
 /// from a variable.
 pub const CLIENT_INGRESS: &str = "aws_vpc_security_group_ingress_rule";
@@ -951,7 +964,7 @@ fn forward(
             .or_default()
             .push(link);
     }
-    let mut open: BTreeMap<&str, BTreeSet<Option<u16>>> = BTreeMap::new();
+    let mut open: BTreeMap<String, BTreeSet<Option<u16>>> = BTreeMap::new();
     for ((lb_key, listener_port), links) in listeners {
         let Some(lb) = owners.get(lb_key) else {
             continue;
@@ -1184,12 +1197,15 @@ fn forward(
             }
             drafts.push(d);
         }
-        open.entry(lb_key).or_default().insert(listener_port);
+        open.entry(lb_key.to_owned())
+            .or_default()
+            .insert(listener_port);
     }
+    iptargets::ip_targets(catalogue, owners, names, drafts, &mut open);
     // Who may reach the load balancer is never guessed: the callers come from a variable the
     // user names (it has no default), or the security group says so and Problems warns.
     for (lb_key, ports) in open {
-        let Some(lb) = owners.get(lb_key) else {
+        let Some(lb) = owners.get(lb_key.as_str()) else {
             continue;
         };
         let Some(group) = lb.attach.get("aws_security_group") else {
@@ -1504,7 +1520,12 @@ fn visit_resources(
             stored: None,
         };
         let key = m.key.as_str();
-        if access.guarded.contains(key) && catalogue.cloud == "aws" {
+        // A balancer with IP targets is reached through its listener, so it is guarded too.
+        let ip_targets = m.resource_type == "aws_lb"
+            && data
+                .and_then(|d| d.resources.get(key))
+                .is_some_and(|r| !iptargets::addresses(&r.companions).is_empty());
+        if (access.guarded.contains(key) || ip_targets) && catalogue.cloud == "aws" {
             let own = unique(&mut names, "aws_security_group", &format!("{name}_sg"));
             cx.attach.insert("aws_security_group", own);
         }

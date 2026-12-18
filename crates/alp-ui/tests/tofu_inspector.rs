@@ -1226,10 +1226,19 @@ fn a_load_balancers_callers_come_from_a_variable_with_no_default() {
 #[test]
 fn a_key_ring_encrypts_google_targets_and_a_key_vault_azure_ones() {
     let mut g = Editor::new(
-        "architecture-beta\n    service ring(gcp:key-management-service)[Ring]\n    service db(gcp:cloud-sql)[Db]\n    service files(gcp:cloud-storage)[Files]\n    service news(gcp:pubsub)[News]\n    service data(gcp:bigquery)[Data]\n    ring:R --> L:db\n    ring:B --> T:files\n    ring:L --> R:news\n    ring:T --> B:data\n",
+        "architecture-beta\n    service ring(gcp:key-management-service)[Ring]\n    service db(gcp:cloud-sql)[Db]\n    service files(gcp:cloud-storage)[Files]\n    service news(gcp:pubsub)[News]\n    service data(gcp:bigquery)[Data]\n    service fn(gcp:cloud-functions)[Fn]\n    service cache(gcp:memorystore)[Cache]\n    service docs(gcp:firestore)[Docs]\n    service gke(gcp:google-kubernetes-engine)[Gke]\n    ring:R --> L:db\n    ring:B --> T:files\n    ring:L --> R:news\n    ring:T --> B:data\n    ring:R --> L:fn\n    ring:B --> T:cache\n    ring:L --> R:docs\n    ring:T --> B:gke\n",
     );
     change(&mut g, "gcp/provider", Some("project"), "demo-project");
-    for link in ["ring→db#0", "ring→files#0", "ring→news#0", "ring→data#0"] {
+    for link in [
+        "ring→db#0",
+        "ring→files#0",
+        "ring→news#0",
+        "ring→data#0",
+        "ring→fn#0",
+        "ring→cache#0",
+        "ring→docs#0",
+        "ring→gke#0",
+    ] {
         change(
             &mut g,
             &format!("gcp/link/{link}"),
@@ -1244,6 +1253,11 @@ fn a_key_ring_encrypts_google_targets_and_a_key_vault_azure_ones() {
         "encryption_key_name = google_kms_crypto_key.ring_key.id",
         "kms_key_name = google_kms_crypto_key.ring_key.id",
         "default_kms_key_name = google_kms_crypto_key.ring_key.id",
+        "customer_managed_key = google_kms_crypto_key.ring_key.id",
+        "cmek_config {",
+        "database_encryption {",
+        "state    = \"ENCRYPTED\"",
+        "key_name = google_kms_crypto_key.ring_key.id",
         "roles/cloudkms.cryptoKeyEncrypterDecrypter",
     ] {
         assert!(main.contains(want), "{want}\n{main}");
@@ -1272,9 +1286,38 @@ fn a_key_ring_encrypts_google_targets_and_a_key_vault_azure_ones() {
         "resource \"azurerm_storage_account_customer_managed_key\" \"store_key\"",
         "storage_account_id = azurerm_storage_account.store.id",
         "identity {",
+        "rbac_authorization_enabled = true",
+        "role_definition_name = \"Key Vault Crypto Service Encryption User\"",
+        "scope                = azurerm_key_vault.vault.id",
     ] {
         assert!(main.contains(want), "{want}\n{main}");
     }
+    // One role assignment for each of the two targets, and no comment that still asks for one.
+    assert_eq!(
+        main.matches("resource \"azurerm_role_assignment\"").count(),
+        2,
+        "{main}"
+    );
+    assert!(
+        main.contains(
+            "principal_id         = azurerm_disk_encryption_set.set.identity[0].principal_id"
+        ),
+        "{main}"
+    );
+    assert!(
+        main.contains(
+            "principal_id         = azurerm_storage_account.store.identity[0].principal_id"
+        ),
+        "{main}"
+    );
+    assert!(
+        !main.contains("a role assignment or an access policy"),
+        "{main}"
+    );
+    assert!(
+        !main.contains("TODO: identity"),
+        "the disk encryption set gets its identity from the grant\n{main}"
+    );
 }
 
 #[test]
@@ -1346,4 +1389,179 @@ fn azure_network_connections_write_interfaces_groups_and_an_inbound_rule() {
         value: "network".into(),
     };
     assert!(ed.apply_inspector_edit(edit).is_err());
+}
+
+/// The Azure inbound rule the app writes is read back as the connection that wrote it, and a
+/// rule of another shape stays text.
+#[test]
+fn an_azure_network_rule_reads_back_as_the_connection() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group rg(azure:10007-icon-service-resource-groups)[RG]\n    group vn(azure:10061-icon-service-virtual-networks)[VN] in rg\n    group sn(azure:02742-icon-service-subnet)[Sn] in vn\n    service web(azure:10021-icon-service-virtual-machine)[Web] in sn\n    service app(azure:10021-icon-service-virtual-machine)[App] in sn\n    web:R --> L:app\n",
+    );
+    for vm in ["web", "app"] {
+        change(
+            &mut ed,
+            &format!("azure/choose/{vm}"),
+            Some("@type"),
+            "azurerm_linux_virtual_machine",
+        );
+    }
+    let link = "azure/link/web→app#0";
+    change(&mut ed, link, Some("@relation"), "network");
+    change(&mut ed, link, Some("protocol"), "tcp");
+    change(&mut ed, link, Some("from_port"), "5432");
+    let written = ed.engine().tofu_generate().unwrap().files;
+    let redraw = |text: &str| {
+        let mut fresh = alp_sync::DocumentEngine::from_registry(
+            "architecture-beta\n",
+            alp_sync::EngineSettings::default(),
+        );
+        fresh.set_preset(Some("azure"));
+        let reviewed = alp_sync::tofu_import::review(&fresh, text).unwrap();
+        alp_sync::tofu_import::apply(&mut fresh, &reviewed, &alp_render::text::ApproxMeasurer)
+            .unwrap();
+        fresh
+    };
+    let fresh = redraw(&written.join("\n"));
+    // Same bytes, one connection, and the rule is written once.
+    let blocks = |files: &[String]| {
+        let mut all: Vec<String> = files
+            .iter()
+            .flat_map(|f| f.split("\n\n").map(str::to_owned))
+            .collect();
+        all.sort();
+        all
+    };
+    assert_eq!(
+        blocks(&fresh.tofu_generate().unwrap().files),
+        blocks(&written)
+    );
+    let Some(alp_core::TofuSidecar::V1(data)) = fresh.tofu() else {
+        panic!("no data")
+    };
+    let networks = data
+        .links
+        .values()
+        .filter(|l| l.relation == "network")
+        .count();
+    assert_eq!(networks, 1, "{:?}", data.links);
+    let main = &fresh.tofu_generate().unwrap().files[3];
+    assert_eq!(main.matches("azurerm_network_security_rule\"").count(), 1);
+    // Another source group makes it text, with nothing written twice.
+    let other = written.join("\n").replace(
+        "[azurerm_application_security_group.web_asg.id]\n  source_port_range",
+        "[azurerm_application_security_group.web_asg.id, azurerm_application_security_group.app_asg.id]\n  source_port_range",
+    );
+    if other != written.join("\n") {
+        let fresh = redraw(&other);
+        let main = &fresh.tofu_generate().unwrap().files[3];
+        assert_eq!(main.matches("azurerm_network_security_rule\"").count(), 1);
+    }
+}
+
+/// A load balancer takes private addresses as IP targets through its own form: a listener, a
+/// target group of type `ip` and one attachment per address; nothing public is registered.
+#[test]
+fn a_load_balancer_registers_private_ip_targets_without_a_node() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group net(aws:virtual-private-cloud-vpc)[Net]\n    service lb(aws:arch-elastic-load-balancing)[LB] in net\n",
+    );
+    let lb = "aws/aws_lb/lb";
+    let main = |ed: &Editor| ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(!main(&ed).contains("target_type"), "{}", main(&ed));
+    assert!(form_of(&ed, "lb")
+        .fields
+        .iter()
+        .any(|f| f.name == "@ip_targets" && f.editable));
+    // Public, malformed and out-of-range values are refused and change nothing.
+    for (key, bad) in [
+        ("@ip_targets", "8.8.8.8"),
+        ("@ip_targets", "10.0.1.300"),
+        ("@ip_listener_port", "0"),
+        ("@ip_listener_port", "http"),
+        ("@ip_listener_protocol", "ftp"),
+        ("@ip_certificate", "not an arn"),
+    ] {
+        let refused = ed.apply_inspector_edit(InspectorEdit::Tofu {
+            target: lb.into(),
+            key: Some(key.into()),
+            value: bad.into(),
+        });
+        assert!(refused.is_err(), "{key} {bad}");
+    }
+    assert!(!main(&ed).contains("target_type"));
+    change(&mut ed, lb, Some("@ip_targets"), "10.0.1.10, 10.0.1.11");
+    let text = main(&ed);
+    // Until the ports and protocols are given, the missing ones are said, never guessed.
+    for todo in [
+        "TODO: ip_listener_port",
+        "TODO: ip_listener_protocol",
+        "TODO: ip_target_port",
+        "TODO: ip_target_protocol",
+    ] {
+        assert!(text.contains(todo), "{todo}\n{text}");
+    }
+    change(&mut ed, lb, Some("@ip_listener_port"), "80");
+    change(&mut ed, lb, Some("@ip_listener_protocol"), "HTTP");
+    change(&mut ed, lb, Some("@ip_target_port"), "8080");
+    change(&mut ed, lb, Some("@ip_target_protocol"), "HTTP");
+    change(&mut ed, lb, Some("@pick:@clientcidr"), "new variable");
+    let text = main(&ed);
+    assert!(!text.contains("TODO: ip_"), "{text}");
+    for expected in [
+        "target_type = \"ip\"",
+        "target_id        = \"10.0.1.10\"",
+        "target_id        = \"10.0.1.11\"",
+        "port              = 80",
+        "protocol          = \"HTTP\"",
+        "resource \"aws_security_group\" \"lb_sg\"",
+        "var.lb_client_cidr",
+    ] {
+        assert!(text.contains(expected), "missing {expected}\n{text}");
+    }
+    assert_eq!(text.matches("aws_lb_target_group_attachment\"").count(), 2);
+    assert_eq!(text.matches("resource \"aws_lb_listener\"").count(), 1);
+    assert_eq!(text.matches("cidr_ipv4").count(), 1, "{text}");
+    assert!(!text.contains("0.0.0.0/0"), "{text}");
+    // Redrawing the written text keeps the addresses with the balancer: same blocks, no node.
+    let files = ed.engine().tofu_generate().unwrap().files;
+    let mut fresh = alp_sync::DocumentEngine::from_registry(
+        "architecture-beta\n",
+        alp_sync::EngineSettings::default(),
+    );
+    fresh.set_preset(Some("aws"));
+    let reviewed = alp_sync::tofu_import::review(&fresh, &files.join("\n")).unwrap();
+    alp_sync::tofu_import::apply(&mut fresh, &reviewed, &alp_render::text::ApproxMeasurer).unwrap();
+    let blocks = |files: &[String]| {
+        let mut all: Vec<String> = files
+            .iter()
+            .flat_map(|f| f.split("\n\n").map(str::to_owned))
+            .collect();
+        all.sort();
+        all
+    };
+    assert_eq!(
+        blocks(&fresh.tofu_generate().unwrap().files),
+        blocks(&files)
+    );
+    let Some(alp_core::TofuSidecar::V1(data)) = fresh.tofu() else {
+        panic!("no data")
+    };
+    let held = data
+        .resources
+        .values()
+        .find(|r| r.resource_type == "aws_lb")
+        .map(|r| r.companions.keys().cloned().collect::<Vec<_>>())
+        .unwrap_or_default();
+    assert!(
+        held.iter().any(|c| c == "aws_lb_target_group_attachment"),
+        "{held:?}"
+    );
+    // Taking the addresses away removes everything they wrote.
+    change(&mut ed, lb, Some("@ip_targets"), "");
+    let text = main(&ed);
+    assert!(
+        !text.contains("target_type") && !text.contains("aws_lb_listener"),
+        "{text}"
+    );
 }

@@ -381,6 +381,38 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                     picks,
                     list: false,
                 });
+                // Targets that are plain private addresses have no node to connect to.
+                for (name, companion, argument, hint) in crate::generate::IP_FIELDS {
+                    let value = stored
+                        .and_then(|s| s.companions.get(companion))
+                        .and_then(|c| c.get(argument))
+                        .map(|v| match v {
+                            TofuValue::List { value } => value
+                                .iter()
+                                .filter_map(|v| match v {
+                                    TofuValue::String { value } => Some(value.as_str()),
+                                    _ => None,
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                            TofuValue::String { value } | TofuValue::Number { value } => {
+                                value.clone()
+                            }
+                            _ => String::new(),
+                        })
+                        .unwrap_or_default();
+                    fields.push(TofuField {
+                        name: name.into(),
+                        value,
+                        required: false,
+                        hint: hint.into(),
+                        editable: true,
+                        inherited: None,
+                        secret: None,
+                        picks: Vec::new(),
+                        list: false,
+                    });
+                }
             }
             // A companion (a subnet group) takes its members from the owner.
             for field in spec.fields.iter().filter(|f| f.parent) {
@@ -546,6 +578,108 @@ fn uses_any(data: &TofuData, variable: &str) -> bool {
     data.resources
         .values()
         .any(|r| uses(&r.args, variable) || r.companions.values().any(|c| uses(c, variable)))
+}
+
+/// Sets one of the IP-target fields of a load balancer (`generate::IP_FIELDS`). Addresses must be
+/// private ones; ports are 1 to 65535; protocols are those a listener takes.
+fn ip_target_edit(
+    r: &Resolution,
+    mut data: TofuData,
+    ty: &str,
+    k: &str,
+    field: &str,
+    text: &str,
+) -> Result<TofuData, String> {
+    let stale = "The OpenTofu selection changed";
+    let (_, companion, argument, _) = crate::generate::IP_FIELDS
+        .iter()
+        .find(|f| f.0 == field)
+        .ok_or(stale)?;
+    let m = r
+        .resources
+        .iter()
+        .find(|m| m.key == k && m.resource_type == ty && ty == "aws_lb")
+        .ok_or(stale)?;
+    let text = text.trim();
+    let value = if text.is_empty() {
+        None
+    } else {
+        Some(match field {
+            "@ip_targets" => {
+                let mut ips: Vec<String> = Vec::new();
+                for ip in text.split([',', ' ', '\n']).filter(|s| !s.is_empty()) {
+                    if !crate::generate::is_target_address(ip) {
+                        return Err(format!(
+                            "{ip} is not a private address (10.x, 172.16-31.x, 192.168.x or 100.64-127.x)"
+                        ));
+                    }
+                    if !ips.iter().any(|i| i == ip) {
+                        ips.push(ip.to_owned());
+                    }
+                }
+                if ips.len() > 200 {
+                    return Err("At most 200 IP targets".into());
+                }
+                TofuValue::List {
+                    value: ips
+                        .into_iter()
+                        .map(|value| TofuValue::String { value })
+                        .collect(),
+                }
+            }
+            "@ip_listener_port" | "@ip_target_port" => match text.parse::<u16>() {
+                Ok(p) if p > 0 => TofuValue::Number {
+                    value: p.to_string(),
+                },
+                _ => return Err("A port is a number from 1 to 65535".into()),
+            },
+            "@ip_certificate" => {
+                if !text.starts_with("arn:") || text.contains(char::is_whitespace) {
+                    return Err("A certificate is an ARN".into());
+                }
+                TofuValue::String {
+                    value: text.to_owned(),
+                }
+            }
+            _ => {
+                if !matches!(text, "HTTP" | "HTTPS" | "TCP" | "TLS") {
+                    return Err("The protocol is HTTP, HTTPS, TCP or TLS".into());
+                }
+                TofuValue::String {
+                    value: text.to_owned(),
+                }
+            }
+        })
+    };
+    let res = data
+        .resources
+        .entry(k.into())
+        .or_insert_with(|| TofuResource {
+            resource_type: ty.into(),
+            name: m.name.clone(),
+            ..Default::default()
+        });
+    match value {
+        Some(v) => {
+            res.companions
+                .entry((*companion).to_owned())
+                .or_default()
+                .insert((*argument).to_owned(), v);
+        }
+        None => {
+            if let Some(c) = res.companions.get_mut(*companion) {
+                c.shift_remove(*argument);
+            }
+            // Without addresses the listener and group have no purpose.
+            if field == "@ip_targets" {
+                for (_, c, _, _) in crate::generate::IP_FIELDS {
+                    res.companions.shift_remove(c);
+                }
+            }
+            res.companions.retain(|_, c| !c.is_empty());
+        }
+    }
+    Ok(data)
 }
 
 /// The name that picks a new variable in the secret-value list.
@@ -1159,6 +1293,9 @@ pub fn edit(
     }
     if key == Some("@pick:@clientcidr") {
         return client_cidr(r, data, ty, k, text);
+    }
+    if let Some(field) = key.filter(|k| k.starts_with("@ip_")) {
+        return ip_target_edit(r, data, ty, k, field, text);
     }
     if key == Some("@pick:@secretvalue") {
         return secret_value(r, data, cat, ty, k, text);

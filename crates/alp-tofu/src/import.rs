@@ -392,6 +392,63 @@ fn nest(
         }
         seen.len()
     };
+    // A machine that reaches its network through a companion (an Azure network interface) sits
+    // in the deepest container that companion names (its subnet).
+    let mut through: BTreeMap<String, String> = BTreeMap::new();
+    for address in drawn.keys() {
+        let Some(body) = items.get(address) else {
+            continue;
+        };
+        let mut seen = Vec::new();
+        body.attrs.iter().for_each(|(_, e)| mentioned(e, &mut seen));
+        let mut best: Option<(usize, String)> = None;
+        for companion in &seen {
+            let ctype = companion.split('.').next().unwrap_or_default();
+            if drawn.contains_key(companion) || catalogue.get(ctype).is_none_or(|c| c.drawable()) {
+                continue;
+            }
+            let Some(cbody) = items.get(companion) else {
+                continue;
+            };
+            let mut inner = Vec::new();
+            let mut blocks: Vec<&hcl::Block> = cbody.blocks.iter().collect();
+            cbody
+                .attrs
+                .iter()
+                .for_each(|(_, e)| mentioned(e, &mut inner));
+            while let Some(b) = blocks.pop() {
+                b.body
+                    .attrs
+                    .iter()
+                    .for_each(|(_, e)| mentioned(e, &mut inner));
+                blocks.extend(&b.body.blocks);
+            }
+            for target in inner {
+                let is_container = drawn.get(&target).is_some_and(|t| {
+                    catalogue
+                        .get(&t.resource.resource_type)
+                        .is_some_and(|r| r.container)
+                });
+                if is_container {
+                    let d = depth(&target);
+                    if best.as_ref().is_none_or(|(bd, _)| d > *bd) {
+                        best = Some((d, target));
+                    }
+                }
+            }
+        }
+        if let Some((d, target)) = best {
+            let current = named
+                .get(address)
+                .into_iter()
+                .flatten()
+                .map(|p| depth(p))
+                .max();
+            if current.is_none_or(|c| d > c) {
+                through.insert(address.clone(), target);
+            }
+        }
+    }
     for (address, c) in drawn.iter_mut() {
         c.parent = named
             .get(address)
@@ -400,6 +457,9 @@ fn nest(
             .filter(|p| *p != address)
             .max_by_key(|p| depth(p))
             .cloned();
+        if let Some(target) = through.get(address) {
+            c.parent = Some(target.clone());
+        }
     }
 }
 
@@ -611,6 +671,65 @@ fn suggest(
         let key = format!("network {source} {target} {:?}", l.args);
         groups.entry(key).or_default().push(l);
     }
+    // An Azure inbound rule of the shape `generate/nsg.rs` writes: one application security group
+    // on each side. Each group is tied to a machine through its interface's association. Anything
+    // else stays kept text; a suggestion that does not regenerate the input is dropped afterwards.
+    for (_, rule) in of_type("azurerm_network_security_rule") {
+        let group = |k: &str| match rule.get(k) {
+            Some(Expr::List(l)) => match l.as_slice() {
+                [one] => target_of(Some(one), "id"),
+                _ => None,
+            },
+            _ => None,
+        };
+        let machine = |asg: &str| {
+            let mut found =
+                of_type("azurerm_network_interface_application_security_group_association")
+                    .into_iter()
+                    .filter(|(_, a)| {
+                        target_of(a.get("application_security_group_id"), "id").as_deref()
+                            == Some(asg)
+                    })
+                    .filter_map(|(_, a)| target_of(a.get("network_interface_id"), "id"))
+                    .filter_map(|nic| user_of(&nic));
+            let first = found.next();
+            found.next().is_none().then_some(first).flatten()
+        };
+        let (Some(from), Some(to)) = (
+            group("source_application_security_group_ids"),
+            group("destination_application_security_group_ids"),
+        ) else {
+            continue;
+        };
+        let (Some(source), Some(target)) = (machine(&from), machine(&to)) else {
+            continue;
+        };
+        let protocol = match rule.get("protocol") {
+            Some(Expr::Str(p)) => Some(Expr::Str(p.to_ascii_lowercase())),
+            _ => None,
+        };
+        let (mut first, mut last) = (None, None);
+        if let Some(Expr::Str(p)) = rule.get("destination_port_range") {
+            let (a, b) = p.split_once('-').unwrap_or((p, p));
+            first = Some(Expr::Num(a.to_owned()));
+            last = Some(Expr::Num(b.to_owned()));
+        }
+        let mut l = link(
+            relations::NETWORK,
+            &source,
+            &target,
+            &[
+                ("protocol", protocol.as_ref()),
+                ("from_port", first.as_ref()),
+                ("to_port", last.as_ref()),
+            ],
+        );
+        if l.args.get("to_port") == l.args.get("from_port") {
+            l.args.shift_remove("to_port");
+        }
+        let key = format!("network {source} {target} {:?}", l.args);
+        groups.entry(key).or_default().push(l);
+    }
     for (_, attachment) in of_type("aws_lb_target_group_attachment") {
         let (Some(group), Some(instance)) = (
             target_of(attachment.get("target_group_arn"), "arn"),
@@ -767,6 +886,13 @@ fn suggest(
         }
     }
     for (_, grant) in of_type("azurerm_role_assignment") {
+        // The grant of a key connection belongs to that connection (`generate/encryption.rs`).
+        let key_grant = matches!(grant.get("role_definition_name"), Some(Expr::Str(r)) if r == relations::KEY_ROLE)
+            && target_of(grant.get("scope"), "id")
+                .is_some_and(|t| t.starts_with("azurerm_key_vault."));
+        if key_grant {
+            continue;
+        }
         if let (Some(source), Some(target)) = (
             target_of(grant.get("principal_id"), "identity[0].principal_id"),
             target_of(grant.get("scope"), "id"),
@@ -1235,6 +1361,78 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
             );
         }
     }
+    // IP targets of a load balancer: its listener, a target group of type `ip` and the addresses
+    // (`generate::IP_FIELDS`). Read only when exactly one such listener forwards to one such group;
+    // the regeneration check below drops the balancer's drawing if it would write something else.
+    for (address, c) in drawn.iter_mut() {
+        if c.resource.resource_type != "aws_lb" {
+            continue;
+        }
+        let of = |t: &str| {
+            let mut v: Vec<(&String, &Body)> = bodies
+                .iter()
+                .filter(|(a, _)| a.split('.').next() == Some(t))
+                .collect();
+            v.sort_by_key(|(a, _)| (a.len(), a.as_str()));
+            v
+        };
+        let ip_group = |group: &str| {
+            bodies
+                .get(group)
+                .is_some_and(|b| matches!(b.get("target_type"), Some(Expr::Str(t)) if t == "ip"))
+        };
+        let listeners: Vec<(&String, &Body, String)> = of("aws_lb_listener")
+            .into_iter()
+            .filter(|(_, b)| {
+                target_of(b.get("load_balancer_arn"), "arn").as_deref() == Some(address)
+            })
+            .filter_map(|(a, b)| {
+                let group = b
+                    .blocks
+                    .iter()
+                    .filter(|x| x.kind == "default_action")
+                    .find_map(|x| target_of(x.body.get("target_group_arn"), "arn"))?;
+                ip_group(&group).then_some((a, b, group))
+            })
+            .collect();
+        let [(_, listener, group)] = &listeners[..] else {
+            continue;
+        };
+        let ips: Vec<TofuValue> = of("aws_lb_target_group_attachment")
+            .into_iter()
+            .filter(|(_, b)| target_of(b.get("target_group_arn"), "arn").as_ref() == Some(group))
+            .filter_map(|(_, b)| match b.get("target_id") {
+                Some(Expr::Str(v)) => Some(text(v)),
+                _ => None,
+            })
+            .collect();
+        if ips.is_empty() {
+            continue;
+        }
+        let group_body = &bodies[group];
+        let mut take = |companion: &str, body: &Body, names: &[&str]| {
+            for name in names {
+                if let Some(v) = body.get(name).and_then(|e| to_value(e, &known)) {
+                    c.resource
+                        .companions
+                        .entry(companion.to_owned())
+                        .or_default()
+                        .insert((*name).to_owned(), v);
+                }
+            }
+        };
+        take(
+            "aws_lb_listener",
+            listener,
+            &["port", "protocol", "certificate_arn"],
+        );
+        take("aws_lb_target_group", group_body, &["port", "protocol"]);
+        c.resource
+            .companions
+            .entry("aws_lb_target_group_attachment".to_owned())
+            .or_default()
+            .insert("target_id".to_owned(), TofuValue::List { value: ips });
+    }
     let expected: HashMap<&String, String> =
         bodies.iter().map(|(a, b)| (a, canonical(b))).collect();
     // Draw only what would be written back the same; dropping one can change another.
@@ -1289,7 +1487,11 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
         let mut unruled = drawn.clone();
         let rules: Vec<String> = unruled
             .keys()
-            .filter(|a| a.starts_with("google_compute_firewall."))
+            .filter(|a| {
+                a.starts_with("google_compute_firewall.")
+                    || a.starts_with("azurerm_application_security_group.")
+                    || a.starts_with("azurerm_network_security_group.")
+            })
             .cloned()
             .collect();
         let ruled = group.iter().any(|l| l.relation == relations::NETWORK) && !rules.is_empty();
@@ -1311,7 +1513,14 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
                 .all(|(a, body)| expected.get(a) == Some(body));
             // Every suggested connection has to write something, or it proves nothing.
             let grown = generated.keys().any(|a| !candidate.contains_key(a))
-                && (!ruled || position != 0 || rules.iter().any(|r| generated.contains_key(r)));
+                && (!ruled || position != 0 || rules.iter().any(|r| generated.contains_key(r)))
+                // Nothing drawn may vanish: a security group taken off the canvas is written again.
+                && (position != 0
+                    || !ruled
+                    || rules
+                        .iter()
+                        .filter(|r| r.starts_with("azurerm_"))
+                        .all(|r| generated.contains_key(r)));
             if same && grown {
                 made = generated
                     .into_keys()

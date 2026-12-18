@@ -103,6 +103,12 @@ Encryption keys (T7, from the schema and the provider documentation at the pinne
 `decrypt`, `encrypt`, `sign`, `unwrapKey`, `verify` and `wrapKey`. A disk encryption set takes
 `key_vault_key_id` and a required `identity` block whose `type` the app leaves to the owner; a storage
 account takes its key through `azurerm_storage_account_customer_managed_key` and needs an identity
-block. Which identity may use the key (role assignment or access policy) is not derivable, so the
-key carries a comment. Not built: SQL, Cosmos DB, PostgreSQL, Service Bus, Redis and AKS key
-arguments (some need versionless key ids or an identity argument chosen by the owner).
+block. The identity is the system-assigned one the generator writes (`identity.type`
+`SystemAssigned`), which also gives the `principal_id` a role assignment needs
+(`azurerm_role_assignment`: `scope`, `role_definition_name`, `principal_id`). The role is the Azure
+built-in "Key Vault Crypto Service Encryption User" (read a key, wrap and unwrap; Microsoft's list of
+built-in roles for security, which also says it works only on a vault that uses role-based access
+control), so the vault gets `rbac_authorization_enabled = true` and the key carries no comment.
+Not built: SQL, Cosmos DB, PostgreSQL, Service Bus, Redis and AKS key arguments (some need versionless
+key ids or an identity argument chosen by the owner), and VM or scale-set disks (the key argument sits
+in the required `os_disk` block, and the holder there is a disk encryption set, not a vault).

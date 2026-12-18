@@ -2,7 +2,7 @@
 
 Spec: [docs/OPENTOFU.md](docs/OPENTOFU.md) (§15 milestones, §17 open evidence, §20 plan).
 
-## Bookmark (2026-12-18, T5 core done; T4 and T5 gaps listed below)
+## Bookmark (2026-12-18, T1-T7 built; open items under In progress)
 
 - Codex's forms work is committed in `9c40c61`. Baseline `f6673f5` includes the initial AWS region control. Ravi confirmed he authored `3779b3f`.
 - **Read [§5.1](docs/OPENTOFU.md#51-element-and-diagram-opentofu-forms-owner-requirement-t4) and A27–A30 first.** Ravi wants the same Element and Diagram OpenTofu forms on AWS, Azure and GCP. Extra JSON arguments must become editable fields and generate typed HCL. Do not revert to an AWS-only region control.
@@ -19,14 +19,21 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
-T4 close-out (2026-12-18, owner asked for everything missing from T4), in this order, one commit each:
-A20 subnet picker, A11 event trigger, Strict canvas markers + palette section, encryption key, Azure/GCP network, LB targets and health checks, Google IAM targets, S3 GCP secret version, by-eye pass. Done: **A20** (subnet picker, `min` rule, `TofuResource.companions`, importer reads a group's extra subnets, S1 golden regenerated). Done: **A11** (S3 → Lambda; `generate/events.rs`, one notification per bucket with `depends_on` its permissions, importer reads it back). Done: **Strict canvas markers + Infrastructure Connectors palette section** (`editor/strict.rs`, `Editor::default_relation`). Done: **encryption key, AWS** (catalogue refs plus `with`, `generate/encryption.rs`, importer reads bucket encryption). Done: **Google network**, **LB targets and health checks**. Done: **Google IAM targets**, **S3 secret version**, by-eye pass. **T4 closed except the items under Next action.**
+Nothing in progress. T1 to T7 are built (last commit `b1574d2`).
+
+Built since that commit: Azure key vault role assignment for storage account and disk encryption set targets (`azurerm_role_assignment`, RBAC); Google encryption for Cloud Functions, Memorystore, Firestore and GKE; AWS load-balancer private IP targets (form fields on the balancer, `generate/iptargets.rs`, private addresses only); Azure network rule read back as a network link.
+
+Earlier today: T5 fuzz pass (6.2M runs, no crash); T6 export (`alp-export/src/tofu.rs`, `ExportFormat::OpenTofu`, A8 and A26); T7 by-eye pass and Redraw 34x faster; S3 to SQS/SNS events; Azure and Google encryption keys; Azure network rules; AWS client ingress from a variable; Google IAM for Cloud Run, Functions and instances; Google firewall import.
+
+Not built, with reasons: Google key grants (the pinned schema has no `google_project_service_identity`, and the generator writes no data blocks); encryption keys for Bigtable, Secret Manager, Cloud Run, BigQuery tables, Compute disks and templates, Azure VM and scale-set disks (the key argument sits inside nested blocks or there is no node), and Azure SQL, Cosmos DB, PostgreSQL, Service Bus, Redis and AKS (identity choice or a versionless key id); IP targets outside the VPC, Lambda, Azure and Google IP-target variants, and several listeners per balancer.
+
+Not tested by hand: VoiceOver and Tab order; click-through of export dialogs; Apply, Discard and paste; the close-button cross; the new load-balancer fields in the running app.
 
 ## T6 (export): built 2026-12-18, CI green (1a1b62c)
 
 `alp-export/src/tofu.rs` (plan, write with staging and rollback, symlink refusal, shadow/override warnings, `format` via `tofu fmt -`), `ExportFormat::OpenTofu` plus folder chooser, overwrite confirmation and optional fmt prompt in `alp-app/src/main.rs`, A26 Mermaid-loss confirmation, unapplied-draft banner. Tests: `alp-export/tests/tofu_export.rs` (A8, symlink, byte re-export).
 
-## T7 (by-eye, keyboard, docs): in progress
+## T7 (by-eye, keyboard, docs): built 2026-12-18
 
 Done: screenshots of the Mermaid, Python and OpenTofu Code sides and of the event, encryption and health-check link fields (light and dark); fixed a stray "link" type label on connection forms and the unlabelled "Add properties as JSON" box (`labelled_by`). Modals (export format, Mermaid loss, Redraw review) close on Esc and every button has a text label (code reading).
 
@@ -73,15 +80,8 @@ Noted for later:
 
 ## Next action
 
-T4 is **not complete** against the spec. Remaining:
-
-- Load balancers: Lambda and Auto Scaling targets and a health check (path, matcher) are built. IP targets are not: a listener exists only through a connection to a node, so an explicit IP has no listener to join (needs a listener-only form first). Client ingress is built: an inspector pick (`@clientcidr`) names a string variable with no default (or makes `<lb>_client_cidr`); one ingress rule per listener port, a `# TODO: client_cidr` and `tofu.missing_argument` until then, never a public CIDR.
-- Event trigger: only S3 bucket → Lambda is built. SQS and SNS targets need `aws_sqs_queue_policy` / `aws_sns_topic_policy` (not in the catalogue yet) before they can work, so they are not offered.
-- Encryption key: AWS only (KMS key to database, cluster, queue, topic, secret, function, bucket). Azure (needs a Key Vault key with its own parameters, identity and access) and Google (needs the service agent's grant) are not built.
-- Network: Google done (instance to instance, a tagged `google_compute_firewall`, `generate/firewall.rs`; the importer leaves such a rule as kept text). Azure built (T7, `generate/nsg.rs`): connected virtual machines get a network interface (now a companion, no icon), an application security group and its association; the target gets a network security group on its interface and one inbound rule naming the two groups (never a subnet or address range, no outbound rule). The importer keeps the interface, associations and rule as text (reported as kept); groups come back as nodes.
-- Google IAM: bucket, topic, secret and dataset take a grant on themselves, Cloud SQL on the project (warned). Other targets are still not offered.
-- Inspector controls checked by screenshot: subnet picker, secret value, Strict markers and connectors. Not looked at by eye: the event, encryption and health-check link fields.
-- After T4 and the T5 items above: T6 (export), T7.
+1. Hand click-through in the running app: export dialogs, Apply, Discard, paste, the close-button cross and the new load-balancer fields.
+2. Decide the unbuilt items under In progress (owner choice; each one needs its own slice).
 
 ## Done
 

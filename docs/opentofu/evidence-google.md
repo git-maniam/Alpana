@@ -71,9 +71,18 @@ ranges, tags or service accounts.
 
 Encryption keys (T7, from `tofu providers schema -json` for google 8.12.0): `google_kms_crypto_key`
 takes `key_ring` and `name`. The key is named by `google_sql_database_instance.encryption_key_name`,
-`google_pubsub_topic.kms_key_name`, `google_storage_bucket.encryption.default_kms_key_name` and
-`google_bigquery_dataset.default_encryption_configuration.kms_key_name` (the last block is required
-to name a key). The service agent of each product needs `roles/cloudkms.cryptoKeyEncrypterDecrypter`
+`google_pubsub_topic.kms_key_name`, `google_cloudfunctions2_function.kms_key_name`,
+`google_redis_instance.customer_managed_key`, `google_storage_bucket.encryption.default_kms_key_name`,
+`google_bigquery_dataset.default_encryption_configuration.kms_key_name`,
+`google_firestore_database.cmek_config.kms_key_name` and
+`google_container_cluster.database_encryption.{state,key_name}` (`state` is required and the
+description lists "ENCRYPTED" and "DECRYPTED", so the generator writes "ENCRYPTED"); the
+dataset, Firestore and cluster blocks are optional blocks whose key argument is the one the schema
+asks for. The service agent of each product needs `roles/cloudkms.cryptoKeyEncrypterDecrypter`
 (`google_kms_crypto_key_iam_member`), but its address contains the project number, which the app
-cannot derive, so the key carries a comment and no grant is written. Not built: Compute disks,
-Bigtable, Firestore, Secret Manager, BigQuery tables and GKE key arguments.
+cannot derive: the pinned schema has no `google_project_service_identity` resource, and the
+generator writes no data blocks (`google_project`, `google_storage_project_service_account`,
+`google_bigquery_default_service_account` are data sources). The key therefore carries a comment
+and no grant is written. Not built: Compute disks and instance templates, Bigtable (the key sits in
+the required `cluster` block), Secret Manager (inside the required `replication` choice), Cloud Run
+(`template.encryption_key`) and BigQuery tables (no node of their own).

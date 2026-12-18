@@ -471,36 +471,49 @@ fn a_large_redraw_is_quick_and_one_undo_step() {
 }
 
 #[test]
-fn azure_network_rule_text_is_kept_and_not_duplicated_by_a_redraw() {
+fn azure_network_rule_reads_back_as_a_link_and_other_shapes_stay_text() {
     let text = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/azure_network.tofu"),
     )
     .unwrap();
+    let once = |main: &str| {
+        for once in [
+            "resource \"azurerm_network_interface\" \"app_nic\"",
+            "resource \"azurerm_network_security_rule\" \"app_from_web\"",
+            "resource \"azurerm_application_security_group\" \"web_asg\"",
+            "resource \"azurerm_network_security_group\" \"app_nsg\"",
+        ] {
+            assert_eq!(main.matches(once).count(), 1, "{once}\n{main}");
+        }
+    };
+    // Both machines, their groups and the rule are the shape the app writes: one connection.
     let mut engine = empty("azure");
     let reviewed = review(&engine, &text).unwrap();
-    // The interfaces, associations and the rule belong to no link the app rebuilds: kept text.
-    for kept in [
-        "azurerm_network_security_rule.app_from_web",
-        "azurerm_network_interface.app_nic",
-        "azurerm_network_interface_security_group_association.app_nsg",
-    ] {
-        assert!(
-            reviewed.imported.kept.iter().any(|(a, _)| a == kept),
-            "{kept} not kept: {:?}",
-            reviewed.imported.kept
-        );
-    }
     apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
-    let main = files(&engine)[3].clone();
-    for once in [
-        "resource \"azurerm_network_interface\" \"app_nic\"",
-        "resource \"azurerm_network_security_rule\" \"app_from_web\"",
-        "resource \"azurerm_application_security_group\" \"web_asg\"",
-        "resource \"azurerm_network_security_group\" \"app_nsg\"",
-    ] {
-        assert_eq!(main.matches(once).count(), 1, "{once}\n{main}");
-    }
+    let Some(TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    assert_eq!(
+        data.links
+            .values()
+            .filter(|l| l.relation == "network")
+            .count(),
+        1
+    );
+    once(&files(&engine)[3]);
     assert_eq!(files(&reopen(&engine)), files(&engine));
+    // A rule that also names an address range is not that shape: it stays text, written once.
+    let wider = text.replace(
+        "  source_port_range                          = \"*\"\n",
+        "  source_port_range                          = \"*\"\n  source_address_prefix                      = \"10.0.0.0/8\"\n",
+    );
+    assert_ne!(wider, text);
+    let mut other = empty("azure");
+    let reviewed = review(&other, &wider).unwrap();
+    apply(&mut other, &reviewed, &ApproxMeasurer).unwrap();
+    let main = files(&other)[3].clone();
+    assert!(main.contains("10.0.0.0/8"), "{main}");
+    once(&main);
 }
 
 #[test]
@@ -535,7 +548,7 @@ fn key_connections_on_google_and_azure_are_read_back() {
     );
     let _ = reopen(&engine);
 
-    let azure = "resource \"azurerm_resource_group\" \"rg\" {\n  name     = \"rg\"\n  location = \"westeurope\"\n}\n\nresource \"azurerm_key_vault\" \"vault\" {\n  name                = \"vault\"\n  location            = \"westeurope\"\n  resource_group_name = azurerm_resource_group.rg.name\n  sku_name            = \"standard\"\n  tenant_id           = \"00000000-0000-0000-0000-000000000000\"\n}\n\nresource \"azurerm_key_vault_key\" \"vault_key\" {\n  name         = \"vault-key\"\n  key_vault_id = azurerm_key_vault.vault.id\n  key_type     = \"RSA\"\n  key_size     = 2048\n  key_opts     = [\"decrypt\", \"encrypt\", \"sign\", \"unwrapKey\", \"verify\", \"wrapKey\"]\n  # TODO: let the identity of azurerm_storage_account.store use this key (a role assignment or an access policy)\n}\n\nresource \"azurerm_storage_account\" \"store\" {\n  name                     = \"examplestore\"\n  location                 = \"westeurope\"\n  account_tier             = \"Standard\"\n  account_replication_type = \"LRS\"\n  resource_group_name      = azurerm_resource_group.rg.name\n\n  identity {\n    type = \"SystemAssigned\"\n  }\n}\n\nresource \"azurerm_storage_account_customer_managed_key\" \"store_key\" {\n  key_vault_key_id   = azurerm_key_vault_key.vault_key.id\n  storage_account_id = azurerm_storage_account.store.id\n}\n";
+    let azure = "resource \"azurerm_resource_group\" \"rg\" {\n  name     = \"rg\"\n  location = \"westeurope\"\n}\n\nresource \"azurerm_key_vault\" \"vault\" {\n  name                       = \"vault\"\n  location                   = \"westeurope\"\n  resource_group_name        = azurerm_resource_group.rg.name\n  sku_name                   = \"standard\"\n  tenant_id                  = \"00000000-0000-0000-0000-000000000000\"\n  rbac_authorization_enabled = true\n}\n\nresource \"azurerm_key_vault_key\" \"vault_key\" {\n  name         = \"vault-key\"\n  key_vault_id = azurerm_key_vault.vault.id\n  key_type     = \"RSA\"\n  key_size     = 2048\n  key_opts     = [\"decrypt\", \"encrypt\", \"sign\", \"unwrapKey\", \"verify\", \"wrapKey\"]\n}\n\nresource \"azurerm_role_assignment\" \"store_key\" {\n  principal_id         = azurerm_storage_account.store.identity[0].principal_id\n  role_definition_name = \"Key Vault Crypto Service Encryption User\"\n  scope                = azurerm_key_vault.vault.id\n}\n\nresource \"azurerm_storage_account\" \"store\" {\n  name                     = \"examplestore\"\n  location                 = \"westeurope\"\n  account_tier             = \"Standard\"\n  account_replication_type = \"LRS\"\n  resource_group_name      = azurerm_resource_group.rg.name\n\n  identity {\n    type = \"SystemAssigned\"\n  }\n}\n\nresource \"azurerm_storage_account_customer_managed_key\" \"store_key\" {\n  key_vault_key_id   = azurerm_key_vault_key.vault_key.id\n  storage_account_id = azurerm_storage_account.store.id\n}\n";
     let mut engine = empty("azure");
     let reviewed = review(&engine, azure).unwrap();
     apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
@@ -551,6 +564,70 @@ fn key_connections_on_google_and_azure_are_read_back() {
     assert_eq!(
         main.matches("azurerm_storage_account_customer_managed_key\"")
             .count(),
+        1,
+        "{main}"
+    );
+}
+
+#[test]
+fn more_google_keys_and_an_azure_disk_set_round_trip() {
+    let todo = |t: &str| {
+        format!("  # TODO: let the service agent of {t} use this key (roles/cloudkms.cryptoKeyEncrypterDecrypter, which needs the project number)\n")
+    };
+    let google = format!(
+        "resource \"google_kms_key_ring\" \"ring\" {{\n  name     = \"ring\"\n  location = \"us-central1\"\n}}\n\nresource \"google_kms_crypto_key\" \"ring_key\" {{\n  name     = \"ring-key\"\n  key_ring = google_kms_key_ring.ring.id\n{}{}{}{}}}\n\nresource \"google_cloudfunctions2_function\" \"fn\" {{\n  name         = \"fn\"\n  location     = \"us-central1\"\n  kms_key_name = google_kms_crypto_key.ring_key.id\n}}\n\nresource \"google_redis_instance\" \"cache\" {{\n  name                 = \"cache\"\n  memory_size_gb       = 1\n  customer_managed_key = google_kms_crypto_key.ring_key.id\n}}\n\nresource \"google_firestore_database\" \"docs\" {{\n  name        = \"docs\"\n  location_id = \"nam5\"\n  type        = \"FIRESTORE_NATIVE\"\n\n  cmek_config {{\n    kms_key_name = google_kms_crypto_key.ring_key.id\n  }}\n}}\n\nresource \"google_container_cluster\" \"gke\" {{\n  name = \"gke\"\n\n  database_encryption {{\n    state    = \"ENCRYPTED\"\n    key_name = google_kms_crypto_key.ring_key.id\n  }}\n}}\n",
+        todo("google_cloudfunctions2_function.fn"),
+        todo("google_redis_instance.cache"),
+        todo("google_firestore_database.docs"),
+        todo("google_container_cluster.gke"),
+    );
+    let mut engine = empty("gcp");
+    let reviewed = review(&engine, &google).unwrap();
+    assert!(
+        reviewed.imported.kept.is_empty(),
+        "{:?}",
+        reviewed.imported.kept
+    );
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let Some(alp_core::TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    assert_eq!(
+        data.links
+            .values()
+            .filter(|l| l.relation == "encryption")
+            .count(),
+        4
+    );
+    let main = files(&engine)[3].clone();
+    assert_eq!(
+        main.matches("google_kms_crypto_key.ring_key.id").count(),
+        4,
+        "{main}"
+    );
+    let _ = reopen(&engine);
+
+    let azure = "resource \"azurerm_resource_group\" \"rg\" {\n  name     = \"rg\"\n  location = \"westeurope\"\n}\n\nresource \"azurerm_key_vault\" \"vault\" {\n  name                       = \"vault\"\n  location                   = \"westeurope\"\n  resource_group_name        = azurerm_resource_group.rg.name\n  sku_name                   = \"standard\"\n  tenant_id                  = \"00000000-0000-0000-0000-000000000000\"\n  rbac_authorization_enabled = true\n}\n\nresource \"azurerm_key_vault_key\" \"vault_key\" {\n  name         = \"vault-key\"\n  key_vault_id = azurerm_key_vault.vault.id\n  key_type     = \"RSA\"\n  key_size     = 2048\n  key_opts     = [\"decrypt\", \"encrypt\", \"sign\", \"unwrapKey\", \"verify\", \"wrapKey\"]\n}\n\nresource \"azurerm_disk_encryption_set\" \"set\" {\n  name                = \"set\"\n  location            = \"westeurope\"\n  resource_group_name = azurerm_resource_group.rg.name\n\n  identity {\n    type = \"SystemAssigned\"\n  }\n  key_vault_key_id = azurerm_key_vault_key.vault_key.id\n}\n\nresource \"azurerm_role_assignment\" \"set_key\" {\n  principal_id         = azurerm_disk_encryption_set.set.identity[0].principal_id\n  role_definition_name = \"Key Vault Crypto Service Encryption User\"\n  scope                = azurerm_key_vault.vault.id\n}\n";
+    let mut engine = empty("azure");
+    let reviewed = review(&engine, azure).unwrap();
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let Some(alp_core::TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    assert!(
+        data.links.values().any(|l| l.relation == "encryption"),
+        "{:?}",
+        reviewed.imported.kept
+    );
+    // The grant is part of the key connection: it is written once, not twice, and is no IAM link.
+    assert!(
+        data.links.values().all(|l| l.relation != "iam"),
+        "{:?}",
+        data.links
+    );
+    let main = files(&engine)[3].clone();
+    assert_eq!(
+        main.matches("resource \"azurerm_role_assignment\"").count(),
         1,
         "{main}"
     );

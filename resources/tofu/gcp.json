@@ -177,7 +177,20 @@
       "icons": [
         "gcp:google-kubernetes-engine"
       ],
-      "args": []
+      "args": [],
+      "blocks": [
+        {
+          "name": "database_encryption",
+          "args": [
+            {
+              "name": "state"
+            },
+            {
+              "name": "key_name"
+            }
+          ]
+        }
+      ]
     },
     {
       "type": "google_container_node_pool",
@@ -219,7 +232,11 @@
       "icons": [
         "gcp:cloud-functions"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "kms_key_name"
+        }
+      ]
     },
     {
       "type": "google_sql_database_instance",
@@ -310,14 +327,28 @@
       "icons": [
         "gcp:firestore"
       ],
-      "args": []
+      "args": [],
+      "blocks": [
+        {
+          "name": "cmek_config",
+          "args": [
+            {
+              "name": "kms_key_name"
+            }
+          ]
+        }
+      ]
     },
     {
       "type": "google_redis_instance",
       "icons": [
         "gcp:memorystore"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "customer_managed_key"
+        }
+      ]
     },
     {
       "type": "google_storage_bucket",
