@@ -50,6 +50,8 @@ enum ExportFormat {
     Markdown,
     /// Diagrams (Python) code for the architecture subset of a mixed canvas.
     Python,
+    /// The five OpenTofu files, written into a folder (CR-010 T6).
+    OpenTofu,
 }
 
 impl ExportFormat {
@@ -61,6 +63,7 @@ impl ExportFormat {
             Self::Pdf => "pdf",
             Self::Markdown => "md",
             Self::Python => "py",
+            Self::OpenTofu => "tofu",
         }
     }
 }
@@ -754,12 +757,40 @@ impl Doc {
     }
 }
 
+/// True when a Mermaid export would drop `tofu` data: the file has OpenTofu data that is not
+/// the empty default (A26, spec §12).
+fn mermaid_drops_tofu(tofu: Option<&alp_core::TofuSidecar>) -> bool {
+    match tofu {
+        None => false,
+        Some(alp_core::TofuSidecar::V1(data)) => !data.is_default(),
+        Some(alp_core::TofuSidecar::Opaque(_)) => true,
+    }
+}
+
+/// What the export format sheet does with a click on Mermaid: ask first when OpenTofu data
+/// would be lost, otherwise export now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MermaidExportStep {
+    Export,
+    Confirm,
+}
+
+fn mermaid_export_step(drops_tofu: bool) -> MermaidExportStep {
+    if drops_tofu {
+        MermaidExportStep::Confirm
+    } else {
+        MermaidExportStep::Export
+    }
+}
+
 struct App {
     shot: Option<shot::Shot>,
     ctx: egui::Context,
     about: about::About,
     welcome: welcome::Welcome,
     choosing_export_format: bool,
+    /// The Mermaid export waits for an answer about the OpenTofu data it would drop (A26).
+    confirming_mermaid_loss: bool,
     /// The sheet that picks a diagram of a Markdown file with several.
     md_picker: Option<md_picker::Picker>,
     /// The active document.
@@ -1471,9 +1502,21 @@ impl App {
             return;
         }
         let mut selected = None;
+        let draft_edited = self.doc.tofu_draft.as_ref().is_some_and(TofuDraft::edited);
+        let tofu_ready = self
+            .doc
+            .tofu
+            .as_ref()
+            .is_some_and(|p| p.generated.is_some());
         let mut cancel = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         egui::Modal::new(egui::Id::unique("export_format")).show(ctx, |ui| {
             ui.heading(alp_i18n::tr("export-title"));
+            if draft_edited {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    alp_i18n::tr("export-tofu-draft"),
+                );
+            }
             ui.label(alp_i18n::tr("export-choose"));
             if ui.button("PNG image").clicked() {
                 selected = Some(ExportFormat::Png);
@@ -1519,6 +1562,9 @@ impl App {
             if python.is_some_and(|label| ui.button(label).clicked()) {
                 selected = Some(ExportFormat::Python);
             }
+            if tofu_ready && ui.button(alp_i18n::tr("export-tofu")).clicked() {
+                selected = Some(ExportFormat::OpenTofu);
+            }
             if ui.button(alp_i18n::tr("export-cancel")).clicked() {
                 cancel = true;
             }
@@ -1528,11 +1574,121 @@ impl App {
         }
         if let Some(format) = selected {
             self.choosing_export_format = false;
-            self.export_selected(ctx, format);
+            let drops = self.doc.diagram.is_none()
+                && format == ExportFormat::Mermaid
+                && mermaid_drops_tofu(self.doc.editor.engine().tofu());
+            if mermaid_export_step(drops) == MermaidExportStep::Confirm {
+                self.confirming_mermaid_loss = true;
+            } else {
+                self.export_selected(ctx, format);
+            }
         }
     }
 
+    /// A26: exporting Mermaid drops the layout block, and with it every `tofu` property and kept
+    /// block. Name that, and write nothing unless the answer is yes.
+    fn confirm_mermaid_loss(&mut self, ctx: &egui::Context) {
+        if !self.confirming_mermaid_loss {
+            return;
+        }
+        let mut accept = false;
+        let mut cancel = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        egui::Modal::new(egui::Id::unique("export_mermaid_loss")).show(ctx, |ui| {
+            ui.heading(alp_i18n::tr("export-tofu-loss-title"));
+            ui.label(alp_i18n::tr("export-tofu-loss"));
+            ui.horizontal(|ui| {
+                if ui.button(alp_i18n::tr("export-tofu-loss-accept")).clicked() {
+                    accept = true;
+                }
+                if ui.button(alp_i18n::tr("export-cancel")).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if accept || cancel {
+            self.confirming_mermaid_loss = false;
+        }
+        if accept {
+            self.export_selected(ctx, ExportFormat::Mermaid);
+        }
+    }
+
+    /// T6: write the five OpenTofu files into a chosen folder, after the confirmations of §13.
+    fn export_tofu(&mut self) {
+        let Some(files) = self
+            .doc
+            .tofu
+            .as_ref()
+            .and_then(|p| p.generated.as_ref())
+            .map(|g| g.files.clone())
+        else {
+            self.status = alp_i18n::tr_args(
+                "export-failed",
+                &[("reason", &alp_i18n::tr("export-tofu-none"))],
+            );
+            return;
+        };
+        let Some(dir) = self.file_dialog().pick_folder() else {
+            return;
+        };
+        let plan = match alp_export::tofu::plan(&dir, &files) {
+            Ok(plan) => plan,
+            Err(e) => {
+                self.status = alp_i18n::tr_args("export-failed", &[("reason", &e.to_string())]);
+                return;
+            }
+        };
+        if plan.needs_confirmation() {
+            let mut lines: Vec<String> = Vec::new();
+            lines.extend(
+                plan.overwrite
+                    .iter()
+                    .map(|p| format!("Replace {}", p.display())),
+            );
+            lines.extend(
+                plan.shadows
+                    .iter()
+                    .map(|s| format!("{} may shadow {}", s.target, s.existing)),
+            );
+            lines.extend(plan.overrides.iter().map(|p| format!("Override file {p}")));
+            if lines.is_empty() {
+                lines.push(format!("{} already holds OpenTofu files.", dir.display()));
+            }
+            let go = rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Warning)
+                .set_title(alp_i18n::tr("export-tofu-confirm-title"))
+                .set_description(lines.join("\n"))
+                .set_buttons(rfd::MessageButtons::OkCancel)
+                .show();
+            if go != rfd::MessageDialogResult::Ok {
+                return;
+            }
+        }
+        // Optional: format with `tofu fmt -`; any failure keeps the text as generated.
+        let mut files = files;
+        if let Some(tofu) = alp_export::tofu::locate_tofu() {
+            let ask = rfd::MessageDialog::new()
+                .set_title(alp_i18n::tr("export-tofu-fmt-title"))
+                .set_description(alp_i18n::tr("export-tofu-fmt"))
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show();
+            if ask == rfd::MessageDialogResult::Yes {
+                if let Ok(formatted) = alp_export::tofu::format(&files, Some(&tofu)) {
+                    files = formatted;
+                }
+            }
+        }
+        self.status = match alp_export::tofu::write(&dir, &files) {
+            Ok(()) => alp_i18n::tr_args("export-done", &[("path", &dir.display().to_string())]),
+            Err(e) => alp_i18n::tr_args("export-failed", &[("reason", &e.to_string())]),
+        };
+    }
+
     fn export_selected(&mut self, ctx: &egui::Context, format: ExportFormat) {
+        if format == ExportFormat::OpenTofu {
+            self.export_tofu();
+            return;
+        }
         let extension = format.extension();
         let stem = self.suggested_file_stem("diagram");
         let Some(p) = self
@@ -3611,6 +3767,7 @@ impl eframe::App for App {
         }
         self.about.show(&ctx, &theme);
         self.choose_export_format(&ctx);
+        self.confirm_mermaid_loss(&ctx);
         self.paste_dialog(&ctx);
         self.redraw_dialog(&ctx);
         self.md_picker_ui(&ctx, &theme);
@@ -3896,6 +4053,7 @@ fn main() -> eframe::Result<()> {
                 about: about::About::default(),
                 welcome: welcome::Welcome::default(),
                 choosing_export_format: false,
+                confirming_mermaid_loss: false,
                 md_picker: None,
                 doc,
                 tabs: vec![None],
@@ -4130,6 +4288,7 @@ mod tests {
             (ExportFormat::Python, "py"),
             (ExportFormat::Pdf, "pdf"),
             (ExportFormat::Markdown, "md"),
+            (ExportFormat::OpenTofu, "tofu"),
         ] {
             assert_eq!(
                 export_path("diagram".into(), format).unwrap(),
@@ -4143,6 +4302,24 @@ mod tests {
             assert!(export_path("diagram.jpg".into(), format).is_err());
         }
         assert!(export_path("diagram.png".into(), ExportFormat::Svg).is_err());
+    }
+
+    #[test]
+    fn mermaid_export_asks_only_when_opentofu_data_would_be_lost() {
+        use super::{mermaid_drops_tofu, mermaid_export_step, MermaidExportStep};
+        use alp_core::{TofuData, TofuSidecar};
+        assert!(!mermaid_drops_tofu(None));
+        assert!(!mermaid_drops_tofu(Some(&TofuSidecar::V1(Box::default()))));
+        let data = TofuData {
+            strict: true,
+            ..TofuData::default()
+        };
+        assert!(mermaid_drops_tofu(Some(&TofuSidecar::V1(Box::new(data)))));
+        assert!(mermaid_drops_tofu(Some(&TofuSidecar::Opaque(
+            serde_json::json!({"v": 9})
+        ))));
+        assert_eq!(mermaid_export_step(false), MermaidExportStep::Export);
+        assert_eq!(mermaid_export_step(true), MermaidExportStep::Confirm);
     }
 
     #[test]

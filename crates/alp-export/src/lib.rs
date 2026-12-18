@@ -5,6 +5,7 @@
 //! packs hold only the icons the diagram uses, in Iconify JSON, under the codes the text uses.
 
 pub mod pdf;
+pub mod tofu;
 
 use alp_icons::registry;
 
