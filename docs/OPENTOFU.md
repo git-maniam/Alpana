@@ -1,7 +1,7 @@
 # OpenTofu for Enterprise Diagrams (CR-010)
 
 
-> **Handoff, 2026-12-18:** Work is paused for Claude Code. The Azure school-portal Apply → Redraw result and the code-window redesign are not accepted as complete. Start with the [progress-log handoff](../OPENTOFU_PROGRESS_LOG.md#handoff-bookmark--2026-12-18), preserve the modified Azure starter containing the user's diagram, and compare the user's ASIS and TOBE images. The uncommitted proxy-node implementation draws some retained resources without their containment or relationships; it requires end-to-end review.
+> **Status, 2026-12-18:** The Azure school-portal redraw now nests, labels and connects kept resources (`alp-tofu/src/import/proxy.rs`; tests `azure_portal`), and the code window follows the wireframe in part (CR-012). Open items: the [progress log](../OPENTOFU_PROGRESS_LOG.md) lists what is unverified by hand.
 
 Status: **Draft for review** · Owner: product · Date: 2026-12-17
 Builds on [ENTERPRISE_HLD_SPEC.md](ENTERPRISE_HLD_SPEC.md); spec-writing plan and owner Q&A in [OPENTOFU_PLAN.md](OPENTOFU_PLAN.md). Independent review: §19. Implementation plan: §20.

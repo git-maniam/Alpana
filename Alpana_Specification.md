@@ -3151,7 +3151,7 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 | **CR-011** | **Canvas editor redesign** | Approved light and dark wireframes, accessible floating controls, flat docks, Layers and explicit node styling. Preserve the behaviours of CR-004 to CR-009. | §7.3–7.5, §7.9, F.4 |
 | **CR-012** | **Mermaid, Python and OpenTofu code-window redesign** | Redesign all three code views together, based on light and dark wireframes that must be approved before implementation begins. OpenTofu presents five independently editable sections (`versions.tofu`, `providers.tofu`, `variables.tofu`, `main.tofu`, `outputs.tofu`) under one shared draft and a single final Apply. Validate the combined draft before applying; after validation, let the user choose whether to redraw the canvas from the applied code or roll back the draft. | §7.6, §9.8, [docs/OPENTOFU.md](docs/OPENTOFU.md) |
 
-**CR-012 handoff bookmark (18 December 2026):** Implementation is uncommitted and not accepted as complete. Claude Code should start with [the OpenTofu progress-log handoff](OPENTOFU_PROGRESS_LOG.md#handoff-bookmark--2026-12-18), preserve the user's modified Azure diagram, and compare the approved code-window wireframe and Azure ASIS/TOBE images before continuing.
+**CR-012 status (18 December 2026):** Built and committed (`ba8e753`, `c6802f3`): no-wrap editors with a fixed gutter, a shared code font size (default 12 px, on-screen control), a file list with edited markers, and kept resources in the Resources pane. Not yet checked by hand: keyboard order, VoiceOver, long files, Apply/Discard/paste click-through; the wireframe footer and caret readout are not built. See [the progress log](OPENTOFU_PROGRESS_LOG.md).
 
 
 ---
