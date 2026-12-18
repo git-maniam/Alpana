@@ -337,3 +337,32 @@ fn a11_bucket_events_round_trip_and_stay_one_configuration() {
     assert!(generated[3].contains("filter_suffix       = \".log\""));
     let _ = reopen(&engine);
 }
+
+#[test]
+fn a_bucket_encryption_resource_is_read_as_a_key_connection() {
+    let text = "resource \"aws_kms_key\" \"k\" {\n}\n\nresource \"aws_s3_bucket\" \"files\" {\n  bucket = \"example-files\"\n}\n\nresource \"aws_s3_bucket_server_side_encryption_configuration\" \"files_encryption\" {\n  bucket = aws_s3_bucket.files.id\n\n  rule {\n    apply_server_side_encryption_by_default {\n      sse_algorithm     = \"aws:kms\"\n      kms_master_key_id = aws_kms_key.k.arn\n    }\n  }\n}\n";
+    let mut engine = empty("aws");
+    let reviewed = review(&engine, text).unwrap();
+    assert!(
+        reviewed.imported.kept.is_empty(),
+        "{:?}",
+        reviewed.imported.kept
+    );
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let Some(alp_core::TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    assert_eq!(
+        data.links
+            .values()
+            .map(|l| l.relation.as_str())
+            .collect::<Vec<_>>(),
+        ["encryption"]
+    );
+    assert_eq!(
+        files(&engine)[3]
+            .matches("server_side_encryption_configuration")
+            .count(),
+        1
+    );
+}

@@ -565,6 +565,26 @@ fn suggest(
             .or_default()
             .push(l);
     }
+    for (_, encryption) in of_type("aws_s3_bucket_server_side_encryption_configuration") {
+        let Some(bucket) = target_of(encryption.get("bucket"), "id") else {
+            continue;
+        };
+        let keys: Vec<String> = encryption
+            .blocks
+            .iter()
+            .filter(|b| b.kind == "rule")
+            .flat_map(|r| &r.body.blocks)
+            .filter(|b| b.kind == "apply_server_side_encryption_by_default")
+            .filter_map(|b| target_of(b.body.get("kms_master_key_id"), "arn"))
+            .collect();
+        if let [key] = &keys[..] {
+            let l = link(relations::ENCRYPTION, key, &bucket, &[]);
+            groups
+                .entry(format!("encryption {key} {bucket}"))
+                .or_default()
+                .push(l);
+        }
+    }
     for (_, notification) in of_type("aws_s3_bucket_notification") {
         let Some(bucket) = target_of(notification.get("bucket"), "id") else {
             continue;

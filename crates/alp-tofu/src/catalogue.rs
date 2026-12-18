@@ -58,6 +58,8 @@ pub struct Field {
     pub secret: Option<Secret>,
     /// Fewest list members; a shorter list is reported as missing.
     pub min: usize,
+    /// Arguments set to these flags whenever a connection fills this one.
+    pub with: Vec<(String, bool)>,
 }
 
 /// One nested block.
@@ -293,6 +295,9 @@ struct ArgSpec {
     /// Fewest list members OpenTofu documents as usable (a spec rule, `docs/OPENTOFU.md` A20).
     #[serde(default)]
     min: usize,
+    /// Arguments a connection to this one sets with it (a key needs `storage_encrypted`).
+    #[serde(default)]
+    with: std::collections::BTreeMap<String, bool>,
 }
 
 #[derive(Deserialize)]
@@ -395,6 +400,7 @@ fn members(
                 parent: false,
                 secret: None,
                 min: 0,
+                with: Default::default(),
             };
             let mut f = field(&plain, attr);
             f.extra = !attr.required;
@@ -471,6 +477,7 @@ fn field(arg: &ArgSpec, attr: &Attribute) -> Field {
         parent: arg.parent,
         secret: arg.secret.clone(),
         min: arg.min,
+        with: arg.with.iter().map(|(k, v)| (k.clone(), *v)).collect(),
     }
 }
 

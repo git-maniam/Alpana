@@ -5,7 +5,7 @@
 //! and `ec2.amazonaws.com` / `lambda.amazonaws.com` assume instance and function roles
 //! (`resources/r/security_group`, `iam_role`, `lambda_function` of the pinned provider docs).
 
-use crate::relations::{self, EVENT, IAM, NETWORK, TARGET};
+use crate::relations::{self, ENCRYPTION, EVENT, IAM, NETWORK, TARGET};
 use crate::resolve::Resolution;
 use crate::write::{quoted, Body};
 use alp_core::{TofuData, TofuLink, TofuValue};
@@ -115,6 +115,10 @@ pub(crate) struct Access<'a> {
     pub targets: Vec<&'a TofuLink>,
     /// Event triggers: bucket to function.
     pub events: Vec<&'a TofuLink>,
+    /// The key that encrypts each target: the target's key to the key's node.
+    pub keys: BTreeMap<&'a str, &'a str>,
+    /// Encryption connections, in order.
+    pub encryption: Vec<&'a TofuLink>,
     /// IAM connections by principal.
     pub grants: BTreeMap<&'a str, Vec<&'a TofuLink>>,
     /// Nodes that need a security group.
@@ -150,6 +154,12 @@ pub(crate) fn access<'a>(resolution: &'a Resolution, data: Option<&'a TofuData>)
             out.guarded.insert(&link.source);
             out.guarded.insert(&link.target);
             out.targets.push(link);
+        } else if link.relation == ENCRYPTION {
+            // One key for each target: the first connection counts.
+            if !out.keys.contains_key(link.target.as_str()) {
+                out.keys.insert(&link.target, &link.source);
+                out.encryption.push(link);
+            }
         } else if link.relation == EVENT {
             out.events.push(link);
         } else if link.relation == IAM {

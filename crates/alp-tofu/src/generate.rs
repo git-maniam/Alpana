@@ -55,6 +55,7 @@ pub struct Generated {
     pub summary: Vec<Summary>,
 }
 
+mod encryption;
 mod events;
 
 /// One resource block before ordering.
@@ -277,6 +278,13 @@ fn members<'a>(
                     summary.to_fill.push(name);
                 }
             }
+        }
+    }
+    // What a connection to a field needs set beside it (an encryption key needs the flag).
+    for f in fields.iter().filter(|f| cx.attached_ref(f).is_some()) {
+        for (name, flag) in &f.with {
+            attrs.retain(|(k, _)| k != name);
+            attrs.push((name.clone(), TofuValue::Bool { value: *flag }));
         }
     }
     for (k, _) in args {
@@ -602,6 +610,7 @@ fn connect(
     }
     forward(catalogue, access, owners, names, drafts);
     events::notify(catalogue, access, owners, names, drafts);
+    encryption::encrypt(catalogue, access, owners, names, drafts);
     for (principal, links) in &access.grants {
         let Some(o) = owners.get(*principal).filter(|_| catalogue.cloud == "aws") else {
             continue;
@@ -1330,6 +1339,11 @@ fn visit_resources(
         if access.guarded.contains(key) {
             let own = unique(&mut names, "aws_security_group", &format!("{name}_sg"));
             cx.attach.insert("aws_security_group", own);
+        }
+        if let Some(source) = access.keys.get(key) {
+            if let Some((_, key_name)) = mapped.get(source) {
+                cx.attach.insert("aws_kms_key", key_name.clone());
+            }
         }
         if access.grants.contains_key(key) && catalogue.cloud == "gcp" {
             let base = format!("{name}_sa");

@@ -103,6 +103,7 @@ inspector-tofu-relation-network = Network traffic
 inspector-tofu-relation-iam = IAM permission
 inspector-tofu-relation-target = Load-balancer target
 inspector-tofu-relation-event = Event trigger
+inspector-tofu-relation-encryption = Encryption key
 palette-infrastructure-connectors = Infrastructure Connectors
 canvas-tofu-excluded = Not in OpenTofu
 inspector-tofu-relation-reverse = Reverse direction

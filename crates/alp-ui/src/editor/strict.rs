@@ -26,7 +26,14 @@ pub(crate) fn relation_item(relation: &str) -> PaletteItem {
 /// The relations a connection can carry on this cloud.
 fn relations(cloud: &str) -> &'static [&'static str] {
     match cloud {
-        "aws" => &["dependency", "network", "target", "event", "iam"],
+        "aws" => &[
+            "dependency",
+            "network",
+            "target",
+            "event",
+            "encryption",
+            "iam",
+        ],
         _ => &["dependency", "iam"],
     }
 }

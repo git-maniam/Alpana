@@ -188,7 +188,8 @@
         { "name": "role", "ref": ["aws_iam_role.arn"], "asked": true },
         { "name": "runtime", "asked": true },
         { "name": "handler", "asked": true },
-        { "name": "filename", "asked": true }
+        { "name": "filename", "asked": true },
+        { "name": "kms_key_arn", "ref": ["aws_kms_key.arn"] }
       ]
     },
     {
@@ -266,7 +267,8 @@
           "asked": true,
           "secret": { "write_only": "password_wo", "version": "password_wo_version" }
         },
-        { "name": "vpc_security_group_ids", "ref": ["aws_security_group.id"] }
+        { "name": "vpc_security_group_ids", "ref": ["aws_security_group.id"] },
+        { "name": "kms_key_id", "ref": ["aws_kms_key.arn"], "with": { "storage_encrypted": true } }
       ]
     },
     {
@@ -281,7 +283,8 @@
           "asked": true,
           "secret": { "write_only": "master_password_wo", "version": "master_password_wo_version" }
         },
-        { "name": "vpc_security_group_ids", "ref": ["aws_security_group.id"] }
+        { "name": "vpc_security_group_ids", "ref": ["aws_security_group.id"] },
+        { "name": "kms_key_id", "ref": ["aws_kms_key.arn"], "with": { "storage_encrypted": true } }
       ]
     },
     {
@@ -316,7 +319,17 @@
     },
     {
       "type": "aws_s3_bucket_server_side_encryption_configuration",
-      "args": [{ "name": "bucket", "ref": ["aws_s3_bucket.id"] }]
+      "args": [{ "name": "bucket", "ref": ["aws_s3_bucket.id"] }],
+      "blocks": [{
+        "name": "rule",
+        "blocks": [{
+          "name": "apply_server_side_encryption_by_default",
+          "args": [
+            { "name": "sse_algorithm" },
+            { "name": "kms_master_key_id", "ref": ["aws_kms_key.arn"] }
+          ]
+        }]
+      }]
     },
     {
       "type": "aws_s3_bucket_notification",
@@ -382,12 +395,18 @@
     {
       "type": "aws_sqs_queue",
       "icons": ["aws:arch-amazon-simple-queue-service"],
-      "args": [{ "name": "name", "asked": true, "check": "name" }]
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "kms_master_key_id", "ref": ["aws_kms_key.id"] }
+      ]
     },
     {
       "type": "aws_sns_topic",
       "icons": ["aws:arch-amazon-simple-notification-service"],
-      "args": [{ "name": "name", "asked": true, "check": "name" }]
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "kms_master_key_id", "ref": ["aws_kms_key.id"] }
+      ]
     },
     {
       "type": "aws_sns_topic_subscription",
@@ -457,7 +476,10 @@
     {
       "type": "aws_secretsmanager_secret",
       "icons": ["aws:arch-aws-secrets-manager"],
-      "args": [{ "name": "name", "asked": true, "check": "name" }]
+      "args": [
+        { "name": "name", "asked": true, "check": "name" },
+        { "name": "kms_key_id", "ref": ["aws_kms_key.arn"] }
+      ]
     },
     {
       "type": "aws_secretsmanager_secret_version",

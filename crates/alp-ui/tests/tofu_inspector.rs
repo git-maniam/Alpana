@@ -811,3 +811,57 @@ fn strict_offers_connectors_that_set_the_relation_of_a_new_connection() {
         "{excluded:?}"
     );
 }
+
+#[test]
+fn an_encryption_key_fills_the_target_argument_or_writes_the_bucket_resource() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    service k(aws:arch-aws-key-management-service)[K]\n    service q(aws:arch-amazon-simple-queue-service)[Q]\n    service fn(aws:arch-aws-lambda)[Fn]\n    service files(aws:arch-amazon-simple-storage-service)[Files]\n    k:R --> L:q\n    k:B --> T:files\n    k:L --> R:fn\n",
+    );
+    change(&mut ed, "aws/provider", Some("region"), "us-east-1");
+    for link in ["k→q#0", "k→files#0", "k→fn#0"] {
+        change(
+            &mut ed,
+            &format!("aws/link/{link}"),
+            Some("@relation"),
+            "encryption",
+        );
+    }
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(
+        main.contains("kms_master_key_id = aws_kms_key.k.id"),
+        "{main}"
+    );
+    assert!(
+        main.contains("kms_key_arn = aws_kms_key.k.arn")
+            || main.contains("kms_key_arn      = aws_kms_key.k.arn"),
+        "{main}"
+    );
+    assert!(
+        main.contains(
+            "resource \"aws_s3_bucket_server_side_encryption_configuration\" \"files_encryption\""
+        ),
+        "{main}"
+    );
+    assert!(
+        main.contains("sse_algorithm     = \"aws:kms\"")
+            && main.contains("kms_master_key_id = aws_kms_key.k.arn"),
+        "{main}"
+    );
+    // A database also needs its storage flag.
+    let mut db = Editor::new(
+        "architecture-beta\n    service k(aws:arch-aws-key-management-service)[K]\n    service db(aws:arch-amazon-rds)[DB]\n    k:R --> L:db\n",
+    );
+    change(&mut db, "aws/provider", Some("region"), "us-east-1");
+    change(&mut db, "aws/link/k→db#0", Some("@relation"), "encryption");
+    let main = db.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(
+        main.contains("kms_key_id")
+            && main.contains("storage_encrypted")
+            && main.contains("= true"),
+        "{main}"
+    );
+    // Removing the connection removes both the argument and the bucket resource.
+    change(&mut ed, "aws/link/k→files#0", Some("@relation"), "");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(!main.contains("server_side_encryption"), "{main}");
+}
