@@ -88,7 +88,12 @@ pub fn spans(text: &str) -> Vec<(Range<usize>, TokenClass)> {
             let word = &text[i..end];
             // A string prefix (`r"..."`, `f'...'`, `rb"..."`).
             let quote_next = text[end..].starts_with(['"', '\'']);
-            if quote_next && word.len() <= 2 && word.chars().all(|ch| "rRbBfFuU".contains(ch)) {
+            // Accept only Python's valid one- and two-letter string prefixes.
+            let valid_prefix = matches!(
+                word.to_ascii_lowercase().as_str(),
+                "r" | "u" | "b" | "f" | "br" | "rb" | "fr" | "rf"
+            );
+            if quote_next && valid_prefix {
                 let close = string_end(text, end);
                 out.push((start..close, TokenClass::String));
                 i = close;
@@ -222,6 +227,95 @@ impl PythonLayouter {
     }
 }
 
+const FONT_SIZE_ID: &str = "highlighted_code_font_size";
+
+/// The code font size shared by the Python and OpenTofu panes.
+#[must_use]
+pub fn code_font_size(ctx: &egui::Context) -> f32 {
+    ctx.data(|d| d.get_temp::<f32>(egui::Id::unique(FONT_SIZE_ID)))
+        .unwrap_or(14.0)
+}
+
+/// The font-size control of a code header: `[−] 14 px [+]`. Returns the size in use.
+pub fn font_size_controls(ui: &mut egui::Ui) -> f32 {
+    let mut size = code_font_size(ui.ctx());
+    if ui
+        .small_button("+")
+        .on_hover_text("Increase code font size")
+        .clicked()
+    {
+        size = (size + 1.0).min(32.0);
+    }
+    ui.label(format!("{size:.0} px"));
+    if ui
+        .small_button("\u{2212}")
+        .on_hover_text("Decrease code font size")
+        .clicked()
+    {
+        size = (size - 1.0).max(9.0);
+    }
+    ui.data_mut(|d| d.insert_temp(egui::Id::unique(FONT_SIZE_ID), size));
+    size
+}
+
+/// A highlighted editor: a fixed line-number gutter beside text that never wraps, so each
+/// number stays level with its line and long lines scroll sideways (the design wireframe).
+pub(crate) fn text_edit_with(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    cache: &mut PythonLayouter,
+    theme: &crate::theme::Theme,
+    lex: Lexer,
+) -> egui::Response {
+    let size = code_font_size(ui.ctx());
+    let font = egui::FontId::monospace(size);
+    let color = |c: TokenClass| theme.syntax_color(c);
+    let lines = text.bytes().filter(|b| *b == b'\n').count() + 1;
+    let width = lines.to_string().len().max(2);
+    let numbers = (1..=lines.min(20_000))
+        .map(|n| format!("{n:>width$}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // Wrapping is off: the layout ignores the width the box offers.
+    let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, _wrap: f32| {
+        cache.layout_with(lex, ui, buf.as_str(), &font, f32::INFINITY, &color)
+    };
+    let height = ui.available_height();
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(10, 0))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(numbers)
+                            .font(font.clone())
+                            .color(theme.line_number()),
+                    )
+                    .selectable(false)
+                    .wrap_mode(egui::TextWrapMode::Extend),
+                );
+            });
+        ui.separator();
+        egui::ScrollArea::horizontal()
+            .auto_shrink([false, true])
+            .id_salt("code_text_scroll")
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(text)
+                        .font(font.clone())
+                        .code_editor()
+                        .frame(egui::Frame::NONE)
+                        .min_size(egui::vec2(ui.available_width(), height.max(80.0)))
+                        .desired_width(f32::INFINITY)
+                        .layouter(&mut layouter),
+                )
+            })
+            .inner
+    })
+    .inner
+}
+
 /// The Python pane: a code editor box that fills the space, with `cache` colouring the text.
 pub fn text_edit(
     ui: &mut egui::Ui,
@@ -229,18 +323,7 @@ pub fn text_edit(
     cache: &mut PythonLayouter,
     theme: &crate::theme::Theme,
 ) -> egui::Response {
-    let font = egui::TextStyle::Monospace.resolve(ui.style());
-    let color = |c: TokenClass| theme.syntax_color(c);
-    let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
-        cache.layout(ui, buf.as_str(), &font, wrap, &color)
-    };
-    ui.add_sized(
-        ui.available_size(),
-        egui::TextEdit::multiline(text)
-            .code_editor()
-            .desired_width(f32::INFINITY)
-            .layouter(&mut layouter),
-    )
+    text_edit_with(ui, text, cache, theme, spans)
 }
 
 #[cfg(test)]
@@ -286,6 +369,29 @@ mod tests {
         // An unclosed string stops at the end of its line.
         assert!(got.contains(&("'open", TokenClass::String)), "{got:?}");
         assert!(got.contains(&("1", TokenClass::Number)), "{got:?}");
+    }
+
+    #[test]
+    fn invalid_prefix_is_not_coloured_as_part_of_a_string() {
+        let got = classes("value = ff\"text\"");
+        assert!(
+            !got.contains(&("ff\"text\"", TokenClass::String)),
+            "{got:?}"
+        );
+        assert!(got.contains(&("\"text\"", TokenClass::String)), "{got:?}");
+    }
+
+    #[test]
+    fn raw_formatted_string_prefix_is_highlighted_as_one_string() {
+        let got = classes("value = fr\"{name}\\n\"\nother = rf'''{value}'''\n");
+        assert!(
+            got.contains(&("fr\"{name}\\n\"", TokenClass::String)),
+            "{got:?}"
+        );
+        assert!(
+            got.contains(&("rf'''{value}'''", TokenClass::String)),
+            "{got:?}"
+        );
     }
 
     #[test]

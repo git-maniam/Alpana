@@ -636,6 +636,11 @@ impl Doc {
         outcome
     }
 
+    fn rollback_tofu_draft(&mut self) {
+        self.pending_paste = None;
+        self.tofu_draft = None;
+    }
+
     fn sync_buffer(&mut self) {
         if self.pending_paste.is_some() {
             return; // the pasted text waits for the answer
@@ -2696,7 +2701,10 @@ impl App {
         fixed: bool,
         mermaid_blocked: bool,
         tofu: bool,
+        theme: &Theme,
     ) {
+        let mut apply = false;
+        let mut discard = false;
         if fixed || (mermaid_blocked && self.doc.code_lang == CodeLang::Mermaid) {
             self.doc.code_lang = CodeLang::Python;
         }
@@ -2733,6 +2741,51 @@ impl App {
                     }
                     if !fixed {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if self.doc.code_lang == CodeLang::OpenTofu {
+                                if let Some(draft) = self.doc.tofu_draft.as_ref() {
+                                    let edited = draft.edited();
+                                    let can_apply = edited
+                                        && self.doc.editor.store_layout_in_file()
+                                        && !self.doc.editor.engine().has_errors();
+                                    apply = ui
+                                        .add_enabled_ui(can_apply, |ui| {
+                                            alp_ui::theme::chrome::primary_button(
+                                                ui,
+                                                theme,
+                                                &alp_i18n::tr("code-tofu-apply"),
+                                            )
+                                        })
+                                        .inner
+                                        .clicked();
+                                    discard = ui
+                                        .add_enabled_ui(edited, |ui| {
+                                            alp_ui::theme::chrome::secondary_button(
+                                                ui,
+                                                theme,
+                                                &alp_i18n::tr("code-tofu-discard"),
+                                            )
+                                        })
+                                        .inner
+                                        .clicked();
+                                    let label = if edited {
+                                        alp_i18n::tr("code-tofu-unsaved")
+                                    } else {
+                                        alp_i18n::tr("code-tofu-draft-label")
+                                    };
+                                    let color = if edited {
+                                        theme.warning_text()
+                                    } else {
+                                        theme.text_secondary()
+                                    };
+                                    alp_ui::theme::chrome::pill(
+                                        ui,
+                                        theme,
+                                        &label,
+                                        color,
+                                        theme.control_fill(),
+                                    );
+                                }
+                            }
                             let fits = pane_fits(width);
                             let r = ui.selectable_label(
                                 self.doc.preview_open,
@@ -2748,6 +2801,12 @@ impl App {
                     }
                 });
             });
+        if discard {
+            self.doc.tofu_draft = None;
+        }
+        if apply {
+            self.begin_tofu_review(false);
+        }
     }
 
     /// Start a Render preview of the program generated from the document (ADR-0027); it draws
@@ -2812,6 +2871,17 @@ impl App {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(12, 0))
             .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong("diagram.py");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        alp_ui::python_highlight::font_size_controls(ui);
+                        ui.label(
+                            egui::RichText::new("Python \u{B7} UTF-8")
+                                .color(theme.text_secondary()),
+                        );
+                    });
+                });
+                ui.separator();
                 if pane.edited() {
                     ui.horizontal(|ui| {
                         ui.label(
@@ -2975,6 +3045,10 @@ impl App {
         let Some(answer) = alp_ui::paste_dialog::show(ctx, &pending.review) else {
             return;
         };
+        if answer == Answer::Rollback && pending.side == CodeLang::OpenTofu {
+            self.doc.rollback_tofu_draft();
+            return;
+        }
         let outcome = self.doc.resolve_paste(answer == Answer::Redraw);
         match outcome {
             PasteOutcome::Redrawn => self.status = alp_i18n::tr("paste-redrawn"),
@@ -3210,13 +3284,29 @@ impl App {
         true
     }
 
-    /// The five files, one below the other under their names.
+    /// A shared draft with one selected OpenTofu file at a time.
     fn tofu_view(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let errors = self.doc.editor.engine().has_errors();
         let storable = self.doc.editor.store_layout_in_file();
-        let (mut apply, mut discard, mut edit) = (false, false, false);
-        let mut pasted = false;
         let revision = self.doc.editor.engine().revision();
+        let refresh_draft = self
+            .doc
+            .tofu_draft
+            .as_ref()
+            .is_none_or(|draft| !draft.edited() && draft.revision != revision);
+        if refresh_draft {
+            self.doc.tofu_draft = self
+                .doc
+                .tofu
+                .as_ref()
+                .and_then(|pane| pane.generated.as_ref())
+                .map(|generated| TofuDraft::new(generated.files.clone(), revision));
+        }
+        let selection_id = ui.make_persistent_id("tofu_selected_file");
+        let mut selected = ui
+            .data(|d| d.get_temp::<usize>(selection_id))
+            .unwrap_or(0)
+            .min(4);
         let Doc {
             tofu,
             tofu_layouters,
@@ -3224,106 +3314,147 @@ impl App {
             ..
         } = &mut self.doc;
         let Some(pane) = tofu else { return };
-        let note = |ui: &mut egui::Ui, key: &str, color: egui::Color32| {
-            ui.label(egui::RichText::new(alp_i18n::tr(key)).color(color));
-        };
         egui::Frame::new()
-            .inner_margin(egui::Margin::symmetric(12, 0))
+            .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 let Some(generated) = &pane.generated else {
                     if let Some(problem) = pane.problem {
-                        note(ui, problem, theme.warning_text());
+                        ui.colored_label(theme.warning_text(), alp_i18n::tr(problem));
                     }
                     return;
                 };
-                if let Some(draft) = tofu_draft.as_mut() {
-                    note(ui, "code-tofu-draft", theme.text_secondary());
+                if let Some(draft) = tofu_draft.as_ref() {
+                    let edited = draft.edited();
+                    if edited {
+                        egui::Frame::new()
+                            .fill(theme.accent_soft())
+                            .corner_radius(5)
+                            .inner_margin(egui::Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                ui.label(
+                                    egui::RichText::new(alp_i18n::tr("code-tofu-draft"))
+                                        .color(theme.text_primary()),
+                                );
+                            });
+                    }
                     if !storable {
-                        note(ui, "code-tofu-needs-storage", theme.warning_text());
+                        ui.colored_label(
+                            theme.warning_text(),
+                            alp_i18n::tr("code-tofu-needs-storage"),
+                        );
                     }
-                    ui.horizontal(|ui| {
-                        let button = egui::Button::new(alp_i18n::tr("code-tofu-apply"));
-                        apply = ui.add_enabled(storable && !errors, button).clicked();
-                        discard = ui.button(alp_i18n::tr("code-tofu-discard")).clicked();
-                    });
-                    // A paste of 40 bytes or with a line break is reviewed at once (ADR-0026).
-                    let payload = ui.input(|i| {
-                        i.events.iter().find_map(|e| match e {
-                            egui::Event::Paste(t) if t.len() >= 40 || t.contains('\n') => {
-                                Some(t.clone())
-                            }
-                            _ => None,
-                        })
-                    });
-                    let before = payload.is_some().then(|| draft.parts.clone());
-                    let mut changed = false;
-                    egui::ScrollArea::vertical()
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            for (name, part) in alp_sync::SECTIONS.iter().zip(&mut draft.parts) {
-                                ui.add_space(8.0);
-                                ui.label(egui::RichText::new(format!("{name}.tofu")).strong());
-                                let edit = egui::TextEdit::multiline(part)
-                                    .id_salt(("tofu_draft", name))
-                                    .code_editor()
-                                    .desired_width(f32::INFINITY)
-                                    .desired_rows(2);
-                                changed |= ui.add(edit).changed();
-                            }
-                        });
-                    if changed {
-                        let whole = payload
-                            .as_deref()
-                            .and_then(alp_sync::tofu_import::split_sections);
-                        if let Some(parts) = whole {
-                            draft.parts = parts;
-                        }
-                    }
-                    if changed && storable && !errors && before.is_some() {
-                        draft.previous = before;
-                        pasted = true;
-                    }
-                    return;
                 }
-                edit = ui.button(alp_i18n::tr("code-tofu-edit")).clicked();
                 if errors {
-                    note(ui, "code-tofu-last-valid", theme.warning_text());
+                    ui.colored_label(theme.warning_text(), alp_i18n::tr("code-tofu-last-valid"));
                 }
                 if generated.kept > 0 {
-                    note(ui, "code-tofu-kept", theme.warning_text());
+                    ui.colored_label(theme.warning_text(), alp_i18n::tr("code-tofu-kept"));
                 }
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        for ((name, text), cache) in alp_sync::SECTIONS
-                            .iter()
-                            .zip(&generated.files)
-                            .zip(tofu_layouters)
-                        {
-                            ui.add_space(8.0);
-                            ui.label(egui::RichText::new(format!("{name}.tofu")).strong());
-                            if text.is_empty() {
-                                note(ui, "code-tofu-empty", theme.text_secondary());
+                ui.add_space(8.0);
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_min_width(190.0);
+                        ui.horizontal(|ui| {
+                            ui.strong(alp_i18n::tr("code-tofu-files"));
+                            ui.weak("5");
+                        });
+                        ui.add_space(4.0);
+                        for (i, name) in alp_sync::SECTIONS.iter().enumerate() {
+                            let changed = tofu_draft
+                                .as_ref()
+                                .is_some_and(|d| d.parts[i] != d.start[i]);
+                            let label = (
+                                egui::RichText::new("\u{25A4}  ").color(theme.text_secondary()),
+                                egui::RichText::new(format!("{name}.tofu"))
+                                    .color(theme.text_primary()),
+                            );
+                            // A dot marks a file the draft has changed.
+                            let marker = egui::RichText::new(if changed { "\u{25CF}" } else { "" })
+                                .color(theme.warning_text());
+                            let response = ui.add(
+                                egui::Button::selectable(
+                                    selected == i,
+                                    (label.0, label.1, egui::Atom::grow(), marker),
+                                )
+                                .min_size(egui::vec2(190.0, 28.0)),
+                            );
+                            let response = if changed {
+                                response.on_hover_text(alp_i18n::tr("code-tofu-edited"))
                             } else {
-                                alp_ui::hcl_highlight::view(ui, text, cache, theme);
+                                response
+                            };
+                            if response.clicked() {
+                                selected = i;
                             }
                         }
+                        ui.add_space(16.0);
+                        ui.label(
+                            egui::RichText::new(alp_i18n::tr("code-tofu-file-hint"))
+                                .small()
+                                .color(theme.text_secondary()),
+                        );
                     });
+                    ui.separator();
+                    ui.vertical(|ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.strong(format!("{}.tofu", alp_sync::SECTIONS[selected]));
+                            let changed = tofu_draft
+                                .as_ref()
+                                .is_some_and(|d| d.parts[selected] != d.start[selected]);
+                            ui.label(
+                                egui::RichText::new(if changed {
+                                    alp_i18n::tr("code-tofu-edited")
+                                } else {
+                                    alp_i18n::tr("code-tofu-generated")
+                                })
+                                .color(if changed {
+                                    theme.warning_text()
+                                } else {
+                                    theme.text_secondary()
+                                }),
+                            );
+                            let roomy = ui.available_width() > 330.0;
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    alp_ui::python_highlight::font_size_controls(ui);
+                                    ui.label(
+                                        egui::RichText::new(if roomy {
+                                            "HCL \u{B7} UTF-8"
+                                        } else {
+                                            "HCL"
+                                        })
+                                        .color(theme.text_secondary()),
+                                    );
+                                },
+                            );
+                        });
+                        ui.separator();
+                        egui::ScrollArea::vertical()
+                            .auto_shrink(false)
+                            .show(ui, |ui| {
+                                if let Some(draft) = tofu_draft.as_mut() {
+                                    alp_ui::hcl_highlight::text_edit(
+                                        ui,
+                                        &mut draft.parts[selected],
+                                        &mut tofu_layouters[selected],
+                                        theme,
+                                    );
+                                } else {
+                                    alp_ui::hcl_highlight::view(
+                                        ui,
+                                        &generated.files[selected],
+                                        &mut tofu_layouters[selected],
+                                        theme,
+                                    );
+                                }
+                            });
+                    });
+                });
             });
-        if edit {
-            self.doc.tofu_draft = self
-                .doc
-                .tofu
-                .as_ref()
-                .and_then(|p| p.generated.as_ref())
-                .map(|g| TofuDraft::new(g.files.clone(), revision));
-        }
-        if discard {
-            self.doc.tofu_draft = None;
-        }
-        if apply || pasted {
-            self.begin_tofu_review(pasted);
-        }
+        ui.data_mut(|d| d.insert_temp(selection_id, selected));
     }
 
     /// The preview pane of the OpenTofu side: what each resource still needs. Returns `true`
@@ -3338,7 +3469,18 @@ impl App {
         let Some(generated) = self.doc.tofu.as_ref().and_then(|p| p.generated.as_ref()) else {
             return close;
         };
-        let count = generated.summary.len().to_string();
+        // Resources the diagram shows whose declaration stays as written.
+        let kept: Vec<String> = match self.doc.editor.engine().tofu() {
+            Some(alp_core::tofu::TofuSidecar::V1(data)) => data
+                .kept
+                .iter()
+                .filter(|k| k.group.is_some())
+                .filter_map(|k| k.address.clone())
+                .filter(|a| !a.starts_with("module."))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let count = (generated.summary.len() + kept.len()).to_string();
         ui.label(
             egui::RichText::new(alp_i18n::tr_args(
                 "tofu-summary-title",
@@ -3374,28 +3516,53 @@ impl App {
                     theme.warning_text(),
                 );
                 for r in &generated.summary {
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new(&r.address).monospace());
-                    line(ui, "tofu-summary-missing", &r.missing, theme.warning_text());
-                    line(
-                        ui,
-                        "tofu-summary-literal-secret",
-                        &r.literal_secrets,
-                        theme.warning_text(),
-                    );
-                    line(
-                        ui,
-                        "tofu-summary-conflict",
-                        &r.conflicting,
-                        theme.warning_text(),
-                    );
-                    line(
-                        ui,
-                        "tofu-summary-to-fill",
-                        &r.to_fill,
-                        theme.text_secondary(),
-                    );
-                    line(ui, "tofu-summary-ignored", &r.ignored, theme.warning_text());
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(theme.panel_bg())
+                        .stroke(egui::Stroke::new(1.0, theme.border()))
+                        .corner_radius(6)
+                        .inner_margin(egui::Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.label(egui::RichText::new(&r.address).strong());
+                            line(ui, "tofu-summary-missing", &r.missing, theme.warning_text());
+                            line(
+                                ui,
+                                "tofu-summary-literal-secret",
+                                &r.literal_secrets,
+                                theme.warning_text(),
+                            );
+                            line(
+                                ui,
+                                "tofu-summary-conflict",
+                                &r.conflicting,
+                                theme.warning_text(),
+                            );
+                            line(
+                                ui,
+                                "tofu-summary-to-fill",
+                                &r.to_fill,
+                                theme.text_secondary(),
+                            );
+                            line(ui, "tofu-summary-ignored", &r.ignored, theme.warning_text());
+                        });
+                }
+                for address in &kept {
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(theme.panel_bg())
+                        .stroke(egui::Stroke::new(1.0, theme.border()))
+                        .corner_radius(6)
+                        .inner_margin(egui::Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.label(egui::RichText::new(address).strong());
+                            ui.label(
+                                egui::RichText::new(alp_i18n::tr("tofu-summary-kept-resource"))
+                                    .small()
+                                    .color(theme.text_secondary()),
+                            );
+                        });
                 }
             });
         close
@@ -3411,7 +3578,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|d| d.view.has_selected_block());
             if !block_selected {
-                self.code_lang_toggle(ui, true, false, false);
+                self.code_lang_toggle(ui, true, false, false, theme);
             }
             if let Some(d) = self.doc.diagram.as_mut() {
                 d.view.code_ui(ui, theme);
@@ -3424,7 +3591,7 @@ impl App {
         if !tofu && self.doc.code_lang == CodeLang::OpenTofu {
             self.doc.code_lang = CodeLang::Mermaid;
         }
-        self.code_lang_toggle(ui, false, blocked, tofu);
+        self.code_lang_toggle(ui, false, blocked, tofu, theme);
         if self.doc.preview_open && pane_fits(ui.available_width()) {
             let side = code_preview_side(blocked, self.doc.code_lang, self.python_available());
             self.preview_panel(ui, theme, side);
@@ -3460,6 +3627,12 @@ impl App {
                     });
                 });
         }
+        ui.horizontal(|ui| {
+            ui.add_space(12.0);
+            ui.strong("diagram.mmd");
+            ui.label(egui::RichText::new("Mermaid \u{B7} UTF-8").color(theme.text_secondary()));
+        });
+        ui.separator();
         let ctx = ui.ctx().clone();
         let (keywords, headers, comment) = lex_config(self.analysis());
         let word_keywords = keywords.clone();
@@ -4623,6 +4796,21 @@ mod tests {
             graph: None,
             tofu: Some(Box::new(review)),
         });
+    }
+
+    #[test]
+    fn rollback_discards_all_files_without_changing_the_document() {
+        let mut d = doc("architecture-beta\n    group v(aws:virtual-private-cloud-vpc)[v]\n");
+        let revision = d.editor.engine().revision();
+        review_tofu_draft(&mut d, None, false);
+        let draft = d.tofu_draft.as_mut().unwrap();
+        draft.parts[0].push_str("\n# changed versions\n");
+        draft.parts[3].push_str("\n# changed main\n");
+        assert!(draft.edited());
+        d.rollback_tofu_draft();
+        assert!(d.tofu_draft.is_none());
+        assert!(d.pending_paste.is_none());
+        assert_eq!(d.editor.engine().revision(), revision);
     }
 
     #[test]

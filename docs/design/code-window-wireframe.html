@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alpana code window — wireframe</title>
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@5.8.0" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .editor { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; line-height: 1.8; tab-size: 2; }
+    .editor:focus { outline: none; }
+    .editor-layer { white-space: pre; overflow: auto; }
+    #editor { color: transparent; caret-color: var(--color-base-content); }
+    #highlight { pointer-events: none; }
+    .tok-string { color: #16835d; } .tok-keyword { color: #9b397c; } .tok-comment { color: #748394; } .tok-number { color: #b16124; }
+    [data-theme="dark"] .tok-string { color: #78d8a8; } [data-theme="dark"] .tok-keyword { color: #e9a0d0; } [data-theme="dark"] .tok-comment { color: #a7b5c5; } [data-theme="dark"] .tok-number { color: #f6bf85; }
+    .line-numbers { user-select: none; font-variant-numeric: tabular-nums; }
+    .app-shell { min-height: 690px; }
+    .editor-grid { min-height: 440px; }
+    @media (min-width: 1024px) {
+      .editor-grid { grid-template-columns: 220px minmax(0, 1fr) 260px; }
+      .editor-grid.single-file { grid-template-columns: minmax(0, 1fr) 260px; }
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: currentColor; }
+  </style>
+</head>
+<body class="bg-base-200 text-base-content min-h-screen">
+  <main class="mx-auto max-w-[1600px] p-4 lg:p-8">
+    <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+      <div><p class="text-xs font-semibold tracking-widest uppercase opacity-55">Alpana · design review</p><h1 class="text-2xl font-semibold mt-1">Code window</h1><p class="text-sm opacity-65 mt-1">Interactive wireframe · changes here are examples and are not saved to a diagram</p></div>
+      <div class="flex items-center gap-2"><span class="text-sm opacity-65">Appearance</span><div class="join"><button class="btn btn-sm join-item" id="light">Light</button><button class="btn btn-sm join-item" id="dark">Dark</button></div></div>
+    </div>
+    <section class="app-shell bg-base-100 border border-base-300 rounded-box shadow-xl overflow-hidden">
+      <header class="flex flex-wrap items-center justify-between gap-3 border-b border-base-300 px-5 py-3">
+        <div class="flex items-center gap-3"><span class="text-lg font-semibold">✳ Alpana</span><span class="opacity-25">/</span><span class="text-sm font-medium">Cloud platform</span><span class="badge badge-sm badge-ghost">AWS</span></div>
+        <div role="tablist" class="tabs tabs-box tabs-sm"><button role="tab" class="tab">Canvas</button><button role="tab" class="tab tab-active" aria-selected="true">Code</button></div>
+        <div class="text-xs opacity-60">Untitled.mmd <span class="mx-2">·</span> Design preview</div>
+      </header>
+      <div class="flex flex-wrap items-center justify-between gap-3 px-5 border-b border-base-300">
+        <div role="tablist" aria-label="Code language" class="tabs tabs-border"><button role="tab" class="tab lang" data-lang="Mermaid">Mermaid</button><button role="tab" class="tab lang" data-lang="Python">Python</button><button role="tab" class="tab lang tab-active" aria-selected="true" data-lang="OpenTofu">OpenTofu</button></div>
+        <div class="flex items-center gap-2 py-2"><span id="draft-indicator" class="badge badge-sm badge-ghost">No changes</span><button id="reset" class="btn btn-sm btn-ghost">Discard draft</button><button id="apply" class="btn btn-sm btn-primary">Apply changes</button></div>
+      </div>
+      <div id="draft-note" class="hidden mx-5 mt-4 alert alert-info alert-soft text-sm"><span>Draft in progress. Changes across all five files stay here until you apply them.</span></div>
+      <div id="workarea" class="lg:grid editor-grid">
+        <aside id="files-panel" class="border-b lg:border-b-0 lg:border-r border-base-300 p-4">
+          <div class="flex items-center justify-between mb-2"><span class="text-xs font-semibold uppercase tracking-wider opacity-55">Files</span><span class="badge badge-sm">5</span></div>
+          <ul class="menu menu-sm w-full p-0 gap-1" id="files"></ul>
+          <div class="mt-6 text-xs leading-5 opacity-60">Files share one draft. Switch files freely before applying.</div>
+        </aside>
+        <section class="min-w-0 flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-b border-base-300"><div><span id="filename" class="font-semibold text-sm">versions.tofu</span><span id="file-state" class="text-xs opacity-50 ml-2">Generated</span></div><div class="flex items-center gap-2 text-xs opacity-65"><span id="language-label">HCL</span><span>·</span><span>UTF-8</span><span>·</span><span>14 px</span></div></div>
+          <div class="flex flex-1 min-h-[390px] overflow-hidden"><div class="line-numbers editor text-right text-sm opacity-35 border-r border-base-300 px-4 py-5" aria-hidden="true">1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9<br>10<br>11<br>12</div><div class="relative flex-1 min-w-0"><pre id="highlight" aria-hidden="true" class="editor editor-layer absolute inset-0 m-0 px-5 py-5 text-sm"></pre><textarea id="editor" spellcheck="false" aria-label="Code editor" class="editor editor-layer absolute inset-0 w-full h-full resize-none bg-transparent px-5 py-5 text-sm" autocomplete="off"></textarea></div></div>
+          <footer class="flex flex-wrap justify-between gap-2 border-t border-base-300 px-5 py-2.5 text-xs opacity-65"><span>Line 1, column 1</span><span>Syntax highlighting · adjustable font size</span></footer>
+        </section>
+        <aside class="border-t lg:border-t-0 lg:border-l border-base-300 p-4"><div class="flex justify-between items-center"><h2 class="font-semibold text-sm" id="aside-title">Resources</h2><button class="btn btn-ghost btn-xs" aria-label="Close preview">✕</button></div><div id="aside-content" class="mt-4 text-sm"></div></aside>
+      </div>
+      <footer class="border-t border-base-300 px-5 py-3 flex flex-wrap justify-between gap-2 text-xs"><span><span class="dot text-success mr-2"></span>Ready</span><span class="opacity-55">Review all changes before updating the canvas</span></footer>
+    </section>
+    <div class="mt-5 grid gap-3 md:grid-cols-3 text-sm"><div class="bg-base-100 border border-base-300 rounded-box p-4"><strong>Five files, one draft</strong><p class="opacity-65 mt-1">Switch sections without a redraw prompt. The marker shows which files changed.</p></div><div class="bg-base-100 border border-base-300 rounded-box p-4"><strong>One review</strong><p class="opacity-65 mt-1">Apply checks the combined draft and opens the redraw decision.</p></div><div class="bg-base-100 border border-base-300 rounded-box p-4"><strong>Readable code</strong><p class="opacity-65 mt-1">A larger monospaced font, line numbers and syntax colors are proposed for all three views.</p></div></div>
+  </main>
+  <dialog id="review" class="modal"><div class="modal-box"><h2 class="text-xl font-semibold">Apply changes to the canvas?</h2><p class="text-sm opacity-70 mt-2">Example: validation passed. Review the proposed canvas changes, then redraw or roll back the draft.</p><div class="alert alert-info alert-soft mt-4 text-sm"><span>This is a wireframe. Validation and redraw are illustrated, not executed.</span></div><div class="modal-action"><button class="btn btn-ghost" id="back">Keep editing</button><button class="btn" id="rollback">Roll back draft</button><button class="btn btn-primary" id="redraw">Redraw canvas</button></div></div></dialog>
+  <script>
+    const defaults = {
+      OpenTofu: {
+        'versions.tofu': 'terraform {\n  required_version = "~> 1.13.0"\n\n  required_providers {\n    aws = {\n      source  = "hashicorp/aws"\n      version = "~> 6.75"\n    }\n  }\n}\n',
+        'providers.tofu': 'provider "aws" {\n  region = "us-east-1"\n}\n',
+        'variables.tofu': 'variable "environment" {\n  type    = string\n  default = "development"\n}\n',
+        'main.tofu': 'resource "aws_vpc" "main" {\n  cidr_block = "10.0.0.0/16"\n}\n\nresource "aws_instance" "app" {\n  ami           = var.ami\n  instance_type = "t3.micro"\n}\n',
+        'outputs.tofu': 'output "vpc_id" {\n  value = aws_vpc.main.id\n}\n'
+      },
+      Mermaid: {'diagram.mmd': 'architecture-beta\n  group cloud(aws:aws-cloud)[AWS Cloud]\n  service app(aws:arch-amazon-ec2)[Application] in cloud\n  service db(aws:arch-amazon-rds)[Database] in cloud\n  app:R --> L:db\n'},
+      Python: {'diagram.py': 'from diagrams import Diagram, Cluster\nfrom diagrams.aws.compute import EC2\nfrom diagrams.aws.database import RDS\n\nwith Diagram("Cloud platform"):\n    with Cluster("AWS Cloud"):\n        app = EC2("Application")\n        db = RDS("Database")\n        app >> db\n'}
+    };
+    const drafts = structuredClone(defaults);
+    const selected = {OpenTofu: 'versions.tofu', Mermaid: 'diagram.mmd', Python: 'diagram.py'};
+    let lang = 'OpenTofu';
+    const editor = document.getElementById('editor');
+    const highlight = document.getElementById('highlight');
+    function paint() {
+      const token = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[^\n]*|%%[^\n]*|\b(?:terraform|required_providers|provider|resource|variable|output|from|import|with|as|architecture-beta|group|service)\b|\b\d+(?:\.\d+)*\b)/g;
+      const escape = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+      let result='', last=0;
+      for (const m of editor.value.matchAll(token)) { const word=m[0]; const type=/^["']/.test(word)?'string':/^(#|%%)/.test(word)?'comment':/^\d/.test(word)?'number':'keyword'; result+=escape(editor.value.slice(last,m.index))+`<span class="tok-${type}">${escape(word)}</span>`; last=m.index+word.length; }
+      highlight.innerHTML=result+escape(editor.value.slice(last))+'\n';
+    }
+    const changed = (language, file) => drafts[language][file] !== defaults[language][file];
+    function refresh() {
+      document.querySelectorAll('.lang').forEach(b => { const active = b.dataset.lang === lang; b.classList.toggle('tab-active', active); b.setAttribute('aria-selected', String(active)); });
+      document.getElementById('files-panel').classList.toggle('hidden', lang !== 'OpenTofu');
+      document.getElementById('workarea').classList.toggle('single-file', lang !== 'OpenTofu');
+      document.getElementById('rollback').textContent = lang === 'OpenTofu' ? 'Roll back all files' : 'Roll back draft';
+      document.getElementById('filename').textContent = selected[lang];
+      document.getElementById('language-label').textContent = {OpenTofu:'HCL', Mermaid:'Mermaid', Python:'Python'}[lang];
+      const any = Object.keys(drafts[lang]).some(f => changed(lang, f));
+      document.getElementById('draft-indicator').textContent = any ? 'Unsaved draft' : 'No changes';
+      document.getElementById('draft-indicator').className = any ? 'badge badge-sm badge-warning badge-soft' : 'badge badge-sm badge-ghost';
+      document.getElementById('draft-note').classList.toggle('hidden', !any || lang !== 'OpenTofu');
+      document.getElementById('file-state').textContent = changed(lang, selected[lang]) ? 'Edited' : 'Generated';
+      document.getElementById('reset').disabled = !any;
+      document.getElementById('apply').disabled = !any;
+      document.getElementById('files').innerHTML = Object.keys(drafts.OpenTofu).map(f => `<li><button class="${f === selected.OpenTofu ? 'menu-active' : ''}" data-file="${f}"><span class="opacity-50">▤</span><span class="flex-1 text-left">${f}</span>${changed('OpenTofu',f) ? '<span class="dot text-warning" aria-label="Edited"></span>' : ''}</button></li>`).join('');
+      document.getElementById('aside-title').textContent = lang === 'OpenTofu' ? 'Resources' : 'Preview';
+      document.getElementById('aside-content').innerHTML = lang === 'OpenTofu' ? '<p class="text-xs opacity-55 mb-3">2 RESOURCES</p><div class="border border-base-300 rounded-box p-3 mb-2"><div class="font-medium">aws_vpc.main</div><div class="text-xs opacity-55 mt-1">Network</div></div><div class="border border-base-300 rounded-box p-3"><div class="font-medium">aws_instance.app</div><div class="text-xs opacity-55 mt-1">Compute</div></div><p class="text-xs opacity-55 mt-4">The summary reflects the applied diagram.</p>' : '<div class="border border-dashed border-base-300 rounded-box p-5 text-center opacity-60 leading-6">Diagram preview<br><span class="text-xs">Applied diagram</span></div>';
+    }
+    function load() { editor.value = drafts[lang][selected[lang]]; paint(); refresh(); }
+    editor.addEventListener('input', () => { drafts[lang][selected[lang]] = editor.value; paint(); refresh(); });
+    editor.addEventListener('scroll', () => { highlight.scrollTop=editor.scrollTop; highlight.scrollLeft=editor.scrollLeft; });
+    document.getElementById('files').addEventListener('click', e => { const b=e.target.closest('[data-file]'); if(b){selected.OpenTofu=b.dataset.file;load();} });
+    document.querySelectorAll('.lang').forEach(b => b.addEventListener('click', () => { lang=b.dataset.lang;load(); }));
+    document.getElementById('light').addEventListener('click', () => document.documentElement.dataset.theme='light');
+    document.getElementById('dark').addEventListener('click', () => document.documentElement.dataset.theme='dark');
+    document.getElementById('reset').addEventListener('click', () => { drafts[lang]=structuredClone(defaults[lang]);load(); });
+    document.getElementById('apply').addEventListener('click', () => document.getElementById('review').showModal());
+    document.getElementById('back').addEventListener('click', () => document.getElementById('review').close());
+    document.getElementById('rollback').addEventListener('click', () => { drafts[lang]=structuredClone(defaults[lang]);document.getElementById('review').close();load(); });
+    document.getElementById('redraw').addEventListener('click', () => { document.getElementById('review').close(); alert('Wireframe only — no validation or canvas redraw is performed.'); });
+    load();
+  </script>
+</body></html>

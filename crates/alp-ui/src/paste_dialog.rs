@@ -72,8 +72,10 @@ pub enum Review {
 pub enum Answer {
     /// Draw the canvas from the new code.
     Redraw,
-    /// Put the old code back.
+    /// Keep editing or put the old code back.
     Keep,
+    /// Discard the complete OpenTofu draft.
+    Rollback,
 }
 
 /// Show the dialog for `review`. Returns the answer once the user gives one: Return redraws (when
@@ -229,6 +231,11 @@ pub fn show(ctx: &Context, review: &Review) -> Option<Answer> {
             };
             if ui.button(tr(keep)).clicked() {
                 answer = Some(Answer::Keep);
+            }
+            if matches!(review, Review::OpenTofu { pasted: false, .. })
+                && ui.button(tr("paste-tofu-rollback")).clicked()
+            {
+                answer = Some(Answer::Rollback);
             }
         });
     });

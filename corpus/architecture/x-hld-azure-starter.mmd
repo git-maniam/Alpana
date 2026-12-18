@@ -1,10 +1,67 @@
 architecture-beta
+    group main(azure:10007-icon-service-resource-groups)[main]
+    group main_2(azure:10061-icon-service-virtual-networks)[main]
+    group app(azure:02742-icon-service-subnet)[app]
+    group db(azure:02742-icon-service-subnet)[db]
     service users(azure:10230-icon-service-users)[Users]
-    group rg(azure:10007-icon-service-resource-groups)[Resource group]
-    service web(azure:10035-icon-service-app-services)[App Service] in rg
-    service sql(azure:10130-icon-service-sql-database)[SQL Database] in rg
-    service kv(azure:10245-icon-service-key-vaults)[Key Vault] in rg
+    service assignments(azure:10839-icon-service-storage-container)[assignments]
+    service main_3(azure:10131-icon-service-azure-database-postgresql-server)[main]
+    service main_4(azure:10086-icon-service-storage-accounts)[main]
+    service main_5(azure:10245-icon-service-key-vaults)[main]
+    service main_6(azure:00009-icon-service-log-analytics-workspaces)[main]
+    service main_7(azure:00012-icon-service-application-insights)[main]
+    service main_8(azure:00046-icon-service-app-service-plans)[main]
+    service portal(azure:10035-icon-service-app-services)[portal]
 
-    users:R --> L:web
-    web:R --> L:sql
-    web:B --> T:kv
+
+%% @alpana v1
+%% zRtrU9vG9q/sdXI75BZkyzbGMJe2hlDKlAAXQ/sBMjuytDYqsqTuSk4o4/vbe/YlrWTJCEIyTTuApT1nz/u168fWorVnb7acOG7t
+%% tUZB7IQO6li21Wlttu790IOnDnXv/IS4SUoJPL1z2B08ne7ubu9uu9tDe2j3B9sTz97uerY7mAx2Xdce9Ds7g2F/tzfZHm533F5v
+%% x+m43cG027F7E9K1dzimOGKtvcfW3PHD1t5Nx+ps9js9+GkP+N+78OPjpniLu/C+26lZIWi/6de99ibwdlD3NmWEMrW73eOvh+LP
+%% jsLNmD8L5yRM+CIJWbFMENmDFb3uuhV9Tudw3YptTmt/3YoBrBh21q3YgRW7aykdcl7sOlLjiCZOwJd0q2ldbraSaJpy3S1Aen4U
+%% ChtygygV9vKXNBSWUN9NWntTJ2AE0NJo4XuEAhggWDjUdyYBERbA0glzqR8ngAr7Hn+UPMQEcHEc4QyQkfiOzAnldCl8jITMT/wF
+%% yZ54JMPCjZmTgcYGanTyvrWEvSlhUUpduXdBw9m+ggc6xyyJqDMj2I3CBCQH1G+2QmculhiAYCh0JuDly0ftOxn9CydIJUOpByBb
+%% JvSSy0ru47hulIaJEoJCQsmU7+B5QDirIE4BWcKRQNBOwh0UUADijHC+CsCxZLCewJj6CychICguqsAP75nUWBpyuQUL4mH19AaM
+%% 5Z7EoOIbEBz5DH/AL0qdaUTn6PE2RIiSP1OfAogyFLSPbls/7CPbGlqd29ZtWFikTYRJYIQUpwClHiAkVYcEIh6KfDeicVst5Bjl
+%% MnO///+A+nI3/mYpf1En9KIGmOW6WsQ9a1BAvJQsvUHnwuScYA9dknmUEMQSR/yMgFPkh8gJkTJRqUY0kmqU4BPHvSehB5tkrElK
+%% 33DalQHjGY3SGHObk2TT2Rb3zC2xl6SLry9blwDg61nCl4vVnY6dA+RWI3GLfxwgmZZQ35MHtPJPoHbvoijYksGkDZr1LL6XtYIB
+%% IjAWPDoedtLkTmFIaErkkgqRnsckvOKMhg6PAEq2JHTpg/T0lIFVK/n+CiT+5qSBkqyx6tHgIjM+LXK8EDAtISZAj2GRqQQwBb4A
+%% pzQw2L5Lkpjttdv3C0MTllhpCbRWSJJ2zr3c25CyFHMGuiV2La4OSDhTcoLVva5+u9R/zElyFwnbIQzP3LlgwiNTxdBjAR0DHCb/
+%% lsG9lXNe3kOK3EClNuUkyT8ttbuld86WkhAihAtuYKrZwB0HTvhVUMMv+B+iXURFJurwNOKqhKE8m8fjLJyVjSL3wylxeEGUhSou
+%% QiGzPKDEKQWnY9E0wR4JCAgS0hskqYRGD1J3InHp5ZS4EdBgAng4Q8sMjrIwUw4Fxt6ULCC5SDwirU51EmM4S4BlnBniUkaGdZCw
+%% rdLTkjBtU5hZKC9krqKN0XmNqHXMRY+FDbrVGxg4dFUBOOD9H7BYuJbWmVEgCDe7gMzqf+YRyENgNgjW8rCRiUc6Hs+YuXPKhCmx
+%% CdsrRTwZ8DhkgfZ+wdKy4scUDpewSXUNYyRc+DQSpUMdX+9JHEQPfAUyVqMNjyw2uePOgINNxGPyu+exyEFWWNtuxppBSQ1nQeQ6
+%% HE0dWzKcUzLjD7i+vIzP57Fx5LAEXY9XOBk040TTWcMG9CMYuoqFD17J7tNabuIYjeUydMED3vjXa7RBrJm1iQ5sxR/o68Je9MSn
+%% F+iLw65wudOMyxIbNcx6E+x44DWYN1JrfS1iyYyS8f9OkQDwgWoH6hKUAz7LEoWbCUwrDA6bMbhCusmi5yROHvSxG/g8mkIEnfoz
+%% kU7dlFLlgoXNd83NVUWe78vRWpVILYXQJEIHoiwkYiUQUZSkUwheWty6JthHAxG/Y+L6TmCmmDSOIbgaWacYvDtr6S5sb8mt11Ma
+%% Q4fzCZDL2mNifi4QbBSN3b5JuvFC5yieHikEfZyzd9v615u3//7uPxvvtvD+9zcfH5f//WHvxxWTsO0m7GkaLYNek0vu+IHK+LHM
+%% HZyCt4/l0L3cks+MmLdU9u3MWN50XEiYzKrHsju8yHIIf3FkhHCZh80UIJZ8gLHNjHgHDwqPro8linLVY3dXhGEw+QZtvfTfbfgG
+%% uh1lCce8IOFPvgCdYVbaaYoFj7AuzoE2q6ySVu3Q20ehNEuqSylBB3AlzizvaP1IeAnIH5Tl11trTNWU6u5cfHh9sZ+RBKz1npcv
+%% G7/BB/Qdeg+l3wyKdI8PQaDrYO9eXxtgh0nqBDiU29ero9QdLgCgWjdKjuDijpt3nje3LRtGT/y/tg0d98eCGgvI14i/oOmqJno9
+%% tMhSpo0U9q03l34jcymJsspeYA5aHXOziZBQtNACpO91SpAVK9eCWFgnkIYSKdFeFmYVaxmsVri0AsJKGodRdBsSA9e4rAOEUWfd
+%% u+JuX3K8pQqWrXyZjqK6lFlFkAuIY/nguzTiLZj1O5m0ORShPzt0zvIRkCN0ySSR+Xrlgm3FrfrI2lIprC3BlO3m7VbRVrYb2YpE
+%% yUs0w0L4p8bm4U2aWQdf9881jm5j44hl+cleYhlFs3h/AMV4Xs22pwH57EOBORamUmMmWYx6jsH8EflhZjWbGsda8xk8x3zgZCS3
+%% HvjwetnoQg6R0fuzMSQio/T/WQkLSWm9fkJS42vswZjjrygkwti18p/KSqWEZClkloa3ePk+cRhRozxXD4a/XS7ZaaTgshQyDp4I
+%% EGW4snOKyX9jkapODZBtcbjqfL+yZUl4tazUxhffKxYClQGGT69qolojzRW1MnyRViql21hVatmfAdYRCMts1agIK+kI0JTVA5+r
+%% uj4L9oRGfLkmLTQsxrT+qsq4lxR0+mSmnk1bndV4ujJWkVCZzMqOWZxU5rKiwBq4eptVeNJJ4LuZ2tXJHAn5nMIze/bCpAQHEQzu
+%% ChtWjjFWAXUvmwOuaXiVgjkWTvt6w7H1GZ4+YppPxJEEHP6Lp/dp7lS3rQM8TmBjh3r4oMuMhrgq7klFQSPrMSxatZuX+dHHsrPu
+%% NnPWWv+qrMx7L3ZXrJOKiquy9S97rjytE9MBHBvjAYVDjOgbkq6M0I2CwMnGcyTE12MrTaZDide9cygjidpZPy+O4ztfKMiMc0td
+%% OXi9AqR0poo2Rvl5O1QkH4jnO1+hHS4dtD4zEmstV8yTvjwWv040fk481qfNiS/mjpXM6nigen8FQWGu70tEuDgQvm0dX47lYh7y
+%% koDhurDPF1+djm3cVciDIPoEIYLxuO8nZM5wEuEJwTIam2G3qihrWKB17WYVePXVjUJI6b+iP2Rn4GD8Y+JSaC9e3/qzs8rn2D1X
+%% ExyWv6T4WGOqXzYGepbDJJC3w1IJkSF4et5vZfClhFkdG0x3kQUDphPHFTcnIur/pQSSz8zN42dQO+zIvcpzxLn/jqxG+DE1hJtE
+%% 2m1WiJho1rjEOm9oNinNDKfSD7aLfnAMhpGooz8+7uRlD4KjjbnPxPE9SiL0iYKDo+SOIKiCEn5SwITRV0+UIxBifh9LXZbg6CFF
+%% 3S9wBJbnirJa2DJzo5jU21uRF91n8C3gCEtQAxLOxgq5XyqvROd6N1Vwhq4fQ2ljmFcjq4omInmsHNJ3mw0jSzKxKuTxRMGTyQEr
+%% 0atzIKAzVHaWHWatxghxiq2qg8MMYqwARLXP76sVepiszthrt2UKXSmNl3tvH1MKR09u5JGNp4vgd8uf3j42Laumf3rhcm+73+u2
+%% mwCVqx8RUJY/MhbMgbh9dSlOMpsLs1DoVdhafdXcQKXlUrm7/Tz3Vaq2qtT8isnsQwRuFFFx1nEazdAodIKHxHcZ+h7xU/WTEJi8
+%% +yrnHdCCYUdvh8W4jp9TND73APgnjqS+8VkGJJzKTHNB6PFBt2MPdW2pM4evkoe4etZ5wQir22xGWSPpygwxeCIWwWQ8qyd9ZRyN
+%% VQbA/j9LZ5kwjKyQQ64TnEpHpjx0fc1Z/UQmK015I5U2m0pWqaFSnzuvGCxWrtl8h079MP2M4HiHv/wKTaA6T+C3GJtbGYurjezl
+%% ZvJl5hmxQuuVESqEp2YPFcWqnEmVr0C9wKSajVRNWVea0vCJ0BBwdjAYPpYHpvUTmJrY8Mpj0y9t0psr2BRd7QC0LF4VQMQtZ6gv
+%% gofV/XXHUB7K5aPWlQEriFEhrm8zVoeDPh+G+cmDPq0T5iqGCg/Q48/lxId42R0YwTT0BapUzr5jEHyCfIajsJILMWfw5+m8MGsQ
+%% o0+rq4ef/Grx4Z0TwsAJmo/4AVqxMFvL7/FFCWddP/GnKCTEI54iwAiL0OC598bxI1SChU27na0gYVXfOJAulyRgcsYFI6iiR1ej
+%% g9H4CF9fnoJRrx09/ZSfTUJjIvqSDdmXXFN/Py9qGxV8lqI74LNt31u+01SDgq7OL0fHR3h0eHh+fXaFz0YfjqpoMwylYl6SeYOJ
+%% 8vD87Gp0cnZ0WYN0FWX2XQfL+E5OAffo4uL05HB0dXJ+dnI2Pjn+5WrM9zk7OuSP8Pjq8uTsGLbKcddmOmu1/VGb/H50MD65OsK/
+%% nR1d4cvza/hzdHpaxYCauq+e/nabTbYLIU+PXvOw+eqz2MuD0aG4wKoyrr6thk6UA3+FS2IVLT13EGh1pMUy0RJ+o5b+mj3Rz6/T
+%% jKXD3E3no2XCl5Tf67yosa+QyhMZs0622p8mQSSiAVj3JIVnDYVc6eFPiFpP+Q9gS8THBejQ3PdrS9x+scTrZGWKPkqTOE2ygoR/
+%% z6jubvUvV1cXYwQBHkVTMfVS90iReZHUHJiY31TKw3qlMNTFa3wHgwwxoVg5B+oVrpNKsou3reUzK2ekks+qb6nVcaw1r9bKMo3H
+%% GHVGhqZ+oL+/UWS8QUYpctdryF0V+ZV85tkzpX4dg9eXJ1qZ5W+xrWGqFKnyXUo89RvyVCC1tfy4XP4N
+%% @end

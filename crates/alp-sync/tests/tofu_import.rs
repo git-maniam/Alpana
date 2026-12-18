@@ -156,3 +156,60 @@ fn removals_are_listed_and_diagram_only_items_stay() {
     assert!(saved.contains("service note"), "{saved}");
     assert!(!files(&engine)[3].contains("aws_s3_bucket"));
 }
+
+#[test]
+fn azure_resources_with_expressions_draw_without_losing_their_hcl() {
+    let text = r#"# A resource containing a name expression and an unmodelled argument.
+resource "azurerm_virtual_network" "student_network" {
+  name                = "vnet-${var.project_name}"
+  address_space       = ["10.0.0.0/16"]
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  tags                = local.tags
+}
+
+resource "azurerm_storage_account" "assignments" {
+  name                     = "st${var.project_name}"
+  resource_group_name      = azurerm_resource_group.main.name
+  location                 = azurerm_resource_group.main.location
+  account_tier             = "Standard"
+  account_replication_type = "GRS"
+}
+"#;
+    let mut engine = empty("azure");
+    let before_python = alp_sync::python::for_document(&engine);
+    let reviewed = review(&engine, text).unwrap();
+    assert_eq!(reviewed.additions.len(), 2, "{reviewed:?}");
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let source = engine.body();
+    assert!(source.contains("student_network"), "{source}");
+    assert!(source.contains("assignments"), "{source}");
+    assert_ne!(alp_sync::python::for_document(&engine), before_python);
+    let generated = files(&engine)[3].clone();
+    assert!(
+        generated.contains("tags                = local.tags"),
+        "{generated}"
+    );
+    for name in ["student_network", "assignments"] {
+        assert_eq!(
+            generated.matches(&format!("\"{name}\"")).count(),
+            1,
+            "{generated}"
+        );
+    }
+    let saved = engine.save_text();
+    let mut reopened = DocumentEngine::from_registry(&saved, EngineSettings::default());
+    assert_eq!(files(&reopened)[3], generated);
+    assert!(reopened.body().contains("student_network"));
+    let all = files(&reopened).join("\n");
+    redraw(&mut reopened, &all);
+    assert_eq!(files(&reopened)[3], generated);
+    assert_eq!(
+        reopened
+            .elements()
+            .iter()
+            .filter(|e| e.label == "vnet-… (10.0.0.0/16)")
+            .count(),
+        1
+    );
+}

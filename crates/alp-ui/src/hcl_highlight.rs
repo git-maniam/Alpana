@@ -26,6 +26,42 @@ const BLOCK_TYPES: &[&str] = &[
     "variable",
 ];
 
+const HCL_WORDS: &[&str] = &[
+    "any",
+    "bool",
+    "boolean",
+    "dynamic",
+    "float",
+    "int",
+    "list",
+    "map",
+    "number",
+    "object",
+    "set",
+    "string",
+    "tuple",
+    "for",
+    "in",
+    "if",
+    "else",
+    "each",
+    "self",
+    "count",
+    "var",
+    "local",
+    "module",
+    "path",
+    "terraform",
+    "provider",
+    "data",
+    "resource",
+    "output",
+    "variable",
+    "true",
+    "false",
+    "null",
+];
+
 fn is_part(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '-'
 }
@@ -72,8 +108,7 @@ pub fn spans(text: &str) -> Vec<(Range<usize>, TokenClass)> {
                 .rsplit('\n')
                 .next()
                 .is_some_and(|l| l.trim().is_empty());
-            let keyword = matches!(word, "true" | "false" | "null")
-                || (starts_line && BLOCK_TYPES.contains(&word));
+            let keyword = HCL_WORDS.contains(&word) || (starts_line && BLOCK_TYPES.contains(&word));
             let class = if keyword {
                 Some(TokenClass::Keyword)
             } else {
@@ -123,6 +158,16 @@ pub fn view(
     )
 }
 
+/// An editable, syntax-highlighted HCL box that fills the available space.
+pub fn text_edit(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    cache: &mut Layouter,
+    theme: &crate::theme::Theme,
+) -> egui::Response {
+    crate::python_highlight::text_edit_with(ui, text, cache, theme, spans)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +201,24 @@ mod tests {
                 end = r.end;
             }
             assert!(end <= t.len());
+        }
+    }
+
+    #[test]
+    fn hcl_types_functions_and_traversals_are_coloured() {
+        let text = "variable \"tags\" {\n  type = map(string)\n}\nresource \"aws_vpc\" \"main\" {\n  cidr_block = var.cidr\n  enabled = true\n}\n";
+        let got: Vec<(&str, TokenClass)> = spans(text)
+            .into_iter()
+            .map(|(r, c)| (&text[r], c))
+            .collect();
+        for want in [
+            ("map", TokenClass::Keyword),
+            ("string", TokenClass::Keyword),
+            ("var", TokenClass::Keyword),
+            ("true", TokenClass::Keyword),
+            ("var", TokenClass::Keyword),
+        ] {
+            assert!(got.contains(&want), "{want:?} missing in {got:?}");
         }
     }
 }

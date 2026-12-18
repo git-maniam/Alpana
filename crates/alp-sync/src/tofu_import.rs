@@ -110,14 +110,23 @@ pub fn review(engine: &DocumentEngine, text: &str) -> Result<TofuReview, ImportE
     if declares_nothing && !removals.is_empty() {
         return Err(ImportError::Empty);
     }
-    let becoming_kept = removals
-        .iter()
-        .filter(|a| {
-            imported
-                .data
-                .kept
-                .iter()
-                .any(|k| k.address.as_ref() == Some(*a))
+    let previously_kept: BTreeSet<&str> = match engine.tofu() {
+        Some(TofuSidecar::V1(data)) => data
+            .kept
+            .iter()
+            .filter_map(|k| k.address.as_deref())
+            .collect(),
+        _ => BTreeSet::new(),
+    };
+    let becoming_kept = now
+        .keys()
+        .filter(|address| {
+            !previously_kept.contains(address.as_str())
+                && imported
+                    .data
+                    .kept
+                    .iter()
+                    .any(|k| k.address.as_ref() == Some(*address))
         })
         .cloned()
         .collect();
@@ -201,7 +210,7 @@ impl Step<'_> {
     }
 
     fn add_command(node: &Node, parent: Option<ElementId>) -> ModelCommand {
-        let mut props = vec![("label".to_owned(), PropValue::Str(node.name.clone()))];
+        let mut props = vec![("label".to_owned(), PropValue::Str(node.label.clone()))];
         if !node.module {
             props.push(("icon".to_owned(), PropValue::Str(node.icon.clone())));
         }
@@ -272,7 +281,7 @@ impl Step<'_> {
             };
             let slot = free.iter_mut().find(|w| {
                 w.as_ref().is_some_and(|(n, p)| {
-                    n.group == e.is_container && n.name == e.label && *p == e.parent
+                    n.group == e.is_container && n.label == e.label && *p == e.parent
                 })
             });
             if let Some(slot) = slot {
@@ -385,6 +394,7 @@ impl Step<'_> {
         }
         self.flush_adds(&mut pending, &mut keys)?;
 
+        let sides = review.imported.sides.clone();
         let mut links: indexmap::IndexMap<String, TofuLink> = indexmap::IndexMap::new();
         // Each link takes a free connection between its ends; the ones that have none are made
         // together and handed out in the order they were asked for.
@@ -403,7 +413,7 @@ impl Step<'_> {
         let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut slots: Vec<Option<String>> = Vec::with_capacity(wanted.len());
         let mut connects: Vec<ModelCommand> = Vec::new();
-        for (_, _, _, a, b) in &wanted {
+        for (link, _, _, a, b) in &wanted {
             let free = self.edges(*a, *b).into_iter().find(|k| !taken.contains(k));
             match &free {
                 Some(k) => {
@@ -412,7 +422,7 @@ impl Step<'_> {
                 None => connects.push(ModelCommand::Connect {
                     from: *a,
                     to: *b,
-                    props: Vec::new(),
+                    props: connection_props(link, &sides),
                 }),
             }
             slots.push(free);
@@ -424,12 +434,12 @@ impl Step<'_> {
         };
         if made.is_none() {
             // One at a time, as an edit on the canvas would.
-            for ((_, _, _, a, b), slot) in wanted.iter().zip(slots.iter_mut()) {
+            for ((link, _, _, a, b), slot) in wanted.iter().zip(slots.iter_mut()) {
                 if slot.is_none() {
                     self.run(ModelCommand::Connect {
                         from: *a,
                         to: *b,
-                        props: Vec::new(),
+                        props: connection_props(link, &sides),
                     })?;
                     *slot = self
                         .edges(*a, *b)
@@ -485,6 +495,25 @@ impl Step<'_> {
         id.and_then(|i| self.engine.element(i))
             .is_some_and(|e| now.values().any(|k| *k == e.layout_key))
     }
+}
+
+/// What a new connection shows: a reference from the kept text carries its label and an arrow.
+fn connection_props(
+    link: &TofuLink,
+    sides: &BTreeMap<(String, String), (String, String)>,
+) -> Vec<(String, PropValue)> {
+    let mut props = Vec::new();
+    if let Some((from, to)) = sides.get(&(link.source.clone(), link.target.clone())) {
+        props.push(("from_port".to_owned(), PropValue::Str(from.clone())));
+        props.push(("to_port".to_owned(), PropValue::Str(to.clone())));
+    }
+    if link.relation == alp_tofu::relations::REFERENCE {
+        if let Some(alp_core::tofu::TofuValue::String { value }) = link.args.get("label") {
+            props.push(("label".to_owned(), PropValue::Str(value.clone())));
+        }
+        props.push(("to_arrow".to_owned(), PropValue::Bool(true)));
+    }
+    props
 }
 
 /// Makes the reviewed change as one undo step.

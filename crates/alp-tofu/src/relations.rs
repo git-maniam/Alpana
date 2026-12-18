@@ -6,6 +6,10 @@ use crate::resolve::Resolution;
 use alp_core::tofu::{TofuData, TofuLink};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The kept text says the source refers to the target. Drawn for the picture, generates
+/// nothing: the declaration stays with its kept text (`docs/OPENTOFU.md` §9.1).
+pub const REFERENCE: &str = "reference";
+
 /// `A → B` adds B to A's `depends_on`.
 pub const DEPENDENCY: &str = "dependency";
 

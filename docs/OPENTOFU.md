@@ -1,5 +1,8 @@
 # OpenTofu for Enterprise Diagrams (CR-010)
 
+
+> **Handoff, 2026-12-18:** Work is paused for Claude Code. The Azure school-portal Apply → Redraw result and the code-window redesign are not accepted as complete. Start with the [progress-log handoff](../OPENTOFU_PROGRESS_LOG.md#handoff-bookmark--2026-12-18), preserve the modified Azure starter containing the user's diagram, and compare the user's ASIS and TOBE images. The uncommitted proxy-node implementation draws some retained resources without their containment or relationships; it requires end-to-end review.
+
 Status: **Draft for review** · Owner: product · Date: 2026-12-17
 Builds on [ENTERPRISE_HLD_SPEC.md](ENTERPRISE_HLD_SPEC.md); spec-writing plan and owner Q&A in [OPENTOFU_PLAN.md](OPENTOFU_PLAN.md). Independent review: §19. Implementation plan: §20.
 
@@ -20,7 +23,7 @@ Work on one T-step at a time. Check the current code and applicable repository i
 | D3 | Connectors | Network connectivity, IAM/identity, Dependency, Data flow (diagram only), Load-balancer target, Event trigger, Encryption key, Containment. |
 | D4 | Coverage | M-TOFU1: 30–40 drawable resource types per cloud, companion (helper) resources not counted. M-TOFU2: full coverage. |
 | D5 | Strict mode | "Strictly align with OpenTofu" turns on at once. Violations are marked on the canvas and in Problems, and OpenTofu output skips them. |
-| D6 | Unmapped HCL | Draw what maps. Modules become a group. Everything else is kept verbatim, re-emitted unchanged, and listed as "kept, not drawn". |
+| D6 | Unmapped HCL | Draw what maps. Modules become a group. A known, single resource whose body cannot be modelled safely may have a canvas representation while its original declaration is kept verbatim; unsupported or unsafe declarations remain kept as text. Do not infer connections or instance counts that cannot be established. |
 | D7 | Editing | The OpenTofu side is editable; changes apply only through the Redraw dialog. |
 | D8 | CLI | Optional `tofu fmt` only, if `tofu` is on PATH or in the usual Homebrew/local install folders (§13). No init, validate or network. |
 | D9 | Layout of code | One sectioned view; export writes `versions.tofu`, `providers.tofu`, `variables.tofu`, `main.tofu`, `outputs.tofu`. |
@@ -76,7 +79,7 @@ These are the original research notes. Treat version numbers as candidate baseli
 - **Gallery:** an "OpenTofu" format label on the three vendor cards, from a new semantic token in `resources/brand/tokens.json`.
 - **Palette:** Strict shows only mappable items, plus a section **Infrastructure Connectors**.
 - **Inspector:** a form per resource type, asked fields first with markers, defaults and inline checks (CIDR, port range, name); a **Relation** field on edges; the **Strictly align with OpenTofu** toggle on the Diagram tab (also in the Code toolbar).
-- **Code tab:** a third side, **OpenTofu**, for the three presets, with HCL highlighting, one scrollable sectioned view (`versions.tofu`, `providers.tofu`, `variables.tofu`, `main.tofu`, `outputs.tofu`) whose file headings sit between per-section editors outside editable text, and unified Apply/Discard.
+- **Code tab redesign (Mermaid, Python and OpenTofu):** redesign the three code views together, following the approved [light and dark wireframes](design/code-window-wireframe.html). OpenTofu uses five independently editable section editors (`versions.tofu`, `providers.tofu`, `variables.tofu`, `main.tofu`, `outputs.tofu`) with non-editable filename headings. Edits remain drafts until one final Apply validates the combined sections. After validation, the user chooses whether to redraw the canvas from the applied code or roll back the draft; Discard also abandons unapplied edits. Keep one shared draft model and Apply/Discard state.
 - **Preview pane (OpenTofu side):** a resource summary (type, name, count, missing arguments), not a drawing.
 - **Status chip** and Problems codes `tofu.*`.
 

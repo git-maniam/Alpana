@@ -2509,13 +2509,13 @@ impl CompositeView {
                     }
                 }
             }
-            (FhPending::Python { before, .. }, Answer::Keep) => {
+            (FhPending::Python { before, .. }, Answer::Keep | Answer::Rollback) => {
                 if let Some(p) = self.python.as_mut() {
                     p.text = before;
                 }
                 false
             }
-            (FhPending::Block { .. }, Answer::Keep) => false,
+            (FhPending::Block { .. }, Answer::Keep | Answer::Rollback) => false,
         }
     }
 

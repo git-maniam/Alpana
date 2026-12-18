@@ -331,7 +331,7 @@ pub struct TofuKept {
     /// Declared address, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    /// Layout key of the group that stands for a module.
+    /// Layout key of the canvas node that stands for a kept declaration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     /// Unknown fields, preserved.

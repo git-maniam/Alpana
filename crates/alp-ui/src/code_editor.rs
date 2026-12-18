@@ -922,7 +922,7 @@ impl CodeEditor {
     pub fn new(id: impl Hash + std::fmt::Debug) -> Self {
         Self {
             id: Id::unique(id),
-            font_size: 12.0,
+            font_size: 14.0,
             soft_wrap: false,
             tab_width: 4,
             rules: BlockRules::default(),

@@ -1,10 +1,9 @@
 //! Reading OpenTofu text back into a diagram (`docs/OPENTOFU.md` §9). Pure: it proposes, and
 //! changes nothing.
 //!
-//! The rule that keeps this lossless: a declaration is drawn (or folded into a connection) only
-//! when the generator would write that declaration back with the same content. Everything else is
-//! kept as its exact text. Relations are inferred from the companions they need and accepted by
-//! the same test, so no rule can invent a permission.
+//! Fully modelled declarations are drawn only when the generator can reproduce them. Known,
+//! single resources that cannot be modelled can instead have a canvas proxy while their original
+//! declaration stays verbatim. Relations are inferred only when the generator reproduces them.
 
 use crate::catalogue::{Catalogue, Field, Resource};
 use crate::generate::{generate, Generated};
@@ -15,6 +14,8 @@ use alp_core::{
     InfraEdge, InfraGraph, InfraNode, TofuBlock, TofuData, TofuKept, TofuLink, TofuResource,
     TofuSidecar, TofuValue, TofuVariable,
 };
+mod proxy;
+
 use indexmap::IndexMap;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -23,8 +24,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub struct Node {
     /// `type.name`, or `module.name`.
     pub address: String,
-    /// The HCL name, the hint for its Mermaid id and label.
+    /// The HCL name, the hint for its Mermaid id.
     pub name: String,
+    /// What the canvas shows: the resource's own name where the text gives one.
+    pub label: String,
     /// Icon code.
     pub icon: String,
     /// A container.
@@ -44,6 +47,8 @@ pub struct Imported {
     pub nodes: Vec<Node>,
     /// Connections, with addresses as their ends.
     pub links: Vec<TofuLink>,
+    /// Sides to connect, by `(source, target)` address: layout hints, never stored.
+    pub sides: BTreeMap<(String, String), (String, String)>,
     /// Declarations kept as text: what and why.
     pub kept: Vec<(String, String)>,
     /// Literal secrets replaced by a variable.
@@ -1624,30 +1629,11 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
         }
     }
 
-    // Nodes, containers first.
-    let mut placed = BTreeSet::new();
-    while placed.len() < drawn.len() {
-        let before = placed.len();
-        for (address, c) in &drawn {
-            if !placed.contains(address) && c.parent.as_ref().is_none_or(|p| placed.contains(p)) {
-                placed.insert(address.clone());
-                let Some(spec) = catalogue.get(&c.resource.resource_type) else {
-                    continue;
-                };
-                out.nodes.push(Node {
-                    address: address.clone(),
-                    name: c.resource.name.clone(),
-                    icon: spec.icons.first().cloned().unwrap_or_default(),
-                    group: spec.container,
-                    module: false,
-                    parent: c.parent.clone(),
-                });
-            }
-        }
-        if placed.len() == before {
-            break;
-        }
-    }
+    // Nodes, containers first: the drawn ones, and a picture of each known resource whose
+    // declaration stays as text, nested and joined from what that declaration references.
+    let shown = proxy::plan(&items, catalogue, &drawn, &made, &bodies, &links);
+    out.nodes = shown.nodes;
+    out.sides = shown.sides;
     let dependencies = drawn.iter().flat_map(|(a, c)| {
         c.depends.iter().map(move |d| TofuLink {
             relation: relations::DEPENDENCY.to_owned(),
@@ -1658,7 +1644,11 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
     });
     let explicit: Vec<TofuLink> = dependencies.collect();
     // A reference the connections already express is not a second connector.
-    out.links = links.into_iter().chain(explicit).collect();
+    out.links = links
+        .into_iter()
+        .chain(explicit)
+        .chain(shown.links)
+        .collect();
     for (address, c) in &drawn {
         out.data
             .resources
@@ -1695,11 +1685,31 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
             "output" => "outputs",
             _ => "main",
         };
-        let group = (kind == "module" && !address.is_empty()).then(|| address.clone());
-        if let (Some(address), Some(name)) = (&group, item.decl.block.labels.first()) {
+        let module = kind == "module" && !address.is_empty();
+        // A known single resource can still have a useful canvas representation even when
+        // its body cannot be edited losslessly. Keep its declaration verbatim and bind the
+        // node to that declaration; never guess how many instances count/for_each create.
+        let proxy = if kind == "resource"
+            && item.decl.block.body.get("count").is_none()
+            && item.decl.block.body.get("for_each").is_none()
+            && !unsafe_text(&item.decl)
+        {
+            item.decl
+                .block
+                .labels
+                .first()
+                .and_then(|t| catalogue.get(t))
+                .filter(|spec| spec.drawable())
+        } else {
+            None
+        };
+        let group = (module || proxy.is_some()).then(|| address.clone());
+        if let (Some(address), true, Some(name)) = (&group, module, item.decl.block.labels.first())
+        {
             out.nodes.push(Node {
                 address: address.clone(),
                 name: name.clone(),
+                label: name.clone(),
                 icon: "cloud".to_owned(),
                 group: true,
                 module: true,
@@ -1724,7 +1734,7 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
             .to_owned()
         });
         // A module drawn as a group is counted with the modules, not here.
-        if group.is_none() {
+        if !module {
             out.kept.push((what.to_owned(), why));
         }
         if unsafe_text(&item.decl) {

@@ -97,7 +97,7 @@ pub const HEADING_LARGE_SIZE: f32 = 13.0;
 /// Display text size in points ([`TextStyle::Heading`]).
 pub const DISPLAY_SIZE: f32 = 20.0;
 /// Monospace text size in points.
-pub const MONO_SIZE: f32 = 12.0;
+pub const MONO_SIZE: f32 = 14.0;
 
 /// Spacing scale: 2 pt.
 pub const S1: f32 = 2.0;

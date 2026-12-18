@@ -166,6 +166,18 @@ pub fn resolve(
     }
 
     for node in &graph.nodes {
+        // A kept declaration may have a canvas proxy. Its original HCL is emitted verbatim;
+        // do not infer a second generated resource from the proxy's icon.
+        if data.is_some_and(|d| {
+            d.kept.iter().any(|k| {
+                k.group.as_deref() == Some(node.key.as_str())
+                    && k.address
+                        .as_deref()
+                        .is_some_and(|a| !a.starts_with("module."))
+            })
+        }) {
+            continue;
+        }
         let icon = node.icon.as_deref().unwrap_or("");
         let types: Vec<&str> = catalogue
             .types_for_icon(icon)

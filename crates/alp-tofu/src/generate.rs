@@ -1748,7 +1748,13 @@ pub fn generate(
         provider(catalogue, data, &mut out)
     };
     out.kept = data.map_or(0, |d| d.kept.len());
-    let versions = if own_requirements {
+    // Nor is the version bound, when a kept block already sets one.
+    let own_version = kept_blocks(data, "terraform")
+        .iter()
+        .any(|b| b.body.get("required_version").is_some());
+    let versions = if own_requirements && own_version {
+        String::new()
+    } else if own_requirements {
         "terraform {\n  required_version = \"~> 1.13.0\"\n}\n".to_owned()
     } else {
         versions(catalogue)
