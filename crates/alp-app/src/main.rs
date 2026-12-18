@@ -3379,6 +3379,19 @@ impl App {
                                 )
                                 .min_size(egui::vec2(190.0, 28.0)),
                             );
+                            let spoken = if changed {
+                                format!("{name}.tofu, {}", alp_i18n::tr("code-tofu-edited"))
+                            } else {
+                                format!("{name}.tofu")
+                            };
+                            response.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::Button,
+                                    true,
+                                    selected == i,
+                                    spoken.clone(),
+                                )
+                            });
                             let response = if changed {
                                 response.on_hover_text(alp_i18n::tr("code-tofu-edited"))
                             } else {

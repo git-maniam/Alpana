@@ -929,19 +929,16 @@ pub fn shared_font_size(ctx: &egui::Context) -> f32 {
 /// The `[−] 10 px [+]` control of a code header. Returns the size in use.
 pub fn font_size_controls(ui: &mut egui::Ui) -> f32 {
     let mut size = shared_font_size(ui.ctx());
-    if ui
-        .small_button("+")
-        .on_hover_text("Increase code font size")
-        .clicked()
-    {
+    let step = |ui: &mut egui::Ui, glyph: &str, label: &str| {
+        let r = ui.small_button(glyph);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        r.on_hover_text(label).clicked()
+    };
+    if step(ui, "+", "Increase code font size") {
         size = (size + 1.0).min(MAX_FONT_SIZE);
     }
     ui.label(format!("{size:.0} px"));
-    if ui
-        .small_button("\u{2212}")
-        .on_hover_text("Decrease code font size")
-        .clicked()
-    {
+    if step(ui, "\u{2212}", "Decrease code font size") {
         size = (size - 1.0).max(MIN_FONT_SIZE);
     }
     ui.ctx()
