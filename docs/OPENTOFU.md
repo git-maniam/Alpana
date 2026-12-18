@@ -308,7 +308,7 @@ Columns: resource type (provider prefix omitted), icon code (`–` means a compa
 
 ### 10.1 AWS (`aws_`, icons `aws:`)
 
-`resources/tofu/aws.json` is authoritative and supersedes this table where they differ: 31 drawable types and 22 companions (including `aws_elasticache_subnet_group`, not in the table). `aws_launch_template` and `aws_route53_record` are companions; both Route 53 icons mean the zone; the ECS and IAM icons ask for a type; common icons without a type stay unmapped.
+`resources/tofu/aws.json` is authoritative and supersedes this table where they differ: 31 drawable types and 23 companions (including `aws_elasticache_subnet_group`, not in the table). `aws_launch_template` and `aws_route53_record` are companions; both Route 53 icons mean the zone; the ECS and IAM icons ask for a type; common icons without a type stay unmapped.
 
 | Type | Icon | Required |
 |---|---|---|

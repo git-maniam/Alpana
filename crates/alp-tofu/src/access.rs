@@ -47,6 +47,14 @@ pub(crate) fn is_event(s: &str) -> bool {
     })
 }
 
+/// HTTP codes for a health check: digits, `-` and `,`.
+pub(crate) fn is_matcher(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|c| c.is_ascii_digit() || matches!(c, b'-' | b','))
+}
+
 /// A key prefix or suffix: one line.
 pub(crate) fn is_filter(s: &str) -> bool {
     !s.is_empty() && s.len() <= 1024 && !s.chars().any(char::is_control)
@@ -151,8 +159,20 @@ pub(crate) fn access<'a>(resolution: &'a Resolution, data: Option<&'a TofuData>)
             out.guarded.insert(&link.target);
             out.network.push(link);
         } else if link.relation == TARGET {
-            out.guarded.insert(&link.source);
-            out.guarded.insert(&link.target);
+            // Only what has a security group argument gets one (not a function or a group).
+            let guarded = |t: &str| {
+                catalogue.get(t).is_some_and(|r| {
+                    r.fields
+                        .iter()
+                        .any(|f| f.refs.iter().any(|r| r == "aws_security_group.id"))
+                })
+            };
+            if guarded(source) {
+                out.guarded.insert(&link.source);
+            }
+            if guarded(target) {
+                out.guarded.insert(&link.target);
+            }
             out.targets.push(link);
         } else if link.relation == ENCRYPTION {
             // One key for each target: the first connection counts.

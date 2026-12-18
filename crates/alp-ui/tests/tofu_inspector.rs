@@ -865,3 +865,101 @@ fn an_encryption_key_fills_the_target_argument_or_writes_the_bucket_resource() {
     let main = ed.engine().tofu_generate().unwrap().files[3].clone();
     assert!(!main.contains("server_side_encryption"), "{main}");
 }
+
+#[test]
+fn google_network_connections_write_a_tagged_firewall_rule() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group net(gcp:virtual-private-cloud)[Net]\n    service web(gcp:compute-engine)[Web] in net\n    service app(gcp:compute-engine)[App] in net\n    web:R --> L:app\n",
+    );
+    let link = "gcp/link/web→app#0";
+    change(&mut ed, link, Some("@relation"), "network");
+    let main = |ed: &Editor| ed.engine().tofu_generate().unwrap().files[3].clone();
+    let text = main(&ed);
+    assert!(
+        text.contains("# TODO: from_port, to_port") || text.contains("TODO: protocol"),
+        "{text}"
+    );
+    change(&mut ed, link, Some("protocol"), "tcp");
+    change(&mut ed, link, Some("from_port"), "5432");
+    let text = main(&ed);
+    assert!(
+        text.contains("source_tags = [\"web\"]") && text.contains("target_tags = [\"app\"]"),
+        "{text}"
+    );
+    assert!(
+        text.contains("network") && text.contains("google_compute_network.net.name"),
+        "{text}"
+    );
+    assert!(
+        text.contains("ports    = [\"5432\"]") || text.contains("ports = [\"5432\"]"),
+        "{text}"
+    );
+    assert_eq!(text.matches("\n  tags = [").count(), 2, "{text}");
+    assert!(!text.contains("aws_security_group"), "{text}");
+    change(&mut ed, link, Some("@relation"), "");
+    assert!(!main(&ed).contains("google_compute_firewall"));
+}
+
+#[test]
+fn a_load_balancer_forwards_to_functions_and_groups_and_checks_health() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group cloud(aws:aws-cloud)[Cloud]\n    group net(aws:virtual-private-cloud-vpc)[Net] in cloud\n    group a(aws:public-subnet)[A] in net\n    service lb(aws:arch-elastic-load-balancing)[LB] in a\n    service fn(aws:arch-aws-lambda)[Fn]\n    service web(aws:arch-amazon-ec2-auto-scaling)[Web] in a\n    lb:R --> L:fn\n    lb:B --> T:web\n",
+    );
+    change(&mut ed, "aws/provider", Some("region"), "us-east-1");
+    let (to_fn, to_web) = ("aws/link/lb→fn#0", "aws/link/lb→web#0");
+    for (link, port) in [(to_fn, "80"), (to_web, "81")] {
+        change(&mut ed, link, Some("@relation"), "target");
+        change(&mut ed, link, Some("listener_protocol"), "HTTP");
+        change(&mut ed, link, Some("listener_port"), port);
+    }
+    change(&mut ed, to_web, Some("target_protocol"), "HTTP");
+    change(&mut ed, to_web, Some("target_port"), "8080");
+    change(&mut ed, to_web, Some("health_path"), "/health");
+    change(&mut ed, to_web, Some("health_matcher"), "200-299");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(main.contains("target_type = \"lambda\""), "{main}");
+    assert!(
+        main.contains("principal     = \"elasticloadbalancing.amazonaws.com\""),
+        "{main}"
+    );
+    assert!(
+        main.contains("depends_on = [aws_lambda_permission."),
+        "{main}"
+    );
+    assert!(
+        main.contains("target_id        = aws_lambda_function.fn.arn"),
+        "{main}"
+    );
+    assert!(
+        main.contains("resource \"aws_autoscaling_attachment\""),
+        "{main}"
+    );
+    assert!(
+        main.contains("autoscaling_group_name = aws_autoscaling_group.web.name"),
+        "{main}"
+    );
+    assert!(
+        main.contains("health_check {")
+            && main.contains("path    = \"/health\"")
+            && main.contains("matcher = \"200-299\""),
+        "{main}"
+    );
+    // Neither a function nor a group gets a security group of its own.
+    assert_eq!(
+        main.matches("resource \"aws_security_group\"").count(),
+        1,
+        "{main}"
+    );
+    assert!(
+        ed.engine()
+            .tofu_diagnostics()
+            .iter()
+            .all(|d| d.code != "tofu.conflict"),
+        "{:?}",
+        ed.engine().tofu_diagnostics()
+    );
+    // A bad health path is refused.
+    let r = ed.engine().tofu_resolution().unwrap();
+    let data = data_of(&ed).cloned().unwrap();
+    assert!(alp_sync::tofu_form::edit(&r, data, to_web, Some("health_path"), "health").is_err());
+}

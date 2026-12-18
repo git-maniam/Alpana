@@ -115,6 +115,7 @@
     },
     {
       "type": "aws_lb_target_group",
+      "blocks": [{ "name": "health_check", "args": [{ "name": "path" }, { "name": "matcher" }] }],
       "args": [
         { "name": "vpc_id", "ref": ["aws_vpc.id"] },
         { "name": "port", "check": "port" },
@@ -125,8 +126,15 @@
       "type": "aws_lb_target_group_attachment",
       "args": [
         { "name": "target_group_arn", "ref": ["aws_lb_target_group.arn"] },
-        { "name": "target_id", "ref": ["aws_instance.id"] },
+        { "name": "target_id", "ref": ["aws_instance.id", "aws_lambda_function.arn"] },
         { "name": "port", "check": "port" }
+      ]
+    },
+    {
+      "type": "aws_autoscaling_attachment",
+      "args": [
+        { "name": "autoscaling_group_name", "ref": ["aws_autoscaling_group.name"] },
+        { "name": "lb_target_group_arn", "ref": ["aws_lb_target_group.arn"] }
       ]
     },
     {

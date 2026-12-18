@@ -57,6 +57,7 @@ pub struct Generated {
 
 mod encryption;
 mod events;
+mod firewall;
 
 /// One resource block before ordering.
 struct Draft {
@@ -611,6 +612,7 @@ fn connect(
     forward(catalogue, access, owners, names, drafts);
     events::notify(catalogue, access, owners, names, drafts);
     encryption::encrypt(catalogue, access, owners, names, drafts);
+    firewall::firewall(catalogue, access, owners, names, drafts);
     for (principal, links) in &access.grants {
         let Some(o) = owners.get(*principal).filter(|_| catalogue.cloud == "aws") else {
             continue;
@@ -965,30 +967,70 @@ fn forward(
             })
         };
         let has_vpc = vpc.is_some();
-        let Some(mut head) = derived(
-            catalogue,
-            "aws_lb_target_group",
-            &group,
-            [
-                ("vpc_id", vpc),
-                ("port", number(target_port)),
-                ("protocol", target_protocol.map(text)),
-            ],
-            &[],
-        ) else {
+        // A group holds one kind of target: functions or instances.
+        let kind = |l: &&&alp_core::TofuLink| {
+            owners
+                .get(l.target.as_str())
+                .is_some_and(|o| o.resource_type == "aws_lambda_function")
+        };
+        let functions = links.iter().filter(kind).count();
+        let lambda = functions > 0 && functions == links.len();
+        let health = typed("health_path").or(typed("health_matcher")).is_some();
+        let stored = TofuResource {
+            args: present(if lambda {
+                [
+                    ("target_type", Some(text("lambda"))),
+                    ("vpc_id", None),
+                    ("port", None),
+                    ("protocol", None),
+                ]
+            } else {
+                [
+                    ("target_type", None),
+                    ("vpc_id", vpc),
+                    ("port", number(target_port)),
+                    ("protocol", target_protocol.map(text)),
+                ]
+            }),
+            blocks: if health {
+                vec![TofuBlock {
+                    block_type: "health_check".into(),
+                    args: present([
+                        ("path", typed("health_path").map(text)),
+                        ("matcher", typed("health_matcher").map(text)),
+                    ]),
+                    ..Default::default()
+                }]
+            } else {
+                Vec::new()
+            },
+            ..Default::default()
+        };
+        let Some(mut head) = write_derived(catalogue, "aws_lb_target_group", &group, stored, &[])
+        else {
             continue;
         };
+        if functions > 0 && !lambda {
+            head.summary
+                .conflicting
+                .push("functions and instances on one listener".to_owned());
+        }
+        if differ("health_path") || differ("health_matcher") {
+            head.summary
+                .conflicting
+                .push("health check on one listener".to_owned());
+        }
         for (absent, what) in [
-            (!has_vpc, "vpc_id"),
-            (target_port.is_none(), "target_port"),
-            (target_protocol.is_none(), "target_protocol"),
+            (!lambda && !has_vpc, "vpc_id"),
+            (!lambda && target_port.is_none(), "target_port"),
+            (!lambda && target_protocol.is_none(), "target_protocol"),
         ] {
             if absent {
                 head.body.comment(&format!("TODO: {what}"));
                 head.summary.missing.push(what.to_owned());
             }
         }
-        if differ("target_port") || differ("target_protocol") {
+        if !lambda && (differ("target_port") || differ("target_protocol")) {
             head.summary
                 .conflicting
                 .push("target port or protocol on one listener".to_owned());
@@ -1050,18 +1092,78 @@ fn forward(
                 continue;
             };
             let label = format!("{group}_{}", target.name);
+            if target.resource_type == "aws_autoscaling_group" {
+                let name = unique(names, "aws_autoscaling_attachment", &label);
+                drafts.extend(derived(
+                    catalogue,
+                    "aws_autoscaling_attachment",
+                    &name,
+                    [
+                        (
+                            "autoscaling_group_name",
+                            Some(reference(&address(target), "name")),
+                        ),
+                        (
+                            "lb_target_group_arn",
+                            Some(reference(&group_address, "arn")),
+                        ),
+                    ],
+                    &[],
+                ));
+                continue;
+            }
+            let function = target.resource_type == "aws_lambda_function";
             let name = unique(names, "aws_lb_target_group_attachment", &label);
-            drafts.extend(derived(
+            let id = if function { "arn" } else { "id" };
+            let Some(mut d) = derived(
                 catalogue,
                 "aws_lb_target_group_attachment",
                 &name,
                 [
                     ("target_group_arn", Some(reference(&group_address, "arn"))),
-                    ("target_id", Some(reference(&address(target), "id"))),
-                    ("port", number(access::port(link.args.get("target_port")))),
+                    ("target_id", Some(reference(&address(target), id))),
+                    (
+                        "port",
+                        number(access::port(link.args.get("target_port")).filter(|_| !function)),
+                    ),
                 ],
                 &[],
-            ));
+            ) else {
+                continue;
+            };
+            if function {
+                // The balancer may call the function only once it is allowed to
+                // (`r/lb_target_group_attachment`, "Lambda Target").
+                let permission = unique(names, "aws_lambda_permission", &format!("{label}_lb"));
+                let allow = derived(
+                    catalogue,
+                    "aws_lambda_permission",
+                    &permission,
+                    [
+                        (
+                            "function_name",
+                            Some(reference(&address(target), "function_name")),
+                        ),
+                        ("action", Some(text("lambda:InvokeFunction"))),
+                        (
+                            "principal",
+                            Some(text("elasticloadbalancing.amazonaws.com")),
+                        ),
+                        ("source_arn", Some(reference(&group_address, "arn"))),
+                    ],
+                    &[],
+                );
+                if let Some(allow) = allow {
+                    let after = allow.summary.address.clone();
+                    let mut head = Body::new(1);
+                    head.attributes(&[("depends_on".to_owned(), format!("[{after}]"))]);
+                    d.body.text.push('\n');
+                    d.body.text.push_str(&head.text);
+                    d.needs.insert(after);
+                    drafts.push(allow);
+                }
+            }
+            drafts.push(d);
         }
         open.insert(lb_key);
     }
@@ -1336,7 +1438,7 @@ fn visit_resources(
             stored: None,
         };
         let key = m.key.as_str();
-        if access.guarded.contains(key) {
+        if access.guarded.contains(key) && catalogue.cloud == "aws" {
             let own = unique(&mut names, "aws_security_group", &format!("{name}_sg"));
             cx.attach.insert("aws_security_group", own);
         }

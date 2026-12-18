@@ -18,6 +18,7 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/aws` 
 | `aws_lb` | – | – |
 | `aws_lb_target_group` | – | – |
 | `aws_lb_target_group_attachment` | target_group_arn, target_id | – |
+| `aws_autoscaling_attachment` | autoscaling_group_name | – |
 | `aws_lb_listener` | load_balancer_arn, [default_action], default_action.type | – |
 | `aws_instance` | – | – |
 | `aws_launch_template` | – | – |

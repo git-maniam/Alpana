@@ -62,7 +62,33 @@
       "icons": [
         "gcp:cloud-firewall-rules"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "name",
+          "asked": true,
+          "check": "name"
+        },
+        {
+          "name": "network",
+          "ref": [
+            "google_compute_network.name"
+          ],
+          "parent": true
+        }
+      ],
+      "blocks": [
+        {
+          "name": "allow",
+          "args": [
+            {
+              "name": "protocol"
+            },
+            {
+              "name": "ports"
+            }
+          ]
+        }
+      ]
     },
     {
       "type": "google_compute_router",

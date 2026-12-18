@@ -48,6 +48,9 @@ pub fn offered(catalogue: &Catalogue, source: &str, target: &str) -> Vec<&'stati
         "gcp" => {
             // Only where the grant can be limited to the bucket, or where the project is the
             // documented level (Cloud SQL). Never widen another target to the whole project.
+            if source == "google_compute_instance" && target == "google_compute_instance" {
+                out.push(NETWORK);
+            }
             if GCP_PRINCIPALS.contains(&source)
                 && matches!(
                     target,
@@ -72,7 +75,12 @@ pub fn offered(catalogue: &Catalogue, source: &str, target: &str) -> Vec<&'stati
         out.push(NETWORK);
     }
     // Other targets need resources the catalogue does not have.
-    if source == "aws_lb" && target == "aws_instance" {
+    if source == "aws_lb"
+        && matches!(
+            target,
+            "aws_instance" | "aws_lambda_function" | "aws_autoscaling_group"
+        )
+    {
         out.push(TARGET);
     }
     // A key goes to what has an argument that names a key, or to a bucket (its own resource).
