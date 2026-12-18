@@ -343,11 +343,11 @@ fn command_plus_and_minus_change_the_font_size_only_while_focused() {
     assert_eq!(h.state().font, None); // not focused: ignored
     focus(&mut h);
     press_mod(&mut h, Modifiers::COMMAND, Key::Equals);
-    assert_eq!(h.state().font, Some(15.0));
+    assert_eq!(h.state().font, Some(13.0));
     press_mod(&mut h, Modifiers::COMMAND, Key::Plus);
-    assert_eq!(h.state().font, Some(16.0));
+    assert_eq!(h.state().font, Some(14.0));
     press_mod(&mut h, Modifiers::COMMAND, Key::Minus);
-    assert_eq!(h.state().font, Some(15.0));
+    assert_eq!(h.state().font, Some(13.0));
     for _ in 0..60 {
         press_mod(&mut h, Modifiers::COMMAND, Key::Minus);
     }

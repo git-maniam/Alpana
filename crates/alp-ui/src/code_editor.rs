@@ -42,6 +42,8 @@ use quickfix_menu::FixMenu;
 
 /// Smallest font size reachable with ⌘−.
 pub const MIN_FONT_SIZE: f32 = 6.0;
+/// The code font size every code pane starts at (Mermaid, Python and OpenTofu share one).
+pub const DEFAULT_FONT_SIZE: f32 = 12.0;
 /// Largest font size reachable with ⌘+.
 pub const MAX_FONT_SIZE: f32 = 48.0;
 /// Text longer than this (spec: parsers cap input at 10 MB) is shown unhighlighted.
@@ -912,6 +914,41 @@ fn set_state_selection(
     }));
 }
 
+fn shared_font_key() -> Id {
+    Id::unique("alpana_code_font_size")
+}
+
+/// The code font size in effect for every code pane (Mermaid, Python, OpenTofu).
+#[must_use]
+pub fn shared_font_size(ctx: &egui::Context) -> f32 {
+    ctx.data(|d| d.get_temp::<f32>(shared_font_key()))
+        .unwrap_or(DEFAULT_FONT_SIZE)
+        .clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
+}
+
+/// The `[−] 10 px [+]` control of a code header. Returns the size in use.
+pub fn font_size_controls(ui: &mut egui::Ui) -> f32 {
+    let mut size = shared_font_size(ui.ctx());
+    if ui
+        .small_button("+")
+        .on_hover_text("Increase code font size")
+        .clicked()
+    {
+        size = (size + 1.0).min(MAX_FONT_SIZE);
+    }
+    ui.label(format!("{size:.0} px"));
+    if ui
+        .small_button("\u{2212}")
+        .on_hover_text("Decrease code font size")
+        .clicked()
+    {
+        size = (size - 1.0).max(MIN_FONT_SIZE);
+    }
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(shared_font_key(), size));
+    size
+}
+
 impl CodeEditor {
     /// The widget id, for focus queries.
     pub fn id(&self) -> Id {
@@ -922,7 +959,7 @@ impl CodeEditor {
     pub fn new(id: impl Hash + std::fmt::Debug) -> Self {
         Self {
             id: Id::unique(id),
-            font_size: 14.0,
+            font_size: DEFAULT_FONT_SIZE,
             soft_wrap: false,
             tab_width: 4,
             rules: BlockRules::default(),
@@ -938,7 +975,7 @@ impl CodeEditor {
         }
     }
 
-    /// Initial font size in points (default 12). ⌘+ and ⌘− change it at runtime.
+    /// Initial font size in points (default 12, shared by all code panes). ⌘+ and ⌘− change it at runtime.
     #[must_use]
     pub fn font_size(mut self, size: f32) -> Self {
         self.font_size = size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
@@ -1021,7 +1058,7 @@ impl CodeEditor {
         let id = self.id;
         let font_key = id.with("font_size");
         let mut font_size = ctx
-            .data(|d| d.get_temp::<f32>(font_key))
+            .data(|d| d.get_temp::<f32>(shared_font_key()))
             .unwrap_or(self.font_size)
             .clamp(MIN_FONT_SIZE, MAX_FONT_SIZE);
         let mut out = CodeEditorOutput::default();
@@ -1138,7 +1175,10 @@ impl CodeEditor {
                     }
                 }
             }
-            ctx.data_mut(|d| d.insert_temp(font_key, font_size));
+            ctx.data_mut(|d| {
+                d.insert_temp(font_key, font_size);
+                d.insert_temp(shared_font_key(), font_size);
+            });
         }
 
         // 2. Programmatic selection (Problems panel click-through).

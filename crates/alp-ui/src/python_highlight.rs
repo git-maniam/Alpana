@@ -227,35 +227,15 @@ impl PythonLayouter {
     }
 }
 
-const FONT_SIZE_ID: &str = "highlighted_code_font_size";
-
-/// The code font size shared by the Python and OpenTofu panes.
+/// The code font size shared by the Mermaid, Python and OpenTofu panes.
 #[must_use]
 pub fn code_font_size(ctx: &egui::Context) -> f32 {
-    ctx.data(|d| d.get_temp::<f32>(egui::Id::unique(FONT_SIZE_ID)))
-        .unwrap_or(14.0)
+    crate::code_editor::shared_font_size(ctx)
 }
 
-/// The font-size control of a code header: `[−] 14 px [+]`. Returns the size in use.
+/// The font-size control of a code header. Returns the size in use.
 pub fn font_size_controls(ui: &mut egui::Ui) -> f32 {
-    let mut size = code_font_size(ui.ctx());
-    if ui
-        .small_button("+")
-        .on_hover_text("Increase code font size")
-        .clicked()
-    {
-        size = (size + 1.0).min(32.0);
-    }
-    ui.label(format!("{size:.0} px"));
-    if ui
-        .small_button("\u{2212}")
-        .on_hover_text("Decrease code font size")
-        .clicked()
-    {
-        size = (size - 1.0).max(9.0);
-    }
-    ui.data_mut(|d| d.insert_temp(egui::Id::unique(FONT_SIZE_ID), size));
-    size
+    crate::code_editor::font_size_controls(ui)
 }
 
 /// A highlighted editor: a fixed line-number gutter beside text that never wraps, so each

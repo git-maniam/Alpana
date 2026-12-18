@@ -3631,6 +3631,10 @@ impl App {
             ui.add_space(12.0);
             ui.strong("diagram.mmd");
             ui.label(egui::RichText::new("Mermaid \u{B7} UTF-8").color(theme.text_secondary()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(12.0);
+                alp_ui::python_highlight::font_size_controls(ui);
+            });
         });
         ui.separator();
         let ctx = ui.ctx().clone();
