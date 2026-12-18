@@ -10,6 +10,7 @@ The app icon is a **kolam** (Hrudaya Kamalam).
 
 - **Done:** milestones M0 to M8. All 33 Mermaid diagram types have a parser, canonical serializer, edit planner, scene and layout; the editor (palette, canvas, inspector), the Code tab with Problems, the New Diagram gallery, themes (including handDrawn), PNG, SVG and PDF export, Markdown files with several diagram blocks, the Free Hand canvas (`.alpdiag`, a mixed canvas of Mermaid blocks, free shapes and cloud icons), generated and editable Python for 22 diagram types (syntax highlighted, with a Render preview), paste-and-redraw from Mermaid or Python, Enterprise HLD icon packs, VoiceOver support and the Fluent string scaffold. Deferred to M9: the WKWebView preview, now a pane of the Code tab (there is no Preview tab and no ⌘3; [ADR-0022](docs/adr/0022-wkwebview-preview.md)).
 - **Next:** the owner's review of the Free Hand and Python work, then M9, the release: signing, notarization and the DMG. See [docs/RELEASING.md](docs/RELEASING.md) and [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md).
+- **OpenTofu:** AWS, Azure and Google Cloud generation/import is implemented in stages T1–T7. The Azure school-portal redraw and remaining provider gaps are still under review; manual Apply/Discard/Paste/Export and accessibility checks remain. See the [OpenTofu handoff](OPENTOFU_PROGRESS_LOG.md), [engineering spec](docs/OPENTOFU.md), and [GitHub issues](https://github.com/git-maniam/Alpana/issues?q=is%3Aissue+label%3Aenhancement+OpenTofu).
 - Release notes: [docs/RELEASE_NOTES_0.1.0.md](docs/RELEASE_NOTES_0.1.0.md).
 
 ## Python and Render preview
@@ -88,6 +89,7 @@ Combine with `ALPANA_TAB=canvas|code` and `ALPANA_APPEARANCE=light|dark`. The fu
 
 ## Documentation
 
+- **User help:** the [Alpana Help Wiki](https://github.com/git-maniam/Alpana/wiki) covers getting started, canvas editing, the Code tab, OpenTofu, files, export, shortcuts and troubleshooting. Start at [Getting Started](https://github.com/git-maniam/Alpana/wiki/Getting-Started) or open [OpenTofu Infrastructure](https://github.com/git-maniam/Alpana/wiki/OpenTofu-Infrastructure).
 - [Alpana_Specification.md](Alpana_Specification.md): the product and engineering specification.
 - [CLAUDE.md](CLAUDE.md): commands and ground rules for working in the repo.
 - [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md): the milestone plan.
