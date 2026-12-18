@@ -137,7 +137,12 @@ pub fn offered(catalogue: &Catalogue, source: &str, target: &str) -> Vec<&'stati
     {
         out.push(ENCRYPTION);
     }
-    if source == "aws_s3_bucket" && target == "aws_lambda_function" {
+    if source == "aws_s3_bucket"
+        && matches!(
+            target,
+            "aws_lambda_function" | "aws_sqs_queue" | "aws_sns_topic"
+        )
+    {
         out.push(EVENT);
     }
     if matches!(source, "aws_instance" | "aws_lambda_function")

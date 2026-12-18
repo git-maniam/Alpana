@@ -27,7 +27,7 @@ fn counts_are_within_d4() {
     let (drawn, companions) = (names(aws(), true), names(aws(), false));
     println!("drawable {}, companions {}", drawn.len(), companions.len());
     assert!((30..=40).contains(&drawn.len()), "{}", drawn.len());
-    assert_eq!(drawn.len() + companions.len(), 54);
+    assert_eq!(drawn.len() + companions.len(), 56);
 }
 
 #[test]

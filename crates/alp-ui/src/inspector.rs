@@ -512,7 +512,10 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
             }
             if let Some((_, path)) = form.target.split_once('/') {
                 if let Some((ty, _)) = path.split_once('/') {
-                    ui.weak(ty);
+                    // A connection has no resource type to name.
+                    if ty != "link" {
+                        ui.weak(ty);
+                    }
                 }
             }
             let mut section_path = "";
@@ -651,13 +654,14 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
                 return;
             }
             ui.separator();
-            ui.label("Add properties as JSON");
+            let json_label = ui.label("Add properties as JSON");
             ui.add(
                 egui::TextEdit::multiline(json)
                     .desired_rows(2)
                     .desired_width(f32::INFINITY)
                     .hint_text(r#"{"name": "value"}"#),
-            );
+            )
+            .labelled_by(json_label.id);
             if ui.button("Add properties").clicked() && !json.trim().is_empty() {
                 env.edits.push(InspectorEdit::Tofu {
                     target: form.target.clone(),

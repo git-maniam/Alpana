@@ -1040,3 +1040,72 @@ fn a_secret_takes_its_value_from_a_shared_or_new_variable() {
     let data = data_of(&ed).cloned().unwrap();
     assert!(alp_sync::tofu_form::edit(&r, data, one, Some("@pick:@secretvalue"), "nope").is_err());
 }
+
+#[test]
+fn bucket_events_reach_a_queue_and_a_topic_through_one_policy_each() {
+    let mut ed = Editor::new(
+        "architecture-beta
+    service files(aws:arch-amazon-simple-storage-service)[Files]
+    service jobs(aws:arch-amazon-simple-queue-service)[Jobs]
+    service news(aws:arch-amazon-simple-notification-service)[News]
+    files:R --> L:jobs
+    files:B --> T:news
+",
+    );
+    change(&mut ed, "aws/provider", Some("region"), "us-east-1");
+    let (queue, topic) = ("aws/link/files→jobs#0", "aws/link/files→news#0");
+    for key in [queue, topic] {
+        change(&mut ed, key, Some("@relation"), "event");
+        change(&mut ed, key, Some("events"), r#"["s3:ObjectCreated:*"]"#);
+    }
+    let text = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert_eq!(
+        text.matches("aws_s3_bucket_notification\"").count(),
+        1,
+        "{text}"
+    );
+    assert!(text.contains("queue {"), "{text}");
+    assert!(
+        text.contains("queue_arn = aws_sqs_queue.jobs.arn"),
+        "{text}"
+    );
+    assert!(text.contains("topic {"), "{text}");
+    assert!(
+        text.contains("topic_arn = aws_sns_topic.news.arn"),
+        "{text}"
+    );
+    assert!(
+        text.contains("resource \"aws_sqs_queue_policy\" \"jobs_from_s3\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("queue_url = aws_sqs_queue.jobs.url"),
+        "{text}"
+    );
+    assert!(
+        text.contains("resource \"aws_sns_topic_policy\" \"news_from_s3\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"aws:SourceArn\" = aws_s3_bucket.files.arn"),
+        "{text}"
+    );
+    assert!(
+        text.contains("sqs:SendMessage") && text.contains("sns:Publish"),
+        "{text}"
+    );
+    assert!(!text.contains("aws_lambda_permission"), "{text}");
+    assert!(
+        text.contains(
+            "depends_on = [aws_sns_topic_policy.news_from_s3, aws_sqs_queue_policy.jobs_from_s3]"
+        ),
+        "{text}"
+    );
+    change(&mut ed, queue, Some("@relation"), "");
+    change(&mut ed, topic, Some("@relation"), "");
+    let text = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(
+        !text.contains("_policy\"") && !text.contains("aws_s3_bucket_notification"),
+        "{text}"
+    );
+}

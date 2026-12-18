@@ -200,22 +200,91 @@ impl Step<'_> {
         Ok(report.new_elements)
     }
 
-    fn add(&mut self, node: &Node, parent: Option<ElementId>) -> Result<String, ApplyError> {
+    fn add_command(node: &Node, parent: Option<ElementId>) -> ModelCommand {
         let mut props = vec![("label".to_owned(), PropValue::Str(node.name.clone()))];
         if !node.module {
             props.push(("icon".to_owned(), PropValue::Str(node.icon.clone())));
         }
         let kind = if node.group { "group" } else { "service" };
-        let new = self.run(ModelCommand::AddElement {
+        ModelCommand::AddElement {
             kind: ElementKind(kind.into()),
             id_hint: Some(node.name.clone()),
             props,
             parent,
-        })?;
+        }
+    }
+
+    fn add(&mut self, node: &Node, parent: Option<ElementId>) -> Result<String, ApplyError> {
+        let new = self.run(Self::add_command(node, parent))?;
         new.first()
             .and_then(|id| self.engine.element(*id))
             .map(|e| e.layout_key.clone())
             .ok_or_else(|| ApplyError::Refused("no element was made".into()))
+    }
+
+    /// Runs commands as one text change; `None` when the document cannot take that path (the
+    /// document is then unchanged and the caller runs them one by one).
+    fn bulk(&mut self, commands: &[ModelCommand]) -> Option<Vec<ElementId>> {
+        let report = self
+            .engine
+            .apply_commands_bulk(commands, self.measurer, self.group)
+            .ok()?;
+        if report.refused.is_some() {
+            return None;
+        }
+        self.changed = true;
+        Some(report.new_elements)
+    }
+
+    /// Adds the waiting nodes, many in one step when the document allows it, and records their
+    /// layout keys.
+    fn flush_adds(
+        &mut self,
+        pending: &mut Vec<(&Node, Option<ElementId>)>,
+        keys: &mut BTreeMap<String, String>,
+    ) -> Result<(), ApplyError> {
+        let waiting = std::mem::take(pending);
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        let commands: Vec<ModelCommand> = waiting
+            .iter()
+            .map(|(n, p)| Self::add_command(n, *p))
+            .collect();
+        let made = if waiting.len() > 1 {
+            self.bulk(&commands)
+        } else {
+            None
+        };
+        let Some(made) = made else {
+            for (node, parent) in waiting {
+                let key = self.add(node, parent)?;
+                keys.insert(node.address.clone(), key);
+            }
+            return Ok(());
+        };
+        // Each new element goes to the waiting node it matches: same kind, label and container.
+        let mut free: Vec<Option<(&Node, Option<ElementId>)>> =
+            waiting.into_iter().map(Some).collect();
+        for id in made {
+            let Some(e) = self.engine.element(id).filter(|e| e.ends.is_none()) else {
+                continue;
+            };
+            let slot = free.iter_mut().find(|w| {
+                w.as_ref().is_some_and(|(n, p)| {
+                    n.group == e.is_container && n.name == e.label && *p == e.parent
+                })
+            });
+            if let Some(slot) = slot {
+                if let Some((node, _)) = slot.take() {
+                    keys.insert(node.address.clone(), e.layout_key.clone());
+                }
+            }
+        }
+        if free.iter().any(Option::is_some) {
+            return Err(ApplyError::Refused("an element was not made".into()));
+        }
+        Ok(())
     }
 
     /// The connections between two elements, as layout keys with their direction.
@@ -277,9 +346,18 @@ impl Step<'_> {
             }
         }
 
-        // Containers come before their contents.
+        // Containers come before their contents. New nodes wait and are added together, until
+        // one needs a container that is itself still waiting.
         let mut keys: BTreeMap<String, String> = BTreeMap::new();
+        let mut pending: Vec<(&Node, Option<ElementId>)> = Vec::new();
         for node in &review.imported.nodes {
+            if node
+                .parent
+                .as_ref()
+                .is_some_and(|p| pending.iter().any(|(n, _)| &n.address == p))
+            {
+                self.flush_adds(&mut pending, &mut keys)?;
+            }
             let parent = node
                 .parent
                 .as_ref()
@@ -289,8 +367,8 @@ impl Step<'_> {
                 .get(&node.address)
                 .filter(|k| element(self.engine, k).is_some())
                 .cloned();
-            let key = match existing {
-                None => self.add(node, parent)?,
+            match existing {
+                None => pending.push((node, parent)),
                 Some(key) => {
                     let id = element(self.engine, &key).ok_or(ApplyError::Stale)?;
                     let at = self.engine.element(id).and_then(|e| e.parent);
@@ -301,13 +379,16 @@ impl Step<'_> {
                             parent,
                         })?;
                     }
-                    key
+                    keys.insert(node.address.clone(), key);
                 }
-            };
-            keys.insert(node.address.clone(), key);
+            }
         }
+        self.flush_adds(&mut pending, &mut keys)?;
 
         let mut links: indexmap::IndexMap<String, TofuLink> = indexmap::IndexMap::new();
+        // Each link takes a free connection between its ends; the ones that have none are made
+        // together and handed out in the order they were asked for.
+        let mut wanted: Vec<(&TofuLink, &String, &String, ElementId, ElementId)> = Vec::new();
         for link in &review.imported.links {
             let (Some(source), Some(target)) = (keys.get(&link.source), keys.get(&link.target))
             else {
@@ -317,25 +398,68 @@ impl Step<'_> {
             else {
                 continue;
             };
-            let free = self
-                .edges(a, b)
-                .into_iter()
-                .find(|k| !links.contains_key(k));
-            let key = match free {
-                Some(k) => k,
-                None => {
+            wanted.push((link, source, target, a, b));
+        }
+        let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut slots: Vec<Option<String>> = Vec::with_capacity(wanted.len());
+        let mut connects: Vec<ModelCommand> = Vec::new();
+        for (_, _, _, a, b) in &wanted {
+            let free = self.edges(*a, *b).into_iter().find(|k| !taken.contains(k));
+            match &free {
+                Some(k) => {
+                    taken.insert(k.clone());
+                }
+                None => connects.push(ModelCommand::Connect {
+                    from: *a,
+                    to: *b,
+                    props: Vec::new(),
+                }),
+            }
+            slots.push(free);
+        }
+        let made = if connects.len() > 1 {
+            self.bulk(&connects)
+        } else {
+            None
+        };
+        if made.is_none() {
+            // One at a time, as an edit on the canvas would.
+            for ((_, _, _, a, b), slot) in wanted.iter().zip(slots.iter_mut()) {
+                if slot.is_none() {
                     self.run(ModelCommand::Connect {
-                        from: a,
-                        to: b,
+                        from: *a,
+                        to: *b,
                         props: Vec::new(),
                     })?;
-                    self.edges(a, b)
+                    *slot = self
+                        .edges(*a, *b)
                         .into_iter()
-                        .find(|k| !links.contains_key(k))
-                        .ok_or_else(|| ApplyError::Refused("no connection was made".into()))?
+                        .find(|k| !taken.contains(k) && !links.contains_key(k));
+                    if let Some(k) = slot {
+                        taken.insert(k.clone());
+                    }
                 }
-            };
-            let mut link = link.clone();
+            }
+        } else if let Some(made) = made {
+            let mut edges: Vec<Option<(String, (ElementId, ElementId))>> = made
+                .into_iter()
+                .filter_map(|id| self.engine.element(id))
+                .filter_map(|e| Some((e.layout_key.clone(), e.ends?)))
+                .map(Some)
+                .collect();
+            for ((_, _, _, a, b), slot) in wanted.iter().zip(slots.iter_mut()) {
+                if slot.is_none() {
+                    let found = edges.iter_mut().find(|e| {
+                        e.as_ref()
+                            .is_some_and(|(_, ends)| *ends == (*a, *b) || *ends == (*b, *a))
+                    });
+                    *slot = found.and_then(Option::take).map(|(k, _)| k);
+                }
+            }
+        }
+        for ((link, source, target, _, _), slot) in wanted.iter().zip(slots) {
+            let key = slot.ok_or_else(|| ApplyError::Refused("no connection was made".into()))?;
+            let mut link = (*link).clone();
             link.source.clone_from(source);
             link.target.clone_from(target);
             links.insert(key, link);

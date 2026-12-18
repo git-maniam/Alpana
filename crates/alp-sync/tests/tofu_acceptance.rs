@@ -366,3 +366,69 @@ fn a_bucket_encryption_resource_is_read_as_a_key_connection() {
         1
     );
 }
+
+#[test]
+fn bucket_events_to_a_queue_and_a_topic_round_trip() {
+    let text = "resource \"aws_s3_bucket\" \"files\" {\n  bucket = \"example-files\"\n}\n\nresource \"aws_sqs_queue\" \"jobs\" {\n  name = \"jobs\"\n}\n\nresource \"aws_sns_topic\" \"news\" {\n  name = \"news\"\n}\n\nresource \"aws_sqs_queue_policy\" \"jobs_from_s3\" {\n  queue_url = aws_sqs_queue.jobs.url\n  policy    = jsonencode({\n    Version = \"2012-10-17\"\n    Statement = [\n      {\n        Effect    = \"Allow\"\n        Action    = \"sqs:SendMessage\"\n        Principal = { Service = \"s3.amazonaws.com\" }\n        Resource  = aws_sqs_queue.jobs.arn\n        Condition = { ArnEquals = { \"aws:SourceArn\" = aws_s3_bucket.files.arn } }\n      },\n    ]\n  })\n}\n\nresource \"aws_sns_topic_policy\" \"news_from_s3\" {\n  arn    = aws_sns_topic.news.arn\n  policy = jsonencode({\n    Version = \"2012-10-17\"\n    Statement = [\n      {\n        Effect    = \"Allow\"\n        Action    = \"sns:Publish\"\n        Principal = { Service = \"s3.amazonaws.com\" }\n        Resource  = aws_sns_topic.news.arn\n        Condition = { ArnEquals = { \"aws:SourceArn\" = aws_s3_bucket.files.arn } }\n      },\n    ]\n  })\n}\n\nresource \"aws_s3_bucket_notification\" \"files_events\" {\n  bucket = aws_s3_bucket.files.id\n\n  queue {\n    queue_arn = aws_sqs_queue.jobs.arn\n    events    = [\"s3:ObjectCreated:*\"]\n  }\n\n  topic {\n    topic_arn     = aws_sns_topic.news.arn\n    events        = [\"s3:ObjectRemoved:*\"]\n    filter_prefix = \"in/\"\n  }\n\n  depends_on = [aws_sns_topic_policy.news_from_s3, aws_sqs_queue_policy.jobs_from_s3]\n}\n";
+    let mut engine = empty("aws");
+    let reviewed = review(&engine, text).unwrap();
+    assert!(
+        reviewed.imported.kept.is_empty(),
+        "{:?}",
+        reviewed.imported.kept
+    );
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let Some(alp_core::TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    assert_eq!(
+        data.links
+            .values()
+            .filter(|l| l.relation == "event")
+            .count(),
+        2
+    );
+    let generated = files(&engine);
+    let main = &generated[3];
+    assert_eq!(main.matches("aws_s3_bucket_notification\"").count(), 1);
+    assert!(
+        main.contains("queue_arn = aws_sqs_queue.jobs.arn"),
+        "{main}"
+    );
+    assert!(
+        main.contains("topic_arn     = aws_sns_topic.news.arn"),
+        "{main}"
+    );
+    assert!(main.contains("filter_prefix = \"in/\""), "{main}");
+    assert!(main.contains("aws_sqs_queue_policy"), "{main}");
+    assert!(main.contains("aws_sns_topic_policy"), "{main}");
+    let _ = reopen(&engine);
+}
+
+/// A large Redraw is one text change and one undo step, and fast (it was one parse per element).
+#[test]
+fn a_large_redraw_is_quick_and_one_undo_step() {
+    let n = 400;
+    let mut text: String = (0..n)
+        .map(|i| format!("resource \"aws_s3_bucket\" \"b{i}\" {{}}\n"))
+        .collect();
+    text.push_str("resource \"aws_vpc\" \"v\" {\n  cidr_block = \"10.0.0.0/16\"\n}\n");
+    let mut engine = empty("aws");
+    let start = std::time::Instant::now();
+    redraw(&mut engine, &text);
+    let took = start.elapsed();
+    // Debug builds are several times slower; the release figure is a fraction of a second.
+    let budget = if cfg!(debug_assertions) { 20 } else { 2 };
+    assert!(took.as_secs() < budget, "redraw took {took:?}");
+    let generated = files(&engine)[3].clone();
+    assert!(generated.contains("aws_s3_bucket") && generated.contains("b399"));
+    assert_eq!(files(&reopen(&engine)), files(&engine));
+    engine.undo().unwrap();
+    assert!(engine.tofu_generate().is_none_or(|g| g.files[3].is_empty()));
+    // What is left is the preset step every fresh engine here starts with.
+    let mut left = 0;
+    while engine.undo().is_some() {
+        left += 1;
+    }
+    assert_eq!(left, 1, "the redraw was more than one undo step");
+}

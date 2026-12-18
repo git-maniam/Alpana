@@ -3001,7 +3001,21 @@ impl App {
 
     /// The ✕ in a preview pane's header; `true` when pressed.
     fn pane_close_button(ui: &mut egui::Ui) -> bool {
-        ui.small_button("\u{2715}")
+        // A cross drawn with lines: the font has no glyph for it on every system.
+        let size = egui::vec2(18.0, 18.0);
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+        let color = if response.hovered() {
+            ui.visuals().strong_text_color()
+        } else {
+            ui.visuals().text_color()
+        };
+        let stroke = egui::Stroke::new(1.5, color);
+        let c = rect.center();
+        let d = 4.0;
+        let painter = ui.painter();
+        painter.line_segment([c + egui::vec2(-d, -d), c + egui::vec2(d, d)], stroke);
+        painter.line_segment([c + egui::vec2(-d, d), c + egui::vec2(d, -d)], stroke);
+        response
             .on_hover_text(alp_i18n::tr("code-preview-toggle"))
             .clicked()
     }

@@ -198,6 +198,29 @@ fn document(statements: &[String]) -> String {
     format!("jsonencode({{\n  Version = \"2012-10-17\"\n  Statement = [\n{list}  ]\n}})")
 }
 
+/// The policy of a queue or topic that lets S3 send to it, only for the given buckets.
+pub(crate) fn notify(action: &str, resource: &str, buckets: &[String]) -> String {
+    let sources = match buckets {
+        [one] => one.clone(),
+        many => format!("[{}]", many.join(", ")),
+    };
+    let mut body = Body::new(3);
+    body.attributes(&[
+        ("Effect".to_owned(), "\"Allow\"".to_owned()),
+        ("Action".to_owned(), quoted(action)),
+        (
+            "Principal".to_owned(),
+            "{ Service = \"s3.amazonaws.com\" }".to_owned(),
+        ),
+        ("Resource".to_owned(), resource.to_owned()),
+        (
+            "Condition".to_owned(),
+            format!("{{ ArnEquals = {{ \"aws:SourceArn\" = {sources} }} }}"),
+        ),
+    ]);
+    document(&[body.text])
+}
+
 /// The trust policy that lets a service assume a role.
 pub(crate) fn assume(service: &str) -> String {
     let mut body = Body::new(3);

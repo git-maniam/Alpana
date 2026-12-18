@@ -920,6 +920,58 @@ impl DocumentEngine {
         Ok(report)
     }
 
+    /// Several commands as one text change: each applies to the model in turn, the canonical text
+    /// is written and checked once, and one undo entry (merged under `coalesce`) is recorded.
+    /// A bulk import uses it instead of one parse per element (§9 of the OpenTofu spec).
+    ///
+    /// Only for a document whose text is already the canonical text of its model: the body is
+    /// regenerated, so anything else (comments, hand layout of the text) would be lost. Every
+    /// other case, a refused command or a result that does not verify returns an error and
+    /// leaves the document unchanged; the caller then applies the commands one by one.
+    ///
+    /// # Errors
+    /// [`EngineError::ReadOnly`], [`EngineError::NoModel`], a model refusal, or
+    /// [`EngineError::VerificationFailed`] when the text is not canonical or does not verify.
+    pub fn apply_commands_bulk(
+        &mut self,
+        cmds: &[ModelCommand],
+        measurer: &dyn TextMeasurer,
+        coalesce: u64,
+    ) -> Result<ChangeReport, EngineError> {
+        if self.analysis.has_errors() {
+            return Err(EngineError::ReadOnly);
+        }
+        let model = self.model.clone().ok_or(EngineError::NoModel)?;
+        let style = SerializeStyle::default();
+        if self.canonical_body(&model.serialize(&style)) != self.body {
+            return Err(EngineError::VerificationFailed);
+        }
+        let mut expected = model.clone_box();
+        for cmd in cmds {
+            expected.apply(cmd)?;
+        }
+        let expected_text = expected.serialize(&style);
+        let text = self.canonical_body(&expected_text);
+        let analysis = self.resolver.analyze(&text);
+        if !verifies(&analysis, &expected_text, &style) {
+            return Err(EngineError::VerificationFailed);
+        }
+        self.grow_relabeled = true;
+        self.in_command = true;
+        let report = self.commit_text(
+            text,
+            analysis,
+            Some((Origin::Command, coalesce)),
+            None,
+            measurer,
+            false,
+            None,
+        );
+        self.grow_relabeled = false;
+        self.in_command = false;
+        Ok(report)
+    }
+
     /// Format Document (spec §9.7): rewrite the diagram in the canonical style of its
     /// serializer, keeping the preamble. One undo step; an already canonical document is a
     /// no-op.

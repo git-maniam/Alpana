@@ -39,6 +39,8 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/aws` 
 | `aws_s3_bucket` | – | – |
 | `aws_s3_bucket_server_side_encryption_configuration` | bucket, [rule] | – |
 | `aws_s3_bucket_notification` | bucket | – |
+| `aws_sqs_queue_policy` | policy, queue_url | – |
+| `aws_sns_topic_policy` | arn, policy | – |
 | `aws_cloudfront_distribution` | enabled, [default_cache_behavior], default_cache_behavior.allowed_methods, default_cache_behavior.cached_methods, default_cache_behavior.target_origin_id, default_cache_behavior.viewer_protocol_policy, [origin], origin.domain_name, origin.origin_id, [restrictions], [restrictions.geo_restriction], restrictions.geo_restriction.restriction_type, [viewer_certificate] | – |
 | `aws_route53_zone` | name | – |
 | `aws_route53_record` | name, type, zone_id | – |

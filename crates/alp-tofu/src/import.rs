@@ -598,9 +598,14 @@ fn suggest(
         for block in notification
             .blocks
             .iter()
-            .filter(|b| b.kind == "lambda_function")
+            .filter(|b| matches!(b.kind.as_str(), "lambda_function" | "queue" | "topic"))
         {
-            let Some(function) = target_of(block.body.get("lambda_function_arn"), "arn") else {
+            let argument = match block.kind.as_str() {
+                "queue" => "queue_arn",
+                "topic" => "topic_arn",
+                _ => "lambda_function_arn",
+            };
+            let Some(function) = target_of(block.body.get(argument), "arn") else {
                 continue;
             };
             let l = link(

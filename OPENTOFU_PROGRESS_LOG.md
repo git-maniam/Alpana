@@ -22,9 +22,22 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 T4 close-out (2026-12-18, owner asked for everything missing from T4), in this order, one commit each:
 A20 subnet picker, A11 event trigger, Strict canvas markers + palette section, encryption key, Azure/GCP network, LB targets and health checks, Google IAM targets, S3 GCP secret version, by-eye pass. Done: **A20** (subnet picker, `min` rule, `TofuResource.companions`, importer reads a group's extra subnets, S1 golden regenerated). Done: **A11** (S3 → Lambda; `generate/events.rs`, one notification per bucket with `depends_on` its permissions, importer reads it back). Done: **Strict canvas markers + Infrastructure Connectors palette section** (`editor/strict.rs`, `Editor::default_relation`). Done: **encryption key, AWS** (catalogue refs plus `with`, `generate/encryption.rs`, importer reads bucket encryption). Done: **Google network**, **LB targets and health checks**. Done: **Google IAM targets**, **S3 secret version**, by-eye pass. **T4 closed except the items under Next action.**
 
-## T6 (export): built 2026-12-18, awaiting CI and a hand check
+## T6 (export): built 2026-12-18, CI green (1a1b62c)
 
-`alp-export/src/tofu.rs` (plan, write with staging and rollback, symlink refusal, shadow/override warnings, `format` via `tofu fmt -`), `ExportFormat::OpenTofu` plus folder chooser, overwrite confirmation and optional fmt prompt in `alp-app/src/main.rs`, A26 Mermaid-loss confirmation, unapplied-draft banner. Tests: `alp-export/tests/tofu_export.rs` (A8, symlink, byte re-export). Not clicked through by hand yet.
+`alp-export/src/tofu.rs` (plan, write with staging and rollback, symlink refusal, shadow/override warnings, `format` via `tofu fmt -`), `ExportFormat::OpenTofu` plus folder chooser, overwrite confirmation and optional fmt prompt in `alp-app/src/main.rs`, A26 Mermaid-loss confirmation, unapplied-draft banner. Tests: `alp-export/tests/tofu_export.rs` (A8, symlink, byte re-export).
+
+## T7 (by-eye, keyboard, docs): in progress
+
+Done: screenshots of the Mermaid, Python and OpenTofu Code sides and of the event, encryption and health-check link fields (light and dark); fixed a stray "link" type label on connection forms and the unlabelled "Add properties as JSON" box (`labelled_by`). Modals (export format, Mermaid loss, Redraw review) close on Esc and every button has a text label (code reading).
+
+**Untested cases**
+- VoiceOver: never run; only the `labelled_by` wiring was checked by reading code.
+- Tab order through the inspector and dialogs: read, not exercised by hand.
+- Export folder dialog, overwrite and shadow prompts, the `tofu fmt` prompt: native dialogs, never clicked through.
+- Apply, Discard, paste and the close prompt of the OpenTofu editors: not clicked through.
+- Redraw of 2,000 resources takes about 7 s on the UI thread.
+- Azure and Google link forms (event, encryption, health check exist on AWS only) were not looked at.
+- `cargo test --workspace` is run by CI only.
 
 ## T5 (read OpenTofu): core done, not closed against the spec
 

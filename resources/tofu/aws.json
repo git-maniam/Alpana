@@ -350,7 +350,37 @@
           { "name": "filter_prefix" },
           { "name": "filter_suffix" }
         ]
+      }, {
+        "name": "queue",
+        "args": [
+          { "name": "queue_arn", "ref": ["aws_sqs_queue.arn"] },
+          { "name": "events" },
+          { "name": "filter_prefix" },
+          { "name": "filter_suffix" }
+        ]
+      }, {
+        "name": "topic",
+        "args": [
+          { "name": "topic_arn", "ref": ["aws_sns_topic.arn"] },
+          { "name": "events" },
+          { "name": "filter_prefix" },
+          { "name": "filter_suffix" }
+        ]
       }]
+    },
+    {
+      "type": "aws_sqs_queue_policy",
+      "args": [
+        { "name": "queue_url", "ref": ["aws_sqs_queue.url"] },
+        { "name": "policy" }
+      ]
+    },
+    {
+      "type": "aws_sns_topic_policy",
+      "args": [
+        { "name": "arn", "ref": ["aws_sns_topic.arn"] },
+        { "name": "policy" }
+      ]
     },
     {
       "type": "aws_cloudfront_distribution",
