@@ -144,6 +144,7 @@ impl Editor {
                 let (props, styles) = split_styles(self.default_edge.clone());
                 let report = self.run(ModelCommand::Connect { from, to, props }, Some(at), None)?;
                 self.style_new_edges(&report, &styles);
+                self.relate_new_edges(&report);
                 Ok(report)
             }
             CanvasAction::Reconnect { edge, end, to } => {
@@ -449,6 +450,9 @@ impl Editor {
     }
 
     pub(super) fn palette_item(&self, id: &str) -> Result<PaletteItem, EditorError> {
+        if let Some(relation) = super::strict::relation_of(id) {
+            return Ok(super::strict::relation_item(relation));
+        }
         self.engine
             .kind()
             .or_else(|| {
@@ -524,6 +528,32 @@ impl Editor {
         }
     }
 
+    /// Gives each new connection the relation of the armed Infrastructure Connector. A
+    /// relation the two ends cannot carry leaves the connection without one, which Strict
+    /// marks.
+    fn relate_new_edges(&mut self, report: &ChangeReport) {
+        let Some(relation) = self.default_relation.clone() else {
+            return;
+        };
+        let keys: Vec<String> = report
+            .new_elements
+            .iter()
+            .filter_map(|i| self.engine.element(*i))
+            .filter(|e| e.ends.is_some())
+            .map(|e| e.layout_key.clone())
+            .collect();
+        for key in keys {
+            let Some(cloud) = self.engine.tofu_resolution().and_then(|r| r.cloud) else {
+                return;
+            };
+            let _ = self.apply_inspector_edit(crate::inspector::InspectorEdit::Tofu {
+                target: format!("{cloud}/link/{key}"),
+                key: Some("@relation".into()),
+                value: relation.clone(),
+            });
+        }
+    }
+
     fn new_node(&self, report: &ChangeReport) -> Option<ElementId> {
         report
             .new_elements
@@ -571,6 +601,7 @@ impl Editor {
         match self.run(ModelCommand::Connect { from, to, props }, None, group) {
             Ok(second) => {
                 self.style_new_edges(&second, &styles);
+                self.relate_new_edges(&second);
                 merge(&mut report, second);
             }
             Err(e) => return Err(self.abandon(e)),
@@ -814,6 +845,7 @@ impl Editor {
         match self.palette_item(item)?.action {
             PaletteAction::EdgeStyle { props } => {
                 self.default_edge = props;
+                self.default_relation = super::strict::relation_of(item).map(str::to_owned);
                 self.palette_panel.set_edge_style(Some(item.to_owned()));
                 Ok(ChangeReport::default())
             }

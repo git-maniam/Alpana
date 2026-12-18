@@ -774,3 +774,40 @@ fn bucket_events_share_one_notification_and_leave_with_their_connections() {
     let data = data_of(&ed).cloned().unwrap();
     assert!(alp_sync::tofu_form::edit(&r, data, first, Some("events"), r#"["nope"]"#).is_err());
 }
+
+#[test]
+fn strict_offers_connectors_that_set_the_relation_of_a_new_connection() {
+    use alp_canvas::CanvasAction;
+    let mut ed = Editor::new(
+        "architecture-beta\n    group cloud(aws:aws-cloud)[Cloud]\n    group net(aws:virtual-private-cloud-vpc)[Net] in cloud\n    service app(aws:arch-amazon-ec2)[App] in net\n    service db(aws:arch-amazon-rds)[DB] in net\n",
+    );
+    change(&mut ed, "aws/provider", Some("@strict"), "true");
+    let id = |ed: &Editor, key: &str| {
+        ed.engine()
+            .elements()
+            .iter()
+            .find(|e| e.layout_key == key)
+            .unwrap()
+            .id
+    };
+    let (app, db) = (id(&ed, "app"), id(&ed, "db"));
+    ed.dispatch(CanvasAction::SetDefaultEdgeFromPalette(
+        "tofu-relation:network".into(),
+    ))
+    .unwrap();
+    ed.dispatch(CanvasAction::Connect {
+        from: app,
+        to: db,
+        at: kurbo::Point::ZERO,
+    })
+    .unwrap();
+    let data = data_of(&ed).unwrap();
+    let relations: Vec<_> = data.links.values().map(|l| l.relation.as_str()).collect();
+    assert_eq!(relations, ["network"]);
+    // The connection carries a relation, so Strict does not leave it out.
+    let excluded = ed.engine().tofu_resolution().unwrap().excluded;
+    assert!(
+        excluded.iter().all(|(k, _)| !k.contains('→')),
+        "{excluded:?}"
+    );
+}

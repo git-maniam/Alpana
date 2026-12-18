@@ -75,6 +75,8 @@ impl From<EngineError> for EditorError {
 pub struct Editor {
     pub(crate) engine: DocumentEngine,
     pub(crate) cache: SourceCache,
+    /// Elements Strict leaves out of OpenTofu, by revision.
+    pub(crate) strict_marks: Option<(u64, Vec<ElementId>)>,
     pub(crate) tofu_inspector_cache: Option<(u64, Option<ElementId>, bool, bool)>,
     /// The canvas view (camera, tool, selection, in-place label editor).
     pub view: CanvasView,
@@ -85,6 +87,8 @@ pub struct Editor {
     pub(crate) egui_measurer: bool,
     /// Edge properties used by every new connection (from the palette's edge items).
     pub(crate) default_edge: Vec<(PropKey, PropValue)>,
+    /// The OpenTofu relation the next connection gets (Strict connectors).
+    pub(crate) default_relation: Option<String>,
     pub(crate) group_seq: u64,
     pub(crate) store_layout: bool,
     pub(crate) view_size: (f32, f32),
@@ -133,6 +137,7 @@ impl Editor {
             engine,
             cache: SourceCache::new(),
             tofu_inspector_cache: None,
+            strict_marks: None,
             view,
             palette_panel: PalettePanel::new(),
             layers_open: false,
@@ -140,6 +145,7 @@ impl Editor {
             measurer,
             egui_measurer,
             default_edge: Vec::new(),
+            default_relation: None,
             group_seq: 0,
             store_layout: true,
             view_size: (800.0, 600.0),
@@ -165,6 +171,7 @@ impl Editor {
         self.tofu_inspector_cache = None;
         self.inspector.reset_tofu();
         self.default_edge.clear();
+        self.default_relation = None;
         self.group_seq = 0;
         self.view.forget_last_item();
         self.view.selection.clear();

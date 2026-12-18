@@ -135,6 +135,7 @@ impl Editor {
                 let avail = ui.available_size();
                 self.view_size = (avail.x, avail.y);
                 self.view.colors = Some(canvas_colors(theme));
+                let marked = self.strict_marked();
                 let src = self.cache.source(&self.engine, &*self.measurer);
                 let controls = super::controls::Controls::new(
                     canvas_rect,
@@ -144,6 +145,7 @@ impl Editor {
                         || self.last_error.is_some(),
                 );
                 actions = self.view.show_with_overlays(ui, &src, &controls.rects);
+                Self::paint_strict_marks(&self.view, marked, ui, theme, canvas_rect, &src);
                 if !modal_open {
                     events.extend(controls.show(ui, theme, &mut self.view));
                 }

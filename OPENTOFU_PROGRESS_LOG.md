@@ -20,7 +20,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 ## In progress
 
 T4 close-out (2026-12-18, owner asked for everything missing from T4), in this order, one commit each:
-A20 subnet picker, A11 event trigger, Strict canvas markers + palette section, encryption key, Azure/GCP network, LB targets and health checks, Google IAM targets, S3 GCP secret version, by-eye pass. Done: **A20** (subnet picker, `min` rule, `TofuResource.companions`, importer reads a group's extra subnets, S1 golden regenerated). Done: **A11** (S3 → Lambda; `generate/events.rs`, one notification per bucket with `depends_on` its permissions, importer reads it back). Current: **Strict canvas markers + Infrastructure Connectors palette section**.
+A20 subnet picker, A11 event trigger, Strict canvas markers + palette section, encryption key, Azure/GCP network, LB targets and health checks, Google IAM targets, S3 GCP secret version, by-eye pass. Done: **A20** (subnet picker, `min` rule, `TofuResource.companions`, importer reads a group's extra subnets, S1 golden regenerated). Done: **A11** (S3 → Lambda; `generate/events.rs`, one notification per bucket with `depends_on` its permissions, importer reads it back). Done: **Strict canvas markers + Infrastructure Connectors palette section** (`editor/strict.rs`, `Editor::default_relation`). Current: **encryption key**.
 
 ## T5 (read OpenTofu): core done, not closed against the spec
 
@@ -63,7 +63,6 @@ T4 is **not complete** against the spec. Remaining:
 - Encryption key relations.
 - Network on Azure and GCP.
 - Google IAM for targets other than bucket and Cloud SQL.
-- Strict: no canvas markers, no Infrastructure Connectors palette section.
 - No S3 (GCP) Secret Manager secret version fed by the database variable.
 - The new inspector controls have not been checked by eye.
 - After T4 and the T5 items above: T6 (export), T7.

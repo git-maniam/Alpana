@@ -398,6 +398,7 @@ impl Editor {
         self.view.armed = None;
         self.palette_panel.set_armed(None);
         self.default_edge.clear();
+        self.default_relation = None;
         self.palette_panel.set_edge_style(None);
         self.after_change(&report, false);
         match self.palette_item(&p.item)?.action {
