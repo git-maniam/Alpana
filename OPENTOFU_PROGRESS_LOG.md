@@ -31,9 +31,9 @@ Built: parser (`alp-tofu/src/hcl.rs`), importer (`import.rs`), one-step Redraw
 |---|---|
 | A3, A4, A5, A7, A9, A10, A12, A14, A19, A24, §9.2 | pass |
 | Round trip S1–S3 | pass, byte for byte |
-| Fuzz run | **owed**: `cargo-fuzz`/nightly not installed; target `alp-tofu/fuzz` (`cargo +nightly fuzz run parse_hcl`); a seeded mutation test stands in |
+| Fuzz run | pass 2026-12-18: `cargo +nightly fuzz run parse_hcl -- -max_total_time=300`, 6,201,578 runs, no crash, hang or OOM |
 
-T5 is **not complete** only because the fuzz run is part of its exit criteria.
+T5 is complete against its exit criteria (fuzz run passed).
 
 Noted for later:
 - Performance: Redraw of 2,000 resources takes about 7 s on the UI thread (one command per element);
