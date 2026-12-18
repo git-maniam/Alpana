@@ -20,6 +20,51 @@ pub const ENCRYPTION: &str = "encryption";
 /// The source may act on the target: a role and its policy.
 pub const IAM: &str = "iam";
 
+/// Targets on Google Cloud that take a grant on themselves, never on the project: the target
+/// type, the member resource, its argument naming the target and the attribute it takes
+/// (`r/*_iam` of the pinned provider).
+pub(crate) const GOOGLE_RESOURCE_GRANTS: [(&str, &str, &str, &str); 4] = [
+    (
+        "google_storage_bucket",
+        "google_storage_bucket_iam_member",
+        "bucket",
+        "name",
+    ),
+    (
+        "google_pubsub_topic",
+        "google_pubsub_topic_iam_member",
+        "topic",
+        "name",
+    ),
+    (
+        "google_secret_manager_secret",
+        "google_secret_manager_secret_iam_member",
+        "secret_id",
+        "secret_id",
+    ),
+    (
+        "google_bigquery_dataset",
+        "google_bigquery_dataset_iam_member",
+        "dataset_id",
+        "dataset_id",
+    ),
+];
+
+/// Secrets that can be given a value from a variable: the secret type, its version resource and
+/// the argument of the version that names the secret.
+pub(crate) const SECRET_VERSIONS: [(&str, &str, &str); 2] = [
+    (
+        "google_secret_manager_secret",
+        "google_secret_manager_secret_version",
+        "secret",
+    ),
+    (
+        "aws_secretsmanager_secret",
+        "aws_secretsmanager_secret_version",
+        "secret_id",
+    ),
+];
+
 const AZURE_PRINCIPALS: [&str; 5] = [
     "azurerm_linux_virtual_machine",
     "azurerm_windows_virtual_machine",
@@ -52,10 +97,8 @@ pub fn offered(catalogue: &Catalogue, source: &str, target: &str) -> Vec<&'stati
                 out.push(NETWORK);
             }
             if GCP_PRINCIPALS.contains(&source)
-                && matches!(
-                    target,
-                    "google_storage_bucket" | "google_sql_database_instance"
-                )
+                && (target == "google_sql_database_instance"
+                    || GOOGLE_RESOURCE_GRANTS.iter().any(|g| g.0 == target))
             {
                 out.push(IAM);
             }

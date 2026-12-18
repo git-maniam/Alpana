@@ -257,6 +257,12 @@ fn regenerate(
             parent: c.parent.clone(),
         });
         data.resources.insert(address.clone(), c.resource.clone());
+        // The variables a secret's companions read are declared by the input already.
+        for value in c.resource.companions.values().flat_map(|a| a.values()) {
+            if let TofuValue::Var { name } = value {
+                data.variables.entry(name.clone()).or_default();
+            }
+        }
     }
     let dependencies = drawn.iter().flat_map(|(a, c)| {
         c.depends.iter().map(move |d| TofuLink {
@@ -675,9 +681,11 @@ fn suggest(
         }
         groups.entry(format!("iam {owner}")).or_default().push(l);
     };
-    for (_, grant) in of_type("google_storage_bucket_iam_member") {
-        if let Some(bucket) = target_of(grant.get("bucket"), "name") {
-            google(grant, bucket, &mut groups);
+    for (_, member, argument, attribute) in relations::GOOGLE_RESOURCE_GRANTS {
+        for (_, grant) in of_type(member) {
+            if let Some(target) = target_of(grant.get(argument), attribute) {
+                google(grant, target, &mut groups);
+            }
         }
     }
     // A project grant names no target: it is drawn only when one instance can be meant.
@@ -1047,6 +1055,32 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
                         .insert(f.name.clone(), TofuValue::List { value: extra });
                 }
             }
+        }
+    }
+    // A secret whose value comes from a variable: its version resource belongs to the secret
+    // (`TofuResource::companions`).
+    for (address, c) in drawn.iter_mut() {
+        let Some((_, version, link)) = relations::SECRET_VERSIONS
+            .iter()
+            .find(|v| v.0 == c.resource.resource_type)
+        else {
+            continue;
+        };
+        let Some(body) = bodies.iter().find_map(|(a, b)| {
+            (a.split('.').next() == Some(*version)
+                && target_of(b.get(link), "id").as_ref() == Some(address))
+            .then_some(b)
+        }) else {
+            continue;
+        };
+        let held: Option<IndexMap<String, TofuValue>> = body
+            .attrs
+            .iter()
+            .filter(|(k, _)| k != link)
+            .map(|(k, e)| Some((k.clone(), to_value(e, &known)?)))
+            .collect();
+        if let Some(held) = held.filter(|h| !h.is_empty() && body.blocks.is_empty()) {
+            c.resource.companions.insert((*version).to_owned(), held);
         }
     }
     let expected: HashMap<&String, String> =

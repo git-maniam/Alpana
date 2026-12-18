@@ -569,11 +569,20 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
                     }
                     continue;
                 }
-                let companion = field.name.contains('/');
+                let value_pick = field.name == "@secretvalue";
+                let companion = field.name.contains('/') || value_pick;
                 if !field.picks.is_empty() || companion {
-                    let shown = field.name.replace(['_', '/'], " ");
-                    ui.label(if companion { &shown } else { &label })
-                        .on_hover_text(&field.name);
+                    let shown = field.name.replace(['_', '/'], " ").replace('@', "");
+                    let shown = if value_pick {
+                        "secret value".to_owned()
+                    } else {
+                        shown
+                    };
+                    // An inherited reference already named the field just above.
+                    if field.inherited.is_none() {
+                        ui.label(if companion { &shown } else { &label })
+                            .on_hover_text(&field.name);
+                    }
                     if field.picks.is_empty() {
                         ui.weak("No other resource of this kind in the diagram");
                     }

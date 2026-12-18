@@ -200,6 +200,11 @@ fn s3_google_cloud_run_with_cloud_sql() {
                 "replication.auto.@add",
                 "0",
             ),
+            (
+                "gcp/google_secret_manager_secret/secret",
+                "@pick:@secretvalue",
+                "db_root_password",
+            ),
             (link, "@relation", "iam"),
             (link, "role", "roles/cloudsql.client"),
             (link, "account_id", "example-run"),

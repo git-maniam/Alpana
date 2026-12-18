@@ -403,6 +403,12 @@
       "type": "google_secret_manager_secret_version",
       "args": [
         {
+          "name": "secret",
+          "ref": [
+            "google_secret_manager_secret.id"
+          ]
+        },
+        {
           "name": "secret_data",
           "secret": {
             "write_only": "secret_data_wo",
@@ -454,6 +460,18 @@
     },
     {
       "type": "google_compute_region_network_endpoint_group",
+      "args": []
+    },
+    {
+      "type": "google_pubsub_topic_iam_member",
+      "args": []
+    },
+    {
+      "type": "google_secret_manager_secret_iam_member",
+      "args": []
+    },
+    {
+      "type": "google_bigquery_dataset_iam_member",
       "args": []
     }
   ]

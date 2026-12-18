@@ -58,6 +58,7 @@ pub struct Generated {
 mod encryption;
 mod events;
 mod firewall;
+mod secrets;
 
 /// One resource block before ordering.
 struct Draft {
@@ -860,7 +861,7 @@ fn grant_google(
         ) else {
             continue;
         };
-        // `(bucket address, role)`; no bucket means the project.
+        // `(target index in the grant table and address, role)`; no target means the project.
         let mut roles = BTreeSet::new();
         for link in links {
             let Some(target) = owners.get(link.target.as_str()) else {
@@ -868,9 +869,11 @@ fn grant_google(
             };
             match role(link) {
                 Some(r) => {
-                    let bucket =
-                        (target.resource_type == "google_storage_bucket").then(|| address(target));
-                    roles.insert((bucket, r));
+                    let own = relations::GOOGLE_RESOURCE_GRANTS
+                        .iter()
+                        .position(|g| g.0 == target.resource_type)
+                        .map(|i| (i, address(target)));
+                    roles.insert((own, r));
                 }
                 None => {
                     head.body.comment("TODO: role on the connection");
@@ -879,16 +882,17 @@ fn grant_google(
             }
         }
         drafts.push(head);
-        for (bucket, role) in roles {
-            if let Some(bucket) = bucket {
-                let base = format!("{}_bucket_grant", source.name);
-                let name = unique(names, "google_storage_bucket_iam_member", &base);
+        for (own, role) in roles {
+            if let Some((index, target)) = own {
+                let (_, member, argument, attribute) = relations::GOOGLE_RESOURCE_GRANTS[index];
+                let base = format!("{}_{}_grant", source.name, argument.trim_end_matches("_id"));
+                let name = unique(names, member, &base);
                 drafts.extend(derived(
                     catalogue,
-                    "google_storage_bucket_iam_member",
+                    member,
                     &name,
                     [
-                        ("bucket", Some(reference(&bucket, "name"))),
+                        (argument, Some(reference(&target, attribute))),
                         ("role", Some(text(role))),
                         ("member", Some(reference(&account_address, "member"))),
                     ],
@@ -1601,6 +1605,7 @@ pub fn generate(
     connect(catalogue, &access, &owners, &mut names, &mut drafts);
     grant_azure(catalogue, &access, &owners, &mut names, &mut drafts);
     grant_google(catalogue, data, &access, &owners, &mut names, &mut drafts);
+    secrets::versions(catalogue, data, &owners, &mut names, &mut drafts);
     let mut out = Generated::default();
     if let Some(data) = data {
         depend(&mut drafts, resolution, data, &mut out.cycles);

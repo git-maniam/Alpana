@@ -515,7 +515,7 @@ fn azure_and_google_grants_use_the_principals_identity() {
 #[test]
 fn google_grants_never_widen_past_the_target() {
     let mut ed = Editor::new(
-        "architecture-beta\n    service run(gcp:cloud-run)[Run]\n    service files(gcp:cloud-storage)[Files]\n    service topic(gcp:pubsub)[Topic]\n    run:R --> L:files\n    run:B --> T:topic\n",
+        "architecture-beta\n    service run(gcp:cloud-run)[Run]\n    service files(gcp:cloud-storage)[Files]\n    service topic(gcp:pubsub)[Topic]\n    service vm(gcp:compute-engine)[Vm]\n    run:R --> L:files\n    run:B --> T:topic\n    run:T --> B:vm\n",
     );
     let link = "gcp/link/run→files#0";
     change(&mut ed, link, Some("@relation"), "iam");
@@ -527,9 +527,23 @@ fn google_grants_never_widen_past_the_target() {
         "{main}"
     );
     assert!(!main.contains("google_project_iam_member"), "{main}");
+    // A topic takes a grant on itself.
+    let topic = "gcp/link/run→topic#0";
+    change(&mut ed, topic, Some("@relation"), "iam");
+    change(&mut ed, topic, Some("role"), "roles/pubsub.publisher");
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(
+        main.contains("resource \"google_pubsub_topic_iam_member\""),
+        "{main}"
+    );
+    assert!(
+        main.contains("topic  = google_pubsub_topic.topic.name"),
+        "{main}"
+    );
+    assert!(!main.contains("google_project_iam_member"), "{main}");
     // A target without a narrower grant is not offered IAM at all.
     let edit = InspectorEdit::Tofu {
-        target: "gcp/link/run→topic#0".into(),
+        target: "gcp/link/run→vm#0".into(),
         key: Some("@relation".into()),
         value: "iam".into(),
     };
@@ -962,4 +976,67 @@ fn a_load_balancer_forwards_to_functions_and_groups_and_checks_health() {
     let r = ed.engine().tofu_resolution().unwrap();
     let data = data_of(&ed).cloned().unwrap();
     assert!(alp_sync::tofu_form::edit(&r, data, to_web, Some("health_path"), "health").is_err());
+}
+
+#[test]
+fn a_secret_takes_its_value_from_a_shared_or_new_variable() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    service db(gcp:cloud-sql)[DB]\n    service one(gcp:secret-manager)[One]\n    service two(gcp:secret-manager)[Two]\n",
+    );
+    change(&mut ed, "gcp/provider", Some("project"), "example-project");
+    change(
+        &mut ed,
+        "gcp/google_sql_database_instance/db",
+        Some("@secret:root_password"),
+        "set",
+    );
+    let (one, two) = (
+        "gcp/google_secret_manager_secret/one",
+        "gcp/google_secret_manager_secret/two",
+    );
+    let picks = |ed: &Editor, key: &str| {
+        form_of(ed, key)
+            .fields
+            .into_iter()
+            .find(|f| f.name == "@secretvalue")
+            .unwrap()
+            .picks
+    };
+    assert_eq!(
+        picks(&ed, "one"),
+        [
+            ("db_root_password".to_owned(), false),
+            ("new variable".to_owned(), false)
+        ]
+    );
+    change(&mut ed, one, Some("@pick:@secretvalue"), "db_root_password");
+    change(&mut ed, two, Some("@pick:@secretvalue"), "new variable");
+    let generated = ed.engine().tofu_generate().unwrap();
+    let main = &generated.files[3];
+    assert_eq!(
+        main.matches("secret_data_wo         = var.db_root_password")
+            .count(),
+        1,
+        "{main}"
+    );
+    assert!(main.contains("var.two_value"), "{main}");
+    assert!(
+        generated.files[2].contains("variable \"two_value\""),
+        "{}",
+        generated.files[2]
+    );
+    // Taking the value away removes the version and a variable nothing else uses.
+    change(&mut ed, two, Some("@pick:@secretvalue"), "two_value");
+    let generated = ed.engine().tofu_generate().unwrap();
+    assert!(!generated.files[3].contains("var.two_value"));
+    assert!(!generated.files[2].contains("two_value"));
+    // The shared variable stays while the database uses it.
+    change(&mut ed, one, Some("@pick:@secretvalue"), "db_root_password");
+    let generated = ed.engine().tofu_generate().unwrap();
+    assert!(generated.files[2].contains("db_root_password"));
+    assert!(!generated.files[3].contains("secret_version"));
+    // A variable that is not ephemeral and sensitive is refused.
+    let r = ed.engine().tofu_resolution().unwrap();
+    let data = data_of(&ed).cloned().unwrap();
+    assert!(alp_sync::tofu_form::edit(&r, data, one, Some("@pick:@secretvalue"), "nope").is_err());
 }

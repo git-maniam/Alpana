@@ -32,6 +32,9 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/googl
 | `google_redis_instance` | memory_size_gb, name | – |
 | `google_storage_bucket` | location, name | – |
 | `google_storage_bucket_iam_member` | bucket, member, role | – |
+| `google_pubsub_topic_iam_member` | member, role, topic | – |
+| `google_secret_manager_secret_iam_member` | member, role, secret_id | – |
+| `google_bigquery_dataset_iam_member` | dataset_id, member, role | – |
 | `google_bigquery_dataset` | dataset_id | – |
 | `google_bigquery_table` | dataset_id, table_id | – |
 | `google_pubsub_topic` | name | – |

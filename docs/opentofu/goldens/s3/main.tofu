@@ -7,6 +7,12 @@ resource "google_secret_manager_secret" "secret" {
   }
 }
 
+resource "google_secret_manager_secret_version" "secret_version" {
+  secret                 = google_secret_manager_secret.secret.id
+  secret_data_wo         = var.db_root_password
+  secret_data_wo_version = 1
+}
+
 resource "google_service_account" "run_sa" {
   account_id = "example-run"
 }

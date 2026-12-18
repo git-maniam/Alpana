@@ -261,9 +261,12 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                 target: target.clone(),
                 project_wide: cloud == "gcp"
                     && link.is_some_and(|l| l.relation == relations::IAM)
-                    && r.resources
-                        .iter()
-                        .any(|m| m.key == *target && m.resource_type != "google_storage_bucket"),
+                    && r.resources.iter().any(|m| {
+                        m.key == *target
+                            && !relations::GOOGLE_RESOURCE_GRANTS
+                                .iter()
+                                .any(|g| g.0 == m.resource_type)
+                    }),
                 options,
             }),
         });
@@ -319,6 +322,38 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                         row.hint = format!("At least {} (picked or typed IDs)", field.min);
                     }
                 }
+            }
+            // A secret takes its value from a variable, shared with other secrets.
+            if let Some((_, version, _)) = relations::SECRET_VERSIONS
+                .iter()
+                .find(|v| v.0 == mapped.resource_type)
+            {
+                let current = stored
+                    .and_then(|s| s.companions.get(*version))
+                    .and_then(|c| {
+                        c.values().find_map(|v| match v {
+                            TofuValue::Var { name } => Some(name.clone()),
+                            _ => None,
+                        })
+                    });
+                let mut picks: Vec<(String, bool)> = data
+                    .into_iter()
+                    .flat_map(|d| &d.variables)
+                    .filter(|(_, v)| v.ephemeral && v.sensitive)
+                    .map(|(n, _)| (n.clone(), current.as_deref() == Some(n.as_str())))
+                    .collect();
+                picks.push((NEW_VARIABLE.to_owned(), false));
+                fields.push(TofuField {
+                    name: "@secretvalue".into(),
+                    value: String::new(),
+                    required: false,
+                    hint: "Value from a variable".into(),
+                    editable: false,
+                    inherited: None,
+                    secret: None,
+                    picks,
+                    list: false,
+                });
             }
             // A companion (a subnet group) takes its members from the owner.
             for field in spec.fields.iter().filter(|f| f.parent) {
@@ -481,7 +516,118 @@ fn uses(args: &Args, variable: &str) -> bool {
 }
 
 fn uses_any(data: &TofuData, variable: &str) -> bool {
-    data.resources.values().any(|r| uses(&r.args, variable))
+    data.resources
+        .values()
+        .any(|r| uses(&r.args, variable) || r.companions.values().any(|c| uses(c, variable)))
+}
+
+/// The name that picks a new variable in the secret-value list.
+pub const NEW_VARIABLE: &str = "new variable";
+
+/// Feeds a secret's value from a variable (`text` is its name, or [`NEW_VARIABLE`]), or stops
+/// feeding it (`text` is the variable already in use). One ephemeral variable may feed several
+/// secrets and database passwords; the value itself is never asked for or stored.
+fn secret_value(
+    r: &Resolution,
+    mut data: TofuData,
+    cat: &Catalogue,
+    ty: &str,
+    k: &str,
+    text: &str,
+) -> Result<TofuData, String> {
+    let stale = "The OpenTofu selection changed";
+    let (_, version, _) = *relations::SECRET_VERSIONS
+        .iter()
+        .find(|v| v.0 == ty)
+        .ok_or(stale)?;
+    let field = cat
+        .get(version)
+        .and_then(|v| v.fields.iter().find(|f| f.secret.is_some()))
+        .ok_or(stale)?;
+    let secret = field.secret.clone().ok_or(stale)?;
+    let m = r
+        .resources
+        .iter()
+        .find(|m| m.key == k && m.resource_type == ty)
+        .ok_or(stale)?;
+    let res = data
+        .resources
+        .entry(k.into())
+        .or_insert_with(|| TofuResource {
+            resource_type: ty.into(),
+            name: m.name.clone(),
+            ..Default::default()
+        });
+    let current = res
+        .companions
+        .get(version)
+        .and_then(|c| match c.get(&secret.write_only) {
+            Some(TofuValue::Var { name }) => Some(name.clone()),
+            _ => None,
+        });
+    let owner = res.name.clone();
+    let mut created = false;
+    let chosen = if current.as_deref() == Some(text) {
+        None
+    } else if text == NEW_VARIABLE {
+        let base = format!("{owner}_value");
+        let mut name = base.clone();
+        let mut n = 1;
+        while data.variables.contains_key(&name) {
+            n += 1;
+            name = format!("{base}_{n}");
+        }
+        created = true;
+        Some(name)
+    } else if data
+        .variables
+        .get(text)
+        .is_some_and(|v| v.ephemeral && v.sensitive)
+    {
+        Some(text.to_owned())
+    } else {
+        return Err("Only an ephemeral, sensitive variable can feed a secret".into());
+    };
+    let res = data.resources.get_mut(k).ok_or(stale)?;
+    res.companions.shift_remove(version);
+    if let Some(name) = &chosen {
+        res.companions.insert(
+            version.to_owned(),
+            [
+                (
+                    secret.write_only.clone(),
+                    TofuValue::Var { name: name.clone() },
+                ),
+                (
+                    secret.version.clone(),
+                    TofuValue::Number { value: "1".into() },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+    }
+    if created {
+        if let Some(name) = &chosen {
+            data.variables.insert(
+                name.clone(),
+                TofuVariable {
+                    variable_type: "string".into(),
+                    ephemeral: true,
+                    sensitive: true,
+                    description: format!("value of {ty}.{owner}"),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    // A variable that nothing uses any more goes with its last user.
+    if let Some(old) = current.filter(|o| chosen.as_ref() != Some(o)) {
+        if !uses_any(&data, &old) {
+            data.variables.shift_remove(&old);
+        }
+    }
+    Ok(data)
 }
 
 fn offered(r: &Resolution, cat: &Catalogue, source: &str, target: &str) -> Vec<String> {
@@ -895,6 +1041,9 @@ pub fn edit(
             },
         );
         return Ok(data);
+    }
+    if key == Some("@pick:@secretvalue") {
+        return secret_value(r, data, cat, ty, k, text);
     }
     if let Some(field) = key.and_then(|k| k.strip_prefix("@secret:")) {
         return secret_edit(r, data, cat, ty, k, field, text);

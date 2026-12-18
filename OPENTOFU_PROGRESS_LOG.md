@@ -20,7 +20,7 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 ## In progress
 
 T4 close-out (2026-12-18, owner asked for everything missing from T4), in this order, one commit each:
-A20 subnet picker, A11 event trigger, Strict canvas markers + palette section, encryption key, Azure/GCP network, LB targets and health checks, Google IAM targets, S3 GCP secret version, by-eye pass. Done: **A20** (subnet picker, `min` rule, `TofuResource.companions`, importer reads a group's extra subnets, S1 golden regenerated). Done: **A11** (S3 → Lambda; `generate/events.rs`, one notification per bucket with `depends_on` its permissions, importer reads it back). Done: **Strict canvas markers + Infrastructure Connectors palette section** (`editor/strict.rs`, `Editor::default_relation`). Done: **encryption key, AWS** (catalogue refs plus `with`, `generate/encryption.rs`, importer reads bucket encryption). Done: **Google network**, **LB targets and health checks**. Current: **Google IAM targets**, then **S3 GCP secret version**, then the by-eye pass.
+A20 subnet picker, A11 event trigger, Strict canvas markers + palette section, encryption key, Azure/GCP network, LB targets and health checks, Google IAM targets, S3 GCP secret version, by-eye pass. Done: **A20** (subnet picker, `min` rule, `TofuResource.companions`, importer reads a group's extra subnets, S1 golden regenerated). Done: **A11** (S3 → Lambda; `generate/events.rs`, one notification per bucket with `depends_on` its permissions, importer reads it back). Done: **Strict canvas markers + Infrastructure Connectors palette section** (`editor/strict.rs`, `Editor::default_relation`). Done: **encryption key, AWS** (catalogue refs plus `with`, `generate/encryption.rs`, importer reads bucket encryption). Done: **Google network**, **LB targets and health checks**. Done: **Google IAM targets**, **S3 secret version**, by-eye pass. **T4 closed except the items under Next action.**
 
 ## T5 (read OpenTofu): core done, not closed against the spec
 
@@ -62,9 +62,8 @@ T4 is **not complete** against the spec. Remaining:
 - Event trigger: only S3 bucket → Lambda is built. SQS and SNS targets need `aws_sqs_queue_policy` / `aws_sns_topic_policy` (not in the catalogue yet) before they can work, so they are not offered.
 - Encryption key: AWS only (KMS key to database, cluster, queue, topic, secret, function, bucket). Azure (needs a Key Vault key with its own parameters, identity and access) and Google (needs the service agent's grant) are not built.
 - Network: Google done (instance to instance, a tagged `google_compute_firewall`, `generate/firewall.rs`; the importer leaves such a rule as kept text). Azure **not built**: a VM reaches its subnet through a network interface the catalogue does not generate, so a rule limited to the two resources would need NIC and application-security-group associations; a rule on the subnet would widen it past the connection.
-- Google IAM for targets other than bucket and Cloud SQL.
-- No S3 (GCP) Secret Manager secret version fed by the database variable.
-- The new inspector controls have not been checked by eye.
+- Google IAM: bucket, topic, secret and dataset take a grant on themselves, Cloud SQL on the project (warned). Other targets are still not offered.
+- Inspector controls checked by screenshot: subnet picker, secret value, Strict markers and connectors. Not looked at by eye: the event, encryption and health-check link fields.
 - After T4 and the T5 items above: T6 (export), T7.
 
 ## Done
