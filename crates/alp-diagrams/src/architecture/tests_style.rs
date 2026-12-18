@@ -92,6 +92,13 @@ fn label_position_follows_label_t() {
 }
 
 #[test]
+fn edge_label_has_a_background_behind_its_text() {
+    let scene = scene_with(&StyleMap::default());
+    let index = scene.prims.iter().position(|p| matches!(p, Prim::Text { text, .. } if text == "hello")).unwrap();
+    assert!(matches!(&scene.prims[index - 1], Prim::Path { fill: Some(color), stroke: None, .. } if color.3 == 255));
+}
+
+#[test]
 fn group_frame_and_shape_tint() {
     let s = scene_with(&style("g", &[("frame.stroke", "#00aa00"), ("frame.dash", "solid"), ("frame.fill", "#00aa0020")]));
     let frame = s.prims.iter().find_map(|p| match p {

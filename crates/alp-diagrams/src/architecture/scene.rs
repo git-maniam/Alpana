@@ -206,7 +206,8 @@ pub fn build_scene(m: &Architecture, g: &Geometry, cx: &SceneContext<'_>) -> Sce
         }
     }
 
-    // Edges.
+    // Edges. Draw label backgrounds after all lines so another edge cannot cross the text.
+    let mut labels = Vec::new();
     for (i, e) in m.edges.iter().enumerate() {
         let Some(route) = g.routes.get(&e.eid) else { continue };
         if !visible(e.eid) || route.len() < 2 {
@@ -237,9 +238,14 @@ pub fn build_scene(m: &Architecture, g: &Geometry, cx: &SceneContext<'_>) -> Sce
             _ => g.label_pos.get(&e.eid).copied(),
         };
         if let (Some(t), Some(at), true) = (e.title.as_deref(), at, cx.lod == Lod::Full) {
-            scene.push(text(at, t, LABEL_FONT, p.text));
+            let size = cx.measurer.measure(t, LABEL_FONT, false);
+            let rect = Rect::from_center_size(at, Size::new(size.width + 8.0, size.height + 4.0));
+            let bg = theme.label_bg;
+            labels.push(Prim::Path { path: rect.to_path(0.1), fill: Some(Color(bg.0, bg.1, bg.2, 255)), stroke: None });
+            labels.push(text(at, t, LABEL_FONT, p.text));
         }
     }
+    scene.prims.extend(labels);
 
     // Junctions.
     for j in &m.junctions {

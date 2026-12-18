@@ -19,6 +19,8 @@ Rules: update **In progress** before starting a slice; one green commit per slic
 
 ## In progress
 
+2026-12-18 verification: the ignored release-mode `a5_two_thousand_resources_apply_save_and_reopen` test passed with review 79.5 ms, apply 236.9 ms and save/reopen 246.3 ms. It measures the engine, not the interactive UI thread. The `tofu fmt`/provider and visual checks still have their individual limits below.
+
 Manual verification started 2026-12-18. Working tree was clean at the start. Launching the current source build for the export, Redraw, paste, preview close and load-balancer checks, followed by keyboard and VoiceOver checks. The unbuilt items remain to be assessed after those checks.
 
 Manual progress: `cargo xtask bundle` succeeded (preview runtime and assets absent). In the workspace bundle, AWS export offered OpenTofu and opened the native folder chooser; Cancel returned to the diagram. The AWS load-balancer inspector exposes the IP target, listener, certificate and target port/protocol fields in its accessibility tree. Values, generation, remaining export prompts and the other manual checks are still untested. An older installed Alpana was initially opened and excluded from these results.
