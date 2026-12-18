@@ -57,7 +57,6 @@ resource "aws_security_group" "db_sg" {
 
 resource "aws_security_group" "lb_sg" {
   vpc_id = aws_vpc.net.id
-  # No client can connect yet: add an ingress rule for the callers.
 }
 
 resource "aws_subnet" "back" {
@@ -149,4 +148,12 @@ resource "aws_vpc_security_group_ingress_rule" "db_from_app" {
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
+}
+
+resource "aws_vpc_security_group_ingress_rule" "lb_clients_443" {
+  security_group_id = aws_security_group.lb_sg.id
+  cidr_ipv4         = var.lb_client_cidr
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
 }

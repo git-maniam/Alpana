@@ -37,7 +37,9 @@ TYPES = {
         user_assigned_identity role_assignment servicebus_namespace eventhub_namespace
         eventgrid_system_topic eventgrid_event_subscription api_management cdn_frontdoor_profile
         dns_zone firewall log_analytics_workspace application_insights disk_encryption_set
-        storage_account_customer_managed_key""",
+        storage_account_customer_managed_key
+        network_interface_application_security_group_association
+        network_interface_security_group_association""",
     "google": """compute_network compute_subnetwork compute_firewall compute_router
         compute_router_nat compute_address compute_instance compute_instance_template
         compute_region_instance_group_manager compute_backend_service compute_url_map

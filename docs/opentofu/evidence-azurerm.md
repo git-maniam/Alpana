@@ -53,8 +53,10 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/azure
 | `azurerm_application_insights` | application_type, location, name, resource_group_name | – |
 | `azurerm_disk_encryption_set` | key_vault_key_id, location, name, resource_group_name, [identity], identity.type | – |
 | `azurerm_storage_account_customer_managed_key` | key_vault_key_id, storage_account_id | – |
+| `azurerm_network_interface_application_security_group_association` | application_security_group_id, network_interface_id | – |
+| `azurerm_network_interface_security_group_association` | network_interface_id, network_security_group_id | – |
 
-Types checked: 48. Missing: none.
+Types checked: 50. Missing: none.
 
 ## Conditional rules in the catalogue (2026-12-18)
 
@@ -84,3 +86,23 @@ ranges, tags or service accounts.
 `azurerm_kubernetes_cluster` needs a `node_provisioning_profile` block (schema) with at least one of
 `mode` or `default_node_pools` ([docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/kubernetes_cluster.html.markdown));
 the catalogue asks for `mode`.
+
+Network rules between virtual machines (T7, from the provider documentation at the pinned tag,
+[network_security_rule](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/network_security_rule.html.markdown),
+[network_interface](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/network_interface.html.markdown)):
+`protocol` is `Tcp`, `Udp`, `Icmp`, `Esp`, `Ah` or `*`; `priority` is 100 to 4096 and unique per group;
+one of `source_address_prefix`, `source_address_prefixes` or `source_application_security_group_ids`
+(and the destination equivalents) is needed; `ip_configuration.subnet_id` is optional and
+`private_ip_address_allocation` is `Dynamic` or `Static`.
+
+Encryption keys (T7, from the schema and the provider documentation at the pinned tag,
+[key_vault_key](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/key_vault_key.html.markdown),
+[disk_encryption_set](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/disk_encryption_set.html.markdown),
+[storage_account_customer_managed_key](https://raw.githubusercontent.com/hashicorp/terraform-provider-azurerm/v5.16.0/website/docs/r/storage_account_customer_managed_key.html.markdown)):
+`key_type` is `EC`, `EC-HSM`, `RSA` or `RSA-HSM`; `key_size` is required for `RSA`; `key_opts` takes
+`decrypt`, `encrypt`, `sign`, `unwrapKey`, `verify` and `wrapKey`. A disk encryption set takes
+`key_vault_key_id` and a required `identity` block whose `type` the app leaves to the owner; a storage
+account takes its key through `azurerm_storage_account_customer_managed_key` and needs an identity
+block. Which identity may use the key (role assignment or access policy) is not derivable, so the
+key carries a comment. Not built: SQL, Cosmos DB, PostgreSQL, Service Bus, Redis and AKS key
+arguments (some need versionless key ids or an identity argument chosen by the owner).

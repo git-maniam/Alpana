@@ -515,7 +515,7 @@ fn azure_and_google_grants_use_the_principals_identity() {
 #[test]
 fn google_grants_never_widen_past_the_target() {
     let mut ed = Editor::new(
-        "architecture-beta\n    service run(gcp:cloud-run)[Run]\n    service files(gcp:cloud-storage)[Files]\n    service topic(gcp:pubsub)[Topic]\n    service vm(gcp:compute-engine)[Vm]\n    run:R --> L:files\n    run:B --> T:topic\n    run:T --> B:vm\n",
+        "architecture-beta\n    service run(gcp:cloud-run)[Run]\n    service files(gcp:cloud-storage)[Files]\n    service topic(gcp:pubsub)[Topic]\n    service vm(gcp:memorystore)[Vm]\n    run:R --> L:files\n    run:B --> T:topic\n    run:T --> B:vm\n",
     );
     let link = "gcp/link/run→files#0";
     change(&mut ed, link, Some("@relation"), "iam");
@@ -548,6 +548,43 @@ fn google_grants_never_widen_past_the_target() {
         value: "iam".into(),
     };
     assert!(ed.apply_inspector_edit(edit).is_err());
+}
+
+#[test]
+fn google_grants_reach_a_function_a_service_and_an_instance_on_themselves() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    service run(gcp:cloud-run)[Run]\n    service fn(gcp:cloud-functions)[Fn]\n    service vm(gcp:compute-engine)[Vm]\n    service other(gcp:compute-engine)[Other]\n    run:R --> L:fn\n    run:B --> T:vm\n    run:T --> B:other\n",
+    );
+    for (link, role) in [
+        ("gcp/link/run→fn#0", "roles/cloudfunctions.invoker"),
+        ("gcp/link/run→vm#0", "roles/compute.viewer"),
+    ] {
+        change(&mut ed, link, Some("@relation"), "iam");
+        change(&mut ed, link, Some("role"), role);
+    }
+    let main = ed.engine().tofu_generate().unwrap().files[3].clone();
+    assert!(
+        main.contains("resource \"google_cloudfunctions2_function_iam_member\""),
+        "{main}"
+    );
+    assert!(
+        main.contains("cloud_function = google_cloudfunctions2_function.fn.name"),
+        "{main}"
+    );
+    assert!(
+        main.contains("location") && main.contains("google_cloudfunctions2_function.fn.location"),
+        "{main}"
+    );
+    assert!(
+        main.contains("resource \"google_compute_instance_iam_member\""),
+        "{main}"
+    );
+    assert!(
+        main.contains("instance_name = google_compute_instance.vm.name"),
+        "{main}"
+    );
+    assert!(main.contains("google_compute_instance.vm.zone"), "{main}");
+    assert!(!main.contains("google_project_iam_member"), "{main}");
 }
 
 #[test]
@@ -587,7 +624,7 @@ fn targets_share_a_listener_and_group_and_leave_with_their_connections() {
     assert!(generated
         .summary
         .iter()
-        .any(|s| s.to_fill.iter().any(|m| m == "client ingress rule")));
+        .any(|s| s.missing.iter().any(|m| m == "client_cidr")));
     change(&mut ed, a, Some("listener_protocol"), "TCP");
     assert!(ed
         .engine()
@@ -1108,4 +1145,205 @@ fn bucket_events_reach_a_queue_and_a_topic_through_one_policy_each() {
         !text.contains("_policy\"") && !text.contains("aws_s3_bucket_notification"),
         "{text}"
     );
+}
+
+#[test]
+fn a_load_balancers_callers_come_from_a_variable_with_no_default() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group net(aws:virtual-private-cloud-vpc)[Net]\n    service lb(aws:arch-elastic-load-balancing)[LB] in net\n    service a(aws:arch-amazon-ec2)[A] in net\n    lb:R --> L:a\n",
+    );
+    let link = "aws/link/lb→a#0";
+    change(&mut ed, link, Some("@relation"), "target");
+    change(&mut ed, link, Some("listener_protocol"), "HTTP");
+    change(&mut ed, link, Some("listener_port"), "80");
+    change(&mut ed, link, Some("target_protocol"), "HTTP");
+    change(&mut ed, link, Some("target_port"), "80");
+    let ingress = |ed: &Editor| {
+        ed.engine().tofu_generate().unwrap().files[3]
+            .matches("cidr_ipv4")
+            .count()
+    };
+    assert_eq!(ingress(&ed), 0);
+    let generated = ed.engine().tofu_generate().unwrap();
+    assert!(generated.files[3].contains("TODO: client_cidr"));
+    assert!(generated
+        .summary
+        .iter()
+        .any(|s| s.missing.iter().any(|m| m == "client_cidr")));
+    let lb = "aws/aws_lb/lb";
+    assert!(form_of(&ed, "lb")
+        .fields
+        .iter()
+        .any(|f| f.name == "@clientcidr"));
+    change(&mut ed, lb, Some("@pick:@clientcidr"), "new variable");
+    let generated = ed.engine().tofu_generate().unwrap();
+    let main = &generated.files[3];
+    assert_eq!(ingress(&ed), 1, "{main}");
+    assert!(main.contains("cidr_ipv4"), "{main}");
+    assert!(main.contains("var.lb_client_cidr"), "{main}");
+    assert!(!main.contains("0.0.0.0/0") && !main.contains("TODO: client_cidr"));
+    let variables = &generated.files[2];
+    assert!(
+        variables.contains("variable \"lb_client_cidr\""),
+        "{variables}"
+    );
+    assert!(!variables.contains("default"), "{variables}");
+    // The saved file reads back to the same files.
+    let again = alp_sync::DocumentEngine::from_registry(
+        &ed.engine().save_text(),
+        alp_sync::EngineSettings::default(),
+    );
+    assert_eq!(
+        again.tofu_generate().unwrap().files,
+        ed.engine().tofu_generate().unwrap().files
+    );
+    // Redrawing from the written text keeps the callers' variable with the balancer.
+    {
+        let text = ed.engine().tofu_generate().unwrap().files.join("\n");
+        let mut fresh = alp_sync::DocumentEngine::from_registry(
+            "architecture-beta\n",
+            alp_sync::EngineSettings::default(),
+        );
+        fresh.set_preset(Some("aws"));
+        let reviewed = alp_sync::tofu_import::review(&fresh, &text).unwrap();
+        alp_sync::tofu_import::apply(&mut fresh, &reviewed, &alp_render::text::ApproxMeasurer)
+            .unwrap();
+        let main = fresh.tofu_generate().unwrap().files[3].clone();
+        assert_eq!(main.matches("cidr_ipv4").count(), 1, "{main}");
+        assert!(main.contains("var.lb_client_cidr"), "{main}");
+    }
+    // Taking it away restores the warning and removes the variable.
+    change(&mut ed, lb, Some("@pick:@clientcidr"), "lb_client_cidr");
+    let generated = ed.engine().tofu_generate().unwrap();
+    assert!(generated.files[3].contains("TODO: client_cidr"));
+    assert!(!generated.files[2].contains("lb_client_cidr"));
+    // A secret-style variable is refused.
+    let r = ed.engine().tofu_resolution().unwrap();
+    let data = data_of(&ed).cloned().unwrap();
+    assert!(alp_sync::tofu_form::edit(&r, data, lb, Some("@pick:@clientcidr"), "nope").is_err());
+}
+
+#[test]
+fn a_key_ring_encrypts_google_targets_and_a_key_vault_azure_ones() {
+    let mut g = Editor::new(
+        "architecture-beta\n    service ring(gcp:key-management-service)[Ring]\n    service db(gcp:cloud-sql)[Db]\n    service files(gcp:cloud-storage)[Files]\n    service news(gcp:pubsub)[News]\n    service data(gcp:bigquery)[Data]\n    ring:R --> L:db\n    ring:B --> T:files\n    ring:L --> R:news\n    ring:T --> B:data\n",
+    );
+    change(&mut g, "gcp/provider", Some("project"), "demo-project");
+    for link in ["ring→db#0", "ring→files#0", "ring→news#0", "ring→data#0"] {
+        change(
+            &mut g,
+            &format!("gcp/link/{link}"),
+            Some("@relation"),
+            "encryption",
+        );
+    }
+    let main = g.engine().tofu_generate().unwrap().files[3].clone();
+    for want in [
+        "resource \"google_kms_crypto_key\" \"ring_key\"",
+        "key_ring = google_kms_key_ring.ring.id",
+        "encryption_key_name = google_kms_crypto_key.ring_key.id",
+        "kms_key_name = google_kms_crypto_key.ring_key.id",
+        "default_kms_key_name = google_kms_crypto_key.ring_key.id",
+        "roles/cloudkms.cryptoKeyEncrypterDecrypter",
+    ] {
+        assert!(main.contains(want), "{want}\n{main}");
+    }
+    assert_eq!(
+        main.matches("resource \"google_kms_crypto_key\"").count(),
+        1
+    );
+
+    let mut a = Editor::new(
+        "architecture-beta\n    group rg(azure:10007-icon-service-resource-groups)[RG]\n    service vault(azure:10245-icon-service-key-vaults)[Vault] in rg\n    service set(azure:00398-icon-service-disk-encryption-sets)[Set] in rg\n    service store(azure:10086-icon-service-storage-accounts)[Store] in rg\n    vault:R --> L:set\n    vault:B --> T:store\n",
+    );
+    for link in ["vault→set#0", "vault→store#0"] {
+        change(
+            &mut a,
+            &format!("azure/link/{link}"),
+            Some("@relation"),
+            "encryption",
+        );
+    }
+    let main = a.engine().tofu_generate().unwrap().files[3].clone();
+    for want in [
+        "resource \"azurerm_key_vault_key\" \"vault_key\"",
+        "key_vault_id = azurerm_key_vault.vault.id",
+        "key_vault_key_id = azurerm_key_vault_key.vault_key.id",
+        "resource \"azurerm_storage_account_customer_managed_key\" \"store_key\"",
+        "storage_account_id = azurerm_storage_account.store.id",
+        "identity {",
+    ] {
+        assert!(main.contains(want), "{want}\n{main}");
+    }
+}
+
+#[test]
+fn azure_network_connections_write_interfaces_groups_and_an_inbound_rule() {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group rg(azure:10007-icon-service-resource-groups)[RG]\n    group vn(azure:10061-icon-service-virtual-networks)[VN] in rg\n    group sn(azure:02742-icon-service-subnet)[Sn] in vn\n    service web(azure:10021-icon-service-virtual-machine)[Web] in sn\n    service app(azure:10021-icon-service-virtual-machine)[App] in sn\n    web:R --> L:app\n",
+    );
+    for vm in ["web", "app"] {
+        change(
+            &mut ed,
+            &format!("azure/choose/{vm}"),
+            Some("@type"),
+            "azurerm_linux_virtual_machine",
+        );
+    }
+    let link = "azure/link/web→app#0";
+    change(&mut ed, link, Some("@relation"), "network");
+    let main = |ed: &Editor| ed.engine().tofu_generate().unwrap().files[3].clone();
+    let text = main(&ed);
+    assert!(text.contains("# TODO: from_port, to_port"), "{text}");
+    change(&mut ed, link, Some("protocol"), "tcp");
+    change(&mut ed, link, Some("from_port"), "5432");
+    let text = main(&ed);
+    for expected in [
+        "resource \"azurerm_network_interface\" \"app_nic\"",
+        "subnet_id                     = azurerm_subnet.sn.id",
+        "network_interface_ids = [azurerm_network_interface.app_nic.id]",
+        "resource \"azurerm_application_security_group\" \"web_asg\"",
+        "resource \"azurerm_network_security_group\" \"app_nsg\"",
+        "resource \"azurerm_network_interface_security_group_association\" \"app_nsg\"",
+        "direction                                  = \"Inbound\"",
+        "protocol                                   = \"Tcp\"",
+        "destination_port_range                     = \"5432\"",
+        "source_application_security_group_ids      = [azurerm_application_security_group.web_asg.id]",
+        "destination_application_security_group_ids = [azurerm_application_security_group.app_asg.id]",
+    ] {
+        assert!(text.contains(expected), "missing {expected}\n{text}");
+    }
+    // Never a range of addresses, and never the whole subnet.
+    assert!(
+        !text.contains("source_address_prefix")
+            && !text.contains("destination_address_prefix")
+            && !text.contains("0.0.0.0"),
+        "{text}"
+    );
+    assert_eq!(text.matches("azurerm_network_security_rule\"").count(), 1);
+    // The sender gets no network security group: the rule is inbound only.
+    assert!(!text.contains("web_nsg"), "{text}");
+    change(&mut ed, link, Some("@relation"), "");
+    let text = main(&ed);
+    assert!(
+        !text.contains("azurerm_network_security_rule")
+            && !text.contains("azurerm_network_interface\""),
+        "{text}"
+    );
+    // A machine type that takes no interface is not offered the relation.
+    let mut ed = Editor::new(
+        "architecture-beta\n    service aks(azure:10023-icon-service-kubernetes-services)[AKS]\n    service vm(azure:10021-icon-service-virtual-machine)[Vm]\n    aks:R --> L:vm\n",
+    );
+    change(
+        &mut ed,
+        "azure/choose/vm",
+        Some("@type"),
+        "azurerm_linux_virtual_machine",
+    );
+    let edit = InspectorEdit::Tofu {
+        target: "azure/link/aks→vm#0".into(),
+        key: Some("@relation".into()),
+        value: "network".into(),
+    };
+    assert!(ed.apply_inspector_edit(edit).is_err());
 }

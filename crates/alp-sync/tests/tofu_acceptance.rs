@@ -405,6 +405,43 @@ fn bucket_events_to_a_queue_and_a_topic_round_trip() {
     let _ = reopen(&engine);
 }
 
+#[test]
+fn a_tagged_google_firewall_rule_reads_back_as_a_network_link() {
+    let text = "resource \"google_compute_network\" \"net\" {\n  name = \"net\"\n}\n\nresource \"google_compute_subnetwork\" \"sub\" {\n  name          = \"sub\"\n  ip_cidr_range = \"10.0.0.0/24\"\n  network       = google_compute_network.net.id\n}\n\nresource \"google_compute_instance\" \"app\" {\n  name         = \"app\"\n  machine_type = \"e2-medium\"\n  zone         = \"us-central1-a\"\n\n  boot_disk {\n    source = \"disk-app\"\n  }\n\n  network_interface {\n    subnetwork = google_compute_subnetwork.sub.id\n  }\n  tags = [\"app\"]\n}\n\nresource \"google_compute_instance\" \"web\" {\n  name         = \"web\"\n  machine_type = \"e2-medium\"\n  zone         = \"us-central1-a\"\n\n  boot_disk {\n    source = \"disk-web\"\n  }\n\n  network_interface {\n    subnetwork = google_compute_subnetwork.sub.id\n  }\n  tags = [\"web\"]\n}\n\nresource \"google_compute_firewall\" \"app_from_web\" {\n  name        = \"app-from-web\"\n  network     = google_compute_network.net.name\n  source_tags = [\"web\"]\n  target_tags = [\"app\"]\n\n  allow {\n    protocol = \"tcp\"\n    ports    = [\"5432\"]\n  }\n}\n";
+    let mut engine = empty("gcp");
+    let reviewed = review(&engine, text).unwrap();
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let main = files(&engine)[3].clone();
+    let Some(TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    let networks = data
+        .links
+        .values()
+        .filter(|l| l.relation == "network")
+        .count();
+    assert_eq!(networks, 1, "{main}");
+    assert_eq!(
+        main.matches("google_compute_firewall\"").count(),
+        1,
+        "{main}"
+    );
+    assert_eq!(files(&reopen(&engine)), files(&engine));
+    // A rule with an extra source range is not the generated shape: it stays text.
+    let wider = text.replace(
+        "target_tags = [\"app\"]\n",
+        "target_tags = [\"app\"]\n  source_ranges = [\"10.0.0.0/8\"]\n",
+    );
+    let mut other = empty("gcp");
+    let reviewed = review(&other, &wider).unwrap();
+    apply(&mut other, &reviewed, &ApproxMeasurer).unwrap();
+    assert!(
+        files(&other)[3].contains("10.0.0.0/8"),
+        "{}",
+        files(&other)[3]
+    );
+}
+
 /// A large Redraw is one text change and one undo step, and fast (it was one parse per element).
 #[test]
 fn a_large_redraw_is_quick_and_one_undo_step() {
@@ -431,4 +468,90 @@ fn a_large_redraw_is_quick_and_one_undo_step() {
         left += 1;
     }
     assert_eq!(left, 1, "the redraw was more than one undo step");
+}
+
+#[test]
+fn azure_network_rule_text_is_kept_and_not_duplicated_by_a_redraw() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/azure_network.tofu"),
+    )
+    .unwrap();
+    let mut engine = empty("azure");
+    let reviewed = review(&engine, &text).unwrap();
+    // The interfaces, associations and the rule belong to no link the app rebuilds: kept text.
+    for kept in [
+        "azurerm_network_security_rule.app_from_web",
+        "azurerm_network_interface.app_nic",
+        "azurerm_network_interface_security_group_association.app_nsg",
+    ] {
+        assert!(
+            reviewed.imported.kept.iter().any(|(a, _)| a == kept),
+            "{kept} not kept: {:?}",
+            reviewed.imported.kept
+        );
+    }
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let main = files(&engine)[3].clone();
+    for once in [
+        "resource \"azurerm_network_interface\" \"app_nic\"",
+        "resource \"azurerm_network_security_rule\" \"app_from_web\"",
+        "resource \"azurerm_application_security_group\" \"web_asg\"",
+        "resource \"azurerm_network_security_group\" \"app_nsg\"",
+    ] {
+        assert_eq!(main.matches(once).count(), 1, "{once}\n{main}");
+    }
+    assert_eq!(files(&reopen(&engine)), files(&engine));
+}
+
+#[test]
+fn key_connections_on_google_and_azure_are_read_back() {
+    let google = "resource \"google_kms_key_ring\" \"ring\" {\n  name     = \"ring\"\n  location = \"us-central1\"\n}\n\nresource \"google_kms_crypto_key\" \"ring_key\" {\n  name     = \"ring-key\"\n  key_ring = google_kms_key_ring.ring.id\n  # TODO: let the service agent of google_storage_bucket.files use this key (roles/cloudkms.cryptoKeyEncrypterDecrypter, which needs the project number)\n}\n\nresource \"google_storage_bucket\" \"files\" {\n  name     = \"example-files\"\n  location = \"US\"\n\n  encryption {\n    default_kms_key_name = google_kms_crypto_key.ring_key.id\n  }\n}\n";
+    let mut engine = empty("gcp");
+    let reviewed = review(&engine, google).unwrap();
+    assert!(
+        reviewed.imported.kept.is_empty(),
+        "{:?}",
+        reviewed.imported.kept
+    );
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let Some(alp_core::TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    assert_eq!(
+        data.links
+            .values()
+            .filter(|l| l.relation == "encryption")
+            .count(),
+        1
+    );
+    let main = &files(&engine)[3];
+    assert!(
+        main.contains("default_kms_key_name = google_kms_crypto_key.ring_key.id"),
+        "{main}"
+    );
+    assert_eq!(
+        main.matches("resource \"google_kms_crypto_key\"").count(),
+        1
+    );
+    let _ = reopen(&engine);
+
+    let azure = "resource \"azurerm_resource_group\" \"rg\" {\n  name     = \"rg\"\n  location = \"westeurope\"\n}\n\nresource \"azurerm_key_vault\" \"vault\" {\n  name                = \"vault\"\n  location            = \"westeurope\"\n  resource_group_name = azurerm_resource_group.rg.name\n  sku_name            = \"standard\"\n  tenant_id           = \"00000000-0000-0000-0000-000000000000\"\n}\n\nresource \"azurerm_key_vault_key\" \"vault_key\" {\n  name         = \"vault-key\"\n  key_vault_id = azurerm_key_vault.vault.id\n  key_type     = \"RSA\"\n  key_size     = 2048\n  key_opts     = [\"decrypt\", \"encrypt\", \"sign\", \"unwrapKey\", \"verify\", \"wrapKey\"]\n  # TODO: let the identity of azurerm_storage_account.store use this key (a role assignment or an access policy)\n}\n\nresource \"azurerm_storage_account\" \"store\" {\n  name                     = \"examplestore\"\n  location                 = \"westeurope\"\n  account_tier             = \"Standard\"\n  account_replication_type = \"LRS\"\n  resource_group_name      = azurerm_resource_group.rg.name\n\n  identity {\n    type = \"SystemAssigned\"\n  }\n}\n\nresource \"azurerm_storage_account_customer_managed_key\" \"store_key\" {\n  key_vault_key_id   = azurerm_key_vault_key.vault_key.id\n  storage_account_id = azurerm_storage_account.store.id\n}\n";
+    let mut engine = empty("azure");
+    let reviewed = review(&engine, azure).unwrap();
+    apply(&mut engine, &reviewed, &ApproxMeasurer).unwrap();
+    let Some(alp_core::TofuSidecar::V1(data)) = engine.tofu() else {
+        panic!("no data")
+    };
+    assert!(
+        data.links.values().any(|l| l.relation == "encryption"),
+        "{:?}",
+        reviewed.imported.kept
+    );
+    let main = &files(&engine)[3];
+    assert_eq!(
+        main.matches("azurerm_storage_account_customer_managed_key\"")
+            .count(),
+        1,
+        "{main}"
+    );
 }

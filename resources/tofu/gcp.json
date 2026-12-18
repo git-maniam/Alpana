@@ -233,6 +233,9 @@
             "write_only": "root_password_wo",
             "version": "root_password_wo_version"
           }
+        },
+        {
+          "name": "encryption_key_name"
         }
       ],
       "blocks": [
@@ -321,7 +324,17 @@
       "icons": [
         "gcp:cloud-storage"
       ],
-      "args": []
+      "args": [],
+      "blocks": [
+        {
+          "name": "encryption",
+          "args": [
+            {
+              "name": "default_kms_key_name"
+            }
+          ]
+        }
+      ]
     },
     {
       "type": "google_storage_bucket_iam_member",
@@ -332,7 +345,17 @@
       "icons": [
         "gcp:bigquery"
       ],
-      "args": []
+      "args": [],
+      "blocks": [
+        {
+          "name": "default_encryption_configuration",
+          "args": [
+            {
+              "name": "kms_key_name"
+            }
+          ]
+        }
+      ]
     },
     {
       "type": "google_bigquery_table",
@@ -343,7 +366,11 @@
       "icons": [
         "gcp:pubsub"
       ],
-      "args": []
+      "args": [
+        {
+          "name": "kms_key_name"
+        }
+      ]
     },
     {
       "type": "google_pubsub_subscription",
@@ -376,7 +403,17 @@
     },
     {
       "type": "google_kms_crypto_key",
-      "args": []
+      "args": [
+        {
+          "name": "name"
+        },
+        {
+          "name": "key_ring",
+          "ref": [
+            "google_kms_key_ring.id"
+          ]
+        }
+      ]
     },
     {
       "type": "google_kms_crypto_key_iam_member",
@@ -472,6 +509,18 @@
     },
     {
       "type": "google_bigquery_dataset_iam_member",
+      "args": []
+    },
+    {
+      "type": "google_cloud_run_v2_service_iam_member",
+      "args": []
+    },
+    {
+      "type": "google_cloudfunctions2_function_iam_member",
+      "args": []
+    },
+    {
+      "type": "google_compute_instance_iam_member",
       "args": []
     }
   ]

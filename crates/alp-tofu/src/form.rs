@@ -355,6 +355,33 @@ pub fn form(r: &Resolution, data: Option<&TofuData>, key: Option<&str>) -> Optio
                     list: false,
                 });
             }
+            // A load balancer says who may call it: a variable holds the address range.
+            if mapped.resource_type == "aws_lb" {
+                let current = stored
+                    .and_then(|s| s.companions.get(crate::generate::CLIENT_INGRESS))
+                    .and_then(|c| match c.get("cidr_ipv4") {
+                        Some(TofuValue::Var { name }) => Some(name.clone()),
+                        _ => None,
+                    });
+                let mut picks: Vec<(String, bool)> = data
+                    .into_iter()
+                    .flat_map(|d| &d.variables)
+                    .filter(|(_, v)| !v.ephemeral && !v.sensitive && v.variable_type == "string")
+                    .map(|(n, _)| (n.clone(), current.as_deref() == Some(n.as_str())))
+                    .collect();
+                picks.push((NEW_VARIABLE.to_owned(), false));
+                fields.push(TofuField {
+                    name: "@clientcidr".into(),
+                    value: String::new(),
+                    required: false,
+                    hint: "Address range of the callers, from a variable with no default".into(),
+                    editable: false,
+                    inherited: None,
+                    secret: None,
+                    picks,
+                    list: false,
+                });
+            }
             // A companion (a subnet group) takes its members from the owner.
             for field in spec.fields.iter().filter(|f| f.parent) {
                 for companion in field
@@ -523,6 +550,94 @@ fn uses_any(data: &TofuData, variable: &str) -> bool {
 
 /// The name that picks a new variable in the secret-value list.
 pub const NEW_VARIABLE: &str = "new variable";
+
+/// Names the variable that holds the callers' address range of a load balancer (`text` is its
+/// name, or [`NEW_VARIABLE`]), or stops using it (`text` is the one in use). The variable has no
+/// default, so nothing public is ever written for the user.
+fn client_cidr(
+    r: &Resolution,
+    mut data: TofuData,
+    ty: &str,
+    k: &str,
+    text: &str,
+) -> Result<TofuData, String> {
+    let stale = "The OpenTofu selection changed";
+    let companion = crate::generate::CLIENT_INGRESS;
+    let m = r
+        .resources
+        .iter()
+        .find(|m| m.key == k && m.resource_type == ty && ty == "aws_lb")
+        .ok_or(stale)?;
+    let res = data
+        .resources
+        .entry(k.into())
+        .or_insert_with(|| TofuResource {
+            resource_type: ty.into(),
+            name: m.name.clone(),
+            ..Default::default()
+        });
+    let current = res
+        .companions
+        .get(companion)
+        .and_then(|c| match c.get("cidr_ipv4") {
+            Some(TofuValue::Var { name }) => Some(name.clone()),
+            _ => None,
+        });
+    let owner = res.name.clone();
+    let mut created = false;
+    let chosen = if current.as_deref() == Some(text) {
+        None
+    } else if text == NEW_VARIABLE {
+        let base = format!("{owner}_client_cidr");
+        let mut name = base.clone();
+        let mut n = 1;
+        while data.variables.contains_key(&name) {
+            n += 1;
+            name = format!("{base}_{n}");
+        }
+        created = true;
+        Some(name)
+    } else if data
+        .variables
+        .get(text)
+        .is_some_and(|v| !v.ephemeral && !v.sensitive && v.variable_type == "string")
+    {
+        Some(text.to_owned())
+    } else {
+        return Err("Only a plain string variable can hold the callers' range".into());
+    };
+    let res = data.resources.get_mut(k).ok_or(stale)?;
+    res.companions.shift_remove(companion);
+    if let Some(name) = &chosen {
+        res.companions.insert(
+            companion.to_owned(),
+            [(
+                "cidr_ipv4".to_owned(),
+                TofuValue::Var { name: name.clone() },
+            )]
+            .into_iter()
+            .collect(),
+        );
+    }
+    if created {
+        if let Some(name) = &chosen {
+            data.variables.insert(
+                name.clone(),
+                TofuVariable {
+                    variable_type: "string".into(),
+                    description: format!("Address range (CIDR) allowed to call {ty}.{owner}"),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    if let Some(old) = current.filter(|o| chosen.as_ref() != Some(o)) {
+        if !uses_any(&data, &old) {
+            data.variables.shift_remove(&old);
+        }
+    }
+    Ok(data)
+}
 
 /// Feeds a secret's value from a variable (`text` is its name, or [`NEW_VARIABLE`]), or stops
 /// feeding it (`text` is the variable already in use). One ephemeral variable may feed several
@@ -1041,6 +1156,9 @@ pub fn edit(
             },
         );
         return Ok(data);
+    }
+    if key == Some("@pick:@clientcidr") {
+        return client_cidr(r, data, ty, k, text);
     }
     if key == Some("@pick:@secretvalue") {
         return secret_value(r, data, cat, ty, k, text);

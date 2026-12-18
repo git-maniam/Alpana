@@ -35,6 +35,9 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/googl
 | `google_pubsub_topic_iam_member` | member, role, topic | – |
 | `google_secret_manager_secret_iam_member` | member, role, secret_id | – |
 | `google_bigquery_dataset_iam_member` | dataset_id, member, role | – |
+| `google_cloud_run_v2_service_iam_member` | member, name, role | – |
+| `google_cloudfunctions2_function_iam_member` | cloud_function, member, role | – |
+| `google_compute_instance_iam_member` | instance_name, member, role | – |
 | `google_bigquery_dataset` | dataset_id | – |
 | `google_bigquery_table` | dataset_id, table_id | – |
 | `google_pubsub_topic` | name | – |
@@ -65,3 +68,12 @@ Not modelled, because they depend on another value or sit inside a block: rules 
 when/unless/if" (MSSQL and PostgreSQL administrator settings, Cosmos DB staleness, identity IDs),
 `network` or `subnetwork` on a Compute Engine interface, the boot disk source, and firewall source
 ranges, tags or service accounts.
+
+Encryption keys (T7, from `tofu providers schema -json` for google 8.12.0): `google_kms_crypto_key`
+takes `key_ring` and `name`. The key is named by `google_sql_database_instance.encryption_key_name`,
+`google_pubsub_topic.kms_key_name`, `google_storage_bucket.encryption.default_kms_key_name` and
+`google_bigquery_dataset.default_encryption_configuration.kms_key_name` (the last block is required
+to name a key). The service agent of each product needs `roles/cloudkms.cryptoKeyEncrypterDecrypter`
+(`google_kms_crypto_key_iam_member`), but its address contains the project number, which the app
+cannot derive, so the key carries a comment and no grant is written. Not built: Compute disks,
+Bigtable, Firestore, Secret Manager, BigQuery tables and GKE key arguments.

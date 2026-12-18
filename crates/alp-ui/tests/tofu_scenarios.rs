@@ -81,6 +81,7 @@ fn s1_aws_three_tier() {
             ("aws/aws_subnet/back", "availability_zone", "us-east-1b"),
             (lb, "load_balancer_type", "application"),
             (lb, "@pick:subnets", "aws_subnet.back"),
+            (lb, "@pick:@clientcidr", "new variable"),
             (
                 db,
                 "@pick:aws_db_subnet_group/subnet_ids",

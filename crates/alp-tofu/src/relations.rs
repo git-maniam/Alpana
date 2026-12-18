@@ -23,7 +23,7 @@ pub const IAM: &str = "iam";
 /// Targets on Google Cloud that take a grant on themselves, never on the project: the target
 /// type, the member resource, its argument naming the target and the attribute it takes
 /// (`r/*_iam` of the pinned provider).
-pub(crate) const GOOGLE_RESOURCE_GRANTS: [(&str, &str, &str, &str); 4] = [
+pub(crate) const GOOGLE_RESOURCE_GRANTS: [(&str, &str, &str, &str); 7] = [
     (
         "google_storage_bucket",
         "google_storage_bucket_iam_member",
@@ -48,6 +48,40 @@ pub(crate) const GOOGLE_RESOURCE_GRANTS: [(&str, &str, &str, &str); 4] = [
         "dataset_id",
         "dataset_id",
     ),
+    (
+        "google_cloud_run_v2_service",
+        "google_cloud_run_v2_service_iam_member",
+        "name",
+        "name",
+    ),
+    (
+        "google_cloudfunctions2_function",
+        "google_cloudfunctions2_function_iam_member",
+        "cloud_function",
+        "name",
+    ),
+    (
+        "google_compute_instance",
+        "google_compute_instance_iam_member",
+        "instance_name",
+        "name",
+    ),
+];
+
+/// The grant members that also name where the target lives (their optional place argument and
+/// the attribute of the target it takes), so a grant never falls back to a provider default.
+pub(crate) const GOOGLE_GRANT_PLACE: [(&str, &str, &str); 3] = [
+    (
+        "google_cloud_run_v2_service_iam_member",
+        "location",
+        "location",
+    ),
+    (
+        "google_cloudfunctions2_function_iam_member",
+        "location",
+        "location",
+    ),
+    ("google_compute_instance_iam_member", "zone", "zone"),
 ];
 
 /// Secrets that can be given a value from a variable: the secret type, its version resource and
@@ -72,6 +106,17 @@ const AZURE_PRINCIPALS: [&str; 5] = [
     "azurerm_linux_web_app",
     "azurerm_linux_function_app",
 ];
+/// What a key vault or key ring can encrypt on Azure and Google: the owner of the key, then the
+/// target. The generator writes the key itself (`generate/encryption.rs`).
+pub(crate) const KEYED: [(&str, &str); 6] = [
+    ("azurerm_key_vault", "azurerm_disk_encryption_set"),
+    ("azurerm_key_vault", "azurerm_storage_account"),
+    ("google_kms_key_ring", "google_sql_database_instance"),
+    ("google_kms_key_ring", "google_pubsub_topic"),
+    ("google_kms_key_ring", "google_storage_bucket"),
+    ("google_kms_key_ring", "google_bigquery_dataset"),
+];
+
 const GCP_PRINCIPALS: [&str; 2] = ["google_compute_instance", "google_cloud_run_v2_service"];
 
 /// The relations a connection between these two resource types can carry.
@@ -82,11 +127,25 @@ pub fn offered(catalogue: &Catalogue, source: &str, target: &str) -> Vec<&'stati
             .get(t)
             .is_some_and(|r| r.attributes.contains(attribute))
     };
+    if KEYED.contains(&(source, target)) {
+        out.push(ENCRYPTION);
+    }
     match catalogue.cloud.as_str() {
         // Resources that can carry a system-assigned identity.
         "azure" => {
             if AZURE_PRINCIPALS.contains(&source) && has(target, "id") {
                 out.push(IAM);
+            }
+            // Only machines that take a network interface: the rule names their two groups.
+            let takes_interface = |t: &str| {
+                catalogue.get(t).is_some_and(|r| {
+                    r.fields
+                        .iter()
+                        .any(|f| f.refs.iter().any(|r| r == "azurerm_network_interface.id"))
+                })
+            };
+            if takes_interface(source) && takes_interface(target) {
+                out.push(NETWORK);
             }
             return out;
         }

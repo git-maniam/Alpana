@@ -58,6 +58,7 @@ pub struct Generated {
 mod encryption;
 mod events;
 mod firewall;
+mod nsg;
 mod secrets;
 
 /// One resource block before ordering.
@@ -444,6 +445,9 @@ struct Owner {
     name: String,
     attach: BTreeMap<&'static str, String>,
     ancestors: Vec<(String, String)>,
+    /// The companions the user attached (client ingress, an IP target), with only the variables
+    /// that are declared.
+    held: indexmap::IndexMap<String, indexmap::IndexMap<String, TofuValue>>,
 }
 
 fn reference(address: &str, path: &str) -> TofuValue {
@@ -613,7 +617,9 @@ fn connect(
     forward(catalogue, access, owners, names, drafts);
     events::notify(catalogue, access, owners, names, drafts);
     encryption::encrypt(catalogue, access, owners, names, drafts);
+    encryption::keyed(catalogue, access, owners, names, drafts);
     firewall::firewall(catalogue, access, owners, names, drafts);
+    nsg::network(catalogue, access, owners, names, drafts);
     for (principal, links) in &access.grants {
         let Some(o) = owners.get(*principal).filter(|_| catalogue.cloud == "aws") else {
             continue;
@@ -887,12 +893,17 @@ fn grant_google(
                 let (_, member, argument, attribute) = relations::GOOGLE_RESOURCE_GRANTS[index];
                 let base = format!("{}_{}_grant", source.name, argument.trim_end_matches("_id"));
                 let name = unique(names, member, &base);
+                let place = relations::GOOGLE_GRANT_PLACE
+                    .iter()
+                    .find(|p| p.0 == member)
+                    .map_or(("", None), |p| (p.1, Some(reference(&target, p.2))));
                 drafts.extend(derived(
                     catalogue,
                     member,
                     &name,
                     [
                         (argument, Some(reference(&target, attribute))),
+                        place,
                         ("role", Some(text(role))),
                         ("member", Some(reference(&account_address, "member"))),
                     ],
@@ -917,6 +928,10 @@ fn grant_google(
     }
 }
 
+/// The companion that holds who may call a load balancer: an ingress rule whose address comes
+/// from a variable.
+pub const CLIENT_INGRESS: &str = "aws_vpc_security_group_ingress_rule";
+
 /// Listeners, target groups and attachments for the load-balancer target connections: one
 /// listener per load balancer and port, one group per listener and target port, one attachment
 /// per target.
@@ -936,7 +951,7 @@ fn forward(
             .or_default()
             .push(link);
     }
-    let mut open = BTreeSet::new();
+    let mut open: BTreeMap<&str, BTreeSet<Option<u16>>> = BTreeMap::new();
     for ((lb_key, listener_port), links) in listeners {
         let Some(lb) = owners.get(lb_key) else {
             continue;
@@ -1169,17 +1184,64 @@ fn forward(
             }
             drafts.push(d);
         }
-        open.insert(lb_key);
+        open.entry(lb_key).or_default().insert(listener_port);
     }
-    // Who may reach the load balancer is never guessed.
-    for lb in open.into_iter().filter_map(|k| owners.get(k)) {
+    // Who may reach the load balancer is never guessed: the callers come from a variable the
+    // user names (it has no default), or the security group says so and Problems warns.
+    for (lb_key, ports) in open {
+        let Some(lb) = owners.get(lb_key) else {
+            continue;
+        };
         let Some(group) = lb.attach.get("aws_security_group") else {
             continue;
         };
-        if let Some(d) = find(drafts, &format!("aws_security_group.{group}")) {
-            d.body
-                .comment("No client can connect yet: add an ingress rule for the callers.");
-            d.summary.to_fill.push("client ingress rule".to_owned());
+        let caller = lb
+            .held
+            .get(CLIENT_INGRESS)
+            .and_then(|a| a.get("cidr_ipv4"))
+            .filter(|v| matches!(v, TofuValue::Var { .. }))
+            .cloned();
+        let Some(caller) = caller else {
+            if let Some(d) = find(drafts, &format!("aws_security_group.{group}")) {
+                d.body
+                    .comment("TODO: client_cidr (who may call this load balancer)");
+                d.summary.missing.push("client_cidr".to_owned());
+            }
+            continue;
+        };
+        let group_address = format!("aws_security_group.{group}");
+        for port in ports {
+            let name = unique(
+                names,
+                CLIENT_INGRESS,
+                &port.map_or_else(
+                    || format!("{}_clients", lb.name),
+                    |p| format!("{}_clients_{p}", lb.name),
+                ),
+            );
+            let number = port.map(|p| TofuValue::Number {
+                value: p.to_string(),
+            });
+            let Some(mut d) = derived(
+                catalogue,
+                CLIENT_INGRESS,
+                &name,
+                [
+                    ("security_group_id", Some(reference(&group_address, "id"))),
+                    ("cidr_ipv4", Some(caller.clone())),
+                    ("ip_protocol", Some(text("tcp"))),
+                    ("from_port", number.clone()),
+                    ("to_port", number),
+                ],
+                &[],
+            ) else {
+                continue;
+            };
+            if port.is_none() {
+                d.body.comment("TODO: from_port, to_port");
+                d.summary.missing.push("from_port, to_port".to_owned());
+            }
+            drafts.push(d);
         }
     }
 }
@@ -1446,6 +1508,12 @@ fn visit_resources(
             let own = unique(&mut names, "aws_security_group", &format!("{name}_sg"));
             cx.attach.insert("aws_security_group", own);
         }
+        if access.guarded.contains(key) && catalogue.cloud == "azure" {
+            if let Some((nic, asg)) = nsg::attach(catalogue, &m.resource_type, name, &mut names) {
+                cx.attach.insert("azurerm_network_interface", nic);
+                cx.attach.insert("azurerm_application_security_group", asg);
+            }
+        }
         if let Some(source) = access.keys.get(key) {
             if let Some((_, key_name)) = mapped.get(source) {
                 cx.attach.insert("aws_kms_key", key_name.clone());
@@ -1597,6 +1665,26 @@ pub fn generate(
                             .iter()
                             .map(|(t, n)| ((*t).to_owned(), (*n).to_owned()))
                             .collect(),
+                        held: stored
+                            .map(|r| {
+                                r.companions
+                                    .iter()
+                                    .map(|(t, args)| {
+                                        let args = args
+                                            .iter()
+                                            .filter(|(_, v)| match v {
+                                                TofuValue::Var { name } => data.is_some_and(|d| {
+                                                    d.variables.contains_key(name)
+                                                }),
+                                                _ => true,
+                                            })
+                                            .map(|(k, v)| (k.clone(), v.clone()))
+                                            .collect();
+                                        (t.clone(), args)
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
                     },
                 );
             }

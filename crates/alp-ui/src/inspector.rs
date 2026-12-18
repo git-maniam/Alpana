@@ -572,11 +572,13 @@ fn tofu_form(ui: &mut Ui, env: &mut Env<'_>, form: &TofuForm, json: &mut String)
                     }
                     continue;
                 }
-                let value_pick = field.name == "@secretvalue";
+                let value_pick = field.name == "@secretvalue" || field.name == "@clientcidr";
                 let companion = field.name.contains('/') || value_pick;
                 if !field.picks.is_empty() || companion {
                     let shown = field.name.replace(['_', '/'], " ").replace('@', "");
-                    let shown = if value_pick {
+                    let shown = if field.name == "@clientcidr" {
+                        "client address range".to_owned()
+                    } else if value_pick {
                         "secret value".to_owned()
                     } else {
                         shown

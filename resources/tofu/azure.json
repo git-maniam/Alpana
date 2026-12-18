@@ -273,7 +273,10 @@
         },
         {
           "name": "network_interface_ids",
-          "asked": true
+          "asked": true,
+          "ref": [
+            "azurerm_network_interface.id"
+          ]
         },
         {
           "name": "admin_password",
@@ -300,9 +303,6 @@
     },
     {
       "type": "azurerm_network_interface",
-      "icons": [
-        "azure:10080-icon-service-network-interfaces"
-      ],
       "args": [
         {
           "name": "resource_group_name",
@@ -530,6 +530,11 @@
           ],
           "parent": true
         }
+      ],
+      "blocks": [
+        {
+          "name": "identity"
+        }
       ]
     },
     {
@@ -660,7 +665,26 @@
     },
     {
       "type": "azurerm_key_vault_key",
-      "args": []
+      "args": [
+        {
+          "name": "name"
+        },
+        {
+          "name": "key_vault_id",
+          "ref": [
+            "azurerm_key_vault.id"
+          ]
+        },
+        {
+          "name": "key_type"
+        },
+        {
+          "name": "key_size"
+        },
+        {
+          "name": "key_opts"
+        }
+      ]
     },
     {
       "type": "azurerm_user_assigned_identity",
@@ -848,12 +872,36 @@
             "azurerm_resource_group.name"
           ],
           "parent": true
+        },
+        {
+          "name": "key_vault_key_id",
+          "ref": [
+            "azurerm_key_vault_key.id"
+          ]
+        }
+      ],
+      "blocks": [
+        {
+          "name": "identity"
         }
       ]
     },
     {
       "type": "azurerm_storage_account_customer_managed_key",
-      "args": []
+      "args": [
+        {
+          "name": "key_vault_key_id",
+          "ref": [
+            "azurerm_key_vault_key.id"
+          ]
+        },
+        {
+          "name": "storage_account_id",
+          "ref": [
+            "azurerm_storage_account.id"
+          ]
+        }
+      ]
     },
     {
       "type": "azurerm_network_security_rule",
@@ -894,6 +942,13 @@
         {
           "name": "admin_password",
           "asked": false
+        },
+        {
+          "name": "network_interface_ids",
+          "asked": true,
+          "ref": [
+            "azurerm_network_interface.id"
+          ]
         }
       ],
       "icons": [
@@ -929,6 +984,14 @@
     },
     {
       "type": "azurerm_eventgrid_event_subscription",
+      "args": []
+    },
+    {
+      "type": "azurerm_network_interface_application_security_group_association",
+      "args": []
+    },
+    {
+      "type": "azurerm_network_interface_security_group_association",
       "args": []
     }
   ]

@@ -424,6 +424,24 @@ fn link(relation: &str, source: &str, target: &str, args: &[(&str, Option<&Expr>
 }
 
 /// The addresses a value mentions.
+/// Whether a declaration, or one of its blocks, has an argument that is exactly `<address>.id`.
+fn names_id(body: &Body, address: &str) -> bool {
+    let mut blocks: Vec<&hcl::Block> = body.blocks.iter().collect();
+    let mut found = body
+        .attrs
+        .iter()
+        .any(|(_, e)| target_of(Some(e), "id").as_deref() == Some(address));
+    while let Some(b) = blocks.pop() {
+        found |= b
+            .body
+            .attrs
+            .iter()
+            .any(|(_, e)| target_of(Some(e), "id").as_deref() == Some(address));
+        blocks.extend(&b.body.blocks);
+    }
+    found
+}
+
 fn mentioned(e: &Expr, out: &mut Vec<String>) {
     match e {
         Expr::Ref(path) => out.extend(split_ref(path).map(|(a, _)| a)),
@@ -536,6 +554,63 @@ fn suggest(
             groups.entry(key).or_default().push(l);
         }
     }
+    // A tagged firewall rule of the shape `generate/firewall.rs` writes: one source tag, one
+    // target tag, one `allow` block. Anything else stays kept text; a suggestion that does not
+    // regenerate the input is dropped afterwards.
+    for (_, rule) in of_type("google_compute_firewall") {
+        let one = |k: &str| match rule.get(k) {
+            Some(Expr::List(l)) => match l.as_slice() {
+                [Expr::Str(s)] => Some(s.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let instance = |tag: &str| {
+            let mut found = drawn.keys().filter(|a| {
+                a.strip_prefix("google_compute_instance.")
+                    .is_some_and(|n| n.replace('_', "-") == tag)
+            });
+            let first = found.next().cloned();
+            found.next().is_none().then_some(first).flatten()
+        };
+        let (Some(from), Some(to)) = (one("source_tags"), one("target_tags")) else {
+            continue;
+        };
+        let (Some(source), Some(target)) = (instance(&from), instance(&to)) else {
+            continue;
+        };
+        let [allow] = rule
+            .blocks
+            .iter()
+            .filter(|b| b.kind == "allow")
+            .collect::<Vec<_>>()[..]
+        else {
+            continue;
+        };
+        let (mut first, mut last) = (None, None);
+        if let Some(Expr::List(ports)) = allow.body.get("ports") {
+            if let [Expr::Str(p)] = ports.as_slice() {
+                let (a, b) = p.split_once('-').unwrap_or((p, p));
+                first = Some(Expr::Num(a.to_owned()));
+                last = Some(Expr::Num(b.to_owned()));
+            }
+        }
+        let mut l = link(
+            relations::NETWORK,
+            &source,
+            &target,
+            &[
+                ("protocol", allow.body.get("protocol")),
+                ("from_port", first.as_ref()),
+                ("to_port", last.as_ref()),
+            ],
+        );
+        if l.args.get("to_port") == l.args.get("from_port") {
+            l.args.shift_remove("to_port");
+        }
+        let key = format!("network {source} {target} {:?}", l.args);
+        groups.entry(key).or_default().push(l);
+    }
     for (_, attachment) in of_type("aws_lb_target_group_attachment") {
         let (Some(group), Some(instance)) = (
             target_of(attachment.get("target_group_arn"), "arn"),
@@ -589,6 +664,43 @@ fn suggest(
                 .entry(format!("encryption {key} {bucket}"))
                 .or_default()
                 .push(l);
+        }
+    }
+    // A key vault or key ring that owns a key: the targets that name that key, and a storage
+    // account's own key resource. A suggestion stays only if regenerating gives the input.
+    for (key_type, holder_argument) in [
+        ("azurerm_key_vault_key", "key_vault_id"),
+        ("google_kms_crypto_key", "key_ring"),
+    ] {
+        for (key, body) in of_type(key_type) {
+            let Some(holder) = target_of(body.get(holder_argument), "id") else {
+                continue;
+            };
+            let users = items.iter().filter(|(a, b)| {
+                let target_type = a.split('.').next().unwrap_or_default();
+                crate::relations::KEYED
+                    .contains(&(holder.split('.').next().unwrap_or_default(), target_type))
+                    && names_id(b, key)
+            });
+            for (target, _) in users {
+                let l = link(relations::ENCRYPTION, &holder, target, &[]);
+                groups
+                    .entry(format!("encryption {holder} {target}"))
+                    .or_default()
+                    .push(l);
+            }
+            for (_, stored) in of_type("azurerm_storage_account_customer_managed_key") {
+                if target_of(stored.get("key_vault_key_id"), "id").as_deref() != Some(key) {
+                    continue;
+                }
+                if let Some(account) = target_of(stored.get("storage_account_id"), "id") {
+                    let l = link(relations::ENCRYPTION, &holder, &account, &[]);
+                    groups
+                        .entry(format!("encryption {holder} {account}"))
+                        .or_default()
+                        .push(l);
+                }
+            }
         }
     }
     for (_, notification) in of_type("aws_s3_bucket_notification") {
@@ -1088,6 +1200,41 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
             c.resource.companions.insert((*version).to_owned(), held);
         }
     }
+    // The callers of a load balancer: an ingress rule on its security group whose range is a
+    // variable belongs to the balancer (`generate::CLIENT_INGRESS`).
+    for (address, c) in drawn.iter_mut() {
+        if c.resource.resource_type != "aws_lb" {
+            continue;
+        }
+        let groups: Vec<String> = match bodies
+            .get(address)
+            .and_then(|b| b.get("security_groups"))
+            .and_then(|e| to_value(e, &known))
+        {
+            Some(TofuValue::List { value }) => value
+                .into_iter()
+                .filter_map(|v| match v {
+                    TofuValue::Ref { address, .. } => Some(address),
+                    _ => None,
+                })
+                .collect(),
+            _ => continue,
+        };
+        let range = bodies.iter().find_map(|(a, b)| {
+            let rule = a.split('.').next() == Some(crate::generate::CLIENT_INGRESS)
+                && target_of(b.get("security_group_id"), "id").is_some_and(|g| groups.contains(&g));
+            match b.get("cidr_ipv4").and_then(|e| to_value(e, &known)) {
+                Some(v @ TofuValue::Var { .. }) if rule => Some(v),
+                _ => None,
+            }
+        });
+        if let Some(range) = range {
+            c.resource.companions.insert(
+                crate::generate::CLIENT_INGRESS.to_owned(),
+                [("cidr_ipv4".to_owned(), range)].into_iter().collect(),
+            );
+        }
+    }
     let expected: HashMap<&String, String> =
         bodies.iter().map(|(a, b)| (a, canonical(b))).collect();
     // Draw only what would be written back the same; dropping one can change another.
@@ -1137,7 +1284,24 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
         folded.retain(|a, c| {
             !(used.contains(a) && c.resource.resource_type == "google_service_account")
         });
-        for candidate in [drawn.clone(), folded] {
+        // A tagged Google firewall rule is a drawable type: it is taken off the canvas when the
+        // connection writes it again, byte for byte.
+        let mut unruled = drawn.clone();
+        let rules: Vec<String> = unruled
+            .keys()
+            .filter(|a| a.starts_with("google_compute_firewall."))
+            .cloned()
+            .collect();
+        let ruled = group.iter().any(|l| l.relation == relations::NETWORK) && !rules.is_empty();
+        for r in &rules {
+            unruled.remove(r);
+        }
+        let candidates = if ruled {
+            vec![unruled, drawn.clone(), folded]
+        } else {
+            vec![drawn.clone(), folded]
+        };
+        for (position, candidate) in candidates.into_iter().enumerate() {
             let Some(generated) = regenerate(catalogue, &candidate, &trial, &provider) else {
                 continue;
             };
@@ -1146,7 +1310,8 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
                 .iter()
                 .all(|(a, body)| expected.get(a) == Some(body));
             // Every suggested connection has to write something, or it proves nothing.
-            let grown = generated.keys().any(|a| !candidate.contains_key(a));
+            let grown = generated.keys().any(|a| !candidate.contains_key(a))
+                && (!ruled || position != 0 || rules.iter().any(|r| generated.contains_key(r)));
             if same && grown {
                 made = generated
                     .into_keys()
@@ -1202,6 +1367,22 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
                     c.resource.args.shift_remove("rbac_authorization_enabled");
                 }
             }
+        }
+    }
+    // A storage account's customer-managed key writes the identity the account needs.
+    for l in links
+        .iter()
+        .filter(|l| catalogue.cloud == "azure" && l.relation == relations::ENCRYPTION)
+    {
+        if let Some(c) = plain
+            .get_mut(&l.target)
+            .filter(|c| c.resource.resource_type == "azurerm_storage_account")
+        {
+            c.resource.blocks.retain(|b| {
+                b.block_type != "identity"
+                    || b.args.len() != 1
+                    || b.args.get("type") != Some(&text("SystemAssigned"))
+            });
         }
     }
     if let Some(generated) = regenerate(catalogue, &plain, &links, &provider) {
