@@ -258,6 +258,13 @@ pub fn line_column(text: &str, at: usize) -> (usize, usize) {
     (line, col)
 }
 
+/// Records the caret (a byte offset into `text`) for the footer of a code pane.
+pub fn set_caret(ctx: &egui::Context, text: &str, byte: usize) {
+    let at = text[..byte.min(text.len())].chars().count();
+    let pos = line_column(text, at);
+    ctx.data_mut(|d| d.insert_temp(caret_key(), pos));
+}
+
 /// "Line 3, column 7" for the caret last seen in a code pane (the wireframe footer).
 #[must_use]
 pub fn caret_label(ctx: &egui::Context) -> String {

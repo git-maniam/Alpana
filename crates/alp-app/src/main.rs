@@ -3686,7 +3686,14 @@ impl App {
         let pasted = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
         let before = (pasted && self.doc.pending_paste.is_none())
             .then(|| (self.doc.buffer.clone(), self.doc.caret.unwrap_or(0)));
-        let out = self.doc.code.show(ui, &mut self.doc.buffer, &cx);
+        let body = ui.available_size() - egui::vec2(0.0, 48.0);
+        let out = ui
+            .allocate_ui(body.max(egui::vec2(80.0, 80.0)), |ui| {
+                self.doc.code.show(ui, &mut self.doc.buffer, &cx)
+            })
+            .inner;
+        alp_ui::python_highlight::set_caret(&ctx, &self.doc.buffer, out.cursor_byte);
+        alp_ui::python_highlight::footer(ui, theme);
         if let Some((diag, fix)) = out.fix_chosen {
             self.apply_fix(diag, fix);
         }
