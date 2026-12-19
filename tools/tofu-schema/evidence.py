@@ -40,7 +40,8 @@ TYPES = {
         dns_zone firewall log_analytics_workspace application_insights disk_encryption_set
         storage_account_customer_managed_key
         network_interface_application_security_group_association
-        network_interface_security_group_association""",
+        network_interface_security_group_association
+        container_registry data_factory databricks_workspace stream_analytics_job search_service cognitive_account mysql_flexible_server local_network_gateway bastion_host route_table network_watcher recovery_services_vault automation_account logic_app_workflow static_web_app app_configuration batch_account shared_image_gallery virtual_wan dashboard_grafana communication_service maps_account digital_twins_instance notification_hub_namespace netapp_account virtual_desktop_host_pool managed_disk cdn_profile""",
     "google": """compute_network compute_subnetwork compute_firewall compute_router
         compute_router_nat compute_address compute_instance compute_instance_template
         compute_region_instance_group_manager compute_backend_service compute_url_map

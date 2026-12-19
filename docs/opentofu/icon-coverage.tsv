@@ -768,50 +768,75 @@ aws	aws:res-toolkit	Toolkit	Resource	no	none
 aws	aws:res-user	User	Resource	no	none	
 aws	aws:res-users	Users	Resource	no	none	
 azure	azure:10042-icon-service-api-management-services	API Management Services	Service	yes	exact	azurerm_api_management
+azure	azure:10219-icon-service-app-configuration	App Configuration	Service	yes	exact	azurerm_app_configuration
 azure	azure:10035-icon-service-app-services	App Services	Service	yes	exact	azurerm_linux_web_app, azurerm_service_plan
 azure	azure:00012-icon-service-application-insights	Application Insights	Service	yes	exact	azurerm_application_insights
+azure	azure:00968-icon-service-azure-communication-services	Azure Communication Services	Service	yes	exact	azurerm_communication_service
 azure	azure:03675-icon-service-azure-managed-redis	Azure Managed Redis	Service	yes	exact	azurerm_managed_redis
 azure	azure:10836-icon-service-azure-service-bus	Azure Service Bus	Service	yes	exact	azurerm_servicebus_namespace
+azure	azure:10105-icon-service-container-registries	Container Registries	Service	yes	exact	azurerm_container_registry
 azure	azure:00039-icon-service-event-hubs	Event Hubs	Service	yes	exact	azurerm_eventhub, azurerm_eventhub_namespace
 azure	azure:10084-icon-service-firewalls	Firewalls	Service	yes	exact	azurerm_firewall
 azure	azure:10029-icon-service-function-apps	Function Apps	Service	yes	exact	azurerm_linux_function_app
 azure	azure:10245-icon-service-key-vaults	Key Vaults	Service	yes	exact	azurerm_key_vault
 azure	azure:10023-icon-service-kubernetes-services	Kubernetes Services	Service	yes	exact	azurerm_kubernetes_cluster
 azure	azure:00009-icon-service-log-analytics-workspaces	Log Analytics Workspaces	Service	yes	exact	azurerm_log_analytics_workspace
+azure	azure:10066-icon-service-network-watcher	Network Watcher	Service	yes	exact	azurerm_network_watcher
+azure	azure:10045-icon-service-notification-hubs	Notification Hubs	Service	yes	exact	azurerm_notification_hub
 azure	azure:10069-icon-service-public-ip-addresses	Public IP Addresses	Service	yes	exact	azurerm_public_ip
 azure	azure:10007-icon-service-resource-groups	Resource Groups	Service	yes	exact	azurerm_resource_group
 azure	azure:10086-icon-service-storage-accounts	Storage Accounts	Service	yes	exact	azurerm_storage_account
 azure	azure:10839-icon-service-storage-container	Storage Container	Service	yes	exact	azurerm_storage_container
+azure	azure:00042-icon-service-stream-analytics-jobs	Stream Analytics Jobs	Service	yes	exact	azurerm_stream_analytics_job
 azure	azure:02742-icon-service-subnet	Subnet	Service	yes	exact	azurerm_subnet
 azure	azure:10021-icon-service-virtual-machine	Virtual Machine	Service	yes	exact	azurerm_virtual_machine
 azure	azure:10061-icon-service-virtual-networks	Virtual Networks	Service	yes	exact	azurerm_virtual_network
 azure	azure:00046-icon-service-app-service-plans	App Service Plans	Service	yes	exact	azurerm_service_plan
 azure	azure:10076-icon-service-application-gateways	Application Gateways	Service	yes	exact	azurerm_application_gateway
 azure	azure:10244-icon-service-application-security-groups	Application Security Groups	Service	yes	exact	azurerm_application_security_group
+azure	azure:00022-icon-service-automation-accounts	Automation Accounts	Service	yes	exact	azurerm_automation_account
+azure	azure:10185-icon-service-azure-maps-accounts	Azure Maps Accounts	Service	yes	exact	azurerm_maps_account
+azure	azure:10031-icon-service-batch-accounts	Batch Accounts	Service	yes	exact	azurerm_batch_account
+azure	azure:00056-icon-service-cdn-profiles	CDN Profiles	Service	yes	exact	azurerm_cdn_profile
 azure	azure:10064-icon-service-dns-zones	DNS Zones	Service	yes	exact	azurerm_dns_zone
 azure	azure:00398-icon-service-disk-encryption-sets	Disk Encryption Sets	Service	yes	exact	azurerm_disk_encryption_set
 azure	azure:10062-icon-service-load-balancers	Load Balancers	Service	yes	exact	azurerm_lb
+azure	azure:10077-icon-service-local-network-gateways	Local Network Gateways	Service	yes	exact	azurerm_local_network_gateway
 azure	azure:10067-icon-service-network-security-groups	Network Security Groups	Service	yes	exact	azurerm_network_security_group
+azure	azure:10082-icon-service-route-tables	Route Tables	Service	yes	exact	azurerm_route_table
+azure	azure:10353-icon-service-virtual-wans	Virtual WANs	Service	yes	exact	azurerm_virtual_wan
 azure	azure:10121-icon-service-azure-cosmos-db	Azure Cosmos DB	Service	yes	family	azurerm_cosmosdb_account, azurerm_cosmosdb_cassandra_cluster, azurerm_cosmosdb_cassandra_datacenter, azurerm_cosmosdb_cassandra_keyspace, azurerm_cosmosdb_cassandra_table, azurerm_cosmosdb_gremlin_database, azurerm_cosmosdb_gremlin_graph, azurerm_cosmosdb_mongo_collection
+azure	azure:10787-icon-service-azure-databricks	Azure Databricks	Service	yes	family	azurerm_databricks_access_connector, azurerm_databricks_virtual_network_peering, azurerm_databricks_workspace, azurerm_databricks_workspace_root_dbfs_customer_managed_key
+azure	azure:02422-icon-service-bastions	Bastions	Service	yes	family	azurerm_bastion_host
+azure	azure:10162-icon-service-cognitive-services	Cognitive Services	Service	yes	family	azurerm_cognitive_account, azurerm_cognitive_account_connection_account_key, azurerm_cognitive_account_connection_account_managed_identity, azurerm_cognitive_account_connection_api_key, azurerm_cognitive_account_connection_custom_keys, azurerm_cognitive_account_connection_entra_id, azurerm_cognitive_account_customer_managed_key, azurerm_cognitive_account_project
+azure	azure:01030-icon-service-digital-twins	Digital Twins	Service	yes	family	azurerm_digital_twins_endpoint_eventgrid, azurerm_digital_twins_endpoint_eventhub, azurerm_digital_twins_endpoint_servicebus, azurerm_digital_twins_instance, azurerm_digital_twins_time_series_database_connection
+azure	azure:10032-icon-service-disks	Disks	Service	yes	family	azurerm_disk_access, azurerm_disk_encryption_set
+azure	azure:02631-icon-service-logic-apps	Logic Apps	Service	yes	family	azurerm_logic_app_action_custom, azurerm_logic_app_action_http, azurerm_logic_app_integration_account, azurerm_logic_app_integration_account_agreement, azurerm_logic_app_integration_account_assembly, azurerm_logic_app_integration_account_batch_configuration, azurerm_logic_app_integration_account_certificate, azurerm_logic_app_integration_account_map
+azure	azure:10122-icon-service-azure-database-mysql-server	Azure Database MySQL Server	Service	yes	none	
 azure	azure:10131-icon-service-azure-database-postgresql-server	Azure Database PostgreSQL Server	Service	yes	none	
+azure	azure:02905-icon-service-azure-managed-grafana	Azure Managed Grafana	Service	yes	none	
+azure	azure:10096-icon-service-azure-netapp-files	Azure NetApp Files	Service	yes	none	
 azure	azure:10137-icon-service-cache-redis	Cache Redis	Service	yes	none	
+azure	azure:10044-icon-service-cognitive-search	Cognitive Search	Service	yes	none	
 azure	azure:02989-icon-service-container-apps-environments	Container Apps Environments	Service	yes	none	
+azure	azure:10126-icon-service-data-factories	Data Factories	Service	yes	none	
 azure	azure:10227-icon-service-entra-managed-identities	Entra Managed Identities	Service	yes	none	
 azure	azure:10073-icon-service-front-door-and-cdn-profiles	Front Door and CDN Profiles	Service	yes	none	
+azure	azure:00328-icon-service-host-pools	Host Pools	Service	yes	none	
 azure	azure:10310-icon-service-nat	NAT	Service	yes	none	
+azure	azure:00017-icon-service-recovery-services-vaults	Recovery Services Vaults	Service	yes	none	
 azure	azure:10130-icon-service-sql-database	SQL Database	Service	yes	none	
 azure	azure:10132-icon-service-sql-server	SQL Server	Service	yes	none	
+azure	azure:10039-icon-service-shared-image-galleries	Shared Image Galleries	Service	yes	none	
+azure	azure:01007-icon-service-static-apps	Static Apps	Service	yes	none	
 azure	azure:02073-icon-service-system-topic	System Topic	Service	yes	none	
 azure	azure:10034-icon-service-vm-scale-sets	VM Scale Sets	Service	yes	none	
 azure	azure:035746832-icon-service-ai-foundry	AI Foundry	Service	no	exact	azurerm_ai_foundry
-azure	azure:10219-icon-service-app-configuration	App Configuration	Service	no	exact	azurerm_app_configuration
 azure	azure:00049-icon-service-app-service-certificates	App Service Certificates	Service	no	exact	azurerm_app_service_certificate
 azure	azure:01710-icon-service-arc-machines	Arc Machines	Service	no	exact	azurerm_arc_machine
-azure	azure:00968-icon-service-azure-communication-services	Azure Communication Services	Service	no	exact	azurerm_communication_service
 azure	azure:10133-icon-service-azure-database-migration-services	Azure Database Migration Services	Service	no	exact	azurerm_database_migration_service
 azure	azure:00272-icon-service-azure-firewall-policy	Azure Firewall Policy	Service	no	exact	azurerm_firewall_policy
 azure	azure:03091-icon-service-azure-storage-mover	Azure Storage Mover	Service	no	exact	azurerm_storage_mover
-azure	azure:10105-icon-service-container-registries	Container Registries	Service	no	exact	azurerm_container_registry
 azure	azure:10098-icon-service-data-shares	Data Shares	Service	no	exact	azurerm_data_share
 azure	azure:03190-icon-service-elastic-san	Elastic SAN	Service	no	exact	azurerm_elastic_san
 azure	azure:10215-icon-service-event-grid-domains	Event Grid Domains	Service	no	exact	azurerm_eventgrid_domain
@@ -824,24 +849,17 @@ azure	azure:10011-icon-service-management-groups	Management Groups	Service	no	ex
 azure	azure:10080-icon-service-network-interfaces	Network Interfaces	Service	no	exact	azurerm_network_interface
 azure	azure:02237-icon-service-network-managers	Network Managers	Service	no	exact	azurerm_network_manager
 azure	azure:02939-icon-service-network-security-perimeters	Network Security Perimeters	Service	no	exact	azurerm_network_security_perimeter
-azure	azure:10066-icon-service-network-watcher	Network Watcher	Service	no	exact	azurerm_network_watcher
-azure	azure:10045-icon-service-notification-hubs	Notification Hubs	Service	no	exact	azurerm_notification_hub
 azure	azure:02579-icon-service-private-endpoints	Private Endpoints	Service	no	exact	azurerm_private_endpoint
 azure	azure:10068-icon-service-public-ip-addresses-classic	Public IP Addresses (Classic)	Service	no	exact	azurerm_public_ip
 azure	azure:02145-icon-service-resource-management-private-link	Resource Management Private Link	Service	no	exact	azurerm_resource_management_private_link
 azure	azure:10087-icon-service-storage-accounts-classic	Storage Accounts (Classic)	Service	no	exact	azurerm_storage_account
 azure	azure:10093-icon-service-storage-sync-services	Storage Sync Services	Service	no	exact	azurerm_storage_sync
-azure	azure:00042-icon-service-stream-analytics-jobs	Stream Analytics Jobs	Service	no	exact	azurerm_stream_analytics_job
 azure	azure:10002-icon-service-subscriptions	Subscriptions	Service	no	exact	azurerm_subscription
 azure	azure:10028-icon-service-virtual-machines-classic	Virtual Machines (Classic)	Service	no	exact	azurerm_linux_virtual_machine, azurerm_virtual_machine
 azure	azure:10063-icon-service-virtual-network-gateways	Virtual Network Gateways	Service	no	exact	azurerm_virtual_network_gateway
 azure	azure:10075-icon-service-virtual-networks-classic	Virtual Networks (Classic)	Service	no	exact	azurerm_virtual_network
 azure	azure:10048-icon-service-api-connections	API Connections	Service	no	exact	azurerm_api_connection
-azure	azure:00022-icon-service-automation-accounts	Automation Accounts	Service	no	exact	azurerm_automation_account
 azure	azure:10025-icon-service-availability-sets	Availability Sets	Service	no	exact	azurerm_availability_set
-azure	azure:10185-icon-service-azure-maps-accounts	Azure Maps Accounts	Service	no	exact	azurerm_maps_account
-azure	azure:10031-icon-service-batch-accounts	Batch Accounts	Service	no	exact	azurerm_batch_account
-azure	azure:00056-icon-service-cdn-profiles	CDN Profiles	Service	no	exact	azurerm_cdn_profile
 azure	azure:02732-icon-service-capacity-reservation-groups	Capacity Reservation Groups	Service	no	exact	azurerm_capacity_reservation_group
 azure	azure:02668-icon-service-confidential-ledgers	Confidential Ledgers	Service	no	exact	azurerm_confidential_ledger
 azure	azure:02654-icon-service-custom-ip-prefix	Custom IP Prefix	Service	no	exact	azurerm_custom_ip_prefix
@@ -852,7 +870,6 @@ azure	azure:10812-icon-service-image	Image	Service	no	exact	azurerm_image
 azure	azure:10033-icon-service-images	Images	Service	no	exact	azurerm_image
 azure	azure:03134-icon-service-kubernetes-fleet-manager	Kubernetes Fleet Manager	Service	no	exact	azurerm_kubernetes_fleet_manager
 azure	azure:10817-icon-service-load-test	Load Test	Service	no	exact	azurerm_load_test
-azure	azure:10077-icon-service-local-network-gateways	Local Network Gateways	Service	no	exact	azurerm_local_network_gateway
 azure	azure:00195-icon-service-maintenance-configuration	Maintenance Configuration	Service	no	exact	azurerm_maintenance_configuration
 azure	azure:03393-icon-service-managed-devops-pools	Managed DevOps Pools	Service	no	exact	azurerm_managed_devops_pool
 azure	azure:10227-icon-service-managed-identities	Managed Identities	Service	no	exact	azurerm_user_assigned_identity
@@ -862,17 +879,14 @@ azure	azure:01105-icon-service-private-link-service	Private Link Service	Service
 azure	azure:02209-icon-service-private-link-services	Private Link Services	Service	no	exact	azurerm_private_link_service
 azure	azure:10365-icon-service-proximity-placement-groups	Proximity Placement Groups	Service	no	exact	azurerm_proximity_placement_group
 azure	azure:10071-icon-service-route-filters	Route Filters	Service	no	exact	azurerm_route_filter
-azure	azure:10082-icon-service-route-tables	Route Tables	Service	no	exact	azurerm_route_table
 azure	azure:10036-icon-service-service-fabric-clusters	Service Fabric Clusters	Service	no	exact	azurerm_service_fabric_cluster
 azure	azure:10840-icon-service-storage-queue	Storage Queue	Service	no	exact	azurerm_storage_queue
 azure	azure:10065-icon-service-traffic-manager-profiles	Traffic Manager Profiles	Service	no	exact	azurerm_traffic_manager_profile
-azure	azure:10353-icon-service-virtual-wans	Virtual WANs	Service	no	exact	azurerm_virtual_wan
 azure	azure:00003-icon-service-advisor	Advisor	Service	no	family	azurerm_advisor_suppression
 azure	azure:10148-icon-service-analysis-services	Analysis Services	Service	no	family	azurerm_analysis_services_server
 azure	azure:10047-icon-service-app-service-environments	App Service Environments	Service	no	family	azurerm_app_service_environment_v3
 azure	azure:01088-icon-service-arc-kubernetes	Arc Kubernetes	Service	no	family	azurerm_arc_kubernetes_cluster, azurerm_arc_kubernetes_cluster_extension, azurerm_arc_kubernetes_flux_configuration, azurerm_arc_kubernetes_provisioned_cluster
 azure	azure:02223-icon-service-azure-chaos-studio	Azure Chaos Studio	Service	no	family	azurerm_chaos_studio_capability, azurerm_chaos_studio_experiment, azurerm_chaos_studio_target
-azure	azure:10787-icon-service-azure-databricks	Azure Databricks	Service	no	family	azurerm_databricks_access_connector, azurerm_databricks_virtual_network_peering, azurerm_databricks_workspace, azurerm_databricks_workspace_root_dbfs_customer_managed_key
 azure	azure:038749693-icon-service-azure-horizondb	Azure HorizonDB	Service	no	family	azurerm_horizondb_cluster, azurerm_horizondb_firewall_rule
 azure	azure:00471-icon-service-azure-lighthouse	Azure Lighthouse	Service	no	family	azurerm_lighthouse_assignment, azurerm_lighthouse_definition
 azure	azure:03645-icon-service-azure-linux	Azure Linux	Service	no	family	azurerm_linux_function_app, azurerm_linux_function_app_slot, azurerm_linux_virtual_machine, azurerm_linux_virtual_machine_scale_set, azurerm_linux_web_app, azurerm_linux_web_app_slot
@@ -882,20 +896,15 @@ azure	azure:03331-icon-service-azure-red-hat-openshift	Azure Red Hat OpenShift	S
 azure	azure:10248-icon-service-azure-sentinel	Azure Sentinel	Service	no	family	azurerm_sentinel_alert_rule_anomaly_built_in, azurerm_sentinel_alert_rule_anomaly_duplicate, azurerm_sentinel_alert_rule_fusion, azurerm_sentinel_alert_rule_machine_learning_behavior_analytics, azurerm_sentinel_alert_rule_ms_security_incident, azurerm_sentinel_alert_rule_nrt, azurerm_sentinel_alert_rule_scheduled, azurerm_sentinel_alert_rule_threat_intelligence
 azure	azure:01800-icon-service-azure-video-indexer	Azure Video Indexer	Service	no	family	azurerm_video_indexer_account
 azure	azure:00327-icon-service-azure-virtual-desktop	Azure Virtual Desktop	Service	no	family	azurerm_virtual_desktop_application, azurerm_virtual_desktop_application_group, azurerm_virtual_desktop_host_pool, azurerm_virtual_desktop_host_pool_registration_info, azurerm_virtual_desktop_scaling_plan, azurerm_virtual_desktop_scaling_plan_host_pool_association, azurerm_virtual_desktop_workspace, azurerm_virtual_desktop_workspace_application_group_association
-azure	azure:02422-icon-service-bastions	Bastions	Service	no	family	azurerm_bastion_host
 azure	azure:00006-icon-service-blueprints	Blueprints	Service	no	family	azurerm_blueprint_assignment
 azure	azure:10165-icon-service-bot-services	Bot Services	Service	no	family	azurerm_bot_service_azure_bot
 azure	azure:10030-icon-service-cloud-services-classic	Cloud Services (Classic)	Service	no	family	azurerm_service_fabric_cluster, azurerm_service_fabric_managed_cluster, azurerm_service_plan, azurerm_servicebus_namespace, azurerm_servicebus_namespace_authorization_rule, azurerm_servicebus_namespace_customer_managed_key, azurerm_servicebus_namespace_disaster_recovery_config, azurerm_servicebus_queue
 azure	azure:02505-icon-service-cloud-services-extended-support	Cloud Services (extended support)	Service	no	family	azurerm_service_fabric_cluster, azurerm_service_fabric_managed_cluster, azurerm_service_plan, azurerm_servicebus_namespace, azurerm_servicebus_namespace_authorization_rule, azurerm_servicebus_namespace_customer_managed_key, azurerm_servicebus_namespace_disaster_recovery_config, azurerm_servicebus_queue
-azure	azure:10162-icon-service-cognitive-services	Cognitive Services	Service	no	family	azurerm_cognitive_account, azurerm_cognitive_account_connection_account_key, azurerm_cognitive_account_connection_account_managed_identity, azurerm_cognitive_account_connection_api_key, azurerm_cognitive_account_connection_custom_keys, azurerm_cognitive_account_connection_entra_id, azurerm_cognitive_account_customer_managed_key, azurerm_cognitive_account_project
 azure	azure:10049-icon-service-container-services-deprecated	Container Services (Deprecated)	Service	no	family	azurerm_container_app, azurerm_container_app_custom_domain, azurerm_container_app_environment, azurerm_container_app_environment_certificate, azurerm_container_app_environment_custom_domain, azurerm_container_app_environment_dapr_component, azurerm_container_app_environment_managed_certificate, azurerm_container_app_environment_storage
 azure	azure:10019-icon-service-cost-management	Cost Management	Service	no	family	azurerm_cost_management_scheduled_action
 azure	azure:10015-icon-service-dashboard	Dashboard	Service	no	family	azurerm_dashboard_grafana, azurerm_dashboard_grafana_managed_private_endpoint
 azure	azure:10094-icon-service-data-box	Data Box	Service	no	family	azurerm_databox_edge_device
-azure	azure:01030-icon-service-digital-twins	Digital Twins	Service	no	family	azurerm_digital_twins_endpoint_eventgrid, azurerm_digital_twins_endpoint_eventhub, azurerm_digital_twins_endpoint_servicebus, azurerm_digital_twins_instance, azurerm_digital_twins_time_series_database_connection
-azure	azure:10032-icon-service-disks	Disks	Service	no	family	azurerm_disk_access, azurerm_disk_encryption_set
 azure	azure:10041-icon-service-disks-classic	Disks (Classic)	Service	no	family	azurerm_disk_access, azurerm_disk_encryption_set
-azure	azure:02631-icon-service-logic-apps	Logic Apps	Service	no	family	azurerm_logic_app_action_custom, azurerm_logic_app_action_http, azurerm_logic_app_integration_account, azurerm_logic_app_integration_account_agreement, azurerm_logic_app_integration_account_assembly, azurerm_logic_app_integration_account_batch_configuration, azurerm_logic_app_integration_account_certificate, azurerm_logic_app_integration_account_map
 azure	azure:10166-icon-service-machine-learning	Machine Learning	Service	no	family	azurerm_machine_learning_compute_cluster, azurerm_machine_learning_compute_instance, azurerm_machine_learning_datastore_blobstorage, azurerm_machine_learning_datastore_datalake_gen2, azurerm_machine_learning_datastore_fileshare, azurerm_machine_learning_inference_cluster, azurerm_machine_learning_registry, azurerm_machine_learning_synapse_spark
 azure	azure:10008-icon-service-marketplace	Marketplace	Service	no	family	azurerm_marketplace_agreement, azurerm_marketplace_role_assignment
 azure	azure:00001-icon-service-monitor	Monitor	Service	no	family	azurerm_monitor_aad_diagnostic_setting, azurerm_monitor_action_group, azurerm_monitor_activity_log_alert, azurerm_monitor_alert_processing_rule_action_group, azurerm_monitor_alert_processing_rule_suppression, azurerm_monitor_alert_prometheus_rule_group, azurerm_monitor_autoscale_setting, azurerm_monitor_data_collection_endpoint
@@ -966,7 +975,6 @@ azure	azure:10145-icon-service-azure-data-explorer-clusters	Azure Data Explorer 
 azure	azure:035824068-icon-service-azure-data-sharing	Azure Data Sharing	Service	no	none	
 azure	azure:033740592-icon-service-azure-data-transfer	Azure Data Transfer	Service	no	none	
 azure	azure:10123-icon-service-azure-database-mariadb-server	Azure Database MariaDB Server	Service	no	none	
-azure	azure:10122-icon-service-azure-database-mysql-server	Azure Database MySQL Server	Service	no	none	
 azure	azure:02827-icon-service-azure-database-postgresql-server-group	Azure Database PostgreSQL Server Group	Service	no	none	
 azure	azure:00691-icon-service-azure-databox-gateway	Azure Databox Gateway	Service	no	none	
 azure	azure:03251-icon-service-azure-deployment-environments	Azure Deployment Environments	Service	no	none	
@@ -986,13 +994,11 @@ azure	azure:02573-icon-service-azure-hybrid-center	Azure Hybrid Center	Service	n
 azure	azure:10229-icon-service-azure-information-protection	Azure Information Protection	Service	no	none	
 azure	azure:03485-icon-service-azure-iot-operations	Azure IoT Operations	Service	no	none	
 azure	azure:02944-icon-service-azure-load-testing	Azure Load Testing	Service	no	none	
-azure	azure:02905-icon-service-azure-managed-grafana	Azure Managed Grafana	Service	no	none	
 azure	azure:10309-icon-service-azure-media-service	Azure Media Service	Service	no	none	
 azure	azure:10281-icon-service-azure-migrate	Azure Migrate	Service	no	none	
 azure	azure:02488-icon-service-azure-monitor-dashboard	Azure Monitor Dashboard	Service	no	none	
 azure	azure:03585-icon-service-azure-monitor-pipeline	Azure Monitor Pipeline	Service	no	none	
 azure	azure:00438-icon-service-azure-monitors-for-sap-solutions	Azure Monitors for SAP Solutions	Service	no	none	
-azure	azure:10096-icon-service-azure-netapp-files	Azure NetApp Files	Service	no	none	
 azure	azure:02740-icon-service-azure-network-function-manager	Azure Network Function Manager	Service	no	none	
 azure	azure:01001-icon-service-azure-network-function-manager-functions	Azure Network Function Manager Functions	Service	no	none	
 azure	azure:01688-icon-service-azure-object-understanding	Azure Object Understanding	Service	no	none	
@@ -1042,7 +1048,6 @@ azure	azure:10331-icon-service-client-apps	Client Apps	Service	no	none
 azure	azure:02373-icon-service-cloudtest	CloudTest	Service	no	none	
 azure	azure:10787-icon-service-code	Code	Service	no	none	
 azure	azure:03455-icon-service-code-optimization	Code Optimization	Service	no	none	
-azure	azure:10044-icon-service-cognitive-search	Cognitive Search	Service	no	none	
 azure	azure:03173-icon-service-cognitive-services-decisions	Cognitive Services Decisions	Service	no	none	
 azure	azure:01038-icon-service-collaborative-service	Collaborative Service	Service	no	none	
 azure	azure:10788-icon-service-commit	Commit	Service	no	none	
@@ -1077,7 +1082,6 @@ azure	azure:02882-icon-service-dns-private-resolver	DNS Private Resolver	Service
 azure	azure:03368-icon-service-dns-security-policy	DNS Security Policy	Service	no	none	
 azure	azure:01757-icon-service-dashboard-hub	Dashboard Hub	Service	no	none	
 azure	azure:01857-icon-service-data-collection-rules	Data Collection Rules	Service	no	none	
-azure	azure:10126-icon-service-data-factories	Data Factories	Service	no	none	
 azure	azure:10143-icon-service-data-lake-analytics	Data Lake Analytics	Service	no	none	
 azure	azure:10090-icon-service-data-lake-storage-gen1	Data Lake Storage Gen1	Service	no	none	
 azure	azure:10150-icon-service-data-lake-store-gen1	Data Lake Store Gen1	Service	no	none	
@@ -1189,7 +1193,6 @@ azure	azure:03468-icon-service-hdi-aks-cluster	HDI AKS Cluster	Service	no	none
 azure	azure:10811-icon-service-heart	Heart	Service	no	none	
 azure	azure:10013-icon-service-help-and-support	Help and Support	Service	no	none	
 azure	azure:10346-icon-service-host-groups	Host Groups	Service	no	none	
-azure	azure:00328-icon-service-host-pools	Host Pools	Service	no	none	
 azure	azure:10347-icon-service-hosts	Hosts	Service	no	none	
 azure	azure:03656-icon-service-hybrid-connectivity-hub	Hybrid Connectivity Hub	Service	no	none	
 azure	azure:03461-icon-service-ip-address-manager	IP Address manager	Service	no	none	
@@ -1293,7 +1296,6 @@ azure	azure:00799-icon-service-qna-makers	QnA Makers	Service	no	none
 azure	azure:10010-icon-service-quickstart-center	Quickstart Center	Service	no	none	
 azure	azure:10778-icon-service-rtos	RTOS	Service	no	none	
 azure	azure:10006-icon-service-recent	Recent	Service	no	none	
-azure	azure:00017-icon-service-recovery-services-vaults	Recovery Services Vaults	Service	no	none	
 azure	azure:10116-icon-service-region-management	Region Management	Service	no	none	
 azure	azure:00698-icon-service-remote-rendering	Remote Rendering	Service	no	none	
 azure	azure:10003-icon-service-reservations	Reservations	Service	no	none	
@@ -1332,7 +1334,6 @@ azure	azure:10085-icon-service-service-endpoint-policies	Service Endpoint Polici
 azure	azure:030777508-icon-service-service-group-relationships	Service Group Relationships	Service	no	none	
 azure	azure:029637767-icon-service-service-groups	Service Groups	Service	no	none	
 azure	azure:00025-icon-service-service-providers	Service Providers	Service	no	none	
-azure	azure:10039-icon-service-shared-image-galleries	Shared Image Galleries	Service	no	none	
 azure	azure:10335-icon-service-software-updates	Software Updates	Service	no	none	
 azure	azure:10213-icon-service-software-as-a-service	Software as a Service	Service	no	none	
 azure	azure:00021-icon-service-solutions	Solutions	Service	no	none	
@@ -1343,7 +1344,6 @@ azure	azure:02695-icon-service-spot-vm	Spot VM	Service	no	none
 azure	azure:02692-icon-service-spot-vmss	Spot VMSS	Service	no	none	
 azure	azure:03466-icon-service-stack-hci-premium	Stack HCI Premium	Service	no	none	
 azure	azure:030868929-icon-service-stage-maps	Stage Maps	Service	no	none	
-azure	azure:01007-icon-service-static-apps	Static Apps	Service	no	none	
 azure	azure:10092-icon-service-storsimple-data-managers	StorSimple Data Managers	Service	no	none	
 azure	azure:10089-icon-service-storsimple-device-managers	StorSimple Device Managers	Service	no	none	
 azure	azure:03502-icon-service-storage-actions	Storage Actions	Service	no	none	

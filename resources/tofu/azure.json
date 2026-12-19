@@ -993,6 +993,277 @@
     {
       "type": "azurerm_network_interface_security_group_association",
       "args": []
+    },
+    {
+      "type": "azurerm_container_registry",
+      "icons": ["azure:10105-icon-service-container-registries"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "sku", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_data_factory",
+      "icons": ["azure:10126-icon-service-data-factories"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_databricks_workspace",
+      "icons": ["azure:10787-icon-service-azure-databricks"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "sku", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_stream_analytics_job",
+      "icons": ["azure:00042-icon-service-stream-analytics-jobs"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "transformation_query", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_search_service",
+      "icons": ["azure:10044-icon-service-cognitive-search"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "sku", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_cognitive_account",
+      "icons": ["azure:10162-icon-service-cognitive-services"],
+      "args": [
+        { "name": "kind", "asked": true },
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "sku_name", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_mysql_flexible_server",
+      "icons": ["azure:10122-icon-service-azure-database-mysql-server"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "administrator_password", "secret": { "write_only": "administrator_password_wo", "version": "administrator_password_wo_version" } }
+      ]
+    },
+    {
+      "type": "azurerm_local_network_gateway",
+      "icons": ["azure:10077-icon-service-local-network-gateways"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "gateway_address", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_bastion_host",
+      "icons": ["azure:02422-icon-service-bastions"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_route_table",
+      "icons": ["azure:10082-icon-service-route-tables"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_network_watcher",
+      "icons": ["azure:10066-icon-service-network-watcher"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_recovery_services_vault",
+      "icons": ["azure:00017-icon-service-recovery-services-vaults"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "sku", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_automation_account",
+      "icons": ["azure:00022-icon-service-automation-accounts"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "sku_name", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_logic_app_workflow",
+      "icons": ["azure:02631-icon-service-logic-apps"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_static_web_app",
+      "icons": ["azure:01007-icon-service-static-apps"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_app_configuration",
+      "icons": ["azure:10219-icon-service-app-configuration"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_batch_account",
+      "icons": ["azure:10031-icon-service-batch-accounts"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_shared_image_gallery",
+      "icons": ["azure:10039-icon-service-shared-image-galleries"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_virtual_wan",
+      "icons": ["azure:10353-icon-service-virtual-wans"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_dashboard_grafana",
+      "icons": ["azure:02905-icon-service-azure-managed-grafana"],
+      "args": [
+        { "name": "grafana_major_version", "asked": true },
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_communication_service",
+      "icons": ["azure:00968-icon-service-azure-communication-services"],
+      "args": [
+        { "name": "data_location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_maps_account",
+      "icons": ["azure:10185-icon-service-azure-maps-accounts"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "sku_name", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_digital_twins_instance",
+      "icons": ["azure:01030-icon-service-digital-twins"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_notification_hub_namespace",
+      "icons": ["azure:10045-icon-service-notification-hubs"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "namespace_type", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "sku_name", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_netapp_account",
+      "icons": ["azure:10096-icon-service-azure-netapp-files"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ]
+    },
+    {
+      "type": "azurerm_virtual_desktop_host_pool",
+      "icons": ["azure:00328-icon-service-host-pools"],
+      "args": [
+        { "name": "load_balancer_type", "asked": true },
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "type", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_managed_disk",
+      "icons": ["azure:10032-icon-service-disks"],
+      "args": [
+        { "name": "create_option", "asked": true },
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "storage_account_type", "asked": true }
+      ]
+    },
+    {
+      "type": "azurerm_cdn_profile",
+      "icons": ["azure:00056-icon-service-cdn-profiles"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "sku", "asked": true }
+      ]
     }
   ]
 }

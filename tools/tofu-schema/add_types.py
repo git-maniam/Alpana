@@ -5,7 +5,7 @@
 
 `batch.txt` has one line per type: `<type> <icon code> [arg=Type.attr ...]`. Every attribute the
 provider requires (from the full schema, never memory) becomes an *asked* field; `arg=Type.attr`
-makes that field a reference to a type already in the catalogue. A type the schema lacks, or one
+makes that field a reference to a type already in the catalogue; a trailing `!` (`arg=Type.attr!`) also fills it from the containing group, as `resource_group_name` is filled from the resource group. A type the schema lacks, or one
 whose required attribute is sensitive or write-only, or one that needs a nested block, is refused:
 those need a hand-written entry. Entries are appended as text so the rest of the file is untouched.
 """
@@ -39,12 +39,19 @@ for line in open(batch):
     for name in required:
         arg = {"name": name}
         if name in refs:
-            arg["ref"] = [refs.pop(name)]
+            target = refs.pop(name)
+            arg["ref"] = [target.rstrip("!")]
+            arg["asked"] = True
+            if target.endswith("!"):
+                arg["parent"] = True
         arg["asked"] = True
         args.append(arg)
     for name, target in refs.items():
         if name in attrs:
-            args.append({"name": name, "ref": [target]})
+            arg = {"name": name, "ref": [target.rstrip("!")]}
+            if target.endswith("!"):
+                arg["parent"] = True
+            args.append(arg)
         else:
             refused.append(f"{kind}: no attribute {name}")
     fields = ",\n".join("        " + json.dumps(a).replace('{"', '{ "').replace('}', ' }').replace('": ', '": ') for a in args)

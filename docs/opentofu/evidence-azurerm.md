@@ -55,8 +55,36 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/azure
 | `azurerm_storage_account_customer_managed_key` | key_vault_key_id, storage_account_id | – |
 | `azurerm_network_interface_application_security_group_association` | application_security_group_id, network_interface_id | – |
 | `azurerm_network_interface_security_group_association` | network_interface_id, network_security_group_id | – |
+| `azurerm_container_registry` | location, name, resource_group_name, sku | – |
+| `azurerm_data_factory` | location, name, resource_group_name | – |
+| `azurerm_databricks_workspace` | location, name, resource_group_name, sku | – |
+| `azurerm_stream_analytics_job` | location, name, resource_group_name, transformation_query | – |
+| `azurerm_search_service` | location, name, resource_group_name, sku | – |
+| `azurerm_cognitive_account` | kind, location, name, resource_group_name, sku_name | – |
+| `azurerm_mysql_flexible_server` | location, name, resource_group_name | administrator_password_wo |
+| `azurerm_local_network_gateway` | location, name, resource_group_name | – |
+| `azurerm_bastion_host` | location, name, resource_group_name | – |
+| `azurerm_route_table` | location, name, resource_group_name | – |
+| `azurerm_network_watcher` | location, name, resource_group_name | – |
+| `azurerm_recovery_services_vault` | location, name, resource_group_name, sku | – |
+| `azurerm_automation_account` | location, name, resource_group_name, sku_name | – |
+| `azurerm_logic_app_workflow` | location, name, resource_group_name | – |
+| `azurerm_static_web_app` | location, name, resource_group_name | – |
+| `azurerm_app_configuration` | location, name, resource_group_name | – |
+| `azurerm_batch_account` | location, name, resource_group_name | – |
+| `azurerm_shared_image_gallery` | location, name, resource_group_name | – |
+| `azurerm_virtual_wan` | location, name, resource_group_name | – |
+| `azurerm_dashboard_grafana` | grafana_major_version, location, name, resource_group_name | – |
+| `azurerm_communication_service` | data_location, name, resource_group_name | – |
+| `azurerm_maps_account` | location, name, resource_group_name, sku_name | – |
+| `azurerm_digital_twins_instance` | location, name, resource_group_name | – |
+| `azurerm_notification_hub_namespace` | location, name, namespace_type, resource_group_name, sku_name | – |
+| `azurerm_netapp_account` | location, name, resource_group_name | – |
+| `azurerm_virtual_desktop_host_pool` | load_balancer_type, location, name, resource_group_name, type | – |
+| `azurerm_managed_disk` | create_option, location, name, resource_group_name, storage_account_type | – |
+| `azurerm_cdn_profile` | location, name, resource_group_name, sku | – |
 
-Types checked: 50. Missing: none.
+Types checked: 78. Missing: none.
 
 ## Conditional rules in the catalogue (2026-12-18)
 
