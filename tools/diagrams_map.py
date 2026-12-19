@@ -33,6 +33,9 @@ ALIASES = {
         "virtualprivatecloud": "vpc",
         "elasticloadbalancing": "elb",
         "relationaldatabaseservice": "rds",
+        "vpcinternetgateway": "internetgateway",
+        "vpcnatgateway": "natgateway",
+        "identityaccessmanagementrole": "identityandaccessmanagementiamrole",
     },
     "gcp": {
         "googlekubernetesengine": "kubernetesengine",
@@ -41,6 +44,16 @@ ALIASES = {
         "cloudrun": "run",
         "cloudfunctions": "functions",
         "cloudbuild": "build",
+        "cloudnetwork": "network",
+        "cloudstorage": "storage",
+        "cloudarmor": "armor",
+        "clouddns": "dns",
+        "cloudexternalipaddresses": "externalipaddresses",
+        "cloudfirewallrules": "firewallrules",
+        "cloudloadbalancing": "loadbalancing",
+        "cloudnat": "nat",
+        "cloudrouter": "router",
+        "identityandaccessmanagement": "iam",
     },
     "azure": {},
 }
@@ -85,6 +98,11 @@ def main() -> None:
                 continue
             # One artwork: any of its names will do, so take the longest (CloudFront over CF).
             arts = {art for _, _, art in classes}
+            if len(arts) > 1 and len({c[1].lower() for c in classes}) == 1:
+                # Same class name in two modules but two revisions of the picture (Azure's
+                # network and networking): the newer module is the longer name.
+                classes = [max(classes, key=lambda c: (len(c[0]), c[0]))]
+                arts = {classes[0][2]}
             if len(arts) == 1:
                 module, cls, _ = sorted(classes, key=lambda c: (-len(c[1]), c[0], c[1]))[0]
                 rows.append((f"{provider}:{stems[0]}", module, cls))
