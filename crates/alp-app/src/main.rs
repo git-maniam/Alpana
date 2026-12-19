@@ -3616,11 +3616,22 @@ impl App {
                             ui.add_space(6.0);
                             let mut name: String =
                                 ui.data(|d| d.get_temp(add_id)).unwrap_or_default();
-                            let field = ui.add(
-                                egui::TextEdit::singleline(&mut name)
-                                    .hint_text(alp_i18n::tr("code-tofu-add-hint"))
-                                    .desired_width(190.0),
-                            );
+                            // The box needs a visible edge: the pane's plain fill hides it.
+                            let field = ui
+                                .scope(|ui| {
+                                    let edge = theme.text_secondary();
+                                    let v = ui.visuals_mut();
+                                    v.widgets.inactive.bg_stroke =
+                                        egui::Stroke::new(1.0, edge.gamma_multiply(0.45));
+                                    v.widgets.hovered.bg_stroke =
+                                        egui::Stroke::new(1.0, edge.gamma_multiply(0.75));
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut name)
+                                            .hint_text(alp_i18n::tr("code-tofu-add-hint"))
+                                            .desired_width(190.0),
+                                    )
+                                })
+                                .inner;
                             field.widget_info(|| {
                                 egui::WidgetInfo::labeled(
                                     egui::Role::TextInput,

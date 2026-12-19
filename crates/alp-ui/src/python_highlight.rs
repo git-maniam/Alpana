@@ -277,21 +277,26 @@ pub fn caret_label(ctx: &egui::Context) -> String {
 /// The footer of a code pane: caret position and a hint.
 pub fn footer(ui: &mut egui::Ui, theme: &crate::theme::Theme) {
     ui.separator();
-    ui.horizontal(|ui| {
-        let dim = theme.text_secondary();
-        ui.label(
-            egui::RichText::new(caret_label(ui.ctx()))
-                .small()
-                .color(dim),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                egui::RichText::new("Syntax highlighting \u{B7} adjustable font size")
-                    .small()
-                    .color(dim),
-            );
+    // Padding on both sides so the text never touches the pane edge or the splitter.
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(12, 2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let dim = theme.text_secondary();
+                ui.label(
+                    egui::RichText::new(caret_label(ui.ctx()))
+                        .small()
+                        .color(dim),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        egui::RichText::new("Syntax highlighting \u{B7} adjustable font size")
+                            .small()
+                            .color(dim),
+                    );
+                });
+            });
         });
-    });
 }
 
 /// A highlighted editor: a fixed line-number gutter beside text that never wraps, so each
