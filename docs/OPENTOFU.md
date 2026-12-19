@@ -21,7 +21,7 @@ Work on one T-step at a time. Check the current code and applicable repository i
 | D1 | Scope | The three vendor presets only; one cloud per diagram. Other vendors' icons are diagram-only. |
 | D2 | Properties | Stored in the `%% @alpana` layout block. Mermaid stays valid. |
 | D3 | Connectors | Network connectivity, IAM/identity, Dependency, Data flow (diagram only), Load-balancer target, Event trigger, Encryption key, Containment. |
-| D4 | Coverage | M-TOFU1: 30–40 drawable resource types per cloud, companion (helper) resources not counted. M-TOFU2: full coverage. |
+| D4 | Coverage | M-TOFU1: 30–40 drawable resource types per cloud, companion (helper) resources not counted. M-TOFU2: full coverage. **Amended 2026-12-19:** breadth batches (about 30 more types per cloud, each checked against the provider schema and `tofu validate`) begin M-TOFU2, so the 30–40 bound no longer applies; the list is in `docs/opentofu/ICON_COVERAGE.md`. |
 | D5 | Strict mode | "Strictly align with OpenTofu" turns on at once. Violations are marked on the canvas and in Problems, and OpenTofu output skips them. |
 | D6 | Unmapped HCL | Draw what maps. Modules become a group. A known, single resource whose body cannot be modelled safely may have a canvas representation while its original declaration is kept verbatim; unsupported or unsafe declarations remain kept as text. Do not infer connections or instance counts that cannot be established. |
 | D7 | Editing | The OpenTofu side is editable; changes apply only through the Redraw dialog. |
@@ -667,7 +667,7 @@ Method: §18, checked against the repository at `ffbc7cb` and the sources in §1
 
 | ID | Decision |
 |---|---|
-| O1 | 30–40 drawable types per cloud in M-TOFU1; companions not counted (D4) |
+| O1 | 30–40 drawable types per cloud in M-TOFU1; companions not counted (D4, amended: breadth batches go beyond it) |
 | O2 | Secret fix: ephemeral variable and write-only argument where verified, else `sensitive` variable (D10) |
 | O3 | Find `tofu` on PATH, then the two fixed install folders (§13) |
 | O4 | Confirmation dialogs for export overwrite and for a Mermaid export that drops `tofu` data |

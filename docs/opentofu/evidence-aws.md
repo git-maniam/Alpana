@@ -18,7 +18,6 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/aws` 
 | `aws_lb` | – | – |
 | `aws_lb_target_group` | – | – |
 | `aws_lb_target_group_attachment` | target_group_arn, target_id | – |
-| `aws_autoscaling_attachment` | autoscaling_group_name | – |
 | `aws_lb_listener` | load_balancer_arn, [default_action], default_action.type | – |
 | `aws_instance` | – | – |
 | `aws_launch_template` | – | – |
@@ -39,8 +38,6 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/aws` 
 | `aws_s3_bucket` | – | – |
 | `aws_s3_bucket_server_side_encryption_configuration` | bucket, [rule] | – |
 | `aws_s3_bucket_notification` | bucket | – |
-| `aws_sqs_queue_policy` | policy, queue_url | – |
-| `aws_sns_topic_policy` | arn, policy | – |
 | `aws_cloudfront_distribution` | enabled, [default_cache_behavior], default_cache_behavior.allowed_methods, default_cache_behavior.cached_methods, default_cache_behavior.target_origin_id, default_cache_behavior.viewer_protocol_policy, [origin], origin.domain_name, origin.origin_id, [restrictions], [restrictions.geo_restriction], restrictions.geo_restriction.restriction_type, [viewer_certificate] | – |
 | `aws_route53_zone` | name | – |
 | `aws_route53_record` | name, type, zone_id | – |
@@ -61,14 +58,38 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/aws` 
 | `aws_secretsmanager_secret` | – | – |
 | `aws_secretsmanager_secret_version` | secret_id | secret_string_wo |
 | `aws_ec2_transit_gateway` | – | – |
+| `aws_autoscaling_attachment` | autoscaling_group_name | – |
+| `aws_sqs_queue_policy` | policy, queue_url | – |
+| `aws_sns_topic_policy` | arn, policy | – |
+| `aws_cloudwatch_log_group` | – | – |
+| `aws_kinesis_stream` | name | – |
+| `aws_athena_workgroup` | name | – |
+| `aws_redshift_cluster` | cluster_identifier, node_type | master_password_wo |
+| `aws_opensearch_domain` | domain_name | – |
+| `aws_cognito_user_pool` | name | – |
+| `aws_codecommit_repository` | repository_name | – |
+| `aws_cloudtrail` | name, s3_bucket_name | – |
+| `aws_guardduty_detector` | – | – |
+| `aws_neptune_cluster` | – | – |
+| `aws_appsync_graphql_api` | authentication_type, name | – |
+| `aws_backup_vault` | name | – |
+| `aws_globalaccelerator_accelerator` | name | – |
+| `aws_batch_compute_environment` | type | – |
+| `aws_cloudformation_stack` | name | – |
+| `aws_sagemaker_notebook_instance` | instance_type, name, role_arn | – |
+| `aws_elastic_beanstalk_application` | name | – |
+| `aws_emr_cluster` | name, release_label, service_role | – |
+| `aws_macie2_account` | – | – |
+| `aws_securityhub_account` | – | – |
+| `aws_xray_group` | filter_expression, group_name | – |
+| `aws_appmesh_mesh` | name | – |
+| `aws_lightsail_instance` | availability_zone, blueprint_id, bundle_id, name | – |
+| `aws_iot_thing` | name | – |
+| `aws_efs_file_system` | – | – |
+| `aws_ecr_repository` | name | – |
+| `aws_ebs_volume` | availability_zone | – |
+| `aws_docdb_cluster` | – | master_password_wo |
+| `aws_ses_domain_identity` | domain | – |
+| `aws_fsx_lustre_file_system` | subnet_ids | – |
 
-Types checked: 53. Missing: none.
-
-## Load-balancer target (2026-12-18)
-
-From the v6.75.0 docs of [aws_lb_listener](https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/lb_listener.html.markdown)
-and [aws_lb_target_group](https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/lb_target_group.html.markdown):
-a target group with `target_type` `instance` needs `port` and `vpc_id`; an application load balancer
-listens on `HTTP` or `HTTPS`, a network one on `TCP`, `TLS` and others; `HTTPS` needs a certificate.
-`ssl_policy` is left to its documented default. Not modelled: other target types, gateway load
-balancers, UDP and QUIC listeners, health checks, and client ingress rules.
+Types checked: 86. Missing: none.

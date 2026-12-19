@@ -14,12 +14,17 @@ aws:arch-amazon-codeguru	diagrams.aws.management	Codeguru
 aws:arch-amazon-cognito	diagrams.aws.security	Cognito
 aws:arch-amazon-comprehend	diagrams.aws.ml	Comprehend
 aws:arch-amazon-connect	diagrams.aws.engagement	Connect
+aws:arch-amazon-data-firehose	diagrams.aws.analytics	KinesisDataFirehose
 aws:arch-amazon-detective	diagrams.aws.security	Detective
 aws:arch-amazon-devops-guru	diagrams.aws.management	AmazonDevopsGuru
+aws:arch-amazon-documentdb	diagrams.aws.database	DocumentdbMongodbCompatibility
 aws:arch-amazon-dynamodb	diagrams.aws.database	Dynamodb
 aws:arch-amazon-ec2	diagrams.aws.compute	EC2
 aws:arch-amazon-ec2-auto-scaling	diagrams.aws.compute	EC2AutoScaling
 aws:arch-amazon-ec2-image-builder	diagrams.aws.compute	EC2ImageBuilder
+aws:arch-amazon-efs	diagrams.aws.storage	ElasticFileSystemEFS
+aws:arch-amazon-elastic-block-store	diagrams.aws.storage	ElasticBlockStoreEBS
+aws:arch-amazon-elastic-container-registry	diagrams.aws.compute	EC2ContainerRegistry
 aws:arch-amazon-elastic-container-service	diagrams.aws.compute	ElasticContainerService
 aws:arch-amazon-elastic-inference	diagrams.aws.ml	ElasticInference
 aws:arch-amazon-elastic-kubernetes-service	diagrams.aws.compute	ElasticKubernetesService
@@ -41,6 +46,7 @@ aws:arch-amazon-lightsail	diagrams.aws.compute	Lightsail
 aws:arch-amazon-macie	diagrams.aws.security	Macie
 aws:arch-amazon-managed-blockchain	diagrams.aws.blockchain	ManagedBlockchain
 aws:arch-amazon-managed-grafana	diagrams.aws.management	AmazonManagedGrafana
+aws:arch-amazon-managed-streaming-for-apache-kafka	diagrams.aws.analytics	ManagedStreamingForKafka
 aws:arch-amazon-mq	diagrams.aws.integration	MQ
 aws:arch-amazon-neptune	diagrams.aws.database	Neptune
 aws:arch-amazon-opensearch-service	diagrams.aws.analytics	AmazonOpensearchService

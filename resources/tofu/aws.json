@@ -533,6 +533,217 @@
       "type": "aws_ec2_transit_gateway",
       "icons": ["aws:arch-aws-transit-gateway"],
       "args": [{ "name": "description", "asked": true }]
+    },
+    {
+      "type": "aws_cloudwatch_log_group",
+      "icons": ["aws:arch-amazon-cloudwatch"],
+      "args": []
+    },
+    {
+      "type": "aws_kinesis_stream",
+      "icons": ["aws:arch-amazon-kinesis"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_athena_workgroup",
+      "icons": ["aws:arch-amazon-athena"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_redshift_cluster",
+      "icons": ["aws:arch-amazon-redshift"],
+      "args": [
+        { "name": "cluster_identifier", "asked": true },
+        { "name": "node_type", "asked": true },
+        { "name": "master_password", "secret": { "write_only": "master_password_wo", "version": "master_password_wo_version" } }
+      ]
+    },
+    {
+      "type": "aws_opensearch_domain",
+      "icons": ["aws:arch-amazon-opensearch-service"],
+      "args": [
+        { "name": "domain_name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_cognito_user_pool",
+      "icons": ["aws:arch-amazon-cognito"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_codecommit_repository",
+      "icons": ["aws:arch-aws-codecommit"],
+      "args": [
+        { "name": "repository_name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_cloudtrail",
+      "icons": ["aws:arch-aws-cloudtrail"],
+      "args": [
+        { "name": "name", "asked": true },
+        { "name": "s3_bucket_name", "ref": ["aws_s3_bucket.id"], "asked": true }
+      ]
+    },
+    {
+      "type": "aws_guardduty_detector",
+      "icons": ["aws:arch-amazon-guardduty"],
+      "args": []
+    },
+    {
+      "type": "aws_neptune_cluster",
+      "icons": ["aws:arch-amazon-neptune"],
+      "args": []
+    },
+    {
+      "type": "aws_appsync_graphql_api",
+      "icons": ["aws:arch-aws-appsync"],
+      "args": [
+        { "name": "authentication_type", "asked": true },
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_backup_vault",
+      "icons": ["aws:arch-aws-backup"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_globalaccelerator_accelerator",
+      "icons": ["aws:arch-aws-global-accelerator"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_batch_compute_environment",
+      "icons": ["aws:arch-aws-batch"],
+      "args": [
+        { "name": "type", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_cloudformation_stack",
+      "icons": ["aws:arch-aws-cloudformation"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_sagemaker_notebook_instance",
+      "icons": ["aws:arch-amazon-sagemaker"],
+      "args": [
+        { "name": "instance_type", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "role_arn", "ref": ["aws_iam_role.arn"], "asked": true }
+      ]
+    },
+    {
+      "type": "aws_elastic_beanstalk_application",
+      "icons": ["aws:arch-aws-elastic-beanstalk"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_emr_cluster",
+      "icons": ["aws:arch-amazon-emr"],
+      "args": [
+        { "name": "name", "asked": true },
+        { "name": "release_label", "asked": true },
+        { "name": "service_role", "ref": ["aws_iam_role.arn"], "asked": true }
+      ]
+    },
+    {
+      "type": "aws_macie2_account",
+      "icons": ["aws:arch-amazon-macie"],
+      "args": []
+    },
+    {
+      "type": "aws_securityhub_account",
+      "icons": ["aws:arch-aws-security-hub"],
+      "args": []
+    },
+    {
+      "type": "aws_xray_group",
+      "icons": ["aws:arch-aws-x-ray"],
+      "args": [
+        { "name": "filter_expression", "asked": true },
+        { "name": "group_name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_appmesh_mesh",
+      "icons": ["aws:arch-aws-app-mesh"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_lightsail_instance",
+      "icons": ["aws:arch-amazon-lightsail"],
+      "args": [
+        { "name": "availability_zone", "asked": true },
+        { "name": "blueprint_id", "asked": true },
+        { "name": "bundle_id", "asked": true },
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_iot_thing",
+      "icons": ["aws:arch-aws-iot-core"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_efs_file_system",
+      "icons": ["aws:arch-amazon-efs"],
+      "args": []
+    },
+    {
+      "type": "aws_ecr_repository",
+      "icons": ["aws:arch-amazon-elastic-container-registry"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_ebs_volume",
+      "icons": ["aws:arch-amazon-elastic-block-store"],
+      "args": [
+        { "name": "availability_zone", "asked": true },
+        { "name": "size", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_docdb_cluster",
+      "icons": ["aws:arch-amazon-documentdb"],
+      "args": [
+        { "name": "master_password", "secret": { "write_only": "master_password_wo", "version": "master_password_wo_version" } }
+      ]
+    },
+    {
+      "type": "aws_ses_domain_identity",
+      "icons": ["aws:arch-amazon-simple-email-service"],
+      "args": [
+        { "name": "domain", "asked": true }
+      ]
+    },
+    {
+      "type": "aws_fsx_lustre_file_system",
+      "icons": ["aws:arch-amazon-fsx-for-lustre"],
+      "args": [
+        { "name": "subnet_ids", "ref": ["aws_subnet.id"], "asked": true }
+      ]
     }
   ]
 }

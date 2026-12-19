@@ -240,3 +240,11 @@ Open: Identity Platform has no catalogue entry (the icon `gcp:identity-platform`
 - `google_identity_platform_config` joined the catalogue (icon `gcp:identity-platform`). The schema was regenerated with `tofu providers schema -json` (google 8.12.0) and `tools/tofu-schema/trim.py`; the diff adds that one resource and changes nothing else.
 - Not done: collapsing the three secrets into one box. A drawn node stands for one declaration (`standing()` maps address → key), so several secrets on one node would show up as removals on the next Redraw.
 - Still not in the OpenTofu text, so not drawn: users, College IdP, Pluralsight, the project box.
+
+## Breadth batches (2026-12-19)
+
+D4 amended in `docs/OPENTOFU.md`: breadth beyond 30–40 drawable types per cloud begins M-TOFU2. Each batch: types chosen from the icon list, entries appended by `tools/tofu-schema/add_types.py` (every provider-required argument becomes an asked field, taken from the full schema), `trim.py` and `evidence.py` regenerated, then checked with `alp-sync/tests/tofu_validate.rs` (`ALPANA_TOFU_VALIDATE=<cloud>:<dir>`, ignored by default; runs `tofu validate` on a diagram drawing each type).
+
+- **AWS (+30, 56 → 86 types, 31 → 61 drawable):** CloudWatch Logs, Kinesis, Athena, Redshift, OpenSearch, Cognito, CodeCommit, CloudTrail, GuardDuty, Neptune, AppSync, Backup, Global Accelerator, Batch, CloudFormation, SageMaker notebook, Elastic Beanstalk, EMR, Macie, Security Hub, X-Ray, App Mesh, Lightsail, IoT thing, EFS, ECR, EBS volume, DocumentDB, SES identity, FSx for Lustre. Redshift and DocumentDB carry the D10 write-only master password. Leftover `validate` messages are value rules (enum, ARN, name length) that only the user's real values can meet. EBS asks for `size` (the provider wants `size` or `snapshot_id`; that rule is not in the schema).
+- Left out on purpose (needs a required nested block or a hand-written entry): Glue job, CodeBuild, CodePipeline, MSK, App Runner, Firehose, SSM parameter (secret value).
+- Python map: six more AWS icons (EFS, ECR, EBS, DocumentDB, Kafka, Data Firehose) gained a `diagrams` class by alias.

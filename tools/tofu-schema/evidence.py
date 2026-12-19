@@ -25,7 +25,8 @@ TYPES = {
         route53_zone route53_record wafv2_web_acl acm_certificate apigatewayv2_api sqs_queue
         sns_topic sns_topic_subscription cloudwatch_event_rule cloudwatch_event_target
         sfn_state_machine iam_role iam_policy iam_role_policy_attachment iam_instance_profile
-        kms_key secretsmanager_secret secretsmanager_secret_version ec2_transit_gateway""",
+        kms_key secretsmanager_secret secretsmanager_secret_version ec2_transit_gateway autoscaling_attachment sqs_queue_policy sns_topic_policy
+        cloudwatch_log_group kinesis_stream athena_workgroup redshift_cluster opensearch_domain cognito_user_pool codecommit_repository cloudtrail guardduty_detector neptune_cluster appsync_graphql_api backup_vault globalaccelerator_accelerator batch_compute_environment cloudformation_stack sagemaker_notebook_instance elastic_beanstalk_application emr_cluster macie2_account securityhub_account xray_group appmesh_mesh lightsail_instance iot_thing efs_file_system ecr_repository ebs_volume docdb_cluster ses_domain_identity fsx_lustre_file_system""",
     "azurerm": """resource_group virtual_network subnet network_security_group network_security_rule
         subnet_network_security_group_association application_security_group public_ip nat_gateway
         application_gateway lb lb_backend_address_pool

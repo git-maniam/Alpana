@@ -26,8 +26,9 @@ fn the_catalogue_is_valid() {
 fn counts_are_within_d4() {
     let (drawn, companions) = (names(aws(), true), names(aws(), false));
     println!("drawable {}, companions {}", drawn.len(), companions.len());
-    assert!((30..=40).contains(&drawn.len()), "{}", drawn.len());
-    assert_eq!(drawn.len() + companions.len(), 56);
+    // D4 as amended: M-TOFU1 had 30-40 drawable types; breadth batches (2026-12) go beyond it.
+    assert!((30..=80).contains(&drawn.len()), "{}", drawn.len());
+    assert_eq!(drawn.len() + companions.len(), 86);
 }
 
 #[test]

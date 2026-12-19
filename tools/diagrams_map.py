@@ -36,6 +36,13 @@ ALIASES = {
         "vpcinternetgateway": "internetgateway",
         "vpcnatgateway": "natgateway",
         "identityaccessmanagementrole": "identityandaccessmanagementiamrole",
+        "efs": "elasticfilesystemefs",
+        "elasticcontainerregistry": "ec2containerregistry",
+        "datafirehose": "kinesisdatafirehose",
+        "managedstreamingforapachekafka": "managedstreamingforkafka",
+        "elasticblockstore": "elasticblockstoreebs",
+        "simpleemailservice": "simpleemailservicesses",
+        "documentdb": "documentdbmongodbcompatibility",
     },
     "gcp": {
         "googlekubernetesengine": "kubernetesengine",

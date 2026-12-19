@@ -1,28 +1,58 @@
 # cloud	icon	name	kind	supported_now	match	resource_types (exact, else up to 8 of the family)
+aws	aws:arch-aws-cloudtrail	AWS CloudTrail	Service	yes	exact	aws_cloudtrail
 aws	aws:arch-amazon-aurora	Amazon Aurora	Service	yes	exact	aws_rds_cluster
 aws	aws:arch-elastic-load-balancing	Elastic Load Balancing	Service	yes	exact	aws_lb
+aws	aws:arch-aws-app-mesh	AWS App Mesh	Service	yes	family	aws_appmesh_gateway_route, aws_appmesh_mesh, aws_appmesh_route, aws_appmesh_virtual_gateway, aws_appmesh_virtual_node, aws_appmesh_virtual_router, aws_appmesh_virtual_service
+aws	aws:arch-aws-appsync	AWS AppSync	Service	yes	family	aws_appsync_api, aws_appsync_api_cache, aws_appsync_api_key, aws_appsync_channel_namespace, aws_appsync_datasource, aws_appsync_domain_name, aws_appsync_domain_name_api_association, aws_appsync_function
+aws	aws:arch-aws-backup	AWS Backup	Service	yes	family	aws_backup_framework, aws_backup_global_settings, aws_backup_logically_air_gapped_vault, aws_backup_plan, aws_backup_region_settings, aws_backup_report_plan, aws_backup_restore_testing_plan, aws_backup_restore_testing_selection
+aws	aws:arch-aws-batch	AWS Batch	Service	yes	family	aws_batch_compute_environment, aws_batch_job_definition, aws_batch_job_queue, aws_batch_scheduling_policy
+aws	aws:arch-aws-cloudformation	AWS CloudFormation	Service	yes	family	aws_cloudformation_stack, aws_cloudformation_stack_instances, aws_cloudformation_stack_set, aws_cloudformation_stack_set_instance, aws_cloudformation_type
+aws	aws:arch-aws-codecommit	AWS CodeCommit	Service	yes	family	aws_codecommit_approval_rule_template, aws_codecommit_approval_rule_template_association, aws_codecommit_repository, aws_codecommit_trigger
+aws	aws:arch-aws-elastic-beanstalk	AWS Elastic Beanstalk	Service	yes	family	aws_elastic_beanstalk_application, aws_elastic_beanstalk_application_version, aws_elastic_beanstalk_configuration_template, aws_elastic_beanstalk_environment
+aws	aws:arch-aws-global-accelerator	AWS Global Accelerator	Service	yes	family	aws_globalaccelerator_accelerator, aws_globalaccelerator_cross_account_attachment, aws_globalaccelerator_custom_routing_accelerator, aws_globalaccelerator_custom_routing_endpoint_group, aws_globalaccelerator_custom_routing_listener, aws_globalaccelerator_endpoint_group, aws_globalaccelerator_listener
 aws	aws:arch-aws-lambda	AWS Lambda	Service	yes	family	aws_lambda_alias, aws_lambda_capacity_provider, aws_lambda_code_signing_config, aws_lambda_event_source_mapping, aws_lambda_function, aws_lambda_function_event_invoke_config, aws_lambda_function_recursion_config, aws_lambda_function_scaling_config
 aws	aws:arch-aws-secrets-manager	AWS Secrets Manager	Service	yes	family	aws_secretsmanager_secret, aws_secretsmanager_secret_policy, aws_secretsmanager_secret_rotation, aws_secretsmanager_secret_version, aws_secretsmanager_tag
+aws	aws:arch-aws-security-hub	AWS Security Hub	Service	yes	family	aws_securityhub_account, aws_securityhub_account_v2, aws_securityhub_action_target, aws_securityhub_aggregator_v2, aws_securityhub_automation_rule, aws_securityhub_automation_rule_v2, aws_securityhub_configuration_policy, aws_securityhub_configuration_policy_association
+aws	aws:arch-aws-x-ray	AWS X Ray	Service	yes	family	aws_xray_encryption_config, aws_xray_group, aws_xray_indexing_rule, aws_xray_resource_policy, aws_xray_sampling_rule, aws_xray_trace_segment_destination
 aws	aws:arch-amazon-api-gateway	Amazon API Gateway	Service	yes	family	aws_api_gateway_account, aws_api_gateway_api_key, aws_api_gateway_authorizer, aws_api_gateway_base_path_mapping, aws_api_gateway_client_certificate, aws_api_gateway_deployment, aws_api_gateway_documentation_part, aws_api_gateway_documentation_version
+aws	aws:arch-amazon-athena	Amazon Athena	Service	yes	family	aws_athena_capacity_reservation, aws_athena_data_catalog, aws_athena_database, aws_athena_named_query, aws_athena_prepared_statement, aws_athena_workgroup
 aws	aws:arch-amazon-cloudfront	Amazon CloudFront	Service	yes	family	aws_cloudfront_anycast_ip_list, aws_cloudfront_cache_policy, aws_cloudfront_connection_function, aws_cloudfront_connection_group, aws_cloudfront_continuous_deployment_policy, aws_cloudfront_distribution, aws_cloudfront_distribution_tenant, aws_cloudfront_field_level_encryption_config
+aws	aws:arch-amazon-cloudwatch	Amazon CloudWatch	Service	yes	family	aws_cloudwatch_alarm_mute_rule, aws_cloudwatch_composite_alarm, aws_cloudwatch_contributor_insight_rule, aws_cloudwatch_contributor_managed_insight_rule, aws_cloudwatch_dashboard, aws_cloudwatch_event_api_destination, aws_cloudwatch_event_archive, aws_cloudwatch_event_bus
+aws	aws:arch-amazon-cognito	Amazon Cognito	Service	yes	family	aws_cognito_identity_pool, aws_cognito_identity_pool_provider_principal_tag, aws_cognito_identity_pool_roles_attachment, aws_cognito_identity_provider, aws_cognito_log_delivery_configuration, aws_cognito_managed_login_branding, aws_cognito_managed_user_pool_client, aws_cognito_resource_server
+aws	aws:arch-amazon-documentdb	Amazon DocumentDB	Service	yes	family	aws_docdb_cluster, aws_docdb_cluster_instance, aws_docdb_cluster_parameter_group, aws_docdb_cluster_snapshot, aws_docdb_event_subscription, aws_docdb_global_cluster, aws_docdb_subnet_group, aws_docdbelastic_cluster
 aws	aws:arch-amazon-dynamodb	Amazon DynamoDB	Service	yes	family	aws_dynamodb_contributor_insights, aws_dynamodb_global_secondary_index, aws_dynamodb_global_table, aws_dynamodb_kinesis_streaming_destination, aws_dynamodb_resource_policy, aws_dynamodb_table, aws_dynamodb_table_export, aws_dynamodb_table_item
 aws	aws:arch-amazon-ec2-auto-scaling	Amazon EC2 Auto Scaling	Service	yes	family	aws_autoscaling_attachment, aws_autoscaling_group, aws_autoscaling_group_tag, aws_autoscaling_lifecycle_hook, aws_autoscaling_notification, aws_autoscaling_policy, aws_autoscaling_schedule, aws_autoscaling_traffic_source_attachment
 aws	aws:arch-amazon-elasticache	Amazon ElastiCache	Service	yes	family	aws_elasticache_cluster, aws_elasticache_global_replication_group, aws_elasticache_parameter_group, aws_elasticache_replication_group, aws_elasticache_reserved_cache_node, aws_elasticache_serverless_cache, aws_elasticache_subnet_group, aws_elasticache_user
 aws	aws:arch-amazon-eventbridge	Amazon EventBridge	Service	yes	family	aws_cloudwatch_event_api_destination, aws_cloudwatch_event_archive, aws_cloudwatch_event_bus, aws_cloudwatch_event_bus_policy, aws_cloudwatch_event_connection, aws_cloudwatch_event_endpoint, aws_cloudwatch_event_permission, aws_cloudwatch_event_rule
+aws	aws:arch-amazon-fsx-for-lustre	Amazon FSx for Lustre	Service	yes	family	aws_fsx_lustre_file_system
+aws	aws:arch-amazon-guardduty	Amazon GuardDuty	Service	yes	family	aws_guardduty_detector, aws_guardduty_detector_feature, aws_guardduty_filter, aws_guardduty_invite_accepter, aws_guardduty_ipset, aws_guardduty_malware_protection_plan, aws_guardduty_member, aws_guardduty_member_detector_feature
+aws	aws:arch-amazon-kinesis	Amazon Kinesis	Service	yes	family	aws_kinesis_account_settings, aws_kinesis_analytics_application, aws_kinesis_firehose_delivery_stream, aws_kinesis_resource_policy, aws_kinesis_stream, aws_kinesis_stream_consumer, aws_kinesis_video_stream, aws_kinesisanalyticsv2_application
+aws	aws:arch-amazon-lightsail	Amazon Lightsail	Service	yes	family	aws_lightsail_bucket, aws_lightsail_bucket_access_key, aws_lightsail_bucket_resource_access, aws_lightsail_certificate, aws_lightsail_container_service, aws_lightsail_container_service_deployment_version, aws_lightsail_database, aws_lightsail_disk
+aws	aws:arch-amazon-macie	Amazon Macie	Service	yes	family	aws_macie2_account, aws_macie2_classification_export_configuration, aws_macie2_classification_job, aws_macie2_custom_data_identifier, aws_macie2_findings_filter, aws_macie2_invitation_accepter, aws_macie2_member, aws_macie2_organization_admin_account
+aws	aws:arch-amazon-neptune	Amazon Neptune	Service	yes	family	aws_neptune_cluster, aws_neptune_cluster_endpoint, aws_neptune_cluster_instance, aws_neptune_cluster_parameter_group, aws_neptune_cluster_snapshot, aws_neptune_event_subscription, aws_neptune_global_cluster, aws_neptune_parameter_group
+aws	aws:arch-amazon-opensearch-service	Amazon OpenSearch Service	Service	yes	family	aws_opensearch_application, aws_opensearch_authorize_vpc_endpoint_access, aws_opensearch_domain, aws_opensearch_domain_policy, aws_opensearch_domain_saml_options, aws_opensearch_inbound_connection_accepter, aws_opensearch_outbound_connection, aws_opensearch_package
+aws	aws:arch-amazon-redshift	Amazon Redshift	Service	yes	family	aws_redshift_authentication_profile, aws_redshift_cluster, aws_redshift_cluster_iam_roles, aws_redshift_cluster_snapshot, aws_redshift_data_share_authorization, aws_redshift_data_share_consumer_association, aws_redshift_endpoint_access, aws_redshift_endpoint_authorization
 aws	aws:arch-amazon-route-53	Amazon Route 53	Service	yes	family	aws_route53_cidr_collection, aws_route53_cidr_location, aws_route53_delegation_set, aws_route53_health_check, aws_route53_hosted_zone_dnssec, aws_route53_key_signing_key, aws_route53_query_log, aws_route53_record
 aws	aws:res-amazon-route-53-hosted-zone	Amazon Route 53 Hosted Zone	Resource	yes	family	aws_route53_hosted_zone_dnssec
+aws	aws:arch-amazon-sagemaker	Amazon SageMaker	Service	yes	family	aws_sagemaker_algorithm, aws_sagemaker_app, aws_sagemaker_app_image_config, aws_sagemaker_code_repository, aws_sagemaker_data_quality_job_definition, aws_sagemaker_device, aws_sagemaker_device_fleet, aws_sagemaker_domain
 aws	aws:arch-aws-certificate-manager	AWS Certificate Manager	Service	yes	none	
 aws	aws:res-aws-identity-access-management-role	AWS Identity Access Management Role	Resource	yes	none	
 aws	aws:arch-aws-identity-and-access-management	AWS Identity and Access Management	Service	yes	none	
+aws	aws:arch-aws-iot-core	AWS IoT Core	Service	yes	none	
 aws	aws:arch-aws-key-management-service	AWS Key Management Service	Service	yes	none	
 aws	aws:arch-aws-step-functions	AWS Step Functions	Service	yes	none	
 aws	aws:arch-aws-transit-gateway	AWS Transit Gateway	Service	yes	none	
 aws	aws:arch-aws-waf	AWS WAF	Service	yes	none	
 aws	aws:arch-amazon-ec2	Amazon EC2	Service	yes	none	
 aws	aws:res-amazon-ec2-elastic-ip-address	Amazon EC2 Elastic IP Address	Resource	yes	none	
+aws	aws:arch-amazon-efs	Amazon EFS	Service	yes	none	
+aws	aws:arch-amazon-emr	Amazon EMR	Service	yes	none	
+aws	aws:arch-amazon-elastic-block-store	Amazon Elastic Block Store	Service	yes	none	
+aws	aws:arch-amazon-elastic-container-registry	Amazon Elastic Container Registry	Service	yes	none	
 aws	aws:arch-amazon-elastic-container-service	Amazon Elastic Container Service	Service	yes	none	
 aws	aws:arch-amazon-elastic-kubernetes-service	Amazon Elastic Kubernetes Service	Service	yes	none	
 aws	aws:arch-amazon-rds	Amazon RDS	Service	yes	none	
+aws	aws:arch-amazon-simple-email-service	Amazon Simple Email Service	Service	yes	none	
 aws	aws:arch-amazon-simple-notification-service	Amazon Simple Notification Service	Service	yes	none	
 aws	aws:arch-amazon-simple-queue-service	Amazon Simple Queue Service	Service	yes	none	
 aws	aws:arch-amazon-simple-storage-service	Amazon Simple Storage Service	Service	yes	none	
@@ -31,7 +61,6 @@ aws	aws:res-amazon-vpc-nat-gateway	Amazon VPC NAT Gateway	Resource	yes	none
 aws	aws:arch-amazon-virtual-private-cloud	Amazon Virtual Private Cloud	Service	yes	none	
 aws	aws:res-aws-app-mesh-virtual-service	AWS App Mesh Virtual Service	Resource	no	exact	aws_appmesh_virtual_service
 aws	aws:res-aws-cloudformation-stack	AWS CloudFormation Stack	Resource	no	exact	aws_cloudformation_stack
-aws	aws:arch-aws-cloudtrail	AWS CloudTrail	Service	no	exact	aws_cloudtrail
 aws	aws:arch-aws-codepipeline	AWS CodePipeline	Service	no	exact	aws_codepipeline
 aws	aws:res-aws-elastic-beanstalk-application	AWS Elastic Beanstalk Application	Resource	no	exact	aws_elastic_beanstalk_application
 aws	aws:res-aws-iot-policy	AWS IoT Policy	Resource	no	exact	aws_iot_policy
@@ -55,25 +84,19 @@ aws	aws:arch-amazon-kinesis-video-streams	Amazon Kinesis Video Streams	Service	n
 aws	aws:res-amazon-location-service-map	Amazon Location Service Map	Resource	no	exact	aws_location_map
 aws	aws:res-amazon-mq-broker	Amazon MQ Broker	Resource	no	exact	aws_mq_broker
 aws	aws:arch-aws-amplify	AWS Amplify	Service	no	family	aws_amplify_app, aws_amplify_backend_environment, aws_amplify_branch, aws_amplify_domain_association, aws_amplify_webhook
-aws	aws:arch-aws-app-mesh	AWS App Mesh	Service	no	family	aws_appmesh_gateway_route, aws_appmesh_mesh, aws_appmesh_route, aws_appmesh_virtual_gateway, aws_appmesh_virtual_node, aws_appmesh_virtual_router, aws_appmesh_virtual_service
 aws	aws:arch-aws-app-runner	AWS App Runner	Service	no	family	aws_apprunner_auto_scaling_configuration_version, aws_apprunner_connection, aws_apprunner_custom_domain_association, aws_apprunner_default_auto_scaling_configuration_version, aws_apprunner_deployment, aws_apprunner_observability_configuration, aws_apprunner_service, aws_apprunner_vpc_connector
 aws	aws:arch-aws-appconfig	AWS AppConfig	Service	no	family	aws_appconfig_application, aws_appconfig_configuration_profile, aws_appconfig_deployment, aws_appconfig_deployment_strategy, aws_appconfig_environment, aws_appconfig_extension, aws_appconfig_extension_association, aws_appconfig_hosted_configuration_version
 aws	aws:arch-aws-appfabric	AWS AppFabric	Service	no	family	aws_appfabric_app_authorization, aws_appfabric_app_authorization_connection, aws_appfabric_app_bundle, aws_appfabric_ingestion, aws_appfabric_ingestion_destination
-aws	aws:arch-aws-appsync	AWS AppSync	Service	no	family	aws_appsync_api, aws_appsync_api_cache, aws_appsync_api_key, aws_appsync_channel_namespace, aws_appsync_datasource, aws_appsync_domain_name, aws_appsync_domain_name_api_association, aws_appsync_function
 aws	aws:arch-aws-audit-manager	AWS Audit Manager	Service	no	family	aws_auditmanager_account_registration, aws_auditmanager_assessment, aws_auditmanager_assessment_delegation, aws_auditmanager_assessment_report, aws_auditmanager_control, aws_auditmanager_framework, aws_auditmanager_framework_share, aws_auditmanager_organization_admin_account_registration
 aws	aws:arch-aws-auto-scaling	AWS Auto Scaling	Service	no	family	aws_autoscaling_attachment, aws_autoscaling_group, aws_autoscaling_group_tag, aws_autoscaling_lifecycle_hook, aws_autoscaling_notification, aws_autoscaling_policy, aws_autoscaling_schedule, aws_autoscaling_traffic_source_attachment
-aws	aws:arch-aws-backup	AWS Backup	Service	no	family	aws_backup_framework, aws_backup_global_settings, aws_backup_logically_air_gapped_vault, aws_backup_plan, aws_backup_region_settings, aws_backup_report_plan, aws_backup_restore_testing_plan, aws_backup_restore_testing_selection
 aws	aws:res-aws-backup-vault-lock	AWS Backup Vault Lock	Resource	no	family	aws_backup_vault_lock_configuration
-aws	aws:arch-aws-batch	AWS Batch	Service	no	family	aws_batch_compute_environment, aws_batch_job_definition, aws_batch_job_queue, aws_batch_scheduling_policy
 aws	aws:arch-aws-budgets	AWS Budgets	Service	no	family	aws_budgets_budget, aws_budgets_budget_action
 aws	aws:arch-aws-chatbot	AWS Chatbot	Service	no	family	aws_chatbot_slack_channel_configuration, aws_chatbot_teams_channel_configuration
 aws	aws:arch-aws-clean-rooms	AWS Clean Rooms	Service	no	family	aws_cleanrooms_collaboration, aws_cleanrooms_configured_table, aws_cleanrooms_membership
 aws	aws:arch-aws-cloud9	AWS Cloud9	Service	no	family	aws_cloud9_environment_ec2, aws_cloud9_environment_membership
-aws	aws:arch-aws-cloudformation	AWS CloudFormation	Service	no	family	aws_cloudformation_stack, aws_cloudformation_stack_instances, aws_cloudformation_stack_set, aws_cloudformation_stack_set_instance, aws_cloudformation_type
 aws	aws:arch-aws-cloudhsm	AWS CloudHSM	Service	no	family	aws_cloudhsm_v2_cluster, aws_cloudhsm_v2_hsm
 aws	aws:arch-aws-codeartifact	AWS CodeArtifact	Service	no	family	aws_codeartifact_domain, aws_codeartifact_domain_permissions_policy, aws_codeartifact_repository, aws_codeartifact_repository_permissions_policy
 aws	aws:arch-aws-codebuild	AWS CodeBuild	Service	no	family	aws_codebuild_fleet, aws_codebuild_project, aws_codebuild_report_group, aws_codebuild_resource_policy, aws_codebuild_source_credential, aws_codebuild_webhook
-aws	aws:arch-aws-codecommit	AWS CodeCommit	Service	no	family	aws_codecommit_approval_rule_template, aws_codecommit_approval_rule_template_association, aws_codecommit_repository, aws_codecommit_trigger
 aws	aws:arch-aws-codedeploy	AWS CodeDeploy	Service	no	family	aws_codedeploy_app, aws_codedeploy_deployment_config, aws_codedeploy_deployment_group
 aws	aws:arch-aws-compute-optimizer	AWS Compute Optimizer	Service	no	family	aws_computeoptimizer_enrollment_status, aws_computeoptimizer_recommendation_preferences
 aws	aws:arch-aws-config	AWS Config	Service	no	family	aws_config_aggregate_authorization, aws_config_config_rule, aws_config_configuration_aggregator, aws_config_configuration_recorder, aws_config_configuration_recorder_status, aws_config_conformance_pack, aws_config_connector, aws_config_delivery_channel
@@ -83,8 +106,6 @@ aws	aws:arch-aws-datasync	AWS DataSync	Service	no	family	aws_datasync_agent, aws
 aws	aws:arch-aws-devops-agent	AWS DevOps Agent	Service	no	family	aws_devopsagent_agent_space, aws_devopsagent_asset, aws_devopsagent_asset_file
 aws	aws:arch-aws-device-farm	AWS Device Farm	Service	no	family	aws_devicefarm_device_pool, aws_devicefarm_instance_profile, aws_devicefarm_network_profile, aws_devicefarm_project, aws_devicefarm_test_grid_project, aws_devicefarm_upload
 aws	aws:arch-aws-directory-service	AWS Directory Service	Service	no	family	aws_directory_service_conditional_forwarder, aws_directory_service_directory, aws_directory_service_directory_setting, aws_directory_service_ip_route, aws_directory_service_ip_routes_exclusive, aws_directory_service_log_subscription, aws_directory_service_radius_settings, aws_directory_service_region
-aws	aws:arch-aws-elastic-beanstalk	AWS Elastic Beanstalk	Service	no	family	aws_elastic_beanstalk_application, aws_elastic_beanstalk_application_version, aws_elastic_beanstalk_configuration_template, aws_elastic_beanstalk_environment
-aws	aws:arch-aws-global-accelerator	AWS Global Accelerator	Service	no	family	aws_globalaccelerator_accelerator, aws_globalaccelerator_cross_account_attachment, aws_globalaccelerator_custom_routing_accelerator, aws_globalaccelerator_custom_routing_endpoint_group, aws_globalaccelerator_custom_routing_listener, aws_globalaccelerator_endpoint_group, aws_globalaccelerator_listener
 aws	aws:arch-aws-glue	AWS Glue	Service	no	family	aws_glue_catalog, aws_glue_catalog_database, aws_glue_catalog_table, aws_glue_catalog_table_optimizer, aws_glue_classifier, aws_glue_connection, aws_glue_crawler, aws_glue_data_catalog_encryption_settings
 aws	aws:res-aws-glue-data-catalog	AWS Glue Data Catalog	Resource	no	family	aws_glue_data_catalog_encryption_settings
 aws	aws:res-aws-glue-data-quality	AWS Glue Data Quality	Resource	no	family	aws_glue_data_quality_ruleset
@@ -98,7 +119,6 @@ aws	aws:arch-aws-organizations	AWS Organizations	Service	no	family	aws_organizat
 aws	aws:arch-aws-payment-cryptography	AWS Payment Cryptography	Service	no	family	aws_paymentcryptography_key, aws_paymentcryptography_key_alias
 aws	aws:arch-aws-resilience-hub	AWS Resilience Hub	Service	no	family	aws_resiliencehub_resiliency_policy, aws_resiliencehubv2_assertion, aws_resiliencehubv2_input_source, aws_resiliencehubv2_policy, aws_resiliencehubv2_service, aws_resiliencehubv2_service_function, aws_resiliencehubv2_system, aws_resiliencehubv2_user_journey
 aws	aws:arch-aws-resource-explorer	AWS Resource Explorer	Service	no	family	aws_resourceexplorer2_index, aws_resourceexplorer2_view
-aws	aws:arch-aws-security-hub	AWS Security Hub	Service	no	family	aws_securityhub_account, aws_securityhub_account_v2, aws_securityhub_action_target, aws_securityhub_aggregator_v2, aws_securityhub_automation_rule, aws_securityhub_automation_rule_v2, aws_securityhub_configuration_policy, aws_securityhub_configuration_policy_association
 aws	aws:res-aws-security-hub-finding	AWS Security Hub Finding	Resource	no	family	aws_securityhub_finding_aggregator
 aws	aws:arch-aws-serverless-application-repository	AWS Serverless Application Repository	Service	no	family	aws_serverlessapplicationrepository_cloudformation_stack
 aws	aws:arch-aws-service-catalog	AWS Service Catalog	Service	no	family	aws_servicecatalog_budget_resource_association, aws_servicecatalog_constraint, aws_servicecatalog_organizations_access, aws_servicecatalog_portfolio, aws_servicecatalog_portfolio_share, aws_servicecatalog_principal_portfolio_association, aws_servicecatalog_product, aws_servicecatalog_product_portfolio_association
@@ -106,54 +126,40 @@ aws	aws:arch-aws-shield	AWS Shield	Service	no	family	aws_shield_application_laye
 aws	aws:arch-aws-signer	AWS Signer	Service	no	family	aws_signer_signing_job, aws_signer_signing_profile, aws_signer_signing_profile_permission
 aws	aws:arch-aws-storage-gateway	AWS Storage Gateway	Service	no	family	aws_storagegateway_cache, aws_storagegateway_cached_iscsi_volume, aws_storagegateway_file_system_association, aws_storagegateway_gateway, aws_storagegateway_nfs_file_share, aws_storagegateway_smb_file_share, aws_storagegateway_stored_iscsi_volume, aws_storagegateway_tape_pool
 aws	aws:arch-aws-verified-access	AWS Verified Access	Service	no	family	aws_verifiedaccess_endpoint, aws_verifiedaccess_group, aws_verifiedaccess_instance, aws_verifiedaccess_instance_logging_configuration, aws_verifiedaccess_instance_trust_provider_attachment, aws_verifiedaccess_trust_provider
-aws	aws:arch-aws-x-ray	AWS X Ray	Service	no	family	aws_xray_encryption_config, aws_xray_group, aws_xray_indexing_rule, aws_xray_resource_policy, aws_xray_sampling_rule, aws_xray_trace_segment_destination
 aws	aws:arch-amazon-appflow	Amazon AppFlow	Service	no	family	aws_appflow_connector_profile, aws_appflow_flow
-aws	aws:arch-amazon-athena	Amazon Athena	Service	no	family	aws_athena_capacity_reservation, aws_athena_data_catalog, aws_athena_database, aws_athena_named_query, aws_athena_prepared_statement, aws_athena_workgroup
 aws	aws:arch-amazon-bedrock	Amazon Bedrock	Service	no	family	aws_bedrock_custom_model, aws_bedrock_enforced_guardrail_configuration, aws_bedrock_evaluation_job, aws_bedrock_foundation_model_agreement, aws_bedrock_guardrail, aws_bedrock_guardrail_resource_policy, aws_bedrock_guardrail_version, aws_bedrock_inference_profile
 aws	aws:arch-amazon-bedrock-agentcore	Amazon Bedrock AgentCore	Service	no	family	aws_bedrockagentcore_agent_runtime, aws_bedrockagentcore_agent_runtime_endpoint, aws_bedrockagentcore_api_key_credential_provider, aws_bedrockagentcore_browser, aws_bedrockagentcore_browser_profile, aws_bedrockagentcore_code_interpreter, aws_bedrockagentcore_evaluator, aws_bedrockagentcore_gateway
 aws	aws:arch-amazon-chime	Amazon Chime	Service	no	family	aws_chime_voice_connector, aws_chime_voice_connector_group, aws_chime_voice_connector_logging, aws_chime_voice_connector_origination, aws_chime_voice_connector_streaming, aws_chime_voice_connector_termination, aws_chime_voice_connector_termination_credentials, aws_chimesdkmediapipelines_media_insights_pipeline_configuration
 aws	aws:arch-amazon-chime-sdk	Amazon Chime SDK	Service	no	family	aws_chimesdkmediapipelines_media_insights_pipeline_configuration, aws_chimesdkvoice_global_settings, aws_chimesdkvoice_sip_media_application, aws_chimesdkvoice_sip_rule, aws_chimesdkvoice_voice_profile_domain
 aws	aws:arch-amazon-cloud-directory	Amazon Cloud Directory	Service	no	family	aws_directory_service_conditional_forwarder, aws_directory_service_directory, aws_directory_service_directory_setting, aws_directory_service_ip_route, aws_directory_service_ip_routes_exclusive, aws_directory_service_log_subscription, aws_directory_service_radius_settings, aws_directory_service_region
 aws	aws:arch-amazon-cloudsearch	Amazon CloudSearch	Service	no	family	aws_cloudsearch_domain, aws_cloudsearch_domain_service_access_policy
-aws	aws:arch-amazon-cloudwatch	Amazon CloudWatch	Service	no	family	aws_cloudwatch_alarm_mute_rule, aws_cloudwatch_composite_alarm, aws_cloudwatch_contributor_insight_rule, aws_cloudwatch_contributor_managed_insight_rule, aws_cloudwatch_dashboard, aws_cloudwatch_event_api_destination, aws_cloudwatch_event_archive, aws_cloudwatch_event_bus
 aws	aws:res-amazon-cloudwatch-alarm	Amazon CloudWatch Alarm	Resource	no	family	aws_cloudwatch_alarm_mute_rule
 aws	aws:res-amazon-cloudwatch-logs	Amazon CloudWatch Logs	Resource	no	family	aws_cloudwatch_log_account_policy, aws_cloudwatch_log_anomaly_detector, aws_cloudwatch_log_data_protection_policy, aws_cloudwatch_log_delivery, aws_cloudwatch_log_delivery_destination, aws_cloudwatch_log_delivery_destination_policy, aws_cloudwatch_log_delivery_source, aws_cloudwatch_log_destination
 aws	aws:arch-amazon-codecatalyst	Amazon CodeCatalyst	Service	no	family	aws_codecatalyst_dev_environment, aws_codecatalyst_project, aws_codecatalyst_source_repository
 aws	aws:arch-amazon-codeguru	Amazon CodeGuru	Service	no	family	aws_codeguruprofiler_profiling_group, aws_codegurureviewer_repository_association
-aws	aws:arch-amazon-cognito	Amazon Cognito	Service	no	family	aws_cognito_identity_pool, aws_cognito_identity_pool_provider_principal_tag, aws_cognito_identity_pool_roles_attachment, aws_cognito_identity_provider, aws_cognito_log_delivery_configuration, aws_cognito_managed_login_branding, aws_cognito_managed_user_pool_client, aws_cognito_resource_server
 aws	aws:arch-amazon-comprehend	Amazon Comprehend	Service	no	family	aws_comprehend_document_classifier, aws_comprehend_entity_recognizer
 aws	aws:arch-amazon-connect	Amazon Connect	Service	no	family	aws_connect_bot_association, aws_connect_contact_flow, aws_connect_contact_flow_module, aws_connect_hours_of_operation, aws_connect_instance, aws_connect_instance_storage_config, aws_connect_lambda_function_association, aws_connect_phone_number
 aws	aws:arch-amazon-data-firehose	Amazon Data Firehose	Service	no	family	aws_kinesis_firehose_delivery_stream
 aws	aws:arch-amazon-datazone	Amazon DataZone	Service	no	family	aws_datazone_asset_type, aws_datazone_domain, aws_datazone_environment, aws_datazone_environment_blueprint_configuration, aws_datazone_environment_profile, aws_datazone_form_type, aws_datazone_glossary, aws_datazone_glossary_term
 aws	aws:arch-amazon-detective	Amazon Detective	Service	no	family	aws_detective_graph, aws_detective_invitation_accepter, aws_detective_member, aws_detective_organization_admin_account, aws_detective_organization_configuration
 aws	aws:arch-amazon-devops-guru	Amazon DevOps Guru	Service	no	family	aws_devopsguru_event_sources_config, aws_devopsguru_notification_channel, aws_devopsguru_resource_collection, aws_devopsguru_service_integration
-aws	aws:arch-amazon-documentdb	Amazon DocumentDB	Service	no	family	aws_docdb_cluster, aws_docdb_cluster_instance, aws_docdb_cluster_parameter_group, aws_docdb_cluster_snapshot, aws_docdb_event_subscription, aws_docdb_global_cluster, aws_docdb_subnet_group, aws_docdbelastic_cluster
 aws	aws:res-amazon-ec2-auto-scaling	Amazon EC2 Auto Scaling	Resource	no	family	aws_autoscaling_attachment, aws_autoscaling_group, aws_autoscaling_group_tag, aws_autoscaling_lifecycle_hook, aws_autoscaling_notification, aws_autoscaling_policy, aws_autoscaling_schedule, aws_autoscaling_traffic_source_attachment
 aws	aws:res-amazon-ec2-instance	Amazon EC2 Instance	Resource	no	family	aws_ec2_instance_connect_endpoint, aws_ec2_instance_metadata_defaults, aws_ec2_instance_state
 aws	aws:res-amazon-ec2-instances	Amazon EC2 Instances	Resource	no	family	aws_ec2_instance_connect_endpoint, aws_ec2_instance_metadata_defaults, aws_ec2_instance_state
-aws	aws:arch-amazon-fsx-for-lustre	Amazon FSx for Lustre	Service	no	family	aws_fsx_lustre_file_system
 aws	aws:arch-amazon-fsx-for-openzfs	Amazon FSx for OpenZFS	Service	no	family	aws_fsx_openzfs_file_system, aws_fsx_openzfs_snapshot, aws_fsx_openzfs_volume
 aws	aws:arch-amazon-finspace	Amazon FinSpace	Service	no	family	aws_finspace_kx_cluster, aws_finspace_kx_database, aws_finspace_kx_dataview, aws_finspace_kx_environment, aws_finspace_kx_scaling_group, aws_finspace_kx_user, aws_finspace_kx_volume
-aws	aws:arch-amazon-guardduty	Amazon GuardDuty	Service	no	family	aws_guardduty_detector, aws_guardduty_detector_feature, aws_guardduty_filter, aws_guardduty_invite_accepter, aws_guardduty_ipset, aws_guardduty_malware_protection_plan, aws_guardduty_member, aws_guardduty_member_detector_feature
 aws	aws:arch-amazon-inspector	Amazon Inspector	Service	no	family	aws_inspector2_delegated_admin_account, aws_inspector2_enabler, aws_inspector2_filter, aws_inspector2_member_association, aws_inspector2_organization_configuration, aws_inspector_assessment_target, aws_inspector_assessment_template, aws_inspector_resource_group
 aws	aws:arch-amazon-kendra	Amazon Kendra	Service	no	family	aws_kendra_data_source, aws_kendra_experience, aws_kendra_faq, aws_kendra_index, aws_kendra_query_suggestions_block_list, aws_kendra_thesaurus
 aws	aws:arch-amazon-keyspaces	Amazon Keyspaces	Service	no	family	aws_keyspaces_keyspace, aws_keyspaces_table
-aws	aws:arch-amazon-kinesis	Amazon Kinesis	Service	no	family	aws_kinesis_account_settings, aws_kinesis_analytics_application, aws_kinesis_firehose_delivery_stream, aws_kinesis_resource_policy, aws_kinesis_stream, aws_kinesis_stream_consumer, aws_kinesis_video_stream, aws_kinesisanalyticsv2_application
-aws	aws:arch-amazon-lightsail	Amazon Lightsail	Service	no	family	aws_lightsail_bucket, aws_lightsail_bucket_access_key, aws_lightsail_bucket_resource_access, aws_lightsail_certificate, aws_lightsail_container_service, aws_lightsail_container_service_deployment_version, aws_lightsail_database, aws_lightsail_disk
 aws	aws:arch-amazon-location-service	Amazon Location Service	Service	no	family	aws_location_geofence_collection, aws_location_map, aws_location_place_index, aws_location_route_calculator, aws_location_tracker, aws_location_tracker_association
 aws	aws:res-amazon-location-service-geofence	Amazon Location Service Geofence	Resource	no	family	aws_location_geofence_collection
 aws	aws:res-amazon-location-service-place	Amazon Location Service Place	Resource	no	family	aws_location_place_index
 aws	aws:res-amazon-location-service-track	Amazon Location Service Track	Resource	no	family	aws_location_tracker, aws_location_tracker_association
-aws	aws:arch-amazon-macie	Amazon Macie	Service	no	family	aws_macie2_account, aws_macie2_classification_export_configuration, aws_macie2_classification_job, aws_macie2_custom_data_identifier, aws_macie2_findings_filter, aws_macie2_invitation_accepter, aws_macie2_member, aws_macie2_organization_admin_account
 aws	aws:arch-amazon-memorydb	Amazon MemoryDB	Service	no	family	aws_memorydb_acl, aws_memorydb_cluster, aws_memorydb_multi_region_cluster, aws_memorydb_parameter_group, aws_memorydb_snapshot, aws_memorydb_subnet_group, aws_memorydb_user
-aws	aws:arch-amazon-neptune	Amazon Neptune	Service	no	family	aws_neptune_cluster, aws_neptune_cluster_endpoint, aws_neptune_cluster_instance, aws_neptune_cluster_parameter_group, aws_neptune_cluster_snapshot, aws_neptune_event_subscription, aws_neptune_global_cluster, aws_neptune_parameter_group
-aws	aws:arch-amazon-opensearch-service	Amazon OpenSearch Service	Service	no	family	aws_opensearch_application, aws_opensearch_authorize_vpc_endpoint_access, aws_opensearch_domain, aws_opensearch_domain_policy, aws_opensearch_domain_saml_options, aws_opensearch_inbound_connection_accepter, aws_opensearch_outbound_connection, aws_opensearch_package
 aws	aws:arch-amazon-pinpoint	Amazon Pinpoint	Service	no	family	aws_pinpoint_adm_channel, aws_pinpoint_apns_channel, aws_pinpoint_apns_sandbox_channel, aws_pinpoint_apns_voip_channel, aws_pinpoint_apns_voip_sandbox_channel, aws_pinpoint_app, aws_pinpoint_baidu_channel, aws_pinpoint_email_channel
 aws	aws:arch-amazon-quick	Amazon Quick	Service	no	family	aws_quicksight_account_custom_permission, aws_quicksight_account_settings, aws_quicksight_account_subscription, aws_quicksight_analysis, aws_quicksight_custom_permissions, aws_quicksight_dashboard, aws_quicksight_data_set, aws_quicksight_data_source
-aws	aws:arch-amazon-redshift	Amazon Redshift	Service	no	family	aws_redshift_authentication_profile, aws_redshift_cluster, aws_redshift_cluster_iam_roles, aws_redshift_cluster_snapshot, aws_redshift_data_share_authorization, aws_redshift_data_share_consumer_association, aws_redshift_endpoint_access, aws_redshift_endpoint_authorization
 aws	aws:arch-amazon-rekognition	Amazon Rekognition	Service	no	family	aws_rekognition_collection, aws_rekognition_project, aws_rekognition_stream_processor
 aws	aws:res-amazon-route-53-resolver	Amazon Route 53 Resolver	Resource	no	family	aws_route53_resolver_config, aws_route53_resolver_dnssec_config, aws_route53_resolver_endpoint, aws_route53_resolver_firewall_config, aws_route53_resolver_firewall_domain_list, aws_route53_resolver_firewall_rule, aws_route53_resolver_firewall_rule_group, aws_route53_resolver_firewall_rule_group_association
-aws	aws:arch-amazon-sagemaker	Amazon SageMaker	Service	no	family	aws_sagemaker_algorithm, aws_sagemaker_app, aws_sagemaker_app_image_config, aws_sagemaker_code_repository, aws_sagemaker_data_quality_job_definition, aws_sagemaker_device, aws_sagemaker_device_fleet, aws_sagemaker_domain
 aws	aws:arch-amazon-security-lake	Amazon Security Lake	Service	no	family	aws_securitylake_aws_log_source, aws_securitylake_custom_log_source, aws_securitylake_data_lake, aws_securitylake_subscriber, aws_securitylake_subscriber_notification
 aws	aws:arch-amazon-timestream	Amazon Timestream	Service	no	family	aws_timestreaminfluxdb_db_backup, aws_timestreaminfluxdb_db_cluster, aws_timestreaminfluxdb_db_instance, aws_timestreamquery_scheduled_query, aws_timestreamwrite_database, aws_timestreamwrite_table
 aws	aws:arch-amazon-transcribe	Amazon Transcribe	Service	no	family	aws_transcribe_language_model, aws_transcribe_medical_vocabulary, aws_transcribe_vocabulary, aws_transcribe_vocabulary_filter
@@ -286,7 +292,6 @@ aws	aws:res-aws-iot-actuator	AWS IoT Actuator	Resource	no	none
 aws	aws:res-aws-iot-alexa-enabled-device	AWS IoT Alexa Enabled Device	Resource	no	none	
 aws	aws:res-aws-iot-alexa-skill	AWS IoT Alexa Skill	Resource	no	none	
 aws	aws:res-aws-iot-alexa-voice-service	AWS IoT Alexa Voice Service	Resource	no	none	
-aws	aws:arch-aws-iot-core	AWS IoT Core	Service	no	none	
 aws	aws:res-aws-iot-core-device-advisor	AWS IoT Core Device Advisor	Resource	no	none	
 aws	aws:res-aws-iot-core-device-location	AWS IoT Core Device Location	Resource	no	none	
 aws	aws:res-aws-iot-desired-state	AWS IoT Desired State	Resource	no	none	
@@ -538,23 +543,19 @@ aws	aws:res-amazon-ec2-instance-with-cloudwatch	Amazon EC2 Instance with CloudWa
 aws	aws:res-amazon-ec2-rescue	Amazon EC2 Rescue	Resource	no	none	
 aws	aws:res-amazon-ec2-spot-instance	Amazon EC2 Spot Instance	Resource	no	none	
 aws	aws:arch-amazon-ecs-anywhere	Amazon ECS Anywhere	Service	no	none	
-aws	aws:arch-amazon-efs	Amazon EFS	Service	no	none	
 aws	aws:arch-amazon-eks-anywhere	Amazon EKS Anywhere	Service	no	none	
 aws	aws:arch-amazon-eks-distro	Amazon EKS Distro	Service	no	none	
-aws	aws:arch-amazon-emr	Amazon EMR	Service	no	none	
 aws	aws:res-amazon-emr-emr-engine	Amazon EMR EMR Engine	Resource	no	none	
 aws	aws:res-amazon-emr-hdfs-cluster	Amazon EMR HDFS Cluster	Resource	no	none	
 aws	aws:res-amazon-elasticache-cache-node	Amazon ElastiCache Cache Node	Resource	no	none	
 aws	aws:res-amazon-elasticache-elasticache-for-memcached	Amazon ElastiCache ElastiCache for Memcached	Resource	no	none	
 aws	aws:res-amazon-elasticache-elasticache-for-redis	Amazon ElastiCache ElastiCache for Redis	Resource	no	none	
 aws	aws:res-amazon-elasticache-elasticache-for-valkey	Amazon ElastiCache ElastiCache for Valkey	Resource	no	none	
-aws	aws:arch-amazon-elastic-block-store	Amazon Elastic Block Store	Service	no	none	
 aws	aws:res-amazon-elastic-block-store-amazon-data-lifecycle-manager	Amazon Elastic Block Store Amazon Data Lifecycle Manager	Resource	no	none	
 aws	aws:res-amazon-elastic-block-store-multiple-volumes	Amazon Elastic Block Store Multiple Volumes	Resource	no	none	
 aws	aws:res-amazon-elastic-block-store-snapshot	Amazon Elastic Block Store Snapshot	Resource	no	none	
 aws	aws:res-amazon-elastic-block-store-volume	Amazon Elastic Block Store Volume	Resource	no	none	
 aws	aws:res-amazon-elastic-block-store-volume-gp3	Amazon Elastic Block Store Volume gp3	Resource	no	none	
-aws	aws:arch-amazon-elastic-container-registry	Amazon Elastic Container Registry	Service	no	none	
 aws	aws:res-amazon-elastic-container-registry-image	Amazon Elastic Container Registry Image	Resource	no	none	
 aws	aws:res-amazon-elastic-container-registry-registry	Amazon Elastic Container Registry Registry	Resource	no	none	
 aws	aws:res-amazon-elastic-container-service-container-1	Amazon Elastic Container Service Container 1	Resource	no	none	
@@ -658,7 +659,6 @@ aws	aws:res-amazon-sagemaker-ai-shadow-testing	Amazon SageMaker AI Shadow Testin
 aws	aws:res-amazon-sagemaker-ai-train	Amazon SageMaker AI Train	Resource	no	none	
 aws	aws:arch-amazon-sagemaker-ground-truth	Amazon SageMaker Ground Truth	Service	no	none	
 aws	aws:arch-amazon-sagemaker-studio-lab	Amazon SageMaker Studio Lab	Service	no	none	
-aws	aws:arch-amazon-simple-email-service	Amazon Simple Email Service	Service	no	none	
 aws	aws:res-amazon-simple-email-service-email	Amazon Simple Email Service Email	Resource	no	none	
 aws	aws:res-amazon-simple-notification-service-email-notification	Amazon Simple Notification Service Email Notification	Resource	no	none	
 aws	aws:res-amazon-simple-notification-service-http-notification	Amazon Simple Notification Service HTTP Notification	Resource	no	none	
