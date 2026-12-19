@@ -2901,21 +2901,25 @@ impl App {
                     .ctx()
                     .input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
                 let before = pasted.then(|| pane.text.clone());
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let r = alp_ui::python_highlight::text_edit(
-                        ui,
-                        &mut pane.text,
-                        &mut self.doc.py_layouter,
-                        theme,
-                    );
-                    if r.changed() {
-                        if let Some(prev) = before {
-                            if significant_paste(&prev, &pane.text) {
-                                paste = Some(prev);
+                let body = (ui.available_height() - 48.0).max(80.0);
+                egui::ScrollArea::vertical()
+                    .max_height(body)
+                    .show(ui, |ui| {
+                        let r = alp_ui::python_highlight::text_edit(
+                            ui,
+                            &mut pane.text,
+                            &mut self.doc.py_layouter,
+                            theme,
+                        );
+                        if r.changed() {
+                            if let Some(prev) = before {
+                                if significant_paste(&prev, &pane.text) {
+                                    paste = Some(prev);
+                                }
                             }
                         }
-                    }
-                });
+                    });
+                alp_ui::python_highlight::footer(ui, theme);
             });
         if discard {
             pane.text.clone_from(&pane.generated);
@@ -3445,8 +3449,10 @@ impl App {
                             );
                         });
                         ui.separator();
+                        let body = (ui.available_height() - 48.0).max(80.0);
                         egui::ScrollArea::vertical()
                             .auto_shrink(false)
+                            .max_height(body)
                             .show(ui, |ui| {
                                 if let Some(draft) = tofu_draft.as_mut() {
                                     alp_ui::hcl_highlight::text_edit(
@@ -3464,6 +3470,7 @@ impl App {
                                     );
                                 }
                             });
+                        alp_ui::python_highlight::footer(ui, theme);
                     });
                 });
             });

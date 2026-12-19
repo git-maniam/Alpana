@@ -238,6 +238,55 @@ pub fn font_size_controls(ui: &mut egui::Ui) -> f32 {
     crate::code_editor::font_size_controls(ui)
 }
 
+fn caret_key() -> egui::Id {
+    egui::Id::unique("alpana_code_caret")
+}
+
+/// One-based line and column of the character index `at` in `text`.
+#[must_use]
+pub fn line_column(text: &str, at: usize) -> (usize, usize) {
+    let mut line = 1;
+    let mut col = 1;
+    for c in text.chars().take(at) {
+        if c == '\n' {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+    }
+    (line, col)
+}
+
+/// "Line 3, column 7" for the caret last seen in a code pane (the wireframe footer).
+#[must_use]
+pub fn caret_label(ctx: &egui::Context) -> String {
+    let (l, c) = ctx
+        .data(|d| d.get_temp::<(usize, usize)>(caret_key()))
+        .unwrap_or((1, 1));
+    format!("Line {l}, column {c}")
+}
+
+/// The footer of a code pane: caret position and a hint.
+pub fn footer(ui: &mut egui::Ui, theme: &crate::theme::Theme) {
+    ui.separator();
+    ui.horizontal(|ui| {
+        let dim = theme.text_secondary();
+        ui.label(
+            egui::RichText::new(caret_label(ui.ctx()))
+                .small()
+                .color(dim),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                egui::RichText::new("Syntax highlighting \u{B7} adjustable font size")
+                    .small()
+                    .color(dim),
+            );
+        });
+    });
+}
+
 /// A highlighted editor: a fixed line-number gutter beside text that never wraps, so each
 /// number stays level with its line and long lines scroll sideways (the design wireframe).
 pub(crate) fn text_edit_with(
@@ -281,15 +330,21 @@ pub(crate) fn text_edit_with(
             .auto_shrink([false, true])
             .id_salt("code_text_scroll")
             .show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(text)
-                        .font(font.clone())
-                        .code_editor()
-                        .frame(egui::Frame::NONE)
-                        .min_size(egui::vec2(ui.available_width(), height.max(80.0)))
-                        .desired_width(f32::INFINITY)
-                        .layouter(&mut layouter),
-                )
+                let out = egui::TextEdit::multiline(text)
+                    .font(font.clone())
+                    .code_editor()
+                    .frame(egui::Frame::NONE)
+                    .min_size(egui::vec2(ui.available_width(), height.max(80.0)))
+                    .desired_width(f32::INFINITY)
+                    .layouter(&mut layouter)
+                    .show(ui);
+                if let Some(r) = out.cursor_range {
+                    let at = r.primary.index.0;
+                    let (line, col) = line_column(out.galley.text(), at);
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(caret_key(), (line, col)));
+                }
+                out.response.response
             })
             .inner
     })
@@ -309,6 +364,13 @@ pub fn text_edit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_and_column_are_one_based() {
+        assert_eq!(line_column("", 0), (1, 1));
+        assert_eq!(line_column("ab\ncd", 4), (2, 2));
+        assert_eq!(line_column("ab\n", 3), (2, 1));
+    }
 
     fn classes(text: &str) -> Vec<(&str, TokenClass)> {
         spans(text)
