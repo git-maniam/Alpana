@@ -7,7 +7,7 @@
 A pair is written only when the normalised names match exactly and the match is unique on both
 sides, so every row is a deliberate, checked mapping (docs/DAC_SPEC.md). Rows: icon code,
 module, class."""
-import gzip, importlib, inspect, json, pkgutil, re, sys
+import gzip, hashlib, importlib, inspect, json, pkgutil, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,7 +55,14 @@ def diagrams_classes(provider: str):
             if cls.__module__ == sub.__name__ and icon:
                 # The artwork file identifies the class: two classes with the same file are
                 # the same picture under two names.
-                yield sub.__name__, name, norm(Path(icon).stem), f"{getattr(cls, '_icon_dir', '')}/{icon}"
+                # Identify the picture by its bytes: the same file is listed under several
+                # modules (Azure's App Services is in web, compute, containers and mobile).
+                path = Path(importlib.import_module("diagrams").__file__).parent.parent / getattr(cls, "_icon_dir", "") / icon
+                try:
+                    art = hashlib.sha1(path.read_bytes()).hexdigest()
+                except OSError:
+                    art = f"{getattr(cls, '_icon_dir', '')}/{icon}"
+                yield sub.__name__, name, norm(Path(icon).stem), art
 
 
 def main() -> None:
@@ -64,14 +71,15 @@ def main() -> None:
         icons = json.load(gzip.open(PACKS / f"{provider}.json.gz"))["icons"]
         by_name: dict[str, list[str]] = {}
         for stem in icons:
-            # Resource icons (`res-`) are not services: only architecture/service icons map.
-            if stem.startswith("res-"):
-                continue
             by_name.setdefault(norm(stem), []).append(stem)
         by_class: dict[str, list[tuple[str, str, str]]] = {}
         for module, cls, key, art in diagrams_classes(provider):
             by_class.setdefault(key, []).append((module, cls, art))
         for key, stems in by_name.items():
+            # A service icon outranks a resource (`res-`) icon of the same name; resource icons
+            # map only when nothing else has that name.
+            services = [t for t in stems if not t.startswith("res-")]
+            stems = services or stems
             classes = by_class.get(key) or by_class.get(ALIASES[provider].get(key, ""), [])
             if len(stems) != 1:
                 continue
