@@ -560,6 +560,200 @@
     {
       "type": "google_compute_instance_iam_member",
       "args": []
+    },
+    {
+      "type": "google_logging_project_sink",
+      "icons": ["gcp:cloud-logging"],
+      "args": [
+        { "name": "destination", "asked": true },
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_artifact_registry_repository",
+      "icons": ["gcp:artifact-registry"],
+      "args": [
+        { "name": "format", "asked": true },
+        { "name": "repository_id", "asked": true }
+      ]
+    },
+    {
+      "type": "google_cloud_tasks_queue",
+      "icons": ["gcp:cloud-tasks"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_dataflow_job",
+      "icons": ["gcp:dataflow"],
+      "args": [
+        { "name": "name", "asked": true },
+        { "name": "temp_gcs_location", "asked": true },
+        { "name": "template_gcs_path", "asked": true }
+      ]
+    },
+    {
+      "type": "google_dataproc_cluster",
+      "icons": ["gcp:dataproc"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_composer_environment",
+      "icons": ["gcp:cloud-composer"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_compute_disk",
+      "icons": ["gcp:persistent-disk"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_compute_ha_vpn_gateway",
+      "icons": ["gcp:cloud-vpn"],
+      "args": [
+        { "name": "name", "asked": true },
+        { "name": "network", "ref": ["google_compute_network.id"], "asked": true }
+      ]
+    },
+    {
+      "type": "google_apigee_organization",
+      "icons": ["gcp:apigee-api-platform"],
+      "args": [
+        { "name": "project_id", "asked": true }
+      ]
+    },
+    {
+      "type": "google_workflows_workflow",
+      "icons": ["gcp:workflows"],
+      "args": [
+        { "name": "source_contents", "asked": true }
+      ]
+    },
+    {
+      "type": "google_data_fusion_instance",
+      "icons": ["gcp:cloud-data-fusion"],
+      "args": [
+        { "name": "name", "asked": true },
+        { "name": "type", "asked": true }
+      ]
+    },
+    {
+      "type": "google_network_connectivity_hub",
+      "icons": ["gcp:network-connectivity-center"],
+      "args": []
+    },
+    {
+      "type": "google_compute_interconnect_attachment",
+      "icons": ["gcp:cloud-interconnect"],
+      "args": [
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_privateca_ca_pool",
+      "icons": ["gcp:certificate-authority-service"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "tier", "asked": true }
+      ]
+    },
+    {
+      "type": "google_scc_source",
+      "icons": ["gcp:security-command-center"],
+      "args": [
+        { "name": "display_name", "asked": true },
+        { "name": "organization", "asked": true }
+      ]
+    },
+    {
+      "type": "google_healthcare_dataset",
+      "icons": ["gcp:cloud-healthcare-api"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_app_engine_application",
+      "icons": ["gcp:app-engine"],
+      "args": [
+        { "name": "location_id", "asked": true }
+      ]
+    },
+    {
+      "type": "google_dataplex_lake",
+      "icons": ["gcp:dataplex"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_cloud_ids_endpoint",
+      "icons": ["gcp:cloud-ids"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "network", "ref": ["google_compute_network.id"], "asked": true },
+        { "name": "severity", "asked": true }
+      ]
+    },
+    {
+      "type": "google_clouddeploy_delivery_pipeline",
+      "icons": ["gcp:cloud-deploy"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_compute_backend_bucket",
+      "icons": ["gcp:cloud-cdn"],
+      "args": [
+        { "name": "bucket_name", "ref": ["google_storage_bucket.name"], "asked": true },
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_vertex_ai_endpoint",
+      "icons": ["gcp:vertexai"],
+      "args": [
+        { "name": "display_name", "asked": true },
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true }
+      ]
+    },
+    {
+      "type": "google_dataproc_metastore_service",
+      "icons": ["gcp:dataproc-metastore"],
+      "args": [
+        { "name": "service_id", "asked": true }
+      ]
+    },
+    {
+      "type": "google_iam_workload_identity_pool",
+      "icons": ["gcp:workload-identity-pool"],
+      "args": [
+        { "name": "workload_identity_pool_id", "asked": true }
+      ]
+    },
+    {
+      "type": "google_bigquery_analytics_hub_data_exchange",
+      "icons": ["gcp:analytics-hub"],
+      "args": [
+        { "name": "data_exchange_id", "asked": true },
+        { "name": "display_name", "asked": true },
+        { "name": "location", "asked": true }
+      ]
     }
   ]
 }

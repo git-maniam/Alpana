@@ -52,7 +52,8 @@ TYPES = {
         storage_bucket_iam_member bigquery_dataset bigquery_table pubsub_topic pubsub_subscription
         eventarc_trigger service_account project_iam_member kms_key_ring kms_crypto_key
         kms_crypto_key_iam_member secret_manager_secret secret_manager_secret_version
-        dns_managed_zone compute_security_policy""",
+        dns_managed_zone compute_security_policy
+        logging_project_sink artifact_registry_repository cloud_tasks_queue dataflow_job dataproc_cluster composer_environment compute_disk compute_ha_vpn_gateway apigee_organization workflows_workflow data_fusion_instance network_connectivity_hub compute_interconnect_attachment privateca_ca_pool scc_source healthcare_dataset app_engine_application dataplex_lake cloud_ids_endpoint clouddeploy_delivery_pipeline compute_backend_bucket vertex_ai_endpoint dataproc_metastore_service iam_workload_identity_pool bigquery_analytics_hub_data_exchange""",
 }
 
 

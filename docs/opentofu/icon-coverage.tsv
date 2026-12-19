@@ -1418,49 +1418,64 @@ gcp	gcp:identity-platform	Identity Platform	Product	yes	exact	google_identity_pl
 gcp	gcp:pubsub	Pubsub	Product	yes	exact	google_pubsub_topic
 gcp	gcp:secret-manager	Secret Manager	Product	yes	exact	google_secret_manager_secret
 gcp	gcp:google-kubernetes-engine	Google Kubernetes Engine	Product	yes	exact	google_container_cluster
+gcp	gcp:app-engine	App Engine	Product	yes	family	google_app_engine_application, google_app_engine_application_url_dispatch_rules, google_app_engine_domain_mapping, google_app_engine_firewall_rule, google_app_engine_flexible_app_version, google_app_engine_service_network_settings, google_app_engine_service_split_traffic, google_app_engine_standard_app_version
+gcp	gcp:artifact-registry	Artifact Registry	Product	yes	family	google_artifact_registry_project_config, google_artifact_registry_repository, google_artifact_registry_repository_iam_binding, google_artifact_registry_repository_iam_member, google_artifact_registry_repository_iam_policy, google_artifact_registry_rule
 gcp	gcp:bigtable	Bigtable	Product	yes	family	google_bigtable_app_profile, google_bigtable_authorized_view, google_bigtable_gc_policy, google_bigtable_instance, google_bigtable_instance_iam_binding, google_bigtable_instance_iam_member, google_bigtable_instance_iam_policy, google_bigtable_logical_view
+gcp	gcp:cloud-composer	Cloud Composer	Product	yes	family	google_composer_environment, google_composer_user_workloads_config_map, google_composer_user_workloads_secret
+gcp	gcp:cloud-data-fusion	Cloud Data Fusion	Product	yes	family	google_data_fusion_instance, google_data_fusion_instance_iam_binding, google_data_fusion_instance_iam_member, google_data_fusion_instance_iam_policy
+gcp	gcp:cloud-deploy	Cloud Deploy	Product	yes	family	google_deployment_manager_deployment
+gcp	gcp:cloud-logging	Cloud Logging	Product	yes	family	google_logging_billing_account_bucket_config, google_logging_billing_account_exclusion, google_logging_billing_account_sink, google_logging_folder_bucket_config, google_logging_folder_exclusion, google_logging_folder_settings, google_logging_folder_sink, google_logging_linked_dataset
 gcp	gcp:cloud-network	Cloud Network	Product	yes	family	google_network_connectivity_destination, google_network_connectivity_gateway_advertised_route, google_network_connectivity_group, google_network_connectivity_hub, google_network_connectivity_hub_iam_binding, google_network_connectivity_hub_iam_member, google_network_connectivity_hub_iam_policy, google_network_connectivity_internal_range
 gcp	gcp:cloud-spanner	Cloud Spanner	Product	yes	family	google_spanner_backup_schedule, google_spanner_database, google_spanner_database_iam_binding, google_spanner_database_iam_member, google_spanner_database_iam_policy, google_spanner_instance, google_spanner_instance_config, google_spanner_instance_iam_binding
 gcp	gcp:cloud-storage	Cloud Storage	Product	yes	family	google_storage_anywhere_cache, google_storage_batch_operations_job, google_storage_bucket, google_storage_bucket_access_control, google_storage_bucket_acl, google_storage_bucket_iam_binding, google_storage_bucket_iam_member, google_storage_bucket_iam_policy
+gcp	gcp:dataflow	Dataflow	Product	yes	family	google_dataflow_config_store_setting, google_dataflow_flex_template_job, google_dataflow_job
+gcp	gcp:dataplex	Dataplex	Product	yes	family	google_dataplex_aspect_type, google_dataplex_aspect_type_iam_binding, google_dataplex_aspect_type_iam_member, google_dataplex_aspect_type_iam_policy, google_dataplex_asset, google_dataplex_asset_iam_binding, google_dataplex_asset_iam_member, google_dataplex_asset_iam_policy
+gcp	gcp:dataproc	Dataproc	Product	yes	family	google_dataproc_autoscaling_policy, google_dataproc_autoscaling_policy_iam_binding, google_dataproc_autoscaling_policy_iam_member, google_dataproc_autoscaling_policy_iam_policy, google_dataproc_batch, google_dataproc_cluster, google_dataproc_cluster_iam_binding, google_dataproc_cluster_iam_member
+gcp	gcp:dataproc-metastore	Dataproc Metastore	Product	yes	family	google_dataproc_metastore_database_iam_binding, google_dataproc_metastore_database_iam_member, google_dataproc_metastore_database_iam_policy, google_dataproc_metastore_federation, google_dataproc_metastore_federation_iam_binding, google_dataproc_metastore_federation_iam_member, google_dataproc_metastore_federation_iam_policy, google_dataproc_metastore_service
 gcp	gcp:eventarc	Eventarc	Product	yes	family	google_eventarc_channel, google_eventarc_enrollment, google_eventarc_google_api_source, google_eventarc_google_channel_config, google_eventarc_message_bus, google_eventarc_pipeline, google_eventarc_pipeline_iam_binding, google_eventarc_pipeline_iam_member
 gcp	gcp:firestore	Firestore	Product	yes	family	google_firestore_backup_schedule, google_firestore_change_stream, google_firestore_database, google_firestore_document, google_firestore_field, google_firestore_index, google_firestore_user_creds
 gcp	gcp:memorystore	Memorystore	Product	yes	family	google_memorystore_acl_policy, google_memorystore_instance, google_memorystore_instance_desired_user_created_endpoints
+gcp	gcp:vertexai	Vertexai	Product	yes	family	google_vertex_ai_cache_config, google_vertex_ai_custom_job, google_vertex_ai_dataset, google_vertex_ai_deployment_resource_pool, google_vertex_ai_endpoint, google_vertex_ai_endpoint_with_model_garden_deployment, google_vertex_ai_evaluation_item, google_vertex_ai_evaluation_metric
+gcp	gcp:workflows	Workflows	Product	yes	family	google_workflows_workflow
+gcp	gcp:analytics-hub	Analytics Hub	Product	yes	none	
+gcp	gcp:apigee-api-platform	Apigee API Platform	Product	yes	none	
+gcp	gcp:certificate-authority-service	Certificate Authority Service	Product	yes	none	
 gcp	gcp:cloud-armor	Cloud Armor	Product	yes	none	
+gcp	gcp:cloud-cdn	Cloud CDN	Product	yes	none	
 gcp	gcp:cloud-dns	Cloud DNS	Product	yes	none	
 gcp	gcp:cloud-external-ip-addresses	Cloud External IP Addresses	Product	yes	none	
 gcp	gcp:cloud-firewall-rules	Cloud Firewall Rules	Product	yes	none	
 gcp	gcp:cloud-functions	Cloud Functions	Product	yes	none	
+gcp	gcp:cloud-healthcare-api	Cloud Healthcare API	Product	yes	none	
+gcp	gcp:cloud-ids	Cloud IDS	Product	yes	none	
+gcp	gcp:cloud-interconnect	Cloud Interconnect	Product	yes	none	
 gcp	gcp:cloud-load-balancing	Cloud Load Balancing	Product	yes	none	
 gcp	gcp:cloud-nat	Cloud NAT	Product	yes	none	
 gcp	gcp:cloud-router	Cloud Router	Product	yes	none	
 gcp	gcp:cloud-run	Cloud Run	Product	yes	none	
 gcp	gcp:cloud-sql	Cloud SQL	Product	yes	none	
+gcp	gcp:cloud-tasks	Cloud Tasks	Product	yes	none	
+gcp	gcp:cloud-vpn	Cloud VPN	Product	yes	none	
 gcp	gcp:identity-and-access-management	Identity And Access Management	Product	yes	none	
 gcp	gcp:key-management-service	Key Management Service	Product	yes	none	
+gcp	gcp:network-connectivity-center	Network Connectivity Center	Product	yes	none	
+gcp	gcp:persistent-disk	Persistent Disk	Product	yes	none	
+gcp	gcp:security-command-center	Security Command Center	Product	yes	none	
 gcp	gcp:virtual-private-cloud	Virtual Private Cloud	Product	yes	none	
+gcp	gcp:workload-identity-pool	Workload Identity Pool	Product	yes	none	
 gcp	gcp:project	Project	Product	no	exact	google_project
 gcp	gcp:container-registry	Container Registry	Product	no	exact	google_container_registry
 gcp	gcp:access-context-manager	Access Context Manager	Product	no	family	google_access_context_manager_access_level, google_access_context_manager_access_level_condition, google_access_context_manager_access_levels, google_access_context_manager_access_policy, google_access_context_manager_access_policy_iam_binding, google_access_context_manager_access_policy_iam_member, google_access_context_manager_access_policy_iam_policy, google_access_context_manager_authorized_orgs_desc
-gcp	gcp:app-engine	App Engine	Product	no	family	google_app_engine_application, google_app_engine_application_url_dispatch_rules, google_app_engine_domain_mapping, google_app_engine_firewall_rule, google_app_engine_flexible_app_version, google_app_engine_service_network_settings, google_app_engine_service_split_traffic, google_app_engine_standard_app_version
-gcp	gcp:artifact-registry	Artifact Registry	Product	no	family	google_artifact_registry_project_config, google_artifact_registry_repository, google_artifact_registry_repository_iam_binding, google_artifact_registry_repository_iam_member, google_artifact_registry_repository_iam_policy, google_artifact_registry_rule
 gcp	gcp:assured-workloads	Assured Workloads	Product	no	family	google_assured_workloads_workload
 gcp	gcp:beyondcorp	Beyondcorp	Product	no	family	google_beyondcorp_security_gateway, google_beyondcorp_security_gateway_application, google_beyondcorp_security_gateway_application_iam_binding, google_beyondcorp_security_gateway_application_iam_member, google_beyondcorp_security_gateway_application_iam_policy, google_beyondcorp_security_gateway_iam_binding, google_beyondcorp_security_gateway_iam_member, google_beyondcorp_security_gateway_iam_policy
 gcp	gcp:billing	Billing	Product	no	family	google_billing_account_iam_binding, google_billing_account_iam_member, google_billing_account_iam_policy, google_billing_budget, google_billing_project_info, google_billing_subaccount
 gcp	gcp:binary-authorization	Binary Authorization	Product	no	family	google_binary_authorization_attestor, google_binary_authorization_attestor_iam_binding, google_binary_authorization_attestor_iam_member, google_binary_authorization_attestor_iam_policy, google_binary_authorization_policy
 gcp	gcp:certificate-manager	Certificate Manager	Product	no	family	google_certificate_manager_certificate, google_certificate_manager_certificate_issuance_config, google_certificate_manager_certificate_map, google_certificate_manager_certificate_map_entry, google_certificate_manager_dns_authorization, google_certificate_manager_trust_config
-gcp	gcp:cloud-composer	Cloud Composer	Product	no	family	google_composer_environment, google_composer_user_workloads_config_map, google_composer_user_workloads_secret
-gcp	gcp:cloud-data-fusion	Cloud Data Fusion	Product	no	family	google_data_fusion_instance, google_data_fusion_instance_iam_binding, google_data_fusion_instance_iam_member, google_data_fusion_instance_iam_policy
-gcp	gcp:cloud-deploy	Cloud Deploy	Product	no	family	google_deployment_manager_deployment
 gcp	gcp:cloud-deployment-manager	Cloud Deployment Manager	Product	no	family	google_deployment_manager_deployment
 gcp	gcp:cloud-endpoints	Cloud Endpoints	Product	no	family	google_endpoints_service, google_endpoints_service_consumers_iam_binding, google_endpoints_service_consumers_iam_member, google_endpoints_service_consumers_iam_policy, google_endpoints_service_iam_binding, google_endpoints_service_iam_member, google_endpoints_service_iam_policy
-gcp	gcp:cloud-logging	Cloud Logging	Product	no	family	google_logging_billing_account_bucket_config, google_logging_billing_account_exclusion, google_logging_billing_account_sink, google_logging_folder_bucket_config, google_logging_folder_exclusion, google_logging_folder_settings, google_logging_folder_sink, google_logging_linked_dataset
 gcp	gcp:cloud-monitoring	Cloud Monitoring	Product	no	family	google_monitoring_alert_policy, google_monitoring_custom_service, google_monitoring_dashboard, google_monitoring_group, google_monitoring_metric_descriptor, google_monitoring_monitored_project, google_monitoring_notification_channel, google_monitoring_service
 gcp	gcp:data-catalog	Data Catalog	Product	no	family	google_data_catalog_entry, google_data_catalog_entry_group, google_data_catalog_entry_group_iam_binding, google_data_catalog_entry_group_iam_member, google_data_catalog_entry_group_iam_policy, google_data_catalog_policy_tag, google_data_catalog_policy_tag_iam_binding, google_data_catalog_policy_tag_iam_member
 gcp	gcp:database-migration-service	Database Migration Service	Product	no	family	google_database_migration_service_connection_profile, google_database_migration_service_migration_job, google_database_migration_service_private_connection
-gcp	gcp:dataflow	Dataflow	Product	no	family	google_dataflow_config_store_setting, google_dataflow_flex_template_job, google_dataflow_job
-gcp	gcp:dataplex	Dataplex	Product	no	family	google_dataplex_aspect_type, google_dataplex_aspect_type_iam_binding, google_dataplex_aspect_type_iam_member, google_dataplex_aspect_type_iam_policy, google_dataplex_asset, google_dataplex_asset_iam_binding, google_dataplex_asset_iam_member, google_dataplex_asset_iam_policy
-gcp	gcp:dataproc	Dataproc	Product	no	family	google_dataproc_autoscaling_policy, google_dataproc_autoscaling_policy_iam_binding, google_dataproc_autoscaling_policy_iam_member, google_dataproc_autoscaling_policy_iam_policy, google_dataproc_batch, google_dataproc_cluster, google_dataproc_cluster_iam_binding, google_dataproc_cluster_iam_member
-gcp	gcp:dataproc-metastore	Dataproc Metastore	Product	no	family	google_dataproc_metastore_database_iam_binding, google_dataproc_metastore_database_iam_member, google_dataproc_metastore_database_iam_policy, google_dataproc_metastore_federation, google_dataproc_metastore_federation_iam_binding, google_dataproc_metastore_federation_iam_member, google_dataproc_metastore_federation_iam_policy, google_dataproc_metastore_service
 gcp	gcp:datastream	Datastream	Product	no	family	google_datastream_connection_profile, google_datastream_private_connection, google_datastream_stream
 gcp	gcp:dialogflow-cx	Dialogflow CX	Product	no	family	google_dialogflow_cx_agent, google_dialogflow_cx_entity_type, google_dialogflow_cx_environment, google_dialogflow_cx_flow, google_dialogflow_cx_generative_settings, google_dialogflow_cx_generator, google_dialogflow_cx_intent, google_dialogflow_cx_page
 gcp	gcp:document-ai	Document AI	Product	no	family	google_document_ai_processor, google_document_ai_processor_default_version, google_document_ai_schema, google_document_ai_schema_version, google_document_ai_warehouse_document_schema, google_document_ai_warehouse_location
@@ -1470,8 +1485,6 @@ gcp	gcp:network-security	Network Security	Product	no	family	google_network_secur
 gcp	gcp:security	Security	Product	no	family	google_securityposture_posture, google_securityposture_posture_deployment
 gcp	gcp:service-discovery	Service Discovery	Product	no	family	google_discovery_engine_acl_config, google_discovery_engine_assistant, google_discovery_engine_chat_engine, google_discovery_engine_cmek_config, google_discovery_engine_control, google_discovery_engine_data_connector, google_discovery_engine_data_store, google_discovery_engine_license_config
 gcp	gcp:vmware-engine	VMWARE Engine	Product	no	family	google_vmwareengine_cluster, google_vmwareengine_datastore, google_vmwareengine_external_access_rule, google_vmwareengine_external_address, google_vmwareengine_network, google_vmwareengine_network_peering, google_vmwareengine_network_policy, google_vmwareengine_private_cloud
-gcp	gcp:vertexai	Vertexai	Product	no	family	google_vertex_ai_cache_config, google_vertex_ai_custom_job, google_vertex_ai_dataset, google_vertex_ai_deployment_resource_pool, google_vertex_ai_endpoint, google_vertex_ai_endpoint_with_model_garden_deployment, google_vertex_ai_evaluation_item, google_vertex_ai_evaluation_metric
-gcp	gcp:workflows	Workflows	Product	no	family	google_workflows_workflow
 gcp	gcp:ai-hub	AI Hub	Product	no	none	
 gcp	gcp:ai-platform	AI Platform	Product	no	none	
 gcp	gcp:ai-platform-unified	AI Platform Unified	Product	no	none	
@@ -1482,11 +1495,9 @@ gcp	gcp:administration	Administration	Product	no	none
 gcp	gcp:advanced-agent-modeling	Advanced Agent Modeling	Product	no	none	
 gcp	gcp:advanced-solutions-lab	Advanced Solutions Lab	Product	no	none	
 gcp	gcp:agent-assist	Agent Assist	Product	no	none	
-gcp	gcp:analytics-hub	Analytics Hub	Product	no	none	
 gcp	gcp:anthos	Anthos	Product	no	none	
 gcp	gcp:anthos-config-management	Anthos Config Management	Product	no	none	
 gcp	gcp:anthos-service-mesh	Anthos Service Mesh	Product	no	none	
-gcp	gcp:apigee-api-platform	Apigee API Platform	Product	no	none	
 gcp	gcp:apigee-sense	Apigee Sense	Product	no	none	
 gcp	gcp:asset-inventory	Asset Inventory	Product	no	none	
 gcp	gcp:automl	Automl	Product	no	none	
@@ -1498,13 +1509,11 @@ gcp	gcp:automl-vision	Automl Vision	Product	no	none
 gcp	gcp:bare-metal-solutions	Bare Metal Solutions	Product	no	none	
 gcp	gcp:batch	Batch	Product	no	none	
 gcp	gcp:catalog	Catalog	Product	no	none	
-gcp	gcp:certificate-authority-service	Certificate Authority Service	Product	no	none	
 gcp	gcp:cloud-api-gateway	Cloud API Gateway	Product	no	none	
 gcp	gcp:cloud-apis	Cloud APIS	Product	no	none	
 gcp	gcp:cloud-asset-inventory	Cloud Asset Inventory	Product	no	none	
 gcp	gcp:cloud-audit-logs	Cloud Audit Logs	Product	no	none	
 gcp	gcp:cloud-build	Cloud Build	Product	no	none	
-gcp	gcp:cloud-cdn	Cloud CDN	Product	no	none	
 gcp	gcp:cloud-code	Cloud Code	Product	no	none	
 gcp	gcp:cloud-domains	Cloud Domains	Product	no	none	
 gcp	gcp:cloud-ekm	Cloud EKM	Product	no	none	
@@ -1512,11 +1521,8 @@ gcp	gcp:cloud-for-marketing	Cloud For Marketing	Product	no	none
 gcp	gcp:cloud-gpu	Cloud GPU	Product	no	none	
 gcp	gcp:cloud-generic	Cloud Generic	Product	no	none	
 gcp	gcp:cloud-hsm	Cloud HSM	Product	no	none	
-gcp	gcp:cloud-healthcare-api	Cloud Healthcare API	Product	no	none	
 gcp	gcp:cloud-healthcare-marketplace	Cloud Healthcare Marketplace	Product	no	none	
-gcp	gcp:cloud-ids	Cloud IDS	Product	no	none	
 gcp	gcp:cloud-inference-api	Cloud Inference API	Product	no	none	
-gcp	gcp:cloud-interconnect	Cloud Interconnect	Product	no	none	
 gcp	gcp:cloud-jobs-api	Cloud Jobs API	Product	no	none	
 gcp	gcp:cloud-media-edge	Cloud Media Edge	Product	no	none	
 gcp	gcp:cloud-natural-language-api	Cloud Natural Language API	Product	no	none	
@@ -1529,10 +1535,8 @@ gcp	gcp:cloud-scheduler	Cloud Scheduler	Product	no	none
 gcp	gcp:cloud-security-scanner	Cloud Security Scanner	Product	no	none	
 gcp	gcp:cloud-shell	Cloud Shell	Product	no	none	
 gcp	gcp:cloud-tpu	Cloud TPU	Product	no	none	
-gcp	gcp:cloud-tasks	Cloud Tasks	Product	no	none	
 gcp	gcp:cloud-test-lab	Cloud Test Lab	Product	no	none	
 gcp	gcp:cloud-translation-api	Cloud Translation API	Product	no	none	
-gcp	gcp:cloud-vpn	Cloud VPN	Product	no	none	
 gcp	gcp:cloud-vision-api	Cloud Vision API	Product	no	none	
 gcp	gcp:configuration-management	Configuration Management	Product	no	none	
 gcp	gcp:connectivity-test	Connectivity Test	Product	no	none	
@@ -1577,7 +1581,6 @@ gcp	gcp:media-translation-api	Media Translation API	Product	no	none
 gcp	gcp:migrate-for-anthos	Migrate For Anthos	Product	no	none	
 gcp	gcp:migrate-for-compute-engine	Migrate For Compute Engine	Product	no	none	
 gcp	gcp:my-cloud	My Cloud	Product	no	none	
-gcp	gcp:network-connectivity-center	Network Connectivity Center	Product	no	none	
 gcp	gcp:network-intelligence-center	Network Intelligence Center	Product	no	none	
 gcp	gcp:network-tiers	Network Tiers	Product	no	none	
 gcp	gcp:network-topology	Network Topology	Product	no	none	
@@ -1589,7 +1592,6 @@ gcp	gcp:partner-interconnect	Partner Interconnect	Product	no	none
 gcp	gcp:partner-portal	Partner Portal	Product	no	none	
 gcp	gcp:performance-dashboard	Performance Dashboard	Product	no	none	
 gcp	gcp:permissions	Permissions	Product	no	none	
-gcp	gcp:persistent-disk	Persistent Disk	Product	no	none	
 gcp	gcp:phishing-protection	Phishing Protection	Product	no	none	
 gcp	gcp:policy-analyzer	Policy Analyzer	Product	no	none	
 gcp	gcp:premium-network-tier	Premium Network Tier	Product	no	none	
@@ -1605,7 +1607,6 @@ gcp	gcp:release-notes	Release Notes	Product	no	none
 gcp	gcp:retail-api	Retail API	Product	no	none	
 gcp	gcp:risk-manager	Risk Manager	Product	no	none	
 gcp	gcp:runtime-config	Runtime Config	Product	no	none	
-gcp	gcp:security-command-center	Security Command Center	Product	no	none	
 gcp	gcp:security-health-advisor	Security Health Advisor	Product	no	none	
 gcp	gcp:security-key-enforcement	Security Key Enforcement	Product	no	none	
 gcp	gcp:speech-to-text	Speech To Text	Product	no	none	
@@ -1625,4 +1626,3 @@ gcp	gcp:video-intelligence-api	Video Intelligence API	Product	no	none
 gcp	gcp:visual-inspection	Visual Inspection	Product	no	none	
 gcp	gcp:web-risk	Web Risk	Product	no	none	
 gcp	gcp:web-security-scanner	Web Security Scanner	Product	no	none	
-gcp	gcp:workload-identity-pool	Workload Identity Pool	Product	no	none	

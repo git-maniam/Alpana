@@ -61,6 +61,13 @@ ALIASES = {
         "cloudnat": "nat",
         "cloudrouter": "router",
         "identityandaccessmanagement": "iam",
+        "cloudlogging": "logging",
+        "cloudtasks": "tasks",
+        "cloudcomposer": "composer",
+        "cloudvpn": "vpn",
+        "apigeeapiplatform": "apigee",
+        "clouddatafusion": "datafusion",
+        "cloudcdn": "cdn",
     },
     "azure": {},
 }

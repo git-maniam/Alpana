@@ -829,6 +829,7 @@ gcp:access-context-manager	diagrams.gcp.security	AccessContextManager
 gcp:advanced-solutions-lab	diagrams.gcp.ml	AdvancedSolutionsLab
 gcp:ai-hub	diagrams.gcp.ml	AIHub
 gcp:ai-platform	diagrams.gcp.ml	AIPlatform
+gcp:apigee-api-platform	diagrams.gcp.api	Apigee
 gcp:app-engine	diagrams.gcp.compute	AppEngine
 gcp:assured-workloads	diagrams.gcp.security	AssuredWorkloads
 gcp:automl	diagrams.gcp.ml	AutoML
@@ -846,12 +847,16 @@ gcp:certificate-manager	diagrams.gcp.security	CertificateManager
 gcp:cloud-armor	diagrams.gcp.network	Armor
 gcp:cloud-asset-inventory	diagrams.gcp.security	CloudAssetInventory
 gcp:cloud-build	diagrams.gcp.devtools	Build
+gcp:cloud-cdn	diagrams.gcp.network	CDN
+gcp:cloud-composer	diagrams.gcp.analytics	Composer
+gcp:cloud-data-fusion	diagrams.gcp.analytics	DataFusion
 gcp:cloud-dns	diagrams.gcp.network	DNS
 gcp:cloud-external-ip-addresses	diagrams.gcp.network	ExternalIpAddresses
 gcp:cloud-firewall-rules	diagrams.gcp.network	FirewallRules
 gcp:cloud-functions	diagrams.gcp.compute	Functions
 gcp:cloud-ids	diagrams.gcp.network	CloudIDS
 gcp:cloud-load-balancing	diagrams.gcp.network	LoadBalancing
+gcp:cloud-logging	diagrams.gcp.operations	Logging
 gcp:cloud-nat	diagrams.gcp.network	NAT
 gcp:cloud-network	diagrams.gcp.network	Network
 gcp:cloud-router	diagrams.gcp.network	Router
@@ -860,6 +865,8 @@ gcp:cloud-shell	diagrams.gcp.devtools	CloudShell
 gcp:cloud-spanner	diagrams.gcp.database	Spanner
 gcp:cloud-sql	diagrams.gcp.database	SQL
 gcp:cloud-storage	diagrams.gcp.storage	Storage
+gcp:cloud-tasks	diagrams.gcp.devtools	Tasks
+gcp:cloud-vpn	diagrams.gcp.network	VPN
 gcp:compute-engine	diagrams.gcp.compute	ComputeEngine
 gcp:container-optimized-os	diagrams.gcp.compute	ContainerOptimizedOS
 gcp:container-registry	diagrams.gcp.devtools	ContainerRegistry

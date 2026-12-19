@@ -63,6 +63,31 @@ Read from the provider documentation at the pinned tag. The schema does not expr
 |---|---|---|---|
 | `google_sql_database_instance` | `settings` or `clone` | at least one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-google/v8.12.0/website/docs/r/sql_database_instance.html.markdown) |
 | `google_spanner_instance` | `num_nodes` or `processing_units` or `autoscaling_config` | exactly one | [docs](https://raw.githubusercontent.com/hashicorp/terraform-provider-google/v8.12.0/website/docs/r/spanner_instance.html.markdown) |
+| `google_logging_project_sink` | destination, name | – |
+| `google_artifact_registry_repository` | format, repository_id | – |
+| `google_cloud_tasks_queue` | location, name | – |
+| `google_dataflow_job` | name, temp_gcs_location, template_gcs_path | – |
+| `google_dataproc_cluster` | name | – |
+| `google_composer_environment` | name | – |
+| `google_compute_disk` | name | disk_encryption_key.raw_key_wo, disk_encryption_key.rsa_encrypted_key_wo |
+| `google_compute_ha_vpn_gateway` | name, network | – |
+| `google_apigee_organization` | project_id | – |
+| `google_workflows_workflow` | source_contents | – |
+| `google_data_fusion_instance` | name, type | – |
+| `google_network_connectivity_hub` | – | – |
+| `google_compute_interconnect_attachment` | name | – |
+| `google_privateca_ca_pool` | location, name, tier | – |
+| `google_scc_source` | display_name, organization | – |
+| `google_healthcare_dataset` | location, name | – |
+| `google_app_engine_application` | location_id | iap.oauth2_client_secret_wo |
+| `google_dataplex_lake` | location, name | – |
+| `google_cloud_ids_endpoint` | location, name, network, severity | – |
+| `google_clouddeploy_delivery_pipeline` | location, name | – |
+| `google_compute_backend_bucket` | bucket_name, name | – |
+| `google_vertex_ai_endpoint` | display_name, location, name | – |
+| `google_dataproc_metastore_service` | service_id | – |
+| `google_iam_workload_identity_pool` | workload_identity_pool_id | – |
+| `google_bigquery_analytics_hub_data_exchange` | data_exchange_id, display_name, location | – |
 
 Not modelled, because they depend on another value or sit inside a block: rules worded "required
 when/unless/if" (MSSQL and PostgreSQL administrator settings, Cosmos DB staleness, identity IDs),
