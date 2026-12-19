@@ -781,6 +781,20 @@
         { "name": "number_of_broker_nodes", "asked": true }
       ],
       "blocks": [{"name": "broker_node_group_info", "args": [{"name": "client_subnets", "asked": true}, {"name": "instance_type", "asked": true}, {"name": "security_groups", "asked": true}]}]
+    },
+    {
+      "type": "aws_ssm_parameter",
+      "icons": ["aws:res-aws-systems-manager-parameter-store"],
+      "args": [
+        { "name": "name", "asked": true },
+        { "name": "type", "asked": true },
+        { "name": "value", "secret": { "write_only": "value_wo", "version": "value_wo_version" } },
+        { "name": "insecure_value" }
+      ],
+      "one_of": [
+        { "names": ["value", "insecure_value"], "exclusive": true,
+          "evidence": "https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/ssm_parameter.html.markdown" }
+      ]
     }
   ]
 }

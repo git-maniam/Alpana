@@ -26,7 +26,7 @@ TYPES = {
         sns_topic sns_topic_subscription cloudwatch_event_rule cloudwatch_event_target
         sfn_state_machine iam_role iam_policy iam_role_policy_attachment iam_instance_profile
         kms_key secretsmanager_secret secretsmanager_secret_version ec2_transit_gateway autoscaling_attachment sqs_queue_policy sns_topic_policy
-        cloudwatch_log_group kinesis_stream athena_workgroup redshift_cluster opensearch_domain cognito_user_pool codecommit_repository cloudtrail guardduty_detector neptune_cluster appsync_graphql_api backup_vault globalaccelerator_accelerator batch_compute_environment cloudformation_stack sagemaker_notebook_instance elastic_beanstalk_application emr_cluster macie2_account securityhub_account xray_group appmesh_mesh lightsail_instance iot_thing efs_file_system ecr_repository ebs_volume docdb_cluster ses_domain_identity fsx_lustre_file_system glue_job codebuild_project codepipeline msk_cluster""",
+        cloudwatch_log_group kinesis_stream athena_workgroup redshift_cluster opensearch_domain cognito_user_pool codecommit_repository cloudtrail guardduty_detector neptune_cluster appsync_graphql_api backup_vault globalaccelerator_accelerator batch_compute_environment cloudformation_stack sagemaker_notebook_instance elastic_beanstalk_application emr_cluster macie2_account securityhub_account xray_group appmesh_mesh lightsail_instance iot_thing efs_file_system ecr_repository ebs_volume docdb_cluster ses_domain_identity fsx_lustre_file_system glue_job codebuild_project codepipeline msk_cluster ssm_parameter""",
     "azurerm": """resource_group virtual_network subnet network_security_group network_security_rule
         subnet_network_security_group_association application_security_group public_ip nat_gateway
         application_gateway lb lb_backend_address_pool
@@ -53,7 +53,7 @@ TYPES = {
         eventarc_trigger service_account project_iam_member kms_key_ring kms_crypto_key
         kms_crypto_key_iam_member secret_manager_secret secret_manager_secret_version
         dns_managed_zone compute_security_policy
-        logging_project_sink artifact_registry_repository cloud_tasks_queue dataflow_job dataproc_cluster composer_environment compute_disk compute_ha_vpn_gateway apigee_organization workflows_workflow data_fusion_instance network_connectivity_hub compute_interconnect_attachment privateca_ca_pool scc_source healthcare_dataset app_engine_application dataplex_lake cloud_ids_endpoint clouddeploy_delivery_pipeline compute_backend_bucket vertex_ai_endpoint dataproc_metastore_service iam_workload_identity_pool bigquery_analytics_hub_data_exchange""",
+        logging_project_sink artifact_registry_repository cloud_tasks_queue dataflow_job dataproc_cluster composer_environment compute_disk compute_ha_vpn_gateway apigee_organization workflows_workflow data_fusion_instance network_connectivity_hub compute_interconnect_attachment privateca_ca_pool scc_source healthcare_dataset app_engine_application dataplex_lake cloud_ids_endpoint clouddeploy_delivery_pipeline compute_backend_bucket vertex_ai_endpoint dataproc_metastore_service iam_workload_identity_pool bigquery_analytics_hub_data_exchange compute_route""",
 }
 
 

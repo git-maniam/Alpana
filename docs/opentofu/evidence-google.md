@@ -52,8 +52,9 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/googl
 | `google_secret_manager_secret_version` | secret | secret_data_wo |
 | `google_dns_managed_zone` | dns_name, name | – |
 | `google_compute_security_policy` | name | – |
+| `google_compute_route` | dest_range, name, network | – |
 
-Types checked: 41. Missing: none.
+Types checked: 42. Missing: none.
 
 ## Conditional rules in the catalogue (2026-12-18)
 

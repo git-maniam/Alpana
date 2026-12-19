@@ -44,6 +44,7 @@ aws	aws:arch-aws-identity-and-access-management	AWS Identity and Access Manageme
 aws	aws:arch-aws-iot-core	AWS IoT Core	Service	yes	none	
 aws	aws:arch-aws-key-management-service	AWS Key Management Service	Service	yes	none	
 aws	aws:arch-aws-step-functions	AWS Step Functions	Service	yes	none	
+aws	aws:res-aws-systems-manager-parameter-store	AWS Systems Manager Parameter Store	Resource	yes	none	
 aws	aws:arch-aws-transit-gateway	AWS Transit Gateway	Service	yes	none	
 aws	aws:arch-aws-waf	AWS WAF	Service	yes	none	
 aws	aws:arch-amazon-ec2	Amazon EC2	Service	yes	none	
@@ -433,7 +434,6 @@ aws	aws:res-aws-systems-manager-incident-manager	AWS Systems Manager Incident Ma
 aws	aws:res-aws-systems-manager-inventory	AWS Systems Manager Inventory	Resource	no	none	
 aws	aws:res-aws-systems-manager-maintenance-windows	AWS Systems Manager Maintenance Windows	Resource	no	none	
 aws	aws:res-aws-systems-manager-opscenter	AWS Systems Manager OpsCenter	Resource	no	none	
-aws	aws:res-aws-systems-manager-parameter-store	AWS Systems Manager Parameter Store	Resource	no	none	
 aws	aws:res-aws-systems-manager-patch-manager	AWS Systems Manager Patch Manager	Resource	no	none	
 aws	aws:res-aws-systems-manager-run-command	AWS Systems Manager Run Command	Resource	no	none	
 aws	aws:res-aws-systems-manager-session-manager	AWS Systems Manager Session Manager	Resource	no	none	
@@ -1452,6 +1452,7 @@ gcp	gcp:cloud-interconnect	Cloud Interconnect	Product	yes	none
 gcp	gcp:cloud-load-balancing	Cloud Load Balancing	Product	yes	none	
 gcp	gcp:cloud-nat	Cloud NAT	Product	yes	none	
 gcp	gcp:cloud-router	Cloud Router	Product	yes	none	
+gcp	gcp:cloud-routes	Cloud Routes	Product	yes	none	
 gcp	gcp:cloud-run	Cloud Run	Product	yes	none	
 gcp	gcp:cloud-sql	Cloud SQL	Product	yes	none	
 gcp	gcp:cloud-tasks	Cloud Tasks	Product	yes	none	
@@ -1529,7 +1530,6 @@ gcp	gcp:cloud-natural-language-api	Cloud Natural Language API	Product	no	none
 gcp	gcp:cloud-ops	Cloud Ops	Product	no	none	
 gcp	gcp:cloud-optimization-ai	Cloud Optimization AI	Product	no	none	
 gcp	gcp:cloud-optimization-ai-fleet-routing-api	Cloud Optimization AI Fleet Routing API	Product	no	none	
-gcp	gcp:cloud-routes	Cloud Routes	Product	no	none	
 gcp	gcp:cloud-run-for-anthos	Cloud Run For Anthos	Product	no	none	
 gcp	gcp:cloud-scheduler	Cloud Scheduler	Product	no	none	
 gcp	gcp:cloud-security-scanner	Cloud Security Scanner	Product	no	none	

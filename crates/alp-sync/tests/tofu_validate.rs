@@ -101,6 +101,18 @@ fn every_drawable_type_validates() {
             res.args.insert(f.name.clone(), sample(&f.value_type));
         }
         res.blocks = filled_blocks(&r.blocks);
+        // A documented either/or: fill the last name that is a plain argument.
+        for rule in &r.one_of {
+            if let Some(f) = rule
+                .names
+                .iter()
+                .rev()
+                .filter_map(|n| r.fields.iter().find(|f| &f.name == n))
+                .find(|f| f.secret.is_none())
+            {
+                res.args.insert(f.name.clone(), sample(&f.value_type));
+            }
+        }
         data.resources.insert(id, res);
     }
     let mut e = DocumentEngine::from_registry(&doc, EngineSettings::default());

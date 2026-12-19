@@ -28,7 +28,7 @@ fn counts_are_within_d4() {
     println!("drawable {}, companions {}", drawn.len(), companions.len());
     // D4 as amended: M-TOFU1 had 30-40 drawable types; breadth batches (2026-12) go beyond it.
     assert!((30..=80).contains(&drawn.len()), "{}", drawn.len());
-    assert_eq!(drawn.len() + companions.len(), 90);
+    assert_eq!(drawn.len() + companions.len(), 91);
 }
 
 #[test]
