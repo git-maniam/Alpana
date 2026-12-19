@@ -327,6 +327,29 @@ impl TofuDraft {
             .map_or_else(|| self.extra[i - 5].name.clone(), |n| format!("{n}.tofu"))
     }
 
+    /// Puts a file read from disk in the draft, as if it had been typed there: a name like one
+    /// of the five replaces it, another plain name is added or replaces the added file of that
+    /// name. `false` when the name cannot be a file of the draft.
+    fn load_file(&mut self, name: &str, text: String) -> bool {
+        let stem = name
+            .strip_suffix(".tofu")
+            .or_else(|| name.strip_suffix(".tf"));
+        if let Some(i) = stem.and_then(|s| alp_sync::SECTIONS.iter().position(|n| *n == s)) {
+            self.parts[i] = text;
+        } else if alp_core::tofu::TofuFile::valid_name(name) {
+            match self.extra.iter_mut().find(|f| f.name == name) {
+                Some(f) => f.text = text,
+                None => self.extra.push(alp_core::tofu::TofuFile {
+                    name: name.to_owned(),
+                    text,
+                }),
+            }
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// Whether file `i` differs from what the draft started with.
     fn changed(&self, i: usize) -> bool {
         if i < 5 {
@@ -3369,6 +3392,48 @@ impl App {
         true
     }
 
+    /// Loads OpenTofu files from disk into the draft, as if each had been typed there: a file
+    /// named like one of the five replaces it, any other plain `.tofu`, `.tf`, `.tfvars` or
+    /// `.tfvars.json` name is added (or replaces the added file of that name).
+    fn load_tofu_files(&mut self, paths: &[std::path::PathBuf]) {
+        const MAX: u64 = 10 * 1024 * 1024;
+        let Some(draft) = self.doc.tofu_draft.as_mut() else {
+            return;
+        };
+        let (mut loaded, mut skipped) = (0, Vec::new());
+        for path in paths {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            let text = std::fs::metadata(path)
+                .ok()
+                .filter(|m| m.is_file() && m.len() <= MAX)
+                .and_then(|_| std::fs::read_to_string(path).ok());
+            let Some(text) = text else {
+                skipped.push(name);
+                continue;
+            };
+            if draft.load_file(&name, text) {
+                loaded += 1;
+            } else {
+                skipped.push(name);
+            }
+        }
+        self.status = if skipped.is_empty() {
+            alp_i18n::tr_args("code-tofu-opened", &[("count", &loaded.to_string())])
+        } else {
+            alp_i18n::tr_args(
+                "code-tofu-opened-skipped",
+                &[
+                    ("count", &loaded.to_string()),
+                    ("skipped", &skipped.join(", ")),
+                ],
+            )
+        };
+    }
+
     /// A shared draft with one selected OpenTofu file at a time.
     fn tofu_view(&mut self, ui: &mut egui::Ui, theme: &Theme) {
         let errors = self.doc.editor.engine().has_errors();
@@ -3404,6 +3469,7 @@ impl App {
             .resize_with(5 + extras, Default::default);
         let add_id = ui.make_persistent_id("tofu_new_file");
         let mut remove: Option<usize> = None;
+        let mut open_files = false;
         let mut add: Option<String> = None;
         let Doc {
             tofu,
@@ -3457,6 +3523,25 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.strong(alp_i18n::tr("code-tofu-files"));
                             ui.weak((5 + extras).to_string());
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let menu = ui.menu_button("\u{2026}", |ui| {
+                                        if ui.button(alp_i18n::tr("code-tofu-open-file")).clicked()
+                                        {
+                                            open_files = true;
+                                            ui.close();
+                                        }
+                                    });
+                                    menu.response.widget_info(|| {
+                                        egui::WidgetInfo::labeled(
+                                            egui::Role::Button,
+                                            true,
+                                            alp_i18n::tr("code-tofu-file-menu"),
+                                        )
+                                    });
+                                },
+                            );
                         });
                         ui.add_space(4.0);
                         for i in 0..5 + extras {
@@ -3645,6 +3730,11 @@ impl App {
                     });
                 });
             });
+        if open_files {
+            if let Some(paths) = self.file_dialog().pick_files() {
+                self.load_tofu_files(&paths);
+            }
+        }
         if let Some(draft) = self.doc.tofu_draft.as_mut() {
             if let Some(k) = remove.filter(|k| *k < draft.extra.len()) {
                 draft.extra.remove(k);
@@ -4995,6 +5085,27 @@ mod tests {
     }
 
     /// A draft with `main` as its main.tofu, reviewed and waiting for an answer.
+    #[test]
+    fn a_file_from_disk_replaces_one_of_the_five_or_is_added() {
+        let mut draft = TofuDraft::new(Default::default(), 1);
+        assert!(draft.load_file("main.tofu", "a\n".into()));
+        assert!(draft.load_file("variables.tf", "b\n".into()), "a .tf twin");
+        assert_eq!(
+            (draft.parts[3].as_str(), draft.parts[2].as_str()),
+            ("a\n", "b\n")
+        );
+        assert!(draft.load_file("terraform.tfvars", "x = 1".into()));
+        assert!(
+            draft.load_file("terraform.tfvars", "x = 2".into()),
+            "again replaces"
+        );
+        assert_eq!(draft.extra.len(), 1);
+        assert_eq!(draft.extra[0].text, "x = 2");
+        assert!(!draft.load_file("notes.txt", "no".into()));
+        assert!(!draft.load_file("a b.tf", "no".into()));
+        assert!(draft.edited());
+    }
+
     #[test]
     fn a_tofu_draft_adds_and_removes_files_and_reads_their_errors() {
         let mut draft = TofuDraft::new(Default::default(), 1);

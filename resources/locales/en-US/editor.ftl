@@ -234,3 +234,7 @@ paste-tofu-resources =
         [one] { $count } resource drawn
        *[other] { $count } resources drawn
     }
+code-tofu-open-file = Open file from disk…
+code-tofu-file-menu = File actions
+code-tofu-opened = Loaded { $count } file(s) into the draft. Review them, then Apply changes.
+code-tofu-opened-skipped = Loaded { $count } file(s) into the draft. Skipped (not UTF-8 text, too large, or not a .tofu, .tf, .tfvars or .tfvars.json name): { $skipped }
