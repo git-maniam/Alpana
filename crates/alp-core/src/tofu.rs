@@ -118,9 +118,48 @@ pub struct TofuData {
     /// Declarations kept verbatim.
     #[serde(default)]
     pub kept: Vec<TofuKept>,
+    /// Files the user added beside the five (`terraform.tfvars`, `extra.tofu`), kept as written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<TofuFile>,
     /// Unknown fields, preserved.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+/// A file the user added to the OpenTofu draft.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TofuFile {
+    /// Base name, e.g. `terraform.tfvars`; see [`TofuFile::valid_name`].
+    pub name: String,
+    /// Exact UTF-8 text.
+    pub text: String,
+}
+
+impl TofuFile {
+    /// Extensions a file may have. `.tofu` and `.tf` hold declarations; `.tfvars` and
+    /// `.tfvars.json` hold variable values.
+    pub const EXTENSIONS: [&'static str; 4] = [".tofu", ".tf", ".tfvars", ".tfvars.json"];
+
+    /// Whether `name` is a plain file name with a known extension, not one of the five.
+    #[must_use]
+    pub fn valid_name(name: &str) -> bool {
+        let stem = Self::EXTENSIONS.iter().find_map(|e| name.strip_suffix(e));
+        stem.is_some_and(|s| {
+            !s.is_empty()
+                && name.len() <= 64
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+                && !name.starts_with('.')
+                && !name.contains("..")
+        })
+    }
+
+    /// Whether the file holds declarations that join the diagram's text.
+    #[must_use]
+    pub fn is_declarations(name: &str) -> bool {
+        name.ends_with(".tofu") || name.ends_with(".tf")
+    }
 }
 
 impl Default for TofuData {
@@ -135,6 +174,7 @@ impl Default for TofuData {
             links: IndexMap::new(),
             unresolved_links: Vec::new(),
             kept: Vec::new(),
+            files: Vec::new(),
             extra: Map::new(),
         }
     }

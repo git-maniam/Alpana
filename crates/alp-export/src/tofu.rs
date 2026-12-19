@@ -281,6 +281,72 @@ pub fn write_with(
     }
 }
 
+/// Whether `name` is a plain file name of an added file (`terraform.tfvars`, `extra.tofu`):
+/// no folder part, no leading dot, a known extension, and not one of the five.
+fn is_added_name(name: &str) -> bool {
+    let known = [".tofu", ".tf", ".tfvars", ".tfvars.json"]
+        .iter()
+        .find_map(|e| name.strip_suffix(e))
+        .is_some_and(|stem| !stem.is_empty());
+    known
+        && !name.starts_with('.')
+        && !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        && !FILE_NAMES.contains(&name)
+}
+
+/// The paths among `files` (name, text) that already exist in `dir`, for the overwrite prompt.
+/// Names that are not plain file names are left out; [`write_added`] refuses them.
+///
+/// # Errors
+/// A target is a symbolic link.
+pub fn plan_added(dir: &Path, files: &[(String, String)]) -> Result<Vec<PathBuf>, ExportError> {
+    let mut existing = Vec::new();
+    for (name, _) in files.iter().filter(|(n, _)| is_added_name(n)) {
+        let path = dir.join(name);
+        match fs::symlink_metadata(&path) {
+            Ok(m) if m.file_type().is_symlink() => return Err(ExportError::Symlink(path)),
+            Ok(_) => existing.push(path),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(io_err("inspect", &path, &e)),
+        }
+    }
+    Ok(existing)
+}
+
+/// Writes the files the user added beside the five, each through a staged file and a rename.
+/// A name that is not a plain file name is skipped.
+///
+/// # Errors
+/// `dir` is not a folder, a target is a symbolic link, or a write fails; files written before
+/// the failure stay.
+pub fn write_added(dir: &Path, files: &[(String, String)]) -> Result<(), ExportError> {
+    if !dir.is_dir() {
+        return Err(ExportError::NotADirectory(dir.to_path_buf()));
+    }
+    plan_added(dir, files)?;
+    for (name, text) in files.iter().filter(|(n, _)| is_added_name(n)) {
+        let staged = dir.join(format!(".{name}.alpana-new-{}", unique_id()));
+        let res = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&staged)
+            .and_then(|mut f| f.write_all(text.as_bytes()).and_then(|()| f.sync_all()));
+        if let Err(e) = res {
+            let _ = fs::remove_file(&staged);
+            return Err(io_err("stage", &staged, &e));
+        }
+        let target = dir.join(name);
+        if let Err(e) = fs::rename(&staged, &target) {
+            let _ = fs::remove_file(&staged);
+            return Err(io_err("replace", &target, &e));
+        }
+    }
+    Ok(())
+}
+
 fn unique_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()

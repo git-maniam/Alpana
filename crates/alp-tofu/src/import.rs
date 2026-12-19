@@ -1145,6 +1145,45 @@ fn hide_secrets(
 /// Text that cannot be delimited, a cap, or two declarations with one address. Nothing is then
 /// proposed.
 pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
+    import_with(source, cloud, &[])
+}
+
+/// The variable values of `.tfvars` and `.tfvars.json` files, later files first overridden.
+/// A file that cannot be read gives no values; nothing is evaluated.
+fn variable_values(files: &[(String, String)]) -> Vec<(String, hcl::Expr)> {
+    let mut out = Vec::new();
+    for (name, text) in files {
+        if name.ends_with(".json") {
+            if let Ok(serde_json::Value::Object(map)) = serde_json::from_str(text) {
+                for (k, v) in map {
+                    match v {
+                        serde_json::Value::String(s) => out.push((k, hcl::Expr::Str(s))),
+                        serde_json::Value::Number(n) => {
+                            out.push((k, hcl::Expr::Num(n.to_string())))
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        } else if let Ok(decls) = hcl::parse(&format!("locals {{\n{text}\n}}")) {
+            for d in decls {
+                out.extend(d.block.body.attrs);
+            }
+        }
+    }
+    out
+}
+
+/// [`import`], reading variable values from `tfvars` (file name, text) to name the drawn
+/// resources. The values are used for labels only and are kept as written.
+///
+/// # Errors
+/// As [`import`].
+pub fn import_with(
+    source: &str,
+    cloud: &str,
+    tfvars: &[(String, String)],
+) -> Result<Imported, ImportError> {
     let catalogue = catalogue_for(cloud).ok_or(ImportError::Cloud)?;
     let provider_name = catalogue.source.rsplit('/').next().unwrap_or(cloud);
     let mut out = Imported::default();
@@ -1631,7 +1670,8 @@ pub fn import(source: &str, cloud: &str) -> Result<Imported, ImportError> {
 
     // Nodes, containers first: the drawn ones, and a picture of each known resource whose
     // declaration stays as text, nested and joined from what that declaration references.
-    let shown = proxy::plan(&items, catalogue, &drawn, &made, &bodies, &links);
+    let values = variable_values(tfvars);
+    let shown = proxy::plan(&items, catalogue, &drawn, &made, &bodies, &links, &values);
     out.nodes = shown.nodes;
     out.sides = shown.sides;
     let dependencies = drawn.iter().flat_map(|(a, c)| {

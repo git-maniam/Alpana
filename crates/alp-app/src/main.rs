@@ -291,6 +291,10 @@ struct TofuDraft {
     previous: Option<[String; 5]>,
     /// The document revision the draft was made from.
     revision: u64,
+    /// Files the user added beside the five (`terraform.tfvars`, `extra.tofu`).
+    extra: Vec<alp_core::tofu::TofuFile>,
+    /// What `extra` was made from.
+    extra_start: Vec<alp_core::tofu::TofuFile>,
 }
 
 impl TofuDraft {
@@ -300,16 +304,63 @@ impl TofuDraft {
             parts,
             previous: None,
             revision,
+            extra: Vec::new(),
+            extra_start: Vec::new(),
         }
     }
 
+    /// The draft with the files the diagram already keeps beside the five.
+    fn with_files(mut self, files: Vec<alp_core::tofu::TofuFile>) -> Self {
+        self.extra_start.clone_from(&files);
+        self.extra = files;
+        self
+    }
+
     fn edited(&self) -> bool {
-        self.parts != self.start
+        self.parts != self.start || self.extra != self.extra_start
+    }
+
+    /// The name of file `i`: the five, then the added ones.
+    fn name(&self, i: usize) -> String {
+        alp_sync::SECTIONS
+            .get(i)
+            .map_or_else(|| self.extra[i - 5].name.clone(), |n| format!("{n}.tofu"))
+    }
+
+    /// Whether file `i` differs from what the draft started with.
+    fn changed(&self, i: usize) -> bool {
+        if i < 5 {
+            return self.parts[i] != self.start[i];
+        }
+        let file = &self.extra[i - 5];
+        !self.extra_start.iter().any(|f| f == file)
+    }
+
+    /// Why `name` cannot be added, as a message, or `None` when it can.
+    fn name_problem(&self, name: &str) -> Option<String> {
+        if !alp_core::tofu::TofuFile::valid_name(name) {
+            return Some(alp_i18n::tr("code-tofu-name-invalid"));
+        }
+        let taken = alp_sync::SECTIONS
+            .iter()
+            .any(|n| format!("{n}.tofu") == name)
+            || self.extra.iter().any(|f| f.name == name);
+        taken.then(|| alp_i18n::tr("code-tofu-name-taken"))
     }
 
     /// The five files as one text, with a blank line between them.
     fn text(&self) -> String {
-        let parts: Vec<_> = self.parts.iter().filter(|p| !p.trim().is_empty()).collect();
+        let parts: Vec<_> = self
+            .parts
+            .iter()
+            .chain(
+                self.extra
+                    .iter()
+                    .filter(|f| alp_core::tofu::TofuFile::is_declarations(&f.name))
+                    .map(|f| &f.text),
+            )
+            .filter(|p| !p.trim().is_empty())
+            .collect();
         let ended = |p: &&String| format!("{}\n", p.trim_end_matches('\n'));
         parts.iter().map(ended).collect::<Vec<_>>().join("\n")
     }
@@ -317,13 +368,24 @@ impl TofuDraft {
     /// The file and line that line `line` of [`Self::text`] came from.
     fn place(&self, line: usize) -> String {
         let mut left = line;
-        for (name, part) in alp_sync::SECTIONS.iter().zip(&self.parts) {
+        let files = self
+            .parts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (self.name(i), p))
+            .chain(
+                self.extra
+                    .iter()
+                    .filter(|f| alp_core::tofu::TofuFile::is_declarations(&f.name))
+                    .map(|f| (f.name.clone(), &f.text)),
+            );
+        for (name, part) in files {
             if part.trim().is_empty() {
                 continue;
             }
             let lines = part.trim_end_matches('\n').split('\n').count() + 1;
             if left <= lines {
-                return format!("{name}.tofu, line {left}");
+                return format!("{name}, line {left}");
             }
             left -= lines;
         }
@@ -464,7 +526,7 @@ struct Doc {
     python: Option<PythonPane>,
     tofu: Option<TofuPane>,
     /// One highlight cache per OpenTofu file.
-    tofu_layouters: [alp_ui::python_highlight::PythonLayouter; 5],
+    tofu_layouters: Vec<alp_ui::python_highlight::PythonLayouter>,
     /// The Render preview of the Python side (spec §9.8): only ever the generated program.
     python_preview: alp_ui::python_preview::PythonPreview,
     /// Colours the Python side.
@@ -1636,14 +1698,29 @@ impl App {
         let Some(dir) = self.file_dialog().pick_folder() else {
             return;
         };
-        let plan = match alp_export::tofu::plan(&dir, &files) {
+        let added: Vec<(String, String)> = match self.doc.editor.engine().tofu() {
+            Some(alp_core::TofuSidecar::V1(data)) => data
+                .files
+                .iter()
+                .map(|f| (f.name.clone(), f.text.clone()))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let mut plan = match alp_export::tofu::plan(&dir, &files) {
             Ok(plan) => plan,
             Err(e) => {
                 self.status = alp_i18n::tr_args("export-failed", &[("reason", &e.to_string())]);
                 return;
             }
         };
-        if plan.needs_confirmation() {
+        match alp_export::tofu::plan_added(&dir, &added) {
+            Ok(existing) => plan.overwrite.extend(existing),
+            Err(e) => {
+                self.status = alp_i18n::tr_args("export-failed", &[("reason", &e.to_string())]);
+                return;
+            }
+        }
+        if plan.needs_confirmation() || !plan.overwrite.is_empty() {
             let mut lines: Vec<String> = Vec::new();
             lines.extend(
                 plan.overwrite
@@ -1683,7 +1760,9 @@ impl App {
                 }
             }
         }
-        self.status = match alp_export::tofu::write(&dir, &files) {
+        let written = alp_export::tofu::write(&dir, &files)
+            .and_then(|()| alp_export::tofu::write_added(&dir, &added));
+        self.status = match written {
             Ok(()) => alp_i18n::tr_args("export-done", &[("path", &dir.display().to_string())]),
             Err(e) => alp_i18n::tr_args("export-failed", &[("reason", &e.to_string())]),
         };
@@ -3008,27 +3087,29 @@ impl App {
         };
         let text = draft.text();
         let outdated = draft.revision != self.doc.editor.engine().revision();
-        let (review, tofu) = match alp_sync::tofu_import::review(self.doc.editor.engine(), &text) {
-            Ok(r) => (
-                Review::OpenTofu {
-                    additions: r.additions.clone(),
-                    removals: r.removals.clone(),
-                    updates: r.updates,
-                    resources: r.imported.nodes.iter().filter(|n| !n.module).count(),
-                    becoming_kept: r.becoming_kept.clone(),
-                    links_added: r.links_added.clone(),
-                    links_removed: r.links_removed.clone(),
-                    outdated,
-                    pasted,
-                    modules: r.imported.nodes.iter().filter(|n| n.module).count(),
-                    kept: r.imported.kept.clone(),
-                    replaced_secrets: r.imported.replaced_secrets.clone(),
-                    unsafe_kept: r.imported.unsafe_kept.clone(),
-                },
-                Some(Box::new(r)),
-            ),
-            Err(e) => (Review::Error(tofu_error(&e, draft)), None),
-        };
+        let (review, tofu) =
+            match alp_sync::tofu_import::review_with(self.doc.editor.engine(), &text, &draft.extra)
+            {
+                Ok(r) => (
+                    Review::OpenTofu {
+                        additions: r.additions.clone(),
+                        removals: r.removals.clone(),
+                        updates: r.updates,
+                        resources: r.imported.nodes.iter().filter(|n| !n.module).count(),
+                        becoming_kept: r.becoming_kept.clone(),
+                        links_added: r.links_added.clone(),
+                        links_removed: r.links_removed.clone(),
+                        outdated,
+                        pasted,
+                        modules: r.imported.nodes.iter().filter(|n| n.module).count(),
+                        kept: r.imported.kept.clone(),
+                        replaced_secrets: r.imported.replaced_secrets.clone(),
+                        unsafe_kept: r.imported.unsafe_kept.clone(),
+                    },
+                    Some(Box::new(r)),
+                ),
+                Err(e) => (Review::Error(tofu_error(&e, draft)), None),
+            };
         self.doc.pending_paste = Some(PendingPaste {
             side: CodeLang::OpenTofu,
             before: String::new(),
@@ -3299,18 +3380,31 @@ impl App {
             .as_ref()
             .is_none_or(|draft| !draft.edited() && draft.revision != revision);
         if refresh_draft {
+            let files = match self.doc.editor.engine().tofu() {
+                Some(alp_core::TofuSidecar::V1(data)) => data.files.clone(),
+                _ => Vec::new(),
+            };
             self.doc.tofu_draft = self
                 .doc
                 .tofu
                 .as_ref()
                 .and_then(|pane| pane.generated.as_ref())
-                .map(|generated| TofuDraft::new(generated.files.clone(), revision));
+                .map(|generated| {
+                    TofuDraft::new(generated.files.clone(), revision).with_files(files)
+                });
         }
         let selection_id = ui.make_persistent_id("tofu_selected_file");
+        let extras = self.doc.tofu_draft.as_ref().map_or(0, |d| d.extra.len());
         let mut selected = ui
             .data(|d| d.get_temp::<usize>(selection_id))
             .unwrap_or(0)
-            .min(4);
+            .min(4 + extras);
+        self.doc
+            .tofu_layouters
+            .resize_with(5 + extras, Default::default);
+        let add_id = ui.make_persistent_id("tofu_new_file");
+        let mut remove: Option<usize> = None;
+        let mut add: Option<String> = None;
         let Doc {
             tofu,
             tofu_layouters,
@@ -3359,51 +3453,120 @@ impl App {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_min_width(190.0);
+                        ui.set_max_width(190.0);
                         ui.horizontal(|ui| {
                             ui.strong(alp_i18n::tr("code-tofu-files"));
-                            ui.weak("5");
+                            ui.weak((5 + extras).to_string());
                         });
                         ui.add_space(4.0);
-                        for (i, name) in alp_sync::SECTIONS.iter().enumerate() {
-                            let changed = tofu_draft
-                                .as_ref()
-                                .is_some_and(|d| d.parts[i] != d.start[i]);
+                        for i in 0..5 + extras {
+                            let (name, changed) = tofu_draft.as_ref().map_or_else(
+                                || (format!("{}.tofu", alp_sync::SECTIONS[i.min(4)]), false),
+                                |d| (d.name(i), d.changed(i)),
+                            );
+                            let name = name.as_str();
                             let label = (
                                 egui::RichText::new("\u{25A4}  ").color(theme.text_secondary()),
-                                egui::RichText::new(format!("{name}.tofu"))
-                                    .color(theme.text_primary()),
+                                egui::RichText::new(name).color(theme.text_primary()),
                             );
                             // A dot marks a file the draft has changed.
                             let marker = egui::RichText::new(if changed { "\u{25CF}" } else { "" })
                                 .color(theme.warning_text());
-                            let response = ui.add(
-                                egui::Button::selectable(
-                                    selected == i,
-                                    (label.0, label.1, egui::Atom::grow(), marker),
-                                )
-                                .min_size(egui::vec2(190.0, 28.0)),
+                            let removable = i >= 5;
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                let width = if removable { 160.0 } else { 190.0 };
+                                let response = ui.add(
+                                    egui::Button::selectable(
+                                        selected == i,
+                                        (label.0, label.1, egui::Atom::grow(), marker),
+                                    )
+                                    .min_size(egui::vec2(width, 28.0)),
+                                );
+                                let spoken = if changed {
+                                    format!("{name}, {}", alp_i18n::tr("code-tofu-edited"))
+                                } else {
+                                    name.to_owned()
+                                };
+                                response.widget_info(|| {
+                                    egui::WidgetInfo::selected(
+                                        egui::Role::Button,
+                                        true,
+                                        selected == i,
+                                        spoken.clone(),
+                                    )
+                                });
+                                let response = if changed {
+                                    response.on_hover_text(alp_i18n::tr("code-tofu-edited"))
+                                } else {
+                                    response
+                                };
+                                if response.clicked() {
+                                    selected = i;
+                                }
+                                if removable {
+                                    let x = ui
+                                        .add(
+                                            egui::Button::new("\u{2715}")
+                                                .min_size(egui::vec2(28.0, 28.0)),
+                                        )
+                                        .on_hover_text(alp_i18n::tr("code-tofu-remove-file"));
+                                    x.widget_info(|| {
+                                        egui::WidgetInfo::labeled(
+                                            egui::Role::Button,
+                                            true,
+                                            format!(
+                                                "{} {name}",
+                                                alp_i18n::tr("code-tofu-remove-file")
+                                            ),
+                                        )
+                                    });
+                                    if x.clicked() {
+                                        remove = Some(i - 5);
+                                    }
+                                }
+                            });
+                        }
+                        if let Some(draft) = tofu_draft.as_ref() {
+                            ui.add_space(6.0);
+                            let mut name: String =
+                                ui.data(|d| d.get_temp(add_id)).unwrap_or_default();
+                            let field = ui.add(
+                                egui::TextEdit::singleline(&mut name)
+                                    .hint_text(alp_i18n::tr("code-tofu-add-hint"))
+                                    .desired_width(190.0),
                             );
-                            let spoken = if changed {
-                                format!("{name}.tofu, {}", alp_i18n::tr("code-tofu-edited"))
-                            } else {
-                                format!("{name}.tofu")
-                            };
-                            response.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::Role::Button,
+                            field.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::TextInput,
                                     true,
-                                    selected == i,
-                                    spoken.clone(),
+                                    alp_i18n::tr("code-tofu-add-file"),
                                 )
                             });
-                            let response = if changed {
-                                response.on_hover_text(alp_i18n::tr("code-tofu-edited"))
-                            } else {
-                                response
-                            };
-                            if response.clicked() {
-                                selected = i;
+                            let trimmed = name.trim().to_owned();
+                            let problem = (!trimmed.is_empty())
+                                .then(|| draft.name_problem(&trimmed))
+                                .flatten();
+                            let enter =
+                                field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            let clicked = ui
+                                .add_enabled(
+                                    !trimmed.is_empty() && problem.is_none(),
+                                    egui::Button::new(alp_i18n::tr("code-tofu-add-file")),
+                                )
+                                .clicked();
+                            if let Some(problem) = &problem {
+                                ui.label(
+                                    egui::RichText::new(problem)
+                                        .small()
+                                        .color(theme.warning_text()),
+                                );
                             }
+                            if (enter || clicked) && problem.is_none() && !trimmed.is_empty() {
+                                add = Some(trimmed);
+                                name.clear();
+                            }
+                            ui.data_mut(|d| d.insert_temp(add_id, name));
                         }
                         ui.add_space(16.0);
                         ui.label(
@@ -3416,13 +3579,16 @@ impl App {
                     ui.vertical(|ui| {
                         ui.set_min_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            ui.strong(format!("{}.tofu", alp_sync::SECTIONS[selected]));
-                            let changed = tofu_draft
-                                .as_ref()
-                                .is_some_and(|d| d.parts[selected] != d.start[selected]);
+                            ui.strong(tofu_draft.as_ref().map_or_else(
+                                || format!("{}.tofu", alp_sync::SECTIONS[selected.min(4)]),
+                                |d| d.name(selected),
+                            ));
+                            let changed = tofu_draft.as_ref().is_some_and(|d| d.changed(selected));
                             ui.label(
                                 egui::RichText::new(if changed {
                                     alp_i18n::tr("code-tofu-edited")
+                                } else if selected >= 5 {
+                                    alp_i18n::tr("code-tofu-added")
                                 } else {
                                     alp_i18n::tr("code-tofu-generated")
                                 })
@@ -3455,16 +3621,21 @@ impl App {
                             .max_height(body)
                             .show(ui, |ui| {
                                 if let Some(draft) = tofu_draft.as_mut() {
+                                    let text = if selected < 5 {
+                                        &mut draft.parts[selected]
+                                    } else {
+                                        &mut draft.extra[selected - 5].text
+                                    };
                                     alp_ui::hcl_highlight::text_edit(
                                         ui,
-                                        &mut draft.parts[selected],
+                                        text,
                                         &mut tofu_layouters[selected],
                                         theme,
                                     );
                                 } else {
                                     alp_ui::hcl_highlight::view(
                                         ui,
-                                        &generated.files[selected],
+                                        &generated.files[selected.min(4)],
                                         &mut tofu_layouters[selected],
                                         theme,
                                     );
@@ -3474,6 +3645,23 @@ impl App {
                     });
                 });
             });
+        if let Some(draft) = self.doc.tofu_draft.as_mut() {
+            if let Some(k) = remove.filter(|k| *k < draft.extra.len()) {
+                draft.extra.remove(k);
+                selected = match selected.cmp(&(5 + k)) {
+                    std::cmp::Ordering::Less => selected,
+                    std::cmp::Ordering::Equal => 0,
+                    std::cmp::Ordering::Greater => selected - 1,
+                };
+            }
+            if let Some(name) = add {
+                draft.extra.push(alp_core::tofu::TofuFile {
+                    name,
+                    text: String::new(),
+                });
+                selected = 4 + draft.extra.len();
+            }
+        }
         ui.data_mut(|d| d.insert_temp(selection_id, selected));
     }
 
@@ -4807,6 +4995,33 @@ mod tests {
     }
 
     /// A draft with `main` as its main.tofu, reviewed and waiting for an answer.
+    #[test]
+    fn a_tofu_draft_adds_and_removes_files_and_reads_their_errors() {
+        let mut draft = TofuDraft::new(Default::default(), 1);
+        assert!(!draft.edited());
+        assert!(draft.name_problem("terraform.tfvars").is_none());
+        assert!(draft.name_problem("a/b.tf").is_some());
+        assert!(draft.name_problem("main.tofu").is_some(), "one of the five");
+        draft.extra.push(alp_core::tofu::TofuFile {
+            name: "extra.tofu".into(),
+            text: "resource \"x\" \"y\" {}\n".into(),
+        });
+        draft.extra.push(alp_core::tofu::TofuFile {
+            name: "terraform.tfvars".into(),
+            text: "a = 1\n".into(),
+        });
+        assert!(draft.edited());
+        assert!(draft.name_problem("extra.tofu").is_some(), "taken");
+        assert_eq!(draft.name(5), "extra.tofu");
+        assert!(draft.changed(5));
+        // Declarations join the text; values do not.
+        assert!(draft.text().contains("resource \"x\""));
+        assert!(!draft.text().contains("a = 1"));
+        assert_eq!(draft.place(1), "extra.tofu, line 1");
+        draft.extra.clear();
+        assert!(!draft.edited());
+    }
+
     fn review_tofu_draft(d: &mut Doc, main: Option<&str>, pasted: bool) {
         let engine = d.editor.engine();
         let generated = engine.tofu_generate().expect("generation");

@@ -4,10 +4,11 @@
 //! that stay keep their places, and records everything as one undo step.
 
 use crate::document::{ApplyOptions, DocumentEngine};
+use alp_core::tofu::TofuFile;
 use alp_core::tofu::{TofuData, TofuLink, TofuSidecar};
 use alp_core::{ElementId, ElementKind, ModelCommand, PropValue};
 use alp_render::text::TextMeasurer;
-use alp_tofu::import::{declarations, import, ImportError, Imported, Node};
+use alp_tofu::import::{declarations, import_with, ImportError, Imported, Node};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the text would do to the diagram.
@@ -29,6 +30,8 @@ pub struct TofuReview {
     pub links_removed: Vec<String>,
     /// Addresses drawn now whose declaration will be kept as text instead.
     pub becoming_kept: Vec<String>,
+    /// The files added beside the five; they are saved with the diagram.
+    pub files: Vec<TofuFile>,
 }
 
 /// Splits a pasted buffer that holds several of the five files into them, keeping each
@@ -88,12 +91,34 @@ fn standing(engine: &DocumentEngine) -> BTreeMap<String, String> {
 /// # Errors
 /// As [`import`]; `Cloud` also when the diagram has no cloud.
 pub fn review(engine: &DocumentEngine, text: &str) -> Result<TofuReview, ImportError> {
+    review_with(engine, text, &[])
+}
+
+/// The `.tfvars` files among `files`, as (name, text).
+fn variable_files(files: &[TofuFile]) -> Vec<(String, String)> {
+    files
+        .iter()
+        .filter(|f| !TofuFile::is_declarations(&f.name))
+        .map(|f| (f.name.clone(), f.text.clone()))
+        .collect()
+}
+
+/// [`review`] with the files the user added: `.tofu` and `.tf` text is already part of `text`;
+/// `.tfvars` values only name the drawn resources.
+///
+/// # Errors
+/// As [`review`].
+pub fn review_with(
+    engine: &DocumentEngine,
+    text: &str,
+    files: &[TofuFile],
+) -> Result<TofuReview, ImportError> {
     let cloud = engine
         .tofu_resolution()
         .and_then(|r| r.cloud)
         .or_else(|| engine.sidecar().preset.clone())
         .ok_or(ImportError::Cloud)?;
-    let imported = import(text, &cloud)?;
+    let imported = import_with(text, &cloud, &variable_files(files))?;
     let now = standing(engine);
     let next: BTreeSet<&str> = imported.nodes.iter().map(|n| n.address.as_str()).collect();
     let removals: Vec<String> = now
@@ -172,6 +197,7 @@ pub fn review(engine: &DocumentEngine, text: &str) -> Result<TofuReview, ImportE
         removals,
         updates,
         becoming_kept,
+        files: files.to_vec(),
         imported,
     })
 }
@@ -478,6 +504,7 @@ impl Step<'_> {
         let mut data = review.imported.data.clone();
         data.strict = old.strict;
         data.extra = old.extra;
+        data.files.clone_from(&review.files);
         data.resources = std::mem::take(&mut data.resources)
             .into_iter()
             .filter_map(|(address, r)| Some((keys.get(&address)?.clone(), r)))
@@ -533,11 +560,15 @@ pub fn apply(
     }
     // Text that reads the same as what the diagram already says makes no undo step.
     let cloud = engine.tofu_resolution().and_then(|r| r.cloud);
+    let stored: Vec<TofuFile> = match engine.tofu() {
+        Some(TofuSidecar::V1(d)) => d.files.clone(),
+        _ => Vec::new(),
+    };
     let current = engine.tofu_generate().zip(cloud).and_then(|(g, cloud)| {
         let text: Vec<_> = g.files.iter().filter(|f| !f.is_empty()).cloned().collect();
-        import(&text.join("\n"), &cloud).ok()
+        import_with(&text.join("\n"), &cloud, &variable_files(&stored)).ok()
     });
-    if current.as_ref() == Some(&review.imported) {
+    if current.as_ref() == Some(&review.imported) && stored == review.files {
         return Ok(());
     }
     // A key no other gesture uses.

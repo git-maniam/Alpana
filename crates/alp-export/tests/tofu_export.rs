@@ -230,3 +230,35 @@ fn a_failed_formatter_leaves_the_draft_and_old_files() {
         assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), *text);
     }
 }
+
+#[test]
+fn added_files_are_written_beside_the_five_and_unsafe_names_are_skipped() {
+    let root = temp("added");
+    let out = root.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let dir = &out;
+    let files = vec![
+        (
+            "terraform.tfvars".to_owned(),
+            "prefix = \"demo\"\n".to_owned(),
+        ),
+        ("../escape.tf".to_owned(), "x".to_owned()),
+        ("main.tofu".to_owned(), "clobber".to_owned()),
+    ];
+    assert!(tofu::plan_added(dir, &files).unwrap().is_empty());
+    tofu::write_added(dir, &files).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("terraform.tfvars")).unwrap(),
+        "prefix = \"demo\"\n"
+    );
+    assert!(!dir.join("main.tofu").exists());
+    assert!(!root.join("escape.tf").exists());
+    // A second export reports the file it would replace, and leaves no staged leftovers.
+    assert_eq!(tofu::plan_added(dir, &files).unwrap().len(), 1);
+    tofu::write_added(dir, &files).unwrap();
+    let names: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, ["terraform.tfvars"]);
+}

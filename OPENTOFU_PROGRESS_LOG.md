@@ -210,3 +210,12 @@ Noted for later:
 ## Order
 
 T1a evidence → ADR-0029 → T2a sidecar → T1 remaining doc checks → T2b catalogue (AWS first) → T3 … T7.
+
+## Added files beside the five (2026-12-19)
+
+The OpenTofu pane lets the user add and remove files (`.tofu`, `.tf`, `.tfvars`, `.tfvars.json`; plain names only, never one of the five). They live in the draft, are saved in the diagram's OpenTofu data (`TofuData.files`, additive and optional), and the folder export writes them after the five (`alp-export` `plan_added`/`write_added`, asking before it replaces one).
+
+- `.tofu` / `.tf` text joins the draft text, so its declarations are drawn and its errors name the file and line.
+- `.tfvars` / `.tfvars.json` only supply variable values for labels (`rg-${var.prefix}` shows `rg-demo`). Nothing is evaluated and they generate nothing; a later file overrides an earlier one.
+- Removing a file is part of the draft: Discard draft brings it back, and an applied removal is one undo step.
+- Tests: `alp-sync/tests/tofu_extra_files.rs`, `alp-export/tests/tofu_export.rs`, the draft test in `alp-app`.

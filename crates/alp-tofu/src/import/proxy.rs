@@ -22,7 +22,7 @@ struct Names<'a> {
 }
 
 impl<'a> Names<'a> {
-    fn new(items: &'a [Item]) -> Self {
+    fn new(items: &'a [Item], values: &'a [(String, Expr)]) -> Self {
         let mut variables = HashMap::new();
         let mut locals = HashMap::new();
         for item in items {
@@ -40,6 +40,10 @@ impl<'a> Names<'a> {
                 }
                 _ => {}
             }
+        }
+        // Values from `.tfvars` files win over defaults; a later file wins over an earlier one.
+        for (name, value) in values {
+            variables.insert(name.as_str(), value);
         }
         Self { variables, locals }
     }
@@ -214,8 +218,9 @@ pub(super) fn plan(
     made: &BTreeSet<String>,
     bodies: &HashMap<String, Body>,
     existing: &[TofuLink],
+    values: &[(String, Expr)],
 ) -> Plan {
-    let names = Names::new(items);
+    let names = Names::new(items, values);
     struct Entry {
         name: String,
         icon: String,
