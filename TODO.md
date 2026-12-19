@@ -41,6 +41,8 @@ Reviewed 2026-12-18. This list organizes the outstanding work recorded in the li
 
 ## 4. Product deferrals and future scope
 
+> **CR-013 (2026-12-19):** the four items below were audited; every deferred item now has a status, evidence and a proposed priority in [docs/CR-013_AUDIT.md](docs/CR-013_AUDIT.md). The boxes stay unchecked until the owner picks which items to build.
+
 - [ ] Audit the per-kind deferred canvas, parser and inspector features against current code, then prioritize separately. The source lists detailed gaps for Sequence, ZenUML, GitGraph, Gantt, Timeline, Journey, Kanban and Event Modeling, plus other shapes. [Specification appendix G.1](Alpana_Specification.md#g1-decisions-that-refine-the-spec)
 - [ ] Reconcile older M4/M5 visual, editing and oracle gaps with newer commits and tests. In particular, check whether oracle output containing a rendered syntax error is detected. [Specification appendix G.2](Alpana_Specification.md#g2-status-against-the-milestone-table-17)
   - The historical claim that the oracle ignores rendered error diagrams is stale. `tools/oracle/render.mjs` checks the SVG for syntax-error text and the error role; a malformed Flowchart probe was rejected by the current renderer. Other historical gaps remain to be audited.

@@ -28,8 +28,7 @@
 //! change): batches, and diagram settings when the frontmatter cannot be edited.
 //! Unsupported: `#` comments (Mermaid rejects them), semicolons, several fields on a line,
 //! leading zeros, theme variables beyond the built-in packet colours.
-//! Deferred UI: a wrapped field is one box per row but only its last box (where its end bit is)
-//! is a hit target, because `Geometry::rects` holds one rectangle per element; gaps and
+//! A wrapped field is one box per row and every row is a hit target (`Geometry::parts`); gaps and
 //! overlaps cannot be shown because Mermaid rejects them.
 //! Limits: input of at most 10 MB, 65,536 bits, 1,024 bits per row.
 use alp_core::kind::Template;

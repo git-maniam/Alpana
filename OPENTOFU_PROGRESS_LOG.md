@@ -54,8 +54,8 @@ Decisions for the remaining slices, subject to provider-specific evidence and ow
 
 1. Nested encryption: implement one target at a time, preserving existing nested blocks and refusing conflicting key values. Start with targets whose block path and key argument can be verified against the pinned schema and provider documentation.
 2. Google key grants: add only when each service identity, project and required key role are verified. Keep the existing TODO for services whose identity cannot be resolved; do not guess a principal. Google documents distinct service agents for [Cloud Storage](https://docs.cloud.google.com/storage/docs/encryption/customer-managed-keys) and [Secret Manager](https://docs.cloud.google.com/secret-manager/docs/cmek).
-3. Outside-VPC IP targets: add an explicit target location/availability-zone choice and validate the supported load-balancer and protocol combinations. Private IP syntax alone does not establish whether a target is inside the VPC. AWS documents [network load balancer restrictions](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html).
-4. Multiple listeners: design a repeated listener model with independent ports, protocols, certificates and target groups, plus duplicate-port validation and round-trip coverage. The existing single set of fields cannot represent this safely.
+3. (Built; see the status lines below.) Outside-VPC IP targets: add an explicit target location/availability-zone choice and validate the supported load-balancer and protocol combinations. Private IP syntax alone does not establish whether a target is inside the VPC. AWS documents [network load balancer restrictions](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-target-groups.html).
+4. (Open for IP targets only; node, function and scaling-group targets are built.) Multiple listeners: design a repeated listener model with independent ports, protocols, certificates and target groups, plus duplicate-port validation and round-trip coverage. The existing single set of fields cannot represent this safely.
 
 These are implementation directions, not completed features. No provider grants or additional resource mappings have been generated in this slice.
 
@@ -206,6 +206,7 @@ Noted for later:
 - S1 peer presence is in the catalogue. Enforce exactly one peer, paired TCP ports, distinct ALB zones and RDS conflicts in T4. Audit remaining §11 tuples separately.
 
 - Not in the provider schema, needs docs before T4 goldens (§17.2): Azure and GCP conditional rules, built-in role names and AKS identity for Key Vault.
+  - Reconciled 2026-12-19: the Azure and Google conditional rules are done (`docs/OPENTOFU.md` implementation status; `docs/opentofu/evidence-azurerm.md`). Only the AKS identity for Key Vault is still open.
 
 ## Order
 
@@ -256,3 +257,12 @@ D4 amended in `docs/OPENTOFU.md`: breadth beyond 30–40 drawable types per clou
 - **Either/or rules inside a block (2026-12-19, step 6):** a block in the catalogue can now carry `one_of` (same shape as a resource's: names, `exclusive`, `evidence` URL; names are checked against the block's schema). Generation writes `# TODO: <block>: a or b` when none is given and `# TODO: only one of ...` when two are, per block instance. Built with it: **AWS App Runner** (source: `image_repository` or `code_repository`, doc: "Either ... must be specified (but not both)"; starts with the image form) and **Google Storage Transfer job** (`transfer_spec` or `replication_spec`; starts with a Cloud Storage source and sink asked for a bucket). Both pass `tofu validate`. The icon for Storage Transfer is `gcp:transfer` (named just "Transfer" in the pack); confirmed by the owner on 2026-12-19.
 - **Still not built, and why:** AWS Firehose (the nested block depends on the `destination` value, a rule a block `one_of` cannot state); Google Cloud Scheduler job, Cloud Build trigger, Certificate Manager certificate and Uptime check (the docs give examples but no stated rule; a rule read from examples would be a guess).
 - **Totals now:** supported icons 66 / 73 / 53 (AWS / Azure / Google), 192 in all.
+
+## CR-010 backlog, code items (2026-12-19)
+
+- **Built:** Redraw draws Lambda and Auto Scaling targets behind a load balancer as links (commit `1529026`).
+- **Waiting for an owner decision (nothing built, so nothing silently chosen):**
+  - *Google KMS grants.* The grant needs the service agent's address, which contains the project number. The generator writes no `data` blocks and `google_project_service_identity` is not in the pinned schema, so either (a) the generator learns to write `data "google_project"`, or (b) the number becomes a user variable. Each service agent's address format also needs its own documentation evidence. Today's `# TODO` comments stay.
+  - *Remaining encryption targets* (Azure SQL, Cosmos DB, PostgreSQL, Service Bus, Redis, AKS, VM and scale-set disks; Google Bigtable, Secret Manager, BigQuery tables, Compute disks and templates). Each needs an identity the owner chooses, or a versionless key id; the provider schema does not say which.
+  - *Multiple IP-target listeners.* The IP-target settings live in a single set of companion fields (`generate/iptargets.rs`); repeated listeners need a list in the stored data, which changes the sidecar format (an ADR-level change).
+- **Owner-only checks** (need a person at the running app): export manual checks, VoiceOver and keyboard pass, the outside-VPC availability-zone field.

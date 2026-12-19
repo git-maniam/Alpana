@@ -931,6 +931,8 @@ Updated at every step boundary and committed, so work can resume with "Restart f
 | 9 Exports, oracle | **Done.** `tools/oracle/render.mjs` registers the aws/azure/gcp/shape packs and fails on a Mermaid error diagram or (architecture only) an unknown-icon placeholder; `Registry::export_pack`; `alp-export::mermaid_with_icon_packs` and the Export dialog's *Mermaid + icon packs* filter (with the style-drop confirmation); SVG/PNG export already carry icons and styles. Full oracle green. |
 | 10 Acknowledgements, licence, screenshots | **Done** except O5. About panel credits (`about_metadata` in alp-app); AWS terms checked 2026-12-12 (§12.2): bundling is not granted, so **O5 remains a release blocker**. |
 
+> **Stale (checked 2026-12-19, [CR-013 audit](CR-013_AUDIT.md)):** step 7 and later steps are built (steps 8 to 10 are marked Done in the table above; commits `26f9a9f`, `edc196a`, `71925d6`). The bookmark below is kept as history.
+
 **Next actions (step 7), paused by the user at 75% of the token quota (resume with "Restart from last point").** Step 6 is committed (`79ae669`); step 7 has not been started and no step 7 code exists. Split it into 7a and 7b and checkpoint after each. Decisions already made (advisor review):
 
 *7a: palette, inspector, status chip (do first; it is what the user asked for).*
