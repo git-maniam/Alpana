@@ -393,6 +393,13 @@
       "args": []
     },
     {
+      "type": "google_identity_platform_config",
+      "icons": [
+        "gcp:identity-platform"
+      ],
+      "args": []
+    },
+    {
       "type": "google_pubsub_topic",
       "icons": [
         "gcp:pubsub"

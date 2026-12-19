@@ -231,3 +231,12 @@ Fixture `alp-tofu/tests/fixtures/gcp_library` (the user's five files and `terraf
 - A redraw that makes more than half of the diagram new now lays it all out (`auto_arrange_in_group`, the same undo step); an established diagram keeps its positions.
 
 Open: Identity Platform has no catalogue entry (the icon `gcp:identity-platform` exists, but `resources/tofu/gcp.schema.json` has no `google_identity_platform_config`; regenerate the schema rather than editing it by hand). The Gemini picture's Users, College IdP and Pluralsight boxes are not in the OpenTofu text, so they are not drawn. A fourth edge from one source can still cross a neighbour.
+
+## Google library: closer to the reference picture (2026-12-19)
+
+- A `google_service_account` that exactly one workload runs as (`service_account` argument, nested blocks included) is folded into that workload: the label reads "<workload> · runs as <account>", its IAM grants leave from the workload, and the declaration stays kept text (written once). Shared accounts keep their node.
+- Role labels show the last segment (`secretAccessor`, `objectAdmin`).
+- A drawn node that names an undrawn declaration reaches the drawn nodes that declaration names, one hop on (Cloud Run → Identity Platform through the inbound SAML config).
+- `google_identity_platform_config` joined the catalogue (icon `gcp:identity-platform`). The schema was regenerated with `tofu providers schema -json` (google 8.12.0) and `tools/tofu-schema/trim.py`; the diff adds that one resource and changes nothing else.
+- Not done: collapsing the three secrets into one box. A drawn node stands for one declaration (`standing()` maps address → key), so several secrets on one node would show up as removals on the next Redraw.
+- Still not in the OpenTofu text, so not drawn: users, College IdP, Pluralsight, the project box.

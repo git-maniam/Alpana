@@ -148,6 +148,22 @@ fn named(names: &Names, body: &Body) -> Option<String> {
     Some(text)
 }
 
+/// The addresses named by every argument called `name` in `body`, nested blocks included.
+fn named_by(body: &Body, name: &str, out: &mut Vec<String>) {
+    if let Some(e) = body.get(name) {
+        let one = Body {
+            attrs: vec![(name.to_owned(), e.clone())],
+            blocks: Vec::new(),
+        };
+        let mut found = Vec::new();
+        references(&one, &mut found);
+        out.extend(found.into_iter().map(|(a, _, _)| a));
+    }
+    for block in &body.blocks {
+        named_by(&block.body, name, out);
+    }
+}
+
 /// Every address a value mentions, with the argument path it sits under.
 fn references(body: &Body, out: &mut Vec<(String, String, bool)>) {
     fn expr(e: &Expr, top: &str, direct: bool, out: &mut Vec<(String, String, bool)>) {
@@ -285,6 +301,39 @@ pub(super) fn plan(
         );
     }
 
+    // A service account that exactly one workload runs as is a band of that workload, as a
+    // person draws it, not a second box: its label joins the workload's and the grants it
+    // holds leave from the workload. Its declaration stays as written text.
+    let mut folded: BTreeMap<String, String> = BTreeMap::new();
+    let accounts: Vec<String> = canvas
+        .iter()
+        .filter(|(a, e)| e.proxy && a.starts_with("google_service_account."))
+        .map(|(a, _)| a.clone())
+        .collect();
+    for account in accounts {
+        let mut users: BTreeSet<String> = BTreeSet::new();
+        for (address, body) in bodies {
+            let mut found = Vec::new();
+            for arg in ["service_account", "service_account_email"] {
+                named_by(body, arg, &mut found);
+            }
+            if found.contains(&account) && *address != account {
+                users.insert(address.clone());
+            }
+        }
+        let mut users = users.into_iter();
+        if let (Some(user), None) = (users.next(), users.next()) {
+            if canvas.contains_key(&user) {
+                let name = canvas[&account].label.clone();
+                if let Some(e) = canvas.get_mut(&user) {
+                    e.label = format!("{} \u{B7} runs as {name}", e.label);
+                }
+                canvas.remove(&account);
+                folded.insert(account, user);
+            }
+        }
+    }
+
     // What each node references among the nodes, from its own declaration.
     let mut mentions: BTreeMap<&str, Vec<(String, String, bool)>> = BTreeMap::new();
     for address in canvas.keys() {
@@ -420,6 +469,40 @@ pub(super) fn plan(
             links.push(reference(address, target, ""));
         }
     }
+    // A drawn node that names a declaration which is not drawn (an inbound SAML config, say)
+    // reaches what that declaration names, one hop on.
+    for (address, entry) in &canvas {
+        if !entry.proxy {
+            continue;
+        }
+        let mut direct = Vec::new();
+        if let Some(body) = bodies.get(address) {
+            references(body, &mut direct);
+        }
+        let hidden: BTreeSet<String> = direct
+            .into_iter()
+            .map(|(a, _, _)| a)
+            .filter(|a| a != address && !canvas.contains_key(a) && !folded.contains_key(a))
+            .collect();
+        for x in hidden {
+            let mut onward = Vec::new();
+            if let Some(body) = bodies.get(&x) {
+                references(body, &mut onward);
+            }
+            for (target, _, _) in onward {
+                if target == *address
+                    || !canvas.contains_key(&target)
+                    || canvas[&target].container
+                    || in_the_same_place(address, &target)
+                    || known(&links, address, &target)
+                    || known(&links, &target, address)
+                {
+                    continue;
+                }
+                links.push(reference(address, &target, ""));
+            }
+        }
+    }
     // (resource type, who holds the role, what it is on, the argument that names the role)
     const GRANTS: [(&str, &str, &str, &str); 3] = [
         (
@@ -459,7 +542,9 @@ pub(super) fn plan(
                 references(&one, &mut found);
                 v.extend(found.into_iter().map(|(a, _, _)| a));
             }
-            v.into_iter().find(|a| canvas.contains_key(a))
+            v.into_iter()
+                .find(|a| canvas.contains_key(a) || folded.contains_key(a))
+                .map(|a| folded.get(&a).cloned().unwrap_or(a))
         };
         let (Some(holder), Some(scope)) = (at(holder_arg), at(scope_arg)) else {
             continue;
@@ -472,7 +557,11 @@ pub(super) fn plan(
             }
         }
         let role = match block.body.get(role_arg) {
-            Some(Expr::Str(s)) => s.strip_prefix("roles/").unwrap_or(s).to_owned(),
+            // `roles/secretmanager.secretAccessor` reads `secretAccessor`.
+            Some(Expr::Str(s)) => {
+                let role = s.strip_prefix("roles/").unwrap_or(s);
+                role.rsplit('.').next().unwrap_or(role).to_owned()
+            }
             _ => "role".to_owned(),
         };
         links.push(reference(&holder, &scope, &role));

@@ -34,15 +34,23 @@ fn the_library_system_redraws_nested_and_connected() {
     for want in [
         "[gradlib-prod-vpc]",
         "[gradlib-prod-subnet (10.20.0.0/24)] in library_vpc",
-        "[gradlib-prod-web] in library_subnet",
+        "[gradlib-prod-web \u{B7} runs as gradlib-prod-run-sa] in library_subnet",
         "[gradlib-prod-pg-…] in library_vpc",
         "[gradlib-prod-db-password]",
-        "-[storage.objectAdmin]->",
-        "-[secretmanager.secretAccessor]->",
+        "-[objectAdmin]-> ",
+        "-[secretAccessor]->",
+        "(gcp:identity-platform)",
     ] {
         assert!(body.contains(want), "{want}\n{body}");
     }
-    // Every declaration is still written once.
+    // The service account is a band of Cloud Run, not a box of its own.
+    assert!(!body.contains("service library_app_sa"), "{body}");
+    assert!(body.contains("library_web:B --> T:library_db"), "{body}");
+    assert!(
+        body.contains("library_web:B --> T:library_identity"),
+        "{body}"
+    );
+    // Every declaration is still written once, the account's too.
     let main = &engine.tofu_generate().unwrap().files[3];
     assert_eq!(
         main.matches("\"google_cloud_run_v2_service\" \"library_web\"")
