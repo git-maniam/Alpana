@@ -76,6 +76,8 @@ pub struct Block {
     pub fields: Vec<Field>,
     /// Child blocks in output order.
     pub blocks: Vec<Block>,
+    /// Either/or rules inside this block, from the documentation.
+    pub one_of: Vec<Choice>,
 }
 
 impl Block {
@@ -308,6 +310,8 @@ struct BlockSpec {
     args: Vec<ArgSpec>,
     #[serde(default)]
     blocks: Vec<BlockSpec>,
+    #[serde(default)]
+    one_of: Vec<OneOf>,
 }
 
 /// A rule the schema cannot express; `evidence` is the documentation that states it.
@@ -437,6 +441,7 @@ fn members(
             max_items: child.max_items,
             fields,
             blocks,
+            one_of: choices(&at, &spec.one_of, child, errors),
         });
     }
     for (name, child) in &schema.blocks {
@@ -450,10 +455,33 @@ fn members(
                 max_items: child.max_items,
                 fields,
                 blocks,
+                one_of: Vec::new(),
             });
         }
     }
     (fields, out)
+}
+
+/// Checks either/or rules against the schema and turns them into choices.
+fn choices(
+    at: &str,
+    rules: &[OneOf],
+    schema: &SchemaBlock,
+    errors: &mut Vec<String>,
+) -> Vec<Choice> {
+    let known = |n: &String| schema.attributes.contains_key(n) || schema.blocks.contains_key(n);
+    rules
+        .iter()
+        .map(|rule| {
+            if !rule.names.iter().all(known) || !rule.evidence.starts_with("https://") {
+                errors.push(format!("{at}: bad one_of rule"));
+            }
+            Choice {
+                names: rule.names.clone(),
+                exclusive: rule.exclusive,
+            }
+        })
+        .collect()
 }
 
 fn covered(args: &[ArgSpec], write_only: &str) -> bool {
@@ -494,26 +522,13 @@ fn resource(
             errors.push(format!("{name}: icon {icon} is not of this cloud"));
         }
     }
-    for rule in &spec.one_of {
-        let known = |n: &String| schema.attributes.contains_key(n) || schema.blocks.contains_key(n);
-        if !rule.names.iter().all(known) || !rule.evidence.starts_with("https://") {
-            errors.push(format!("{name}: bad one_of rule"));
-        }
-    }
     Resource {
         resource_type: name.clone(),
         icons: spec.icons.clone(),
         container: spec.container,
         fields,
         blocks,
-        one_of: spec
-            .one_of
-            .iter()
-            .map(|r| Choice {
-                names: r.names.clone(),
-                exclusive: r.exclusive,
-            })
-            .collect(),
+        one_of: choices(name, &spec.one_of, schema, errors),
         attributes: schema.attributes.keys().cloned().collect(),
         sensitive: schema
             .attributes

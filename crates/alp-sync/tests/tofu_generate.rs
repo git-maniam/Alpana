@@ -225,3 +225,43 @@ fn only_catalogue_arguments_and_blocks_are_written() {
     );
     assert_eq!(g.provider_ignored, ["endpoints"]);
 }
+
+/// An either/or rule inside a block (App Runner's source): one choice is fine, none or both is a TODO.
+#[test]
+fn a_rule_inside_a_block_flags_none_and_both() {
+    let doc = "architecture-beta\n    service app(aws:arch-aws-app-runner)[App]\n";
+    let block = |name: &str| TofuBlock {
+        block_type: name.to_owned(),
+        ..TofuBlock::default()
+    };
+    let run = |blocks: Vec<TofuBlock>| {
+        let mut data = TofuData::default();
+        let mut app = resource(
+            "aws_apprunner_service",
+            "app",
+            &[("service_name", string("web"))],
+        );
+        let mut source = block("source_configuration");
+        source.blocks = blocks;
+        app.blocks = vec![source];
+        data.resources.insert("app".to_owned(), app);
+        generate(doc, Some(data)).files.join("\n")
+    };
+    let one = run(vec![block("image_repository")]);
+    assert!(
+        !one.contains("image_repository or code_repository"),
+        "{one}"
+    );
+    let none = run(vec![]);
+    assert!(
+        none.contains("TODO: source_configuration: image_repository or code_repository"),
+        "{none}"
+    );
+    let both = run(vec![block("image_repository"), block("code_repository")]);
+    assert!(
+        both.contains(
+            "TODO: only one of source_configuration: image_repository or code_repository"
+        ),
+        "{both}"
+    );
+}

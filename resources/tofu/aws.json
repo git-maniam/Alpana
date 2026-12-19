@@ -795,6 +795,28 @@
         { "names": ["value", "insecure_value"], "exclusive": true,
           "evidence": "https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/ssm_parameter.html.markdown" }
       ]
+    },
+    {
+      "type": "aws_apprunner_service",
+      "icons": ["aws:arch-aws-app-runner"],
+      "args": [
+        { "name": "service_name", "asked": true, "check": "name" }
+      ],
+      "blocks": [
+        {
+          "name": "source_configuration",
+          "args": [],
+          "one_of": [
+            { "names": ["image_repository", "code_repository"], "exclusive": true,
+              "evidence": "https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.75.0/website/docs/r/apprunner_service.html.markdown" }
+          ],
+          "blocks": [
+            { "name": "image_repository", "args": [{ "name": "image_identifier", "asked": true }, { "name": "image_repository_type", "asked": true }] },
+            { "name": "code_repository", "args": [{ "name": "repository_url" }],
+              "blocks": [{ "name": "source_code_version", "args": [{ "name": "type", "asked": true }, { "name": "value", "asked": true }] }] }
+          ]
+        }
+      ]
     }
   ]
 }

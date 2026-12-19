@@ -36,24 +36,41 @@ fn sample(kind: &Value) -> TofuValue {
     }
 }
 
-/// One instance of every block the provider requires, with its required arguments filled.
+/// One instance of a block, with its required and asked arguments and required blocks filled.
+fn filled_block(b: &alp_tofu::catalogue::Block) -> TofuBlock {
+    let mut block = TofuBlock {
+        block_type: b.name.clone(),
+        ..TofuBlock::default()
+    };
+    for f in b
+        .fields
+        .iter()
+        .filter(|f| (f.required || f.asked) && f.secret.is_none())
+    {
+        block.args.insert(f.name.clone(), sample(&f.value_type));
+    }
+    block.blocks = filled_blocks(&b.blocks);
+    // A documented either/or inside the block: the first name that is a block, else an argument.
+    for rule in &b.one_of {
+        if let Some(sub) = rule
+            .names
+            .iter()
+            .find_map(|n| b.blocks.iter().find(|x| &x.name == n))
+        {
+            if !block.blocks.iter().any(|x| x.block_type == sub.name) {
+                block.blocks.push(filled_block(sub));
+            }
+        }
+    }
+    block
+}
+
+/// Every block the provider requires or the catalogue starts with, filled.
 fn filled_blocks(blocks: &[alp_tofu::catalogue::Block]) -> Vec<TofuBlock> {
     let mut out = Vec::new();
-    for b in blocks.iter().filter(|b| b.min_items > 0) {
-        for _ in 0..b.min_items {
-            let mut block = TofuBlock {
-                block_type: b.name.clone(),
-                ..TofuBlock::default()
-            };
-            for f in b
-                .fields
-                .iter()
-                .filter(|f| (f.required || f.asked) && f.secret.is_none())
-            {
-                block.args.insert(f.name.clone(), sample(&f.value_type));
-            }
-            block.blocks = filled_blocks(&b.blocks);
-            out.push(block);
+    for b in blocks.iter().filter(|b| b.initial_count() > 0) {
+        for _ in 0..b.initial_count() {
+            out.push(filled_block(b));
         }
     }
     out
@@ -101,16 +118,24 @@ fn every_drawable_type_validates() {
             res.args.insert(f.name.clone(), sample(&f.value_type));
         }
         res.blocks = filled_blocks(&r.blocks);
-        // A documented either/or: fill the last name that is a plain argument.
+        // A documented either/or: fill the last name that is a plain argument, else a block.
         for rule in &r.one_of {
-            if let Some(f) = rule
+            let field = rule
                 .names
                 .iter()
                 .rev()
                 .filter_map(|n| r.fields.iter().find(|f| &f.name == n))
-                .find(|f| f.secret.is_none())
-            {
+                .find(|f| f.secret.is_none());
+            if let Some(f) = field {
                 res.args.insert(f.name.clone(), sample(&f.value_type));
+            } else if let Some(b) = rule
+                .names
+                .iter()
+                .find_map(|n| r.blocks.iter().find(|b| &b.name == n))
+            {
+                if !res.blocks.iter().any(|x| x.block_type == b.name) {
+                    res.blocks.push(filled_block(b));
+                }
             }
         }
         data.resources.insert(id, res);

@@ -53,8 +53,9 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/googl
 | `google_dns_managed_zone` | dns_name, name | – |
 | `google_compute_security_policy` | name | – |
 | `google_compute_route` | dest_range, name, network | – |
+| `google_storage_transfer_job` | description | – |
 
-Types checked: 42. Missing: none.
+Types checked: 43. Missing: none.
 
 ## Conditional rules in the catalogue (2026-12-18)
 

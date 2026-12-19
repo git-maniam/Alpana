@@ -4,6 +4,7 @@ aws	aws:arch-aws-codepipeline	AWS CodePipeline	Service	yes	exact	aws_codepipelin
 aws	aws:arch-amazon-aurora	Amazon Aurora	Service	yes	exact	aws_rds_cluster
 aws	aws:arch-elastic-load-balancing	Elastic Load Balancing	Service	yes	exact	aws_lb
 aws	aws:arch-aws-app-mesh	AWS App Mesh	Service	yes	family	aws_appmesh_gateway_route, aws_appmesh_mesh, aws_appmesh_route, aws_appmesh_virtual_gateway, aws_appmesh_virtual_node, aws_appmesh_virtual_router, aws_appmesh_virtual_service
+aws	aws:arch-aws-app-runner	AWS App Runner	Service	yes	family	aws_apprunner_auto_scaling_configuration_version, aws_apprunner_connection, aws_apprunner_custom_domain_association, aws_apprunner_default_auto_scaling_configuration_version, aws_apprunner_deployment, aws_apprunner_observability_configuration, aws_apprunner_service, aws_apprunner_vpc_connector
 aws	aws:arch-aws-appsync	AWS AppSync	Service	yes	family	aws_appsync_api, aws_appsync_api_cache, aws_appsync_api_key, aws_appsync_channel_namespace, aws_appsync_datasource, aws_appsync_domain_name, aws_appsync_domain_name_api_association, aws_appsync_function
 aws	aws:arch-aws-backup	AWS Backup	Service	yes	family	aws_backup_framework, aws_backup_global_settings, aws_backup_logically_air_gapped_vault, aws_backup_plan, aws_backup_region_settings, aws_backup_report_plan, aws_backup_restore_testing_plan, aws_backup_restore_testing_selection
 aws	aws:arch-aws-batch	AWS Batch	Service	yes	family	aws_batch_compute_environment, aws_batch_job_definition, aws_batch_job_queue, aws_batch_scheduling_policy
@@ -88,7 +89,6 @@ aws	aws:arch-amazon-kinesis-video-streams	Amazon Kinesis Video Streams	Service	n
 aws	aws:res-amazon-location-service-map	Amazon Location Service Map	Resource	no	exact	aws_location_map
 aws	aws:res-amazon-mq-broker	Amazon MQ Broker	Resource	no	exact	aws_mq_broker
 aws	aws:arch-aws-amplify	AWS Amplify	Service	no	family	aws_amplify_app, aws_amplify_backend_environment, aws_amplify_branch, aws_amplify_domain_association, aws_amplify_webhook
-aws	aws:arch-aws-app-runner	AWS App Runner	Service	no	family	aws_apprunner_auto_scaling_configuration_version, aws_apprunner_connection, aws_apprunner_custom_domain_association, aws_apprunner_default_auto_scaling_configuration_version, aws_apprunner_deployment, aws_apprunner_observability_configuration, aws_apprunner_service, aws_apprunner_vpc_connector
 aws	aws:arch-aws-appconfig	AWS AppConfig	Service	no	family	aws_appconfig_application, aws_appconfig_configuration_profile, aws_appconfig_deployment, aws_appconfig_deployment_strategy, aws_appconfig_environment, aws_appconfig_extension, aws_appconfig_extension_association, aws_appconfig_hosted_configuration_version
 aws	aws:arch-aws-appfabric	AWS AppFabric	Service	no	family	aws_appfabric_app_authorization, aws_appfabric_app_authorization_connection, aws_appfabric_app_bundle, aws_appfabric_ingestion, aws_appfabric_ingestion_destination
 aws	aws:arch-aws-audit-manager	AWS Audit Manager	Service	no	family	aws_auditmanager_account_registration, aws_auditmanager_assessment, aws_auditmanager_assessment_delegation, aws_auditmanager_assessment_report, aws_auditmanager_control, aws_auditmanager_framework, aws_auditmanager_framework_share, aws_auditmanager_organization_admin_account_registration
@@ -1462,6 +1462,7 @@ gcp	gcp:key-management-service	Key Management Service	Product	yes	none
 gcp	gcp:network-connectivity-center	Network Connectivity Center	Product	yes	none	
 gcp	gcp:persistent-disk	Persistent Disk	Product	yes	none	
 gcp	gcp:security-command-center	Security Command Center	Product	yes	none	
+gcp	gcp:transfer	Transfer	Product	yes	none	
 gcp	gcp:virtual-private-cloud	Virtual Private Cloud	Product	yes	none	
 gcp	gcp:workload-identity-pool	Workload Identity Pool	Product	yes	none	
 gcp	gcp:project	Project	Product	no	exact	google_project
@@ -1619,7 +1620,6 @@ gcp	gcp:text-to-speech	Text To Speech	Product	no	none
 gcp	gcp:tools-for-powershell	Tools For Powershell	Product	no	none	
 gcp	gcp:trace	Trace	Product	no	none	
 gcp	gcp:traffic-director	Traffic Director	Product	no	none	
-gcp	gcp:transfer	Transfer	Product	no	none	
 gcp	gcp:transfer-appliance	Transfer Appliance	Product	no	none	
 gcp	gcp:user-preferences	User Preferences	Product	no	none	
 gcp	gcp:video-intelligence-api	Video Intelligence API	Product	no	none	

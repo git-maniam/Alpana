@@ -767,6 +767,29 @@
         { "names": ["next_hop_gateway", "next_hop_instance", "next_hop_ip", "next_hop_vpn_tunnel", "next_hop_ilb"], "exclusive": true,
           "evidence": "https://raw.githubusercontent.com/hashicorp/terraform-provider-google/v8.12.0/website/docs/r/compute_route.html.markdown" }
       ]
+    },
+    {
+      "type": "google_storage_transfer_job",
+      "icons": ["gcp:transfer"],
+      "args": [
+        { "name": "description", "asked": true }
+      ],
+      "blocks": [
+        { "name": "transfer_spec", "args": [],
+          "blocks": [
+            { "name": "gcs_data_source", "args": [{ "name": "bucket_name", "asked": true }] },
+            { "name": "gcs_data_sink", "args": [{ "name": "bucket_name", "asked": true }] }
+          ] },
+        { "name": "replication_spec", "args": [],
+          "blocks": [
+            { "name": "gcs_data_source", "args": [{ "name": "bucket_name", "asked": true }] },
+            { "name": "gcs_data_sink", "args": [{ "name": "bucket_name", "asked": true }] }
+          ] }
+      ],
+      "one_of": [
+        { "names": ["transfer_spec", "replication_spec"], "exclusive": true,
+          "evidence": "https://raw.githubusercontent.com/hashicorp/terraform-provider-google/v8.12.0/website/docs/r/storage_transfer_job.html.markdown" }
+      ]
     }
   ]
 }

@@ -343,6 +343,14 @@ fn members<'a>(
                 &format!("{prefix}{}.", spec.name),
                 (needs, summary),
             );
+            check_choices(
+                &mut inner,
+                &spec.one_of,
+                (&spec.fields, &spec.blocks),
+                (Some(&stored.args), &stored.blocks),
+                if ordinal == 0 { cx } else { &detached },
+                (summary, &format!("{prefix}{}: ", spec.name)),
+            );
             body.block(&spec.name, &inner);
         }
     }
@@ -351,6 +359,35 @@ fn members<'a>(
             summary
                 .ignored
                 .push(format!("{prefix}{}", shown(&b.block_type)));
+        }
+    }
+}
+
+/// Notes, as a comment and in the summary, each either/or rule that nothing (or too much) satisfies.
+fn check_choices(
+    body: &mut Body,
+    rules: &[crate::catalogue::Choice],
+    (fields, specs): (&[Field], &[Block]),
+    (args, stored_blocks): (Option<&indexmap::IndexMap<String, TofuValue>>, &[TofuBlock]),
+    cx: &Context<'_>,
+    (summary, prefix): (&mut Summary, &str),
+) {
+    for rule in rules {
+        // Only what will be written counts.
+        let given = |n: &&String| {
+            fields.iter().find(|f| &&f.name == n).is_some_and(|f| {
+                args.is_some_and(|a| a.contains_key(*n)) || (f.parent && cx.parent_ref(f).is_some())
+            }) || (specs.iter().any(|b| &&b.name == n)
+                && stored_blocks.iter().any(|b| &&b.block_type == n))
+        };
+        let present = rule.names.iter().filter(given).count();
+        let names = format!("{prefix}{}", rule.names.join(" or "));
+        if present == 0 {
+            body.comment(&format!("TODO: {names}"));
+            summary.missing.push(names);
+        } else if present > 1 && rule.exclusive {
+            body.comment(&format!("TODO: only one of {names}"));
+            summary.conflicting.push(names);
         }
     }
 }
@@ -376,24 +413,14 @@ fn draft(
     let args = stored.map(|r| &r.args).or(cx.stored);
     let blocks = stored.map_or(&[][..], |r| &r.blocks[..]);
     // A rule that one of several names must be present, such as a load balancer's subnets.
-    for rule in &spec.one_of {
-        // Only what will be written counts.
-        let given = |n: &&String| {
-            spec.field(n).is_some_and(|f| {
-                args.is_some_and(|a| a.contains_key(*n)) || (f.parent && cx.parent_ref(f).is_some())
-            }) || (spec.blocks.iter().any(|b| &&b.name == n)
-                && blocks.iter().any(|b| &&b.block_type == n))
-        };
-        let present = rule.names.iter().filter(given).count();
-        let names = rule.names.join(" or ");
-        if present == 0 {
-            body.comment(&format!("TODO: {names}"));
-            summary.missing.push(names);
-        } else if present > 1 && rule.exclusive {
-            body.comment(&format!("TODO: only one of {names}"));
-            summary.conflicting.push(names);
-        }
-    }
+    check_choices(
+        &mut body,
+        &spec.one_of,
+        (&spec.fields, &spec.blocks),
+        (args, blocks),
+        cx,
+        (&mut summary, ""),
+    );
     static NONE: std::sync::LazyLock<indexmap::IndexMap<String, TofuValue>> =
         std::sync::LazyLock::new(indexmap::IndexMap::new);
     members(

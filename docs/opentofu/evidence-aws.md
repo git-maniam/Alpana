@@ -96,5 +96,6 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/aws` 
 | `aws_codepipeline` | name, role_arn, [artifact_store], artifact_store.location, artifact_store.type, [stage], stage.name, [stage.action], stage.action.category, stage.action.name, stage.action.owner, stage.action.provider, stage.action.version | – |
 | `aws_msk_cluster` | cluster_name, kafka_version, number_of_broker_nodes, [broker_node_group_info], broker_node_group_info.client_subnets, broker_node_group_info.instance_type, broker_node_group_info.security_groups | – |
 | `aws_ssm_parameter` | name, type | value_wo |
+| `aws_apprunner_service` | service_name, [source_configuration] | – |
 
-Types checked: 91. Missing: none.
+Types checked: 92. Missing: none.
