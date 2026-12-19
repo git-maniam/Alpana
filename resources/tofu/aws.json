@@ -744,6 +744,43 @@
       "args": [
         { "name": "subnet_ids", "ref": ["aws_subnet.id"], "asked": true }
       ]
+    },
+    {
+      "type": "aws_glue_job",
+      "icons": ["aws:arch-aws-glue"],
+      "args": [
+        { "name": "name", "asked": true },
+        { "name": "role_arn", "ref": ["aws_iam_role.arn"], "asked": true }
+      ],
+      "blocks": [{"name": "command", "args": [{"name": "script_location", "asked": true}]}]
+    },
+    {
+      "type": "aws_codebuild_project",
+      "icons": ["aws:arch-aws-codebuild"],
+      "args": [
+        { "name": "name", "asked": true },
+        { "name": "service_role", "ref": ["aws_iam_role.arn"], "asked": true }
+      ],
+      "blocks": [{"name": "artifacts", "args": [{"name": "type", "asked": true}]}, {"name": "environment", "args": [{"name": "compute_type", "asked": true}, {"name": "image", "asked": true}, {"name": "type", "asked": true}]}, {"name": "source", "args": [{"name": "type", "asked": true}]}]
+    },
+    {
+      "type": "aws_codepipeline",
+      "icons": ["aws:arch-aws-codepipeline"],
+      "args": [
+        { "name": "name", "asked": true },
+        { "name": "role_arn", "ref": ["aws_iam_role.arn"], "asked": true }
+      ],
+      "blocks": [{"name": "artifact_store", "args": [{"name": "location", "asked": true}, {"name": "type", "asked": true}]}, {"name": "stage", "args": [{"name": "name", "asked": true}], "blocks": [{"name": "action", "args": [{"name": "category", "asked": true}, {"name": "name", "asked": true}, {"name": "owner", "asked": true}, {"name": "provider", "asked": true}, {"name": "version", "asked": true}]}]}]
+    },
+    {
+      "type": "aws_msk_cluster",
+      "icons": ["aws:arch-amazon-managed-streaming-for-apache-kafka"],
+      "args": [
+        { "name": "cluster_name", "asked": true },
+        { "name": "kafka_version", "asked": true },
+        { "name": "number_of_broker_nodes", "asked": true }
+      ],
+      "blocks": [{"name": "broker_node_group_info", "args": [{"name": "client_subnets", "asked": true}, {"name": "instance_type", "asked": true}, {"name": "security_groups", "asked": true}]}]
     }
   ]
 }

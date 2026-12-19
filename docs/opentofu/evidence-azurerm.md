@@ -83,8 +83,17 @@ Source: `tofu providers schema -json` for `registry.opentofu.org/hashicorp/azure
 | `azurerm_virtual_desktop_host_pool` | load_balancer_type, location, name, resource_group_name, type | – |
 | `azurerm_managed_disk` | create_option, location, name, resource_group_name, storage_account_type | – |
 | `azurerm_cdn_profile` | location, name, resource_group_name, sku | – |
+| `azurerm_virtual_network_gateway` | location, name, resource_group_name, sku, type, [ip_configuration], ip_configuration.subnet_id | – |
+| `azurerm_express_route_circuit` | location, name, resource_group_name, [sku], sku.family, sku.tier | – |
+| `azurerm_traffic_manager_profile` | name, resource_group_name, traffic_routing_method, [dns_config], dns_config.relative_name, dns_config.ttl, [monitor_config], monitor_config.port, monitor_config.protocol | – |
+| `azurerm_private_endpoint` | location, name, resource_group_name, subnet_id, [private_service_connection], private_service_connection.is_manual_connection, private_service_connection.name | – |
+| `azurerm_container_group` | location, name, os_type, resource_group_name, [container], container.cpu, container.image, container.memory, container.name | – |
+| `azurerm_iothub` | location, name, resource_group_name, [sku], sku.capacity, sku.name | – |
+| `azurerm_signalr_service` | location, name, resource_group_name, [sku], sku.capacity, sku.name | – |
+| `azurerm_kusto_cluster` | location, name, resource_group_name, [sku], sku.name | – |
+| `azurerm_machine_learning_workspace` | application_insights_id, key_vault_id, location, name, resource_group_name, storage_account_id, [identity], identity.type | – |
 
-Types checked: 78. Missing: none.
+Types checked: 87. Missing: none.
 
 ## Conditional rules in the catalogue (2026-12-18)
 

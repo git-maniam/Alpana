@@ -15,6 +15,21 @@ import sys
 catalogue, schema, batch = sys.argv[1:4]
 resources = next(iter(json.load(open(schema))["provider_schemas"].values()))["resource_schemas"]
 have = {r["type"] for r in json.load(open(catalogue))["resources"]}
+
+def required_blocks(block):
+    """Required nested blocks (min_items > 0) with their required attributes, from the schema."""
+    out = []
+    for name, nb in sorted(block.get("block_types", {}).items()):
+        if nb.get("min_items", 0) > 0:
+            inner = nb["block"]
+            args = [{"name": a, "asked": True} for a, v in sorted(inner.get("attributes", {}).items()) if v.get("required")]
+            entry = {"name": name, "args": args}
+            sub = required_blocks(inner)
+            if sub:
+                entry["blocks"] = sub
+            out.append(entry)
+    return out
+
 out, refused = [], []
 for line in open(batch):
     parts = line.split()
@@ -32,8 +47,8 @@ for line in open(batch):
     required = sorted(k for k, v in attrs.items() if v.get("required"))
     needs = [k for k, v in block.get("block_types", {}).items() if v.get("min_items", 0) > 0]
     secret = [k for k in required if attrs[k].get("sensitive") or attrs[k].get("write_only")]
-    if needs or secret:
-        refused.append(f"{kind}: needs blocks {needs} / secrets {secret}")
+    if secret:
+        refused.append(f"{kind}: needs secrets {secret}")
         continue
     args = []
     for name in required:
@@ -54,8 +69,13 @@ for line in open(batch):
             args.append(arg)
         else:
             refused.append(f"{kind}: no attribute {name}")
+    blocks = required_blocks(block)
     fields = ",\n".join("        " + json.dumps(a).replace('{"', '{ "').replace('}', ' }').replace('": ', '": ') for a in args)
-    body = f'    {{\n      "type": "{kind}",\n      "icons": ["{icon}"],\n      "args": [\n{fields}\n      ]\n    }}' if args else f'    {{\n      "type": "{kind}",\n      "icons": ["{icon}"],\n      "args": []\n    }}'
+    head = f'    {{\n      "type": "{kind}",\n      "icons": ["{icon}"],\n      "args": [' + (f'\n{fields}\n      ]' if args else ']')
+    tail_blocks = ""
+    if blocks:
+        tail_blocks = ',\n      "blocks": ' + json.dumps(blocks)
+    body = head + tail_blocks + "\n    }"
     out.append(body)
     have.add(kind)
 text = open(catalogue).read()

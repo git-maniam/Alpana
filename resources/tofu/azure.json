@@ -1264,6 +1264,103 @@
         { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
         { "name": "sku", "asked": true }
       ]
+    },
+    {
+      "type": "azurerm_virtual_network_gateway",
+      "icons": ["azure:10063-icon-service-virtual-network-gateways"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "sku", "asked": true },
+        { "name": "type", "asked": true }
+      ],
+      "blocks": [{"name": "ip_configuration", "args": [{"name": "subnet_id", "asked": true}]}]
+    },
+    {
+      "type": "azurerm_express_route_circuit",
+      "icons": ["azure:10079-icon-service-expressroute-circuits"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ],
+      "blocks": [{"name": "sku", "args": [{"name": "family", "asked": true}, {"name": "tier", "asked": true}]}]
+    },
+    {
+      "type": "azurerm_traffic_manager_profile",
+      "icons": ["azure:10065-icon-service-traffic-manager-profiles"],
+      "args": [
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "traffic_routing_method", "asked": true }
+      ],
+      "blocks": [{"name": "dns_config", "args": [{"name": "relative_name", "asked": true}, {"name": "ttl", "asked": true}]}, {"name": "monitor_config", "args": [{"name": "port", "asked": true}, {"name": "protocol", "asked": true}]}]
+    },
+    {
+      "type": "azurerm_private_endpoint",
+      "icons": ["azure:02579-icon-service-private-endpoints"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "subnet_id", "ref": ["azurerm_subnet.id"], "asked": true }
+      ],
+      "blocks": [{"name": "private_service_connection", "args": [{"name": "is_manual_connection", "asked": true}, {"name": "name", "asked": true}, {"name": "private_connection_resource_id", "asked": true}]}]
+    },
+    {
+      "type": "azurerm_container_group",
+      "icons": ["azure:10104-icon-service-container-instances"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "os_type", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ],
+      "blocks": [{"name": "container", "args": [{"name": "cpu", "asked": true}, {"name": "image", "asked": true}, {"name": "memory", "asked": true}, {"name": "name", "asked": true}]}]
+    },
+    {
+      "type": "azurerm_iothub",
+      "icons": ["azure:10182-icon-service-iot-hub"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ],
+      "blocks": [{"name": "sku", "args": [{"name": "capacity", "asked": true}, {"name": "name", "asked": true}]}]
+    },
+    {
+      "type": "azurerm_signalr_service",
+      "icons": ["azure:10052-icon-service-signalr"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ],
+      "blocks": [{"name": "sku", "args": [{"name": "capacity", "asked": true}, {"name": "name", "asked": true}]}]
+    },
+    {
+      "type": "azurerm_kusto_cluster",
+      "icons": ["azure:10145-icon-service-azure-data-explorer-clusters"],
+      "args": [
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true }
+      ],
+      "blocks": [{"name": "sku", "args": [{"name": "name", "asked": true}]}]
+    },
+    {
+      "type": "azurerm_machine_learning_workspace",
+      "icons": ["azure:10166-icon-service-machine-learning"],
+      "args": [
+        { "name": "application_insights_id", "asked": true },
+        { "name": "key_vault_id", "asked": true },
+        { "name": "location", "asked": true },
+        { "name": "name", "asked": true },
+        { "name": "resource_group_name", "ref": ["azurerm_resource_group.name"], "asked": true, "parent": true },
+        { "name": "storage_account_id", "asked": true }
+      ],
+      "blocks": [{"name": "identity", "args": [{"name": "type", "asked": true}]}]
     }
   ]
 }

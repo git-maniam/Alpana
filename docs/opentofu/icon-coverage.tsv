@@ -1,5 +1,6 @@
 # cloud	icon	name	kind	supported_now	match	resource_types (exact, else up to 8 of the family)
 aws	aws:arch-aws-cloudtrail	AWS CloudTrail	Service	yes	exact	aws_cloudtrail
+aws	aws:arch-aws-codepipeline	AWS CodePipeline	Service	yes	exact	aws_codepipeline
 aws	aws:arch-amazon-aurora	Amazon Aurora	Service	yes	exact	aws_rds_cluster
 aws	aws:arch-elastic-load-balancing	Elastic Load Balancing	Service	yes	exact	aws_lb
 aws	aws:arch-aws-app-mesh	AWS App Mesh	Service	yes	family	aws_appmesh_gateway_route, aws_appmesh_mesh, aws_appmesh_route, aws_appmesh_virtual_gateway, aws_appmesh_virtual_node, aws_appmesh_virtual_router, aws_appmesh_virtual_service
@@ -7,9 +8,11 @@ aws	aws:arch-aws-appsync	AWS AppSync	Service	yes	family	aws_appsync_api, aws_app
 aws	aws:arch-aws-backup	AWS Backup	Service	yes	family	aws_backup_framework, aws_backup_global_settings, aws_backup_logically_air_gapped_vault, aws_backup_plan, aws_backup_region_settings, aws_backup_report_plan, aws_backup_restore_testing_plan, aws_backup_restore_testing_selection
 aws	aws:arch-aws-batch	AWS Batch	Service	yes	family	aws_batch_compute_environment, aws_batch_job_definition, aws_batch_job_queue, aws_batch_scheduling_policy
 aws	aws:arch-aws-cloudformation	AWS CloudFormation	Service	yes	family	aws_cloudformation_stack, aws_cloudformation_stack_instances, aws_cloudformation_stack_set, aws_cloudformation_stack_set_instance, aws_cloudformation_type
+aws	aws:arch-aws-codebuild	AWS CodeBuild	Service	yes	family	aws_codebuild_fleet, aws_codebuild_project, aws_codebuild_report_group, aws_codebuild_resource_policy, aws_codebuild_source_credential, aws_codebuild_webhook
 aws	aws:arch-aws-codecommit	AWS CodeCommit	Service	yes	family	aws_codecommit_approval_rule_template, aws_codecommit_approval_rule_template_association, aws_codecommit_repository, aws_codecommit_trigger
 aws	aws:arch-aws-elastic-beanstalk	AWS Elastic Beanstalk	Service	yes	family	aws_elastic_beanstalk_application, aws_elastic_beanstalk_application_version, aws_elastic_beanstalk_configuration_template, aws_elastic_beanstalk_environment
 aws	aws:arch-aws-global-accelerator	AWS Global Accelerator	Service	yes	family	aws_globalaccelerator_accelerator, aws_globalaccelerator_cross_account_attachment, aws_globalaccelerator_custom_routing_accelerator, aws_globalaccelerator_custom_routing_endpoint_group, aws_globalaccelerator_custom_routing_listener, aws_globalaccelerator_endpoint_group, aws_globalaccelerator_listener
+aws	aws:arch-aws-glue	AWS Glue	Service	yes	family	aws_glue_catalog, aws_glue_catalog_database, aws_glue_catalog_table, aws_glue_catalog_table_optimizer, aws_glue_classifier, aws_glue_connection, aws_glue_crawler, aws_glue_data_catalog_encryption_settings
 aws	aws:arch-aws-lambda	AWS Lambda	Service	yes	family	aws_lambda_alias, aws_lambda_capacity_provider, aws_lambda_code_signing_config, aws_lambda_event_source_mapping, aws_lambda_function, aws_lambda_function_event_invoke_config, aws_lambda_function_recursion_config, aws_lambda_function_scaling_config
 aws	aws:arch-aws-secrets-manager	AWS Secrets Manager	Service	yes	family	aws_secretsmanager_secret, aws_secretsmanager_secret_policy, aws_secretsmanager_secret_rotation, aws_secretsmanager_secret_version, aws_secretsmanager_tag
 aws	aws:arch-aws-security-hub	AWS Security Hub	Service	yes	family	aws_securityhub_account, aws_securityhub_account_v2, aws_securityhub_action_target, aws_securityhub_aggregator_v2, aws_securityhub_automation_rule, aws_securityhub_automation_rule_v2, aws_securityhub_configuration_policy, aws_securityhub_configuration_policy_association
@@ -51,6 +54,7 @@ aws	aws:arch-amazon-elastic-block-store	Amazon Elastic Block Store	Service	yes	n
 aws	aws:arch-amazon-elastic-container-registry	Amazon Elastic Container Registry	Service	yes	none	
 aws	aws:arch-amazon-elastic-container-service	Amazon Elastic Container Service	Service	yes	none	
 aws	aws:arch-amazon-elastic-kubernetes-service	Amazon Elastic Kubernetes Service	Service	yes	none	
+aws	aws:arch-amazon-managed-streaming-for-apache-kafka	Amazon Managed Streaming for Apache Kafka	Service	yes	none	
 aws	aws:arch-amazon-rds	Amazon RDS	Service	yes	none	
 aws	aws:arch-amazon-simple-email-service	Amazon Simple Email Service	Service	yes	none	
 aws	aws:arch-amazon-simple-notification-service	Amazon Simple Notification Service	Service	yes	none	
@@ -61,7 +65,6 @@ aws	aws:res-amazon-vpc-nat-gateway	Amazon VPC NAT Gateway	Resource	yes	none
 aws	aws:arch-amazon-virtual-private-cloud	Amazon Virtual Private Cloud	Service	yes	none	
 aws	aws:res-aws-app-mesh-virtual-service	AWS App Mesh Virtual Service	Resource	no	exact	aws_appmesh_virtual_service
 aws	aws:res-aws-cloudformation-stack	AWS CloudFormation Stack	Resource	no	exact	aws_cloudformation_stack
-aws	aws:arch-aws-codepipeline	AWS CodePipeline	Service	no	exact	aws_codepipeline
 aws	aws:res-aws-elastic-beanstalk-application	AWS Elastic Beanstalk Application	Resource	no	exact	aws_elastic_beanstalk_application
 aws	aws:res-aws-iot-policy	AWS IoT Policy	Resource	no	exact	aws_iot_policy
 aws	aws:res-aws-waf-rule	AWS WAF Rule	Resource	no	exact	aws_waf_rule
@@ -96,7 +99,6 @@ aws	aws:arch-aws-clean-rooms	AWS Clean Rooms	Service	no	family	aws_cleanrooms_co
 aws	aws:arch-aws-cloud9	AWS Cloud9	Service	no	family	aws_cloud9_environment_ec2, aws_cloud9_environment_membership
 aws	aws:arch-aws-cloudhsm	AWS CloudHSM	Service	no	family	aws_cloudhsm_v2_cluster, aws_cloudhsm_v2_hsm
 aws	aws:arch-aws-codeartifact	AWS CodeArtifact	Service	no	family	aws_codeartifact_domain, aws_codeartifact_domain_permissions_policy, aws_codeartifact_repository, aws_codeartifact_repository_permissions_policy
-aws	aws:arch-aws-codebuild	AWS CodeBuild	Service	no	family	aws_codebuild_fleet, aws_codebuild_project, aws_codebuild_report_group, aws_codebuild_resource_policy, aws_codebuild_source_credential, aws_codebuild_webhook
 aws	aws:arch-aws-codedeploy	AWS CodeDeploy	Service	no	family	aws_codedeploy_app, aws_codedeploy_deployment_config, aws_codedeploy_deployment_group
 aws	aws:arch-aws-compute-optimizer	AWS Compute Optimizer	Service	no	family	aws_computeoptimizer_enrollment_status, aws_computeoptimizer_recommendation_preferences
 aws	aws:arch-aws-config	AWS Config	Service	no	family	aws_config_aggregate_authorization, aws_config_config_rule, aws_config_configuration_aggregator, aws_config_configuration_recorder, aws_config_configuration_recorder_status, aws_config_conformance_pack, aws_config_connector, aws_config_delivery_channel
@@ -106,7 +108,6 @@ aws	aws:arch-aws-datasync	AWS DataSync	Service	no	family	aws_datasync_agent, aws
 aws	aws:arch-aws-devops-agent	AWS DevOps Agent	Service	no	family	aws_devopsagent_agent_space, aws_devopsagent_asset, aws_devopsagent_asset_file
 aws	aws:arch-aws-device-farm	AWS Device Farm	Service	no	family	aws_devicefarm_device_pool, aws_devicefarm_instance_profile, aws_devicefarm_network_profile, aws_devicefarm_project, aws_devicefarm_test_grid_project, aws_devicefarm_upload
 aws	aws:arch-aws-directory-service	AWS Directory Service	Service	no	family	aws_directory_service_conditional_forwarder, aws_directory_service_directory, aws_directory_service_directory_setting, aws_directory_service_ip_route, aws_directory_service_ip_routes_exclusive, aws_directory_service_log_subscription, aws_directory_service_radius_settings, aws_directory_service_region
-aws	aws:arch-aws-glue	AWS Glue	Service	no	family	aws_glue_catalog, aws_glue_catalog_database, aws_glue_catalog_table, aws_glue_catalog_table_optimizer, aws_glue_classifier, aws_glue_connection, aws_glue_crawler, aws_glue_data_catalog_encryption_settings
 aws	aws:res-aws-glue-data-catalog	AWS Glue Data Catalog	Resource	no	family	aws_glue_data_catalog_encryption_settings
 aws	aws:res-aws-glue-data-quality	AWS Glue Data Quality	Resource	no	family	aws_glue_data_quality_ruleset
 aws	aws:arch-aws-iot-events	AWS IoT Events	Service	no	family	aws_iot_event_configurations
@@ -610,7 +611,6 @@ aws	aws:res-amazon-managed-blockchain-blockchain	Amazon Managed Blockchain Block
 aws	aws:arch-amazon-managed-grafana	Amazon Managed Grafana	Service	no	none	
 aws	aws:arch-amazon-managed-service-for-apache-flink	Amazon Managed Service for Apache Flink	Service	no	none	
 aws	aws:arch-amazon-managed-service-for-prometheus	Amazon Managed Service for Prometheus	Service	no	none	
-aws	aws:arch-amazon-managed-streaming-for-apache-kafka	Amazon Managed Streaming for Apache Kafka	Service	no	none	
 aws	aws:arch-amazon-managed-workflows-for-apache-airflow	Amazon Managed Workflows for Apache Airflow	Service	no	none	
 aws	aws:arch-amazon-monitron	Amazon Monitron	Service	no	none	
 aws	aws:arch-amazon-nova	Amazon Nova	Service	no	none	
@@ -776,13 +776,16 @@ azure	azure:03675-icon-service-azure-managed-redis	Azure Managed Redis	Service	y
 azure	azure:10836-icon-service-azure-service-bus	Azure Service Bus	Service	yes	exact	azurerm_servicebus_namespace
 azure	azure:10105-icon-service-container-registries	Container Registries	Service	yes	exact	azurerm_container_registry
 azure	azure:00039-icon-service-event-hubs	Event Hubs	Service	yes	exact	azurerm_eventhub, azurerm_eventhub_namespace
+azure	azure:10079-icon-service-expressroute-circuits	ExpressRoute Circuits	Service	yes	exact	azurerm_express_route_circuit
 azure	azure:10084-icon-service-firewalls	Firewalls	Service	yes	exact	azurerm_firewall
 azure	azure:10029-icon-service-function-apps	Function Apps	Service	yes	exact	azurerm_linux_function_app
+azure	azure:10182-icon-service-iot-hub	IoT Hub	Service	yes	exact	azurerm_iothub
 azure	azure:10245-icon-service-key-vaults	Key Vaults	Service	yes	exact	azurerm_key_vault
 azure	azure:10023-icon-service-kubernetes-services	Kubernetes Services	Service	yes	exact	azurerm_kubernetes_cluster
 azure	azure:00009-icon-service-log-analytics-workspaces	Log Analytics Workspaces	Service	yes	exact	azurerm_log_analytics_workspace
 azure	azure:10066-icon-service-network-watcher	Network Watcher	Service	yes	exact	azurerm_network_watcher
 azure	azure:10045-icon-service-notification-hubs	Notification Hubs	Service	yes	exact	azurerm_notification_hub
+azure	azure:02579-icon-service-private-endpoints	Private Endpoints	Service	yes	exact	azurerm_private_endpoint
 azure	azure:10069-icon-service-public-ip-addresses	Public IP Addresses	Service	yes	exact	azurerm_public_ip
 azure	azure:10007-icon-service-resource-groups	Resource Groups	Service	yes	exact	azurerm_resource_group
 azure	azure:10086-icon-service-storage-accounts	Storage Accounts	Service	yes	exact	azurerm_storage_account
@@ -790,6 +793,7 @@ azure	azure:10839-icon-service-storage-container	Storage Container	Service	yes	e
 azure	azure:00042-icon-service-stream-analytics-jobs	Stream Analytics Jobs	Service	yes	exact	azurerm_stream_analytics_job
 azure	azure:02742-icon-service-subnet	Subnet	Service	yes	exact	azurerm_subnet
 azure	azure:10021-icon-service-virtual-machine	Virtual Machine	Service	yes	exact	azurerm_virtual_machine
+azure	azure:10063-icon-service-virtual-network-gateways	Virtual Network Gateways	Service	yes	exact	azurerm_virtual_network_gateway
 azure	azure:10061-icon-service-virtual-networks	Virtual Networks	Service	yes	exact	azurerm_virtual_network
 azure	azure:00046-icon-service-app-service-plans	App Service Plans	Service	yes	exact	azurerm_service_plan
 azure	azure:10076-icon-service-application-gateways	Application Gateways	Service	yes	exact	azurerm_application_gateway
@@ -804,6 +808,7 @@ azure	azure:10062-icon-service-load-balancers	Load Balancers	Service	yes	exact	a
 azure	azure:10077-icon-service-local-network-gateways	Local Network Gateways	Service	yes	exact	azurerm_local_network_gateway
 azure	azure:10067-icon-service-network-security-groups	Network Security Groups	Service	yes	exact	azurerm_network_security_group
 azure	azure:10082-icon-service-route-tables	Route Tables	Service	yes	exact	azurerm_route_table
+azure	azure:10065-icon-service-traffic-manager-profiles	Traffic Manager Profiles	Service	yes	exact	azurerm_traffic_manager_profile
 azure	azure:10353-icon-service-virtual-wans	Virtual WANs	Service	yes	exact	azurerm_virtual_wan
 azure	azure:10121-icon-service-azure-cosmos-db	Azure Cosmos DB	Service	yes	family	azurerm_cosmosdb_account, azurerm_cosmosdb_cassandra_cluster, azurerm_cosmosdb_cassandra_datacenter, azurerm_cosmosdb_cassandra_keyspace, azurerm_cosmosdb_cassandra_table, azurerm_cosmosdb_gremlin_database, azurerm_cosmosdb_gremlin_graph, azurerm_cosmosdb_mongo_collection
 azure	azure:10787-icon-service-azure-databricks	Azure Databricks	Service	yes	family	azurerm_databricks_access_connector, azurerm_databricks_virtual_network_peering, azurerm_databricks_workspace, azurerm_databricks_workspace_root_dbfs_customer_managed_key
@@ -812,6 +817,9 @@ azure	azure:10162-icon-service-cognitive-services	Cognitive Services	Service	yes
 azure	azure:01030-icon-service-digital-twins	Digital Twins	Service	yes	family	azurerm_digital_twins_endpoint_eventgrid, azurerm_digital_twins_endpoint_eventhub, azurerm_digital_twins_endpoint_servicebus, azurerm_digital_twins_instance, azurerm_digital_twins_time_series_database_connection
 azure	azure:10032-icon-service-disks	Disks	Service	yes	family	azurerm_disk_access, azurerm_disk_encryption_set
 azure	azure:02631-icon-service-logic-apps	Logic Apps	Service	yes	family	azurerm_logic_app_action_custom, azurerm_logic_app_action_http, azurerm_logic_app_integration_account, azurerm_logic_app_integration_account_agreement, azurerm_logic_app_integration_account_assembly, azurerm_logic_app_integration_account_batch_configuration, azurerm_logic_app_integration_account_certificate, azurerm_logic_app_integration_account_map
+azure	azure:10166-icon-service-machine-learning	Machine Learning	Service	yes	family	azurerm_machine_learning_compute_cluster, azurerm_machine_learning_compute_instance, azurerm_machine_learning_datastore_blobstorage, azurerm_machine_learning_datastore_datalake_gen2, azurerm_machine_learning_datastore_fileshare, azurerm_machine_learning_inference_cluster, azurerm_machine_learning_registry, azurerm_machine_learning_synapse_spark
+azure	azure:10052-icon-service-signalr	SignalR	Service	yes	family	azurerm_signalr_service, azurerm_signalr_service_custom_certificate, azurerm_signalr_service_custom_domain, azurerm_signalr_service_network_acl, azurerm_signalr_shared_private_link_resource
+azure	azure:10145-icon-service-azure-data-explorer-clusters	Azure Data Explorer Clusters	Service	yes	none	
 azure	azure:10122-icon-service-azure-database-mysql-server	Azure Database MySQL Server	Service	yes	none	
 azure	azure:10131-icon-service-azure-database-postgresql-server	Azure Database PostgreSQL Server	Service	yes	none	
 azure	azure:02905-icon-service-azure-managed-grafana	Azure Managed Grafana	Service	yes	none	
@@ -819,6 +827,7 @@ azure	azure:10096-icon-service-azure-netapp-files	Azure NetApp Files	Service	yes
 azure	azure:10137-icon-service-cache-redis	Cache Redis	Service	yes	none	
 azure	azure:10044-icon-service-cognitive-search	Cognitive Search	Service	yes	none	
 azure	azure:02989-icon-service-container-apps-environments	Container Apps Environments	Service	yes	none	
+azure	azure:10104-icon-service-container-instances	Container Instances	Service	yes	none	
 azure	azure:10126-icon-service-data-factories	Data Factories	Service	yes	none	
 azure	azure:10227-icon-service-entra-managed-identities	Entra Managed Identities	Service	yes	none	
 azure	azure:10073-icon-service-front-door-and-cdn-profiles	Front Door and CDN Profiles	Service	yes	none	
@@ -840,23 +849,19 @@ azure	azure:03091-icon-service-azure-storage-mover	Azure Storage Mover	Service	n
 azure	azure:10098-icon-service-data-shares	Data Shares	Service	no	exact	azurerm_data_share
 azure	azure:03190-icon-service-elastic-san	Elastic SAN	Service	no	exact	azurerm_elastic_san
 azure	azure:10215-icon-service-event-grid-domains	Event Grid Domains	Service	no	exact	azurerm_eventgrid_domain
-azure	azure:10079-icon-service-expressroute-circuits	ExpressRoute Circuits	Service	no	exact	azurerm_express_route_circuit
 azure	azure:00701-icon-service-ip-groups	IP Groups	Service	no	exact	azurerm_ip_group
 azure	azure:10184-icon-service-iot-central-applications	IoT Central Applications	Service	no	exact	azurerm_iotcentral_application
-azure	azure:10182-icon-service-iot-hub	IoT Hub	Service	no	exact	azurerm_iothub
 azure	azure:01085-icon-service-log-analytics-query-pack	Log Analytics Query Pack	Service	no	exact	azurerm_log_analytics_query_pack
 azure	azure:10011-icon-service-management-groups	Management Groups	Service	no	exact	azurerm_management_group
 azure	azure:10080-icon-service-network-interfaces	Network Interfaces	Service	no	exact	azurerm_network_interface
 azure	azure:02237-icon-service-network-managers	Network Managers	Service	no	exact	azurerm_network_manager
 azure	azure:02939-icon-service-network-security-perimeters	Network Security Perimeters	Service	no	exact	azurerm_network_security_perimeter
-azure	azure:02579-icon-service-private-endpoints	Private Endpoints	Service	no	exact	azurerm_private_endpoint
 azure	azure:10068-icon-service-public-ip-addresses-classic	Public IP Addresses (Classic)	Service	no	exact	azurerm_public_ip
 azure	azure:02145-icon-service-resource-management-private-link	Resource Management Private Link	Service	no	exact	azurerm_resource_management_private_link
 azure	azure:10087-icon-service-storage-accounts-classic	Storage Accounts (Classic)	Service	no	exact	azurerm_storage_account
 azure	azure:10093-icon-service-storage-sync-services	Storage Sync Services	Service	no	exact	azurerm_storage_sync
 azure	azure:10002-icon-service-subscriptions	Subscriptions	Service	no	exact	azurerm_subscription
 azure	azure:10028-icon-service-virtual-machines-classic	Virtual Machines (Classic)	Service	no	exact	azurerm_linux_virtual_machine, azurerm_virtual_machine
-azure	azure:10063-icon-service-virtual-network-gateways	Virtual Network Gateways	Service	no	exact	azurerm_virtual_network_gateway
 azure	azure:10075-icon-service-virtual-networks-classic	Virtual Networks (Classic)	Service	no	exact	azurerm_virtual_network
 azure	azure:10048-icon-service-api-connections	API Connections	Service	no	exact	azurerm_api_connection
 azure	azure:10025-icon-service-availability-sets	Availability Sets	Service	no	exact	azurerm_availability_set
@@ -881,7 +886,6 @@ azure	azure:10365-icon-service-proximity-placement-groups	Proximity Placement Gr
 azure	azure:10071-icon-service-route-filters	Route Filters	Service	no	exact	azurerm_route_filter
 azure	azure:10036-icon-service-service-fabric-clusters	Service Fabric Clusters	Service	no	exact	azurerm_service_fabric_cluster
 azure	azure:10840-icon-service-storage-queue	Storage Queue	Service	no	exact	azurerm_storage_queue
-azure	azure:10065-icon-service-traffic-manager-profiles	Traffic Manager Profiles	Service	no	exact	azurerm_traffic_manager_profile
 azure	azure:00003-icon-service-advisor	Advisor	Service	no	family	azurerm_advisor_suppression
 azure	azure:10148-icon-service-analysis-services	Analysis Services	Service	no	family	azurerm_analysis_services_server
 azure	azure:10047-icon-service-app-service-environments	App Service Environments	Service	no	family	azurerm_app_service_environment_v3
@@ -905,7 +909,6 @@ azure	azure:10019-icon-service-cost-management	Cost Management	Service	no	family
 azure	azure:10015-icon-service-dashboard	Dashboard	Service	no	family	azurerm_dashboard_grafana, azurerm_dashboard_grafana_managed_private_endpoint
 azure	azure:10094-icon-service-data-box	Data Box	Service	no	family	azurerm_databox_edge_device
 azure	azure:10041-icon-service-disks-classic	Disks (Classic)	Service	no	family	azurerm_disk_access, azurerm_disk_encryption_set
-azure	azure:10166-icon-service-machine-learning	Machine Learning	Service	no	family	azurerm_machine_learning_compute_cluster, azurerm_machine_learning_compute_instance, azurerm_machine_learning_datastore_blobstorage, azurerm_machine_learning_datastore_datalake_gen2, azurerm_machine_learning_datastore_fileshare, azurerm_machine_learning_inference_cluster, azurerm_machine_learning_registry, azurerm_machine_learning_synapse_spark
 azure	azure:10008-icon-service-marketplace	Marketplace	Service	no	family	azurerm_marketplace_agreement, azurerm_marketplace_role_assignment
 azure	azure:00001-icon-service-monitor	Monitor	Service	no	family	azurerm_monitor_aad_diagnostic_setting, azurerm_monitor_action_group, azurerm_monitor_activity_log_alert, azurerm_monitor_alert_processing_rule_action_group, azurerm_monitor_alert_processing_rule_suppression, azurerm_monitor_alert_prometheus_rule_group, azurerm_monitor_autoscale_setting, azurerm_monitor_data_collection_endpoint
 azure	azure:10316-icon-service-policy	Policy	Service	no	family	azurerm_policy_definition, azurerm_policy_set_definition, azurerm_policy_virtual_machine_configuration_assignment
@@ -915,7 +918,6 @@ azure	azure:10209-icon-service-relays	Relays	Service	no	family	azurerm_relay_hyb
 azure	azure:10834-icon-service-search	Search	Service	no	family	azurerm_search_service, azurerm_search_service_datasource_blob, azurerm_search_shared_private_link_service
 azure	azure:00321-icon-service-security	Security	Service	no	family	azurerm_security_center_assessment, azurerm_security_center_assessment_policy, azurerm_security_center_automation, azurerm_security_center_contact, azurerm_security_center_server_vulnerability_assessment_virtual_machine, azurerm_security_center_server_vulnerability_assessments_setting, azurerm_security_center_setting, azurerm_security_center_storage_defender
 azure	azure:10004-icon-service-service-health	Service Health	Service	no	family	azurerm_healthbot, azurerm_healthcare_dicom_service, azurerm_healthcare_fhir_service, azurerm_healthcare_medtech_service, azurerm_healthcare_medtech_service_fhir_destination, azurerm_healthcare_service, azurerm_healthcare_workspace
-azure	azure:10052-icon-service-signalr	SignalR	Service	no	family	azurerm_signalr_service, azurerm_signalr_service_custom_certificate, azurerm_signalr_service_custom_domain, azurerm_signalr_service_network_acl, azurerm_signalr_shared_private_link_resource
 azure	azure:10230-icon-service-users	Users	Service	no	family	azurerm_user_assigned_identity
 azure	azure:10374-icon-service-abs-member	ABS Member	Service	no	none	
 azure	azure:038647133-icon-service-aca-sandboxes	ACA Sandboxes	Service	no	none	
@@ -971,7 +973,6 @@ azure	azure:036687350-icon-service-azure-confidential-clean-rooms	Azure Confiden
 azure	azure:03495-icon-service-azure-consumption-commitment	Azure Consumption Commitment	Service	no	none	
 azure	azure:03401-icon-service-azure-container-storage	Azure Container Storage	Service	no	none	
 azure	azure:10216-icon-service-azure-data-catalog	Azure Data Catalog	Service	no	none	
-azure	azure:10145-icon-service-azure-data-explorer-clusters	Azure Data Explorer Clusters	Service	no	none	
 azure	azure:035824068-icon-service-azure-data-sharing	Azure Data Sharing	Service	no	none	
 azure	azure:033740592-icon-service-azure-data-transfer	Azure Data Transfer	Service	no	none	
 azure	azure:10123-icon-service-azure-database-mariadb-server	Azure Database MariaDB Server	Service	no	none	
@@ -1061,7 +1062,6 @@ azure	azure:02509-icon-service-connected-cache	Connected Cache	Service	no	none
 azure	azure:02573-icon-service-connected-vehicle-platform	Connected Vehicle Platform	Service	no	none	
 azure	azure:10081-icon-service-connections	Connections	Service	no	none	
 azure	azure:10375-icon-service-consortium	Consortium	Service	no	none	
-azure	azure:10104-icon-service-container-instances	Container Instances	Service	no	none	
 azure	azure:00795-icon-service-content-moderators	Content Moderators	Service	no	none	
 azure	azure:03390-icon-service-content-safety	Content Safety	Service	no	none	
 azure	azure:10789-icon-service-controls	Controls	Service	no	none	

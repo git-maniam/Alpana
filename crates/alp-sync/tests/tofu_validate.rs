@@ -11,7 +11,7 @@
 //! right kind, so a catalogue entry that leaves a required argument out, or names one the provider
 //! does not have, fails here instead of for the user.
 
-use alp_core::{TofuData, TofuResource, TofuValue};
+use alp_core::{TofuBlock, TofuData, TofuResource, TofuValue};
 use alp_sync::{DocumentEngine, EngineSettings};
 use alp_tofu::Catalogue;
 use serde_json::Value;
@@ -36,6 +36,29 @@ fn sample(kind: &Value) -> TofuValue {
     }
 }
 
+/// One instance of every block the provider requires, with its required arguments filled.
+fn filled_blocks(blocks: &[alp_tofu::catalogue::Block]) -> Vec<TofuBlock> {
+    let mut out = Vec::new();
+    for b in blocks.iter().filter(|b| b.min_items > 0) {
+        for _ in 0..b.min_items {
+            let mut block = TofuBlock {
+                block_type: b.name.clone(),
+                ..TofuBlock::default()
+            };
+            for f in b
+                .fields
+                .iter()
+                .filter(|f| (f.required || f.asked) && f.secret.is_none())
+            {
+                block.args.insert(f.name.clone(), sample(&f.value_type));
+            }
+            block.blocks = filled_blocks(&b.blocks);
+            out.push(block);
+        }
+    }
+    out
+}
+
 #[test]
 #[ignore = "needs a downloaded provider (ALPANA_TOFU_VALIDATE=cloud:dir)"]
 fn every_drawable_type_validates() {
@@ -54,7 +77,7 @@ fn every_drawable_type_validates() {
     let mut doc = String::from("architecture-beta\n");
     let mut data = TofuData::default();
     for (i, r) in catalogue.resources.iter().enumerate() {
-        if !r.drawable() || !r.blocks.is_empty() && r.blocks.iter().any(|b| b.min_items > 0) {
+        if !r.drawable() {
             continue;
         }
         if only
@@ -77,6 +100,7 @@ fn every_drawable_type_validates() {
         {
             res.args.insert(f.name.clone(), sample(&f.value_type));
         }
+        res.blocks = filled_blocks(&r.blocks);
         data.resources.insert(id, res);
     }
     let mut e = DocumentEngine::from_registry(&doc, EngineSettings::default());
