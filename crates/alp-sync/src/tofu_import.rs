@@ -514,6 +514,12 @@ impl Step<'_> {
             k.group = k.group.as_ref().and_then(|a| keys.get(a).cloned());
         }
         self.changed |= self.engine.set_tofu_in_group(data, self.group);
+        // Most of the diagram is new: lay it all out, as for pasted Mermaid (spec §9), in the
+        // same undo step. An established diagram keeps the positions its owner chose.
+        let drawn = review.imported.nodes.len();
+        if drawn > 0 && review.additions.len() * 2 > drawn {
+            self.changed |= self.engine.auto_arrange_in_group(self.measurer, self.group);
+        }
         Ok(())
     }
 

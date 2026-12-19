@@ -121,11 +121,17 @@ fn label(names: &Names, resource_type: &str, hcl_name: &str, body: &Body) -> Str
 
 /// [`label`] when the declaration gives the resource a name of its own.
 fn named(names: &Names, body: &Body) -> Option<String> {
-    let named = ["name", "account_id", "domain_name", "function_name"]
-        .iter()
-        .find_map(|k| body.get(k))
-        .and_then(|e| names.text(e, 0))
-        .filter(|(t, _)| !t.trim_matches('…').is_empty());
+    let named = [
+        "name",
+        "account_id",
+        "domain_name",
+        "function_name",
+        "secret_id",
+    ]
+    .iter()
+    .find_map(|k| body.get(k))
+    .and_then(|e| names.text(e, 0))
+    .filter(|(t, _)| !t.trim_matches('…').is_empty());
     let (mut text, _) = named?;
     let range = ["address_space", "address_prefixes", "ip_cidr_range"]
         .iter()
@@ -176,7 +182,7 @@ fn references(body: &Body, out: &mut Vec<(String, String, bool)>) {
         out.extend(
             inner
                 .into_iter()
-                .map(|(a, _, _)| (a, block.kind.clone(), false)),
+                .map(|(a, _, direct)| (a, block.kind.clone(), direct)),
         );
     }
 }
@@ -414,23 +420,48 @@ pub(super) fn plan(
             links.push(reference(address, target, ""));
         }
     }
+    // (resource type, who holds the role, what it is on, the argument that names the role)
+    const GRANTS: [(&str, &str, &str, &str); 3] = [
+        (
+            "azurerm_role_assignment",
+            "principal_id",
+            "scope",
+            "role_definition_name",
+        ),
+        (
+            "google_storage_bucket_iam_member",
+            "member",
+            "bucket",
+            "role",
+        ),
+        (
+            "google_secret_manager_secret_iam_member",
+            "member",
+            "secret_id",
+            "role",
+        ),
+    ];
     for item in items {
         let block = &item.decl.block;
-        if block.kind != "resource"
-            || block.labels.first().map(String::as_str) != Some("azurerm_role_assignment")
-        {
+        let Some((_, holder_arg, scope_arg, role_arg)) = GRANTS.iter().find(|(t, ..)| {
+            block.kind == "resource" && block.labels.first().map(String::as_str) == Some(*t)
+        }) else {
             continue;
-        }
+        };
         let at = |name: &str| {
             let mut v = Vec::new();
-            block
-                .body
-                .get(name)
-                .into_iter()
-                .for_each(|e| mentioned(e, &mut v));
+            if let Some(e) = block.body.get(name) {
+                let one = Body {
+                    attrs: vec![(name.to_owned(), e.clone())],
+                    blocks: Vec::new(),
+                };
+                let mut found = Vec::new();
+                references(&one, &mut found);
+                v.extend(found.into_iter().map(|(a, _, _)| a));
+            }
             v.into_iter().find(|a| canvas.contains_key(a))
         };
-        let (Some(holder), Some(scope)) = (at("principal_id"), at("scope")) else {
+        let (Some(holder), Some(scope)) = (at(holder_arg), at(scope_arg)) else {
             continue;
         };
         if holder == scope || known(&links, &holder, &scope) {
@@ -440,12 +471,31 @@ pub(super) fn plan(
                 continue;
             }
         }
-        let role = match block.body.get("role_definition_name") {
-            Some(Expr::Str(s)) => s.clone(),
+        let role = match block.body.get(role_arg) {
+            Some(Expr::Str(s)) => s.strip_prefix("roles/").unwrap_or(s).to_owned(),
             _ => "role".to_owned(),
         };
         links.push(reference(&holder, &scope, &role));
     }
+    // `a → holder → target` already says that `a` uses `target`: a direct arrow beside a
+    // role-labelled path only crowds the picture.
+    let paths: Vec<(String, String)> = links
+        .iter()
+        .filter(|l| !l.args.is_empty())
+        .map(|l| (l.source.clone(), l.target.clone()))
+        .collect();
+    let snapshot: Vec<(String, String)> = links
+        .iter()
+        .map(|l| (l.source.clone(), l.target.clone()))
+        .collect();
+    links.retain(|l| {
+        !l.args.is_empty()
+            || !paths.iter().any(|(holder, target)| {
+                *target == l.target
+                    && *holder != l.source
+                    && snapshot.iter().any(|(s, t)| *s == l.source && t == holder)
+            })
+    });
     let all: Vec<&TofuLink> = existing.iter().chain(&links).collect();
     let sides = sides(&all, &parents, &canvas.keys().cloned().collect::<Vec<_>>());
     Plan {
@@ -526,7 +576,7 @@ fn sides(
         let mut used: BTreeMap<(&str, bool), usize> = BTreeMap::new();
         let mut chosen: BTreeMap<(&str, &str), (&str, &str)> = BTreeMap::new();
         for (x, y, at) in &pairs {
-            let fan = ["B"];
+            let fan = ["B", "R", "L"];
             let sides = *chosen.entry((x, y)).or_insert_with(|| {
                 let down = rank[y.as_str()] > rank[x.as_str()];
                 let n = used.entry((x, down)).or_default();

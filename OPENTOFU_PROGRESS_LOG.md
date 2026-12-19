@@ -219,3 +219,15 @@ The OpenTofu pane lets the user add and remove files (`.tofu`, `.tf`, `.tfvars`,
 - `.tfvars` / `.tfvars.json` only supply variable values for labels (`rg-${var.prefix}` shows `rg-demo`). Nothing is evaluated and they generate nothing; a later file overrides an earlier one.
 - Removing a file is part of the draft: Discard draft brings it back, and an applied removal is one undo step.
 - Tests: `alp-sync/tests/tofu_extra_files.rs`, `alp-export/tests/tofu_export.rs`, the draft test in `alp-app`.
+
+## Google library system redraw (2026-12-19)
+
+Fixture `alp-tofu/tests/fixtures/gcp_library` (the user's five files and `terraform.tfvars`), test `alp-sync/tests/tofu_gcp_library.rs`. Fixes in `import/proxy.rs` and the redraw:
+
+- A container named inside a nested block (Cloud Run `vpc_access`, Cloud SQL `ip_configuration`) now places the resource: Cloud Run sits in the subnet, SQL in the VPC.
+- `secret_id` names a secret (`gradlib-prod-db-password`), not "Secret Manager Secret x".
+- `google_storage_bucket_iam_member` and `google_secret_manager_secret_iam_member` draw as a labelled edge from the member to the bucket or secret (`storage.objectAdmin`). A direct arrow that the `a → holder → target` path already explains is dropped.
+- Edge sides fan out over bottom, right and left.
+- A redraw that makes more than half of the diagram new now lays it all out (`auto_arrange_in_group`, the same undo step); an established diagram keeps its positions.
+
+Open: Identity Platform has no catalogue entry (the icon `gcp:identity-platform` exists, but `resources/tofu/gcp.schema.json` has no `google_identity_platform_config`; regenerate the schema rather than editing it by hand). The Gemini picture's Users, College IdP and Pluralsight boxes are not in the OpenTofu text, so they are not drawn. A fourth edge from one source can still cross a neighbour.

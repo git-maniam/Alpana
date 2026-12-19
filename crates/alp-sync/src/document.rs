@@ -2020,6 +2020,30 @@ impl DocumentEngine {
         }
     }
 
+    /// [`Self::auto_arrange`] as part of the undo step `group` (a redraw that made most of the
+    /// diagram new). Returns whether anything moved.
+    pub(crate) fn auto_arrange_in_group(
+        &mut self,
+        measurer: &dyn TextMeasurer,
+        group: u64,
+    ) -> bool {
+        if self.model.is_none() {
+            return false;
+        }
+        let before = self.sidecar.clone();
+        let old_geometry = self.geometry.clone();
+        self.sidecar.positions.clear();
+        self.sidecar.waypoints.clear();
+        self.resolve_geometry(&[], &[], None, measurer);
+        let side = SidecarDelta::diff(&before, &self.sidecar);
+        if side.is_empty() && old_geometry == self.geometry {
+            return false;
+        }
+        self.push_entry(None, side, Some((Origin::Command, group)), "");
+        self.revision += 1;
+        true
+    }
+
     /// Redraw Canvas (CR-007): parse the code again and lay everything out from scratch, as if
     /// the text had just been pasted. Stored positions and bends of the Mermaid elements are
     /// discarded; foreign shapes and their links keep their rects. One undo step.
