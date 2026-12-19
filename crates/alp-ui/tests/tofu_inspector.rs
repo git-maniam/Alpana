@@ -1667,3 +1667,67 @@ fn a_load_balancer_registers_private_ip_targets_without_a_node() {
         "{text}"
     );
 }
+
+/// Imports the text and returns the redrawn diagram's source (a probe for what survives).
+fn redrawn(files: &[String]) -> String {
+    let mut imported = alp_sync::DocumentEngine::from_registry(
+        "architecture-beta\n",
+        alp_sync::EngineSettings::default(),
+    );
+    imported.set_preset(Some("aws"));
+    let reviewed = alp_sync::tofu_import::review(&imported, &files.join("\n")).unwrap();
+    alp_sync::tofu_import::apply(&mut imported, &reviewed, &alp_render::text::ApproxMeasurer)
+        .unwrap();
+    imported.save_text()
+}
+
+/// The diagram of a load balancer that forwards to a function and to a scaling group.
+fn forwarding_files() -> Vec<String> {
+    let mut ed = Editor::new(
+        "architecture-beta\n    group cloud(aws:aws-cloud)[Cloud]\n    group net(aws:virtual-private-cloud-vpc)[Net] in cloud\n    group a(aws:public-subnet)[A] in net\n    service lb(aws:arch-elastic-load-balancing)[LB] in a\n    service fn(aws:arch-aws-lambda)[Fn]\n    service web(aws:arch-amazon-ec2-auto-scaling)[Web] in a\n    lb:R --> L:fn\n    lb:B --> T:web\n",
+    );
+    change(&mut ed, "aws/provider", Some("region"), "us-east-1");
+    for (link, port) in [("aws/link/lb→fn#0", "80"), ("aws/link/lb→web#0", "81")] {
+        change(&mut ed, link, Some("@relation"), "target");
+        change(&mut ed, link, Some("listener_protocol"), "HTTP");
+        change(&mut ed, link, Some("listener_port"), port);
+    }
+    ed.engine().tofu_generate().unwrap().files.to_vec()
+}
+
+#[test]
+fn redraw_draws_a_function_and_a_scaling_group_behind_a_load_balancer() {
+    let files = forwarding_files();
+    let source = redrawn(&files);
+    let edges = source.lines().filter(|l| l.contains(" -- ")).count();
+    assert_eq!(edges, 2, "{source}");
+    // The same text comes back, so nothing was lost or invented.
+    let mut again =
+        alp_sync::DocumentEngine::from_registry(&source, alp_sync::EngineSettings::default());
+    again.set_preset(Some("aws"));
+    let main = |f: &[String]| f[3].clone();
+    let original = main(&files);
+    let back = main(&again.tofu_generate().unwrap().files);
+    for needle in [
+        "target_type = \"lambda\"",
+        "target_id        = aws_lambda_function.fn.arn",
+        "resource \"aws_autoscaling_attachment\"",
+        "autoscaling_group_name = aws_autoscaling_group.web.name",
+    ] {
+        assert!(original.contains(needle), "{original}");
+        assert!(back.contains(needle), "{back}");
+    }
+}
+
+#[test]
+fn a_changed_scaling_attachment_stays_text_and_draws_no_link() {
+    let mut files = forwarding_files();
+    // Not something the generator writes, so it must be kept as written, not drawn as a link.
+    files[3] = files[3].replace(
+        "autoscaling_group_name = aws_autoscaling_group.web.name",
+        "autoscaling_group_name = aws_autoscaling_group.web.name\n  # kept by hand\n  lb_target_group_arn_extra = \"x\"",
+    );
+    let source = redrawn(&files);
+    let edges = source.lines().filter(|l| l.contains(" -- ")).count();
+    assert_eq!(edges, 1, "{source}");
+}

@@ -735,13 +735,29 @@ fn suggest(
         let key = format!("network {source} {target} {:?}", l.args);
         groups.entry(key).or_default().push(l);
     }
+    // What a group holds: an instance by id, a function by arn, or a scaling group's own
+    // attachment. A guess here is dropped later unless regenerating gives the same text.
+    let mut held: Vec<(String, String, Option<&Expr>)> = Vec::new();
     for (_, attachment) in of_type("aws_lb_target_group_attachment") {
-        let (Some(group), Some(instance)) = (
+        let (Some(group), Some(target)) = (
             target_of(attachment.get("target_group_arn"), "arn"),
-            target_of(attachment.get("target_id"), "id"),
+            target_of(attachment.get("target_id"), "id")
+                .or_else(|| target_of(attachment.get("target_id"), "arn")),
         ) else {
             continue;
         };
+        held.push((group, target, attachment.get("port")));
+    }
+    for (_, attachment) in of_type("aws_autoscaling_attachment") {
+        let (Some(group), Some(target)) = (
+            target_of(attachment.get("lb_target_group_arn"), "arn"),
+            target_of(attachment.get("autoscaling_group_name"), "name"),
+        ) else {
+            continue;
+        };
+        held.push((group, target, None));
+    }
+    for (group, instance, port) in held {
         let listener = of_type("aws_lb_listener").into_iter().find(|(_, l)| {
             l.blocks
                 .iter()
@@ -762,7 +778,7 @@ fn suggest(
                 ("listener_port", listener.get("port")),
                 ("certificate_arn", listener.get("certificate_arn")),
                 ("target_protocol", tg.get("protocol")),
-                ("target_port", attachment.get("port")),
+                ("target_port", port),
             ],
         );
         groups
