@@ -430,6 +430,27 @@ fn dropping_a_column_past_the_end_pads_with_a_space() {
 }
 
 #[test]
+fn dropping_on_an_empty_cell_inside_the_grid_pads_up_to_it() {
+    // `c:4` does not fit beside `a b`, so cells (0,2) and (0,3) are empty.
+    let src = "block\n columns 4\n a b\n c:4\n d\n";
+    let (b, g) = rects(src);
+    let a = rect_of(&b, &g, "a");
+    let unit = a.width() + layout::GAP;
+    let at = |col: f64| move |r: Rect| Rect::from_center_size((a.center().x + unit * col, a.center().y), r.size());
+    let cmd = drop(src, "d", at(3.0)).unwrap();
+    let ModelCommand::Batch(v) = cmd else { panic!("{cmd:?}") };
+    assert!(
+        matches!(&v[0], ModelCommand::AddElement { props, .. } if props.contains(&("span".to_owned(), PropValue::Int(1)))
+            && props.contains(&("before".to_owned(), PropValue::Int(b.by_id["c"].0 as i64)))),
+        "{v:?}"
+    );
+    assert_eq!(v[1], ModelCommand::Reorder { id: b.by_id["d"], before: Some(b.by_id["c"]) });
+    // The next cell needs no space.
+    let cmd = drop(src, "d", at(2.0)).unwrap();
+    assert_eq!(cmd, ModelCommand::Reorder { id: b.by_id["d"], before: Some(b.by_id["c"]) });
+}
+
+#[test]
 fn dropping_into_a_composite_reparents() {
     let src = "block\n columns 2\n a\n block:g\n x y\n end\n";
     let (b, g) = rects(src);

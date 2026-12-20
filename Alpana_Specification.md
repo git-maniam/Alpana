@@ -3158,6 +3158,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 - [x] Gantt: live today line and date picker (CR-016, 2026-12-20; the red line follows `todayMarker`, and a new `FieldType::Date` shows a calendar popup on the task's Start date and End date, written in the diagram's own `dateFormat`).
 - [x] Event Modeling: drag a frame to another lane of its family (CR-019, 2026-12-20; sets or clears its namespace). Canvas editing of `entity`, `note` and `gwt` stays deferred on purpose: Mermaid 12.3 draws none of the three, so an edit would show nothing.
 - [x] Sequence: drag a participant into or out of a box (CR-020, 2026-12-20).
+- [x] Block: drag into an exact empty cell (CR-021, 2026-12-20).
 - [x] Class: members table editor (CR-018, 2026-12-20; a generic `FieldType::Lines` list editor with add, remove and move up or down; dragging members stays open).
 - [x] Gallery: Blank and Example choices (CR-017, 2026-12-20: every type with templates ends its picker with a header-only Blank). Tutorial is a MAY (§7.6) and stays open.
 
@@ -3201,6 +3202,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 | **CR-018** | **Class members table** | The class inspector edits members as rows (edit in place, add, remove, move up or down) through the new `FieldType::Lines`, which any kind can use. Each change is one minimal edit. | §7.4, G.4 |
 | **CR-019** | **Event Modeling lane drag** | A frame drags in any direction; dropped in another lane of its own family it takes that lane's namespace (or loses it in the plain lane), and a sideways move still reorders. | §12.34, G.4 |
 | **CR-020** | **Sequence box membership by drag** | A participant dragged into another box's frame joins that box, and out of its frame leaves it; a box's members stay together and its last member cannot leave. | §12.19, G.4 |
+| **CR-021** | **Block exact-cell drag** | A block dropped on an empty cell lands exactly there: `space` blocks are inserted for the empty cells before it. Dropping on a block still puts it before or after that block. | §12.21, G.4 |
 
 **CR-012 status (18 December 2026):** Built and committed (`ba8e753`, `c6802f3`): no-wrap editors with a fixed gutter, a shared code font size (default 12 px, on-screen control), a file list with edited markers, and kept resources in the Resources pane. Not yet checked by hand: keyboard order, VoiceOver, long files, Apply/Discard/paste click-through; the wireframe footer and caret readout are not built. See [the progress log](OPENTOFU_PROGRESS_LOG.md).
 

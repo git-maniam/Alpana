@@ -20,7 +20,7 @@
 //! placement produces, and a drag only changes the model (statement order, `:n`, `columns`).
 //! Canvas: add blocks, shapes, composites, spaces and arrows; connect; edit label, shape,
 //! span, columns, arrow direction and link properties; drag to reorder or move between
-//! containers (padding with a `space` past the end of a row); resize to change a span or a
+//! containers (padding with `space` blocks up to an empty cell); resize to change a span or a
 //! composite's `columns`; delete. Each of these rewrites only the affected tokens or lines.
 //! Unsupported: `~~~` invisible links (Mermaid lexes them as ids), markdown labels and
 //! `accTitle`/`accDescr` (Mermaid rejects both in this diagram), the `(-` `-)` cloud delimiters,
@@ -30,8 +30,10 @@
 //! of a removed composite, moving or removing items declared inside a chained link, and
 //! anything the post-edit check rejects. Regeneration writes one block per line and the links
 //! at the end of the top level.
-//! Deferred: dropping onto an exact empty cell (M4 reorders and pads only past the end of a
-//! row), inserting `space` blocks to keep a cell in place.
+//! Dropping on a block puts the item before it (left half) or after it (right half); dropping on
+//! an empty cell, in the grid or past the end of a row, puts it exactly there by inserting `space`
+//! blocks for the empty cells before it.
+//! Deferred: inserting `space` blocks to keep the other cells in place when an item leaves.
 //! Limits: input of at most 10 MB, composite nesting of at most 1,000, spans above 64 columns
 //! are drawn as 64.
 use alp_core::kind::Template;

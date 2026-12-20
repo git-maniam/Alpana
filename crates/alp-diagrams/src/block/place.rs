@@ -4,7 +4,7 @@
 //! it where it was dropped; a drop beyond the last item of a row pads with a `space`. A
 //! horizontal resize sets the column span, and resizing a composite sets its `columns`.
 
-use super::layout::{self, Grid, GAP, PAD};
+use super::layout::{self, Grid, GAP, MIN_ROW, PAD};
 use super::model::{Block, Kind};
 use super::syntax::Cols;
 use alp_core::layout::Geometry;
@@ -86,6 +86,54 @@ fn container_at(b: &Block, g: &Geometry, id: ElementId, p: Point) -> Option<Elem
         .map(|i| i.eid)
 }
 
+/// One child in the flow of a container, by position (`row * cols + col`).
+struct Flow {
+    id: ElementId,
+    start: usize,
+    /// Where the next child would start.
+    next: usize,
+}
+
+/// Mermaid's reading-order placement of `kids` in `cols` columns.
+fn flow(b: &Block, kids: &[ElementId], cols: usize) -> Vec<Flow> {
+    let (mut row, mut col) = (0usize, 0usize);
+    let mut out = Vec::with_capacity(kids.len());
+    for k in kids {
+        let span = b.items.get(k).map_or(1, |i| i.span.unwrap_or(1).clamp(1, 64) as usize).min(cols);
+        if col + span > cols {
+            row += 1;
+            col = 0;
+        }
+        let start = row * cols + col;
+        col += span;
+        if col >= cols {
+            row += 1;
+            col = 0;
+        }
+        out.push(Flow { id: *k, start, next: row * cols + col });
+    }
+    out
+}
+
+/// The cell `p` falls in on `grid`, as (row, column); rows below the last count on.
+fn cell_at(grid: &Grid, p: Point, cols: Option<usize>) -> (usize, usize) {
+    let unit = (grid.col_w + GAP).max(1.0);
+    let col = ((p.x - grid.inner.x0) / unit).floor().max(0.0) as usize;
+    let col = col.min(cols.map_or(64, |c| c - 1));
+    if cols.is_none() {
+        return (0, col);
+    }
+    let row = grid
+        .rows
+        .iter()
+        .position(|(top, h)| p.y < top + h + GAP / 2.0)
+        .unwrap_or_else(|| {
+            let bottom = grid.rows.last().map_or(grid.inner.y0, |(t, h)| t + h);
+            grid.rows.len() + (((p.y - bottom - GAP / 2.0) / (MIN_ROW + GAP)).floor().max(0.0) as usize).min(4)
+        });
+    (row, col)
+}
+
 fn mv(
     b: &Block,
     g: &Geometry,
@@ -103,21 +151,50 @@ fn mv(
         .copied()
         .filter(|k| *k != id)
         .collect();
-    let before = kids.iter().copied().find(|k| {
-        g.rects.get(k).is_some_and(|r| {
-            c.y < r.y0 || (c.y <= r.y1 && c.x < r.center().x)
-        })
-    });
-    let mut cmds = Vec::new();
-    let same_parent = it.parent == target;
-    let pad = match (before, kids.last().and_then(|k| g.rects.get(k))) {
-        (None, Some(last)) if c.y >= last.y0 && c.y <= last.y1 && c.x > last.x1 => {
-            let unit = grids.get(&target).map_or(60.0, |gr| gr.col_w + GAP);
-            ((c.x - last.x1) / unit).floor() as i64
-        }
-        _ => 0,
+    // Dropped on an empty cell: the cell it lands on, then the flow of the other children without the moved item:
+    // the item goes before the first child that starts at or after that cell, and `space`
+    // blocks fill the empty cells between the child before it and the cell.
+    let eff = match b.scope_of(target).and_then(|s| s.columns) {
+        Some(Cols::N(n)) => Some((n as usize).clamp(1, 1000)),
+        _ => None,
     };
-    if same_parent && pad == 0 {
+    let on_block = kids.iter().any(|k| g.rects.get(k).is_some_and(|r| r.contains(c)));
+    let (before, pads) = match grids.get(&target) {
+        // Dropped on a block: before it on its left half, after it on its right half.
+        _ if on_block => {
+            let before = kids.iter().copied().find(|k| {
+                g.rects.get(k).is_some_and(|r| c.y < r.y0 || (c.y <= r.y1 && c.x < r.center().x))
+            });
+            (before, Vec::new())
+        }
+        Some(grid) => {
+            let (row, col) = cell_at(grid, c, eff);
+            let n = eff.unwrap_or(1000);
+            let span = it.span.unwrap_or(1).clamp(1, 64) as usize;
+            let col = if eff.is_some() && col + span > n { n.saturating_sub(span) } else { col };
+            let want = row * n + col;
+            let fl = flow(b, &kids, n);
+            let at = fl.iter().position(|f| f.start >= want);
+            let cursor = match at {
+                Some(0) => 0,
+                Some(k) => fl[k - 1].next,
+                None => fl.last().map_or(0, |f| f.next),
+            };
+            let mut pads = Vec::new();
+            let (mut left, mut pos) = (want.saturating_sub(cursor).min(64), cursor);
+            while left > 0 {
+                let room = if eff.is_some() { n - pos % n } else { left };
+                let take = room.min(left);
+                pads.push(take as i64);
+                left -= take;
+                pos += take;
+            }
+            (at.map(|k| fl[k].id), pads)
+        }
+        None => (None, Vec::new()),
+    };
+    let same_parent = it.parent == target;
+    if same_parent && pads.is_empty() {
         // Nothing to do when the item would stay where it is.
         let order = &b.scope_of(it.parent)?.children;
         let at = order.iter().position(|k| *k == id)?;
@@ -129,21 +206,26 @@ fn mv(
             return None;
         }
     }
+    let mut cmds = Vec::new();
     if !same_parent {
         cmds.push(ModelCommand::Reparent {
             ids: vec![id],
             parent: target,
         });
     }
-    if pad > 0 {
+    for span in &pads {
+        let mut props = vec![("span".to_owned(), PropValue::Int(*span))];
+        if let Some(t) = before {
+            props.push(("before".to_owned(), PropValue::Int(i64::try_from(t.0).unwrap_or(0))));
+        }
         cmds.push(ModelCommand::AddElement {
             kind: ElementKind::new("space"),
             id_hint: None,
-            props: vec![("span".to_owned(), PropValue::Int(pad.min(64)))],
+            props,
             parent: target,
         });
     }
-    if before.is_some() || same_parent || pad > 0 {
+    if before.is_some() || same_parent || !pads.is_empty() {
         cmds.push(ModelCommand::Reorder { id, before });
     }
     match cmds.len() {

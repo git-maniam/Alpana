@@ -178,6 +178,17 @@ fn add(
         if key == "id" {
             continue;
         }
+        if key == "before" {
+            // Where among its siblings the new item goes (default: the end).
+            if let (PropValue::Int(t), Some(s)) = (v, b.scope_mut(parent)) {
+                let t = ElementId(u64::try_from(*t).unwrap_or(0));
+                if let Some(at) = s.children.iter().position(|c| *c == t) {
+                    s.children.retain(|c| *c != eid);
+                    s.children.insert(at.min(s.children.len()), eid);
+                }
+            }
+            continue;
+        }
         set_item_prop(b, eid, key, v)?;
     }
     if k == Kind::Composite {

@@ -297,3 +297,28 @@ fn oracle_palette_and_template_output_renders() {
         .collect();
     assert!(bad.is_empty(), "{}", bad.join("\n---\n"));
 }
+
+#[test]
+fn a_space_can_be_added_before_a_sibling() {
+    let src = "block\n    columns 4\n    a b\n    c:4\n    d\n";
+    let b = parse(src).b;
+    let cmd = ModelCommand::Batch(vec![
+        ModelCommand::AddElement {
+            kind: ElementKind::new("space"),
+            id_hint: None,
+            props: vec![
+                ("span".to_owned(), PropValue::Int(1)),
+                ("before".to_owned(), PropValue::Int(b.by_id["c"].0 as i64)),
+            ],
+            parent: None,
+        },
+        ModelCommand::Reorder { id: b.by_id["d"], before: Some(b.by_id["c"]) },
+    ]);
+    // A batch has no minimal plan: the canonical text is regenerated from the edited model.
+    let mut edited = b.clone();
+    edited.apply(&cmd).unwrap();
+    let out = alp_core::model::DiagramModel::serialize(&edited, &SerializeStyle::default());
+    let ids: Vec<&str> = out.split_whitespace().collect();
+    let pos = |w: &str| ids.iter().position(|x| *x == w).unwrap();
+    assert!(pos("b") < pos("space") && pos("space") < pos("d") && pos("d") < pos("c:4"), "{out}");
+}

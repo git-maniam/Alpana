@@ -23,7 +23,7 @@ pub const PAD: f64 = 12.0;
 /// Narrowest column.
 const MIN_COL: f64 = 44.0;
 /// Shortest row.
-const MIN_ROW: f64 = 34.0;
+pub const MIN_ROW: f64 = 34.0;
 /// Spans above this are treated as this many columns (hostile input).
 const MAX_SPAN: u32 = 64;
 /// Length of a block arrow's head.
