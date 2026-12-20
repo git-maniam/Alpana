@@ -459,3 +459,85 @@ fn auto_arrange_scopes_to_selected_edge_or_shapes_and_full_diagram_when_unselect
     ed.auto_arrange();
     assert_ne!(ed.engine().geometry().rects[&c], displaced_c);
 }
+
+#[test]
+fn a_flowchart_start_marker_must_match_the_end_marker() {
+    // Mermaid draws a start marker only when it equals the end marker; the inspector used to
+    // offer the others, and the edit made an invalid document (a panic in debug builds).
+    for src in [
+        "flowchart TD\n    A --> B\n",
+        "flowchart TD\n    A ==> B\n",
+        "grid-beta\n    A --> B\n",
+    ] {
+        let mut ed = Editor::new(src);
+        if ed.engine().elements().iter().all(|e| e.ends.is_none()) {
+            continue;
+        }
+        let before = ed.source().to_owned();
+        assert!(set(&mut ed, "start_marker", "circle").is_err(), "{src}");
+        assert_eq!(ed.source(), before, "a refused edit changes nothing");
+        set(&mut ed, "end_marker", "circle").unwrap();
+        set(&mut ed, "start_marker", "circle").unwrap();
+        assert!(
+            ed.source().contains("o--o") || ed.source().contains("o==o"),
+            "{}",
+            ed.source()
+        );
+        assert!(!ed.engine().has_errors(), "{}", ed.source());
+        // Changing the end of a two-headed edge keeps both ends equal.
+        set(&mut ed, "end_marker", "cross").unwrap();
+        assert!(!ed.engine().has_errors(), "{}", ed.source());
+    }
+}
+
+#[test]
+fn a_quadrant_label_with_a_line_break_or_a_comment_is_refused_with_a_reason() {
+    let src = "quadrantChart\n    title Matrix\n    x-axis Low --> High\n    y-axis Low --> High\n    quadrant-1 a\n    quadrant-2 b\n    quadrant-3 c\n    quadrant-4 d\n    P: [0.3, 0.6]\n";
+    let ed0 = Editor::new(src);
+    let title = ed0
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.label == "Matrix")
+        .map(|e| e.id)
+        .expect("the title");
+    for bad in ["line1\nline2", "50% %% off"] {
+        let mut ed = Editor::new(src);
+        let err = ed
+            .apply_inspector_edit(InspectorEdit::Element {
+                ids: vec![title],
+                key: "label".into(),
+                value: PropValue::Str(bad.into()),
+            })
+            .expect_err("refused");
+        assert!(err.to_string().contains("one line"), "{bad:?}: {err}");
+        assert_eq!(ed.source(), src);
+    }
+}
+
+#[test]
+fn a_blank_label_edit_works_in_every_graph_kind() {
+    for kind in ["flowchart", "grid_layout", "agentflow", "swimlane"] {
+        let k = alp_diagrams::registry()
+            .all()
+            .iter()
+            .copied()
+            .find(|k| k.id().0 == kind)
+            .unwrap();
+        let src = alp_ui::gallery::starter_text(k, 0);
+        let id = Editor::new(&src)
+            .engine()
+            .elements()
+            .iter()
+            .find(|e| e.ends.is_none() && !e.label.is_empty())
+            .map(|e| e.id)
+            .unwrap();
+        let mut ed = Editor::new(&src);
+        ed.dispatch(CanvasAction::EditLabel {
+            id,
+            text: "   ".into(),
+        })
+        .unwrap_or_else(|e| panic!("{kind}: {e}"));
+        assert!(!ed.has_errors(), "{kind}: {}", ed.source());
+    }
+}

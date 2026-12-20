@@ -260,6 +260,17 @@ fn apply_mut(m: &mut QuadrantChart, cmd: &ModelCommand) -> Result<(), ModelError
     }
 }
 
+/// The text of a label: one line, and no `%%` (Mermaid reads the rest of the line as a comment).
+fn label_text(value: &PropValue) -> Result<String, ModelError> {
+    let s = value.as_str().unwrap_or("").trim().to_owned();
+    if s.contains(['\n', '\r']) || s.contains("%%") {
+        return Err(ModelError::Invalid(
+            "A quadrant label must be one line and cannot contain `%%`.".to_owned(),
+        ));
+    }
+    Ok(s)
+}
+
 fn set_prop(
     m: &mut QuadrantChart,
     id: ElementId,
@@ -272,7 +283,7 @@ fn set_prop(
     match loc {
         Located::Title => {
             if key == "label" {
-                let s = value.as_str().unwrap_or("").trim().to_owned();
+                let s = label_text(value)?;
                 if let Some(t) = &mut m.title {
                     t.text = s;
                 }
@@ -283,7 +294,7 @@ fn set_prop(
         }
         Located::XFirst => {
             if key == "label" {
-                let s = value.as_str().unwrap_or("").trim().to_owned();
+                let s = label_text(value)?;
                 if let Some(ax) = &mut m.x_axis {
                     ax.first = s;
                 }
@@ -294,7 +305,7 @@ fn set_prop(
         }
         Located::XSecond => {
             if key == "label" {
-                let s = value.as_str().unwrap_or("").trim().to_owned();
+                let s = label_text(value)?;
                 if let Some(ax) = &mut m.x_axis {
                     ax.second = Some(s);
                 }
@@ -305,7 +316,7 @@ fn set_prop(
         }
         Located::YFirst => {
             if key == "label" {
-                let s = value.as_str().unwrap_or("").trim().to_owned();
+                let s = label_text(value)?;
                 if let Some(ay) = &mut m.y_axis {
                     ay.first = s;
                 }
@@ -316,7 +327,7 @@ fn set_prop(
         }
         Located::YSecond => {
             if key == "label" {
-                let s = value.as_str().unwrap_or("").trim().to_owned();
+                let s = label_text(value)?;
                 if let Some(ay) = &mut m.y_axis {
                     ay.second = Some(s);
                 }
@@ -327,7 +338,7 @@ fn set_prop(
         }
         Located::Quadrant(i) => {
             if key == "label" {
-                let s = value.as_str().unwrap_or("").trim().to_owned();
+                let s = label_text(value)?;
                 if let Some(q) = &mut m.quadrants[i] {
                     q.text = s;
                 }
@@ -413,7 +424,7 @@ fn set_diagram_prop(
     key: &str,
     value: &PropValue,
 ) -> Result<(), ModelError> {
-    let s = value.as_str().unwrap_or("").trim().to_owned();
+    let s = label_text(value)?;
     match key {
         "title" => {
             if s.is_empty() {

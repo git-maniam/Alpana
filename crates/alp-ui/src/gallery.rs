@@ -379,9 +379,13 @@ impl Entry {
     /// templates.
     #[must_use]
     pub fn has_blank_choice(&self) -> bool {
+        let Some(header) = self.kind.and_then(|k| k.header_keywords().first().copied()) else {
+            return false;
+        };
+        // A type that already ships a header-only template (Pie, Quadrant) needs no second one.
         self.variant.is_none()
-            && self.kind.is_some_and(|k| !k.header_keywords().is_empty())
             && !self.templates().is_empty()
+            && !self.templates().iter().any(|t| t.source.trim() == header)
     }
 
     /// Number of choices in the template picker.

@@ -554,4 +554,11 @@ fn every_type_with_templates_also_offers_a_blank_header_only_choice() {
         checked += 1;
     }
     assert!(checked > 10, "only {checked} types offer Blank");
+    // Pie ships a "Blank Pie" template already: no second blank.
+    let pie = g
+        .entries()
+        .iter()
+        .find(|e| e.kind().is_some_and(|k| k.id().0 == "pie"))
+        .expect("pie");
+    assert!(!pie.has_blank_choice());
 }

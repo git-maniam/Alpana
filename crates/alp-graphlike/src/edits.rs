@@ -766,11 +766,19 @@ fn set_edge_property(
             snap_operator(f.dialect, &mut f.edges[i], key)?;
         }
         "start_marker" => {
-            e.start = marker_of(value)?;
+            let start = marker_of(value)?;
+            check_markers(start, e.end)?;
+            e.start = start;
             snap_operator(f.dialect, &mut f.edges[i], key)?;
         }
         "end_marker" => {
-            e.end = marker_of(value)?;
+            let end = marker_of(value)?;
+            // Changing the end of a two-headed edge changes both ends together.
+            if e.start != Marker::None && e.start == e.end {
+                e.start = end;
+            }
+            check_markers(e.start, end)?;
+            e.end = end;
             snap_operator(f.dialect, &mut f.edges[i], key)?;
         }
         "min_len" => match value {
@@ -790,6 +798,18 @@ fn set_edge_property(
                 e.meta.shift_remove(k);
             }
         },
+    }
+    Ok(())
+}
+
+/// Mermaid draws a start marker only when it equals the end marker (`<-->`, `o--o`, `x--x`); the
+/// parser rejects any other pair, so an edit may not produce one.
+fn check_markers(start: Marker, end: Marker) -> Result<(), ModelError> {
+    if start != Marker::None && start != end {
+        return Err(ModelError::Invalid(
+            "Mermaid only supports a start marker equal to the end marker (`<-->`, `o--o`, `x--x`): set the end marker first."
+                .into(),
+        ));
     }
     Ok(())
 }

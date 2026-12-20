@@ -178,6 +178,12 @@ impl Editor {
                 self.run(ModelCommand::Reparent { ids, parent }, None, None)
             }
             CanvasAction::EditLabel { id, text } => {
+                // Blanks only is an empty label (Grid Layout and Agentflow cannot write it).
+                let text = if text.trim().is_empty() {
+                    String::new()
+                } else {
+                    text
+                };
                 let same = self
                     .engine
                     .model()
