@@ -177,21 +177,23 @@ pub(crate) fn run_program(
         .process_group(0)
         .spawn()?;
     let pid = child.id();
-    let mut stderr = child.stderr.take().map(|s| s.take(MAX_MESSAGE_BYTES));
-    let mut stdout = child.stdout.take().map(|s| s.take(MAX_MESSAGE_BYTES));
-    let drain = std::thread::spawn(move || {
-        let mut text = String::new();
-        if let Some(s) = stderr.as_mut() {
-            let mut bytes = Vec::new();
-            let _ = s.read_to_end(&mut bytes);
-            text = String::from_utf8_lossy(&bytes).into_owned();
-        }
-        if let Some(s) = stdout.as_mut() {
-            let mut sink = Vec::new();
-            let _ = s.read_to_end(&mut sink);
-        }
-        text
-    });
+    // Both pipes are read to the end on their own threads (a full pipe would block the child);
+    // only the first MAX_MESSAGE_BYTES of stderr are kept and stdout is discarded.
+    let err_thread = child
+        .stderr
+        .take()
+        .map(|s| std::thread::spawn(move || drain_keeping(s, MAX_MESSAGE_BYTES as usize)));
+    let out_thread = child
+        .stdout
+        .take()
+        .map(|s| std::thread::spawn(move || drain_keeping(s, 0)));
+    let join_all = move || {
+        let _ = out_thread.map(|t| t.join());
+        err_thread
+            .and_then(|t| t.join().ok())
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default()
+    };
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait()? {
@@ -204,12 +206,12 @@ pub(crate) fn run_program(
                 .status();
             let _ = child.kill();
             let _ = child.wait();
-            let _ = drain.join();
+            let _ = join_all();
             return Err(RenderError::Timeout);
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    let messages = drain.join().unwrap_or_default();
+    let messages = join_all();
     if !status.success() {
         let last = messages.lines().rev().find(|l| !l.trim().is_empty());
         return Err(RenderError::Failed(
@@ -344,5 +346,32 @@ mod tests {
         let program = graph_program(&spec, GraphTarget::Graphviz);
         assert!(render_generated_python(&program, &rt, TIMEOUT).is_ok());
         assert!(!marker.exists());
+    }
+}
+
+/// Read `stream` to its end, keeping at most the first `keep` bytes.
+fn drain_keeping(mut stream: impl Read, keep: usize) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut buf = [0u8; 8192];
+    while let Ok(n) = stream.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        let room = keep.saturating_sub(kept.len());
+        kept.extend_from_slice(&buf[..n.min(room)]);
+    }
+    kept
+}
+
+#[cfg(test)]
+mod drain_tests {
+    use super::drain_keeping;
+
+    #[test]
+    fn drains_everything_but_keeps_only_the_cap() {
+        let data = vec![b'x'; 200_000];
+        assert_eq!(drain_keeping(&data[..], 16).len(), 16);
+        assert!(drain_keeping(&data[..], 0).is_empty());
+        assert_eq!(drain_keeping(&b"abc"[..], 16), b"abc");
     }
 }

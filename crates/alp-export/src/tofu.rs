@@ -259,17 +259,7 @@ pub fn write_with(
         cleanup(&backups);
         return Ok(());
     };
-    let mut recovery = Vec::new();
-    for i in 0..replaced {
-        let restored = if had[i] {
-            fs::rename(&backups[i], &targets[i])
-        } else {
-            fs::remove_file(&targets[i])
-        };
-        if restored.is_err() && had[i] {
-            recovery.push(backups[i].clone());
-        }
-    }
+    let recovery = roll_back(replaced, &had, &backups, &targets);
     // A target whose replace failed is untouched (rename is atomic), so its backup is spare.
     cleanup(&staged);
     if recovery.is_empty() {
@@ -279,6 +269,27 @@ pub fn write_with(
         cleanup(&backups[replaced..]);
         Err(ExportError::RollbackFailed { recovery })
     }
+}
+
+/// Undo the first `replaced` replacements: put each backup back, or remove a file that was new.
+/// Returns every path that could not be restored (the backup that stays, or the new file left behind).
+fn roll_back(
+    replaced: usize,
+    had: &[bool],
+    backups: &[PathBuf],
+    targets: &[PathBuf],
+) -> Vec<PathBuf> {
+    let mut recovery = Vec::new();
+    for i in 0..replaced {
+        if had[i] {
+            if fs::rename(&backups[i], &targets[i]).is_err() {
+                recovery.push(backups[i].clone());
+            }
+        } else if fs::remove_file(&targets[i]).is_err() {
+            recovery.push(targets[i].clone());
+        }
+    }
+    recovery
 }
 
 /// Whether `name` is a plain file name of an added file (`terraform.tfvars`, `extra.tofu`):
@@ -529,4 +540,36 @@ fn finish(status: std::process::ExitStatus, buf: Vec<u8>) -> Result<String, Form
         return Err(FormatError::Failed(status.code()));
     }
     String::from_utf8(buf).map_err(|_| FormatError::NotUtf8)
+}
+
+#[cfg(test)]
+mod rollback_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_file_that_cannot_be_removed_is_reported() {
+        let dir = std::env::temp_dir().join(format!("alp-rb-{}", unique_id()));
+        fs::create_dir_all(dir.join("stuck/inner")).unwrap();
+        let targets = vec![dir.join("stuck"), dir.join("fresh.tofu")];
+        fs::write(&targets[1], "x").unwrap();
+        let backups = vec![dir.join("b0"), dir.join("b1")];
+        // `stuck` is a non-empty folder, so remove_file fails; `fresh.tofu` is removed cleanly.
+        let left = roll_back(2, &[false, false], &backups, &targets);
+        assert_eq!(left, vec![targets[0].clone()]);
+        assert!(!targets[1].exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_backup_that_cannot_be_restored_is_reported_and_kept() {
+        let dir = std::env::temp_dir().join(format!("alp-rb-{}", unique_id()));
+        fs::create_dir_all(&dir).unwrap();
+        let targets = vec![dir.join("a.tofu"), dir.join("b.tofu")];
+        let backups = vec![dir.join("missing-backup"), dir.join("b.bak")];
+        fs::write(&backups[1], "old").unwrap();
+        let left = roll_back(2, &[true, true], &backups, &targets);
+        assert_eq!(left, vec![backups[0].clone()]);
+        assert_eq!(fs::read_to_string(&targets[1]).unwrap(), "old");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

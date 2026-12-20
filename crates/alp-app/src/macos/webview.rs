@@ -136,10 +136,11 @@ impl PreviewView {
                 let msg = unsafe {
                     let e = &*error;
                     let key = NSString::from_str("WKJavaScriptExceptionMessage");
+                    // `downcast_ref` checks the class, so a non-string value gives no detail.
                     let detail = e
                         .userInfo()
                         .objectForKey(&key)
-                        .map(|o| (*(Retained::as_ptr(&o) as *const NSString)).to_string())
+                        .and_then(|o| o.downcast_ref::<NSString>().map(ToString::to_string))
                         .unwrap_or_default();
                     format!("{} {detail}", e.localizedDescription())
                 };
@@ -147,9 +148,13 @@ impl PreviewView {
             } else if result.is_null() {
                 RenderResult::Error("no result".to_owned())
             } else {
-                // SAFETY: the script returns a JSON string, so a non-null result is an NSString.
-                let s = unsafe { &*(result as *const NSString) }.to_string();
-                parse_result(&s)
+                // SAFETY: WebKit passes a valid object when `result` is non-null; the class is
+                // checked before it is read as a string.
+                let obj = unsafe { &*result };
+                match obj.downcast_ref::<NSString>() {
+                    Some(s) => parse_result(&s.to_string()),
+                    None => RenderResult::Error("the script did not return a string".to_owned()),
+                }
             };
             done(generation, out);
         });

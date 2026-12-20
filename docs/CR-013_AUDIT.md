@@ -47,7 +47,8 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | Block: drag into an exact cell | PARTLY | reorder and move only, `block.rs:20-22` | P3 |
 | Grid Layout: placement-map writes, line hops, Normalise grid | OPEN | `grid_layout.rs:32` | P3 |
 | Agentflow: extra-metadata key editor | OPEN | `agentflow.rs:43` | P3 |
-| Gallery: Paste from Clipboard; Blank, Example, Tutorial choices | OPEN *(checked)* | `gallery.ftl` has `gallery-blank` only, no paste string | P2 |
+| Gallery: Paste from Clipboard | DONE 2026-12-20 (`2911e8d`, `02c827f`; tried in the app, screenshot checked) | `gallery.ftl` `gallery-paste-*` | done |
+| Gallery: Blank, Example, Tutorial choices | OPEN *(checked)* | `gallery.ftl` has `gallery-blank` only | P2 |
 | Mermaid 12.3 has no grid renderer, so the oracle checks syntax only | BY DESIGN | upstream limit; `tools/oracle/package.json:7` | n/a |
 | ZenUML oracle is weak; a self-check stands in | OPEN | `zenuml.rs:51` | P3 |
 | Gantt date arithmetic is unit-tested in UTC only | PARTLY | `gantt.rs:21,35` | P3 |

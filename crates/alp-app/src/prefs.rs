@@ -31,20 +31,33 @@ impl Prefs {
     }
 
     pub fn load() -> Self {
-        Self::path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let Some(text) = Self::path().and_then(|p| std::fs::read_to_string(p).ok()) else {
+            return Self::default();
+        };
+        serde_json::from_str(&text).unwrap_or_else(|e| {
+            tracing::warn!("preferences are unreadable, using defaults: {e}");
+            Self::default()
+        })
     }
 
     pub fn save(&self) {
-        let Some(p) = Self::path() else { return };
+        if let Err(e) = self.try_save() {
+            tracing::warn!("could not save preferences: {e}");
+        }
+    }
+
+    fn try_save(&self) -> std::io::Result<()> {
+        let Some(p) = Self::path() else { return Ok(()) };
         if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            std::fs::create_dir_all(dir)?;
         }
-        if let Ok(s) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(p, s);
-        }
+        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        // Write beside the file, then rename, so a crash never leaves half a preferences file.
+        let tmp = p.with_extension("json.tmp");
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, &p).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
     }
 
     pub fn add_recent(&mut self, p: PathBuf) {

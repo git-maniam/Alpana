@@ -4,7 +4,7 @@ pub mod layout_block;
 pub mod markdown;
 
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 
 const MAX_BYTES: u64 = 10 * 1024 * 1024;
@@ -88,10 +88,16 @@ impl TextFile {
 }
 
 pub fn load(path: &Path) -> Result<TextFile, IoError> {
-    if fs::metadata(path)?.len() > MAX_BYTES {
+    // Read at most one byte over the cap from one handle, so a file that grows after a size
+    // check cannot slip past the limit.
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_BYTES {
         return Err(IoError::TooLarge);
     }
-    TextFile::decode(&fs::read(path)?)
+    TextFile::decode(&bytes)
 }
 
 /// Write via temp file in the same directory, fsync, then rename over the target.
@@ -104,9 +110,21 @@ pub fn save_atomic(path: &Path, file: &TextFile) -> Result<(), IoError> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.alpana-tmp-{}", std::process::id()));
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(
+        ".{name}.alpana-tmp-{}-{nanos}-{n}",
+        std::process::id()
+    ));
     let result = (|| {
-        let mut f = File::create(&tmp)?;
+        // create_new: never write through a file or symlink already at the temp path.
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
         f.write_all(&file.encode())?;
         f.sync_all()?;
         if let Ok(meta) = fs::metadata(path) {

@@ -3139,17 +3139,18 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 
 **P0: close what is in flight**
 - [x] Gallery Paste from Clipboard built, tested (`paste_decision`) and tried in the running app: normal, empty and over-10 MB (`2911e8d`, `02c827f`).
-- [ ] Screenshot check of the Paste button's placement and message styling (`ALPANA_SCREENSHOT`).
-- [ ] Mark Paste from Clipboard DONE in CR-013 audit section 2; commit `NFR_Scan.md` with the owner's approval.
+- [x] Screenshot check of the Paste button's placement (done 2026-12-20; the message styling was seen only in the accessibility tree).
+- [x] Paste from Clipboard marked DONE in CR-013 audit section 2.
+- [ ] Commit `NFR_Scan.md` (owner's approval needed: it is another author's file).
 
 **P1: small, safe reliability and supply-chain fixes (NFR scan, effort S)**
-- [ ] NFR-006: `qa/qa_runner` lockfile out of sync with its `Cargo.toml`.
-- [ ] NFR-004: failed rollback in `alp-export/src/tofu.rs` can leave new export files behind.
-- [ ] NFR-010: `alp-dac` drains stderr then stdout in one thread (pipe deadlock).
-- [ ] NFR-008: `ci.yml` top-level `permissions:` and `npm ci --ignore-scripts`.
-- [ ] NFR-007: checked ObjC casts in `webview.rs`.
-- [ ] NFR-011: `alp-io` load TOCTOU and `save_atomic` temp path.
-- [ ] NFR-016: `prefs.rs` atomic write and surfaced errors.
+- [x] NFR-006: `qa/qa_runner` lockfile out of sync with its `Cargo.toml`.
+- [x] NFR-004: failed rollback in `alp-export/src/tofu.rs` can leave new export files behind.
+- [x] NFR-010: `alp-dac` drains stderr then stdout in one thread (pipe deadlock).
+- [x] NFR-008: `ci.yml` top-level `permissions:` and `npm ci --ignore-scripts`.
+- [x] NFR-007: checked ObjC casts in `webview.rs`.
+- [x] NFR-011: `alp-io` load TOCTOU and `save_atomic` temp path (done 2026-12-20: bounded single-handle read, `create_new` unique temp).
+- [x] NFR-016: `prefs.rs` atomic write and surfaced errors.
 
 **P2: audit P2 product items (each its own slice)**
 - [ ] Sequence palette: autonumber, title, link, create, destroy.

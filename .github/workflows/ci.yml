@@ -2,6 +2,8 @@ name: CI
 on:
   push: { branches: [main] }
   pull_request:
+permissions:
+  contents: read
 env:
   CARGO_TERM_COLOR: always
   ALPANA_REQUIRE_ORACLE: "1"
@@ -21,7 +23,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm ci
+      - run: npm ci --ignore-scripts
         working-directory: tools/oracle
       - run: npx puppeteer browsers install chrome-headless-shell
         working-directory: tools/oracle
