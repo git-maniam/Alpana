@@ -21,8 +21,9 @@
 //! to it. Edit name, score and actors in the inspector (the actors as a comma separated list);
 //! rename an actor everywhere from its chip; delete. Each of these rewrites only the affected
 //! lines.
-//! Unsupported: a statement on the `journey` line (Mermaid accepts `journey title X`; here it is
-//! an error), several statements on one line with `;` (Mermaid rejects them too), editing
+//! A statement on the `journey` line (`journey title X`) is read; edits to such a file rewrite
+//! the body with the title on its own line.
+//! Unsupported: several statements on one line with `;` (Mermaid rejects them too), editing
 //! `accTitle` and `accDescr` through the canvas, and styling through the canvas.
 //! Edits that fall back to regenerating the body (the file stays correct, more lines change):
 //! multi-task moves (a batch of several drags), a score or place change that leaves the line in a

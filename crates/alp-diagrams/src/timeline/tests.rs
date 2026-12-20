@@ -285,3 +285,16 @@ fn corpus_model_snapshot() {
         .expect("snapshot file (run with ALPANA_UPDATE_SNAPSHOTS=1)");
     assert_eq!(out, want, "snapshot changed; review and rerun with ALPANA_UPDATE_SNAPSHOTS=1");
 }
+
+#[test]
+fn a_title_may_share_the_header_line_and_edits_regenerate_the_body() {
+    use alp_core::model::{DiagramModel, SerializeStyle};
+    let src = "timeline title History\n    2002 : LinkedIn\n";
+    let (m, d) = parse(src);
+    assert!(errors(&d).is_empty(), "{d:?}");
+    assert!(m.header_inline);
+    let canon = m.serialize(&SerializeStyle::default());
+    assert!(canon.starts_with("timeline\n") && canon.contains("title History"), "{canon}");
+    let (again, d) = parse(&canon);
+    assert!(errors(&d).is_empty() && !again.header_inline, "{d:?}");
+}

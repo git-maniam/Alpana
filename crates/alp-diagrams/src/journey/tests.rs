@@ -194,7 +194,6 @@ fn errors_use_stable_codes() {
         ("journey\n  section A: B\n", "bad-name"),
         ("journey\n  section S\n    A: 3: Me; B: 4: You\n", "unexpected-text"),
         ("journey\n  title A; B\n", "unexpected-text"),
-        ("journey title X\n", "header-extra"),
         ("flowchart\n", "missing-header"),
     ] {
         let (_, d) = parse(src);
@@ -290,4 +289,27 @@ fn corpus_model_snapshot() {
     let want = std::fs::read_to_string(&path)
         .expect("snapshot file (run with ALPANA_UPDATE_SNAPSHOTS=1)");
     assert_eq!(out, want, "snapshot changed; review and rerun with ALPANA_UPDATE_SNAPSHOTS=1");
+}
+
+#[test]
+fn a_statement_may_share_the_header_line_and_edits_regenerate_the_body() {
+    let src = "journey title My day\n    section Work\n      Code: 5: Me\n";
+    let (m, d) = parse(src);
+    assert!(d.iter().all(|d| d.severity != Severity::Error), "{d:?}");
+    assert_eq!(m.title.as_ref().map(|t| t.text.as_str()), Some("My day"));
+    assert!(m.header_inline);
+    // Canonical output puts the title on its own line and parses back to the same model.
+    let canon = m.serialize(&SerializeStyle::default());
+    assert!(canon.starts_with("journey\n"), "{canon}");
+    assert_eq!(parse(&canon).0.title.map(|t| t.text), Some("My day".to_owned()));
+    // The planner declines (the engine regenerates the body instead).
+    let task = m.tasks().next().map(|(_, _, t)| t.eid).expect("a task");
+    let cmd = alp_core::model::ModelCommand::SetProperty {
+        ids: vec![task],
+        key: "score".into(),
+        value: alp_core::model::PropValue::Int(3),
+    };
+    let mut b = alp_mermaid_common::cst::CstBuilder::new(src);
+    b.token(alp_mermaid_common::cst::TokKind::Other, src.len());
+    assert!(super::plan::plan(&m, &b.finish(), &cmd).is_none());
 }

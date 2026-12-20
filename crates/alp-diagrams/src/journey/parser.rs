@@ -227,15 +227,10 @@ impl P<'_> {
         self.j.header_full = line_start..line_full_end(src, body);
         self.leaf(nk::HEADER, body, body + 7);
         let tail = src.get(body + 7..header_stop).unwrap_or("").trim();
-        if !tail.is_empty() && !tail.starts_with("%%") && !tail.starts_with('#') {
-            self.diag(
-                Severity::Error,
-                body + 7..header_stop,
-                "header-extra",
-                "Put the first statement on its own line after `journey`.",
-            );
-        }
-        let from = self.j.header_full.end;
+        // Mermaid accepts a statement on the header line (`journey title My day`).
+        let inline = !tail.is_empty() && !tail.starts_with("%%") && !tail.starts_with('#');
+        self.j.header_inline = inline;
+        let from = if inline { body + 7 } else { self.j.header_full.end };
         let ol = outline(src, from..src.len());
         let mut skip_until = 0;
         for line in &ol.lines {

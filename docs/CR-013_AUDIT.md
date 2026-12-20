@@ -28,13 +28,14 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | Gantt | `click` through the canvas; ids outside `[\w-]`; several statements per line | OPEN | `gantt.rs:30-33` header; `todayMarker` is an inspector field only | P2 (today line, date picker) |
 | Gantt | Browser time zone | BY DESIGN | UTC on purpose, `gantt.rs:19-21` | n/a |
 | Timeline | Styling through the canvas; Connect | OPEN / BY DESIGN | `timeline.rs:37`; Connect returns `Unsupported` (`timeline/tests_canvas.rs:284`) | P3 |
-| User Journey | `accTitle` and `accDescr` on the canvas; `journey title X` on one line; styling | OPEN | `journey.rs:24-25`; `journey/parser.rs:235` still errors | P3 |
+| User Journey | `journey title X` on one line | DONE 2026-12-20 (also Timeline) |
+| User Journey | `accTitle` and `accDescr` on the canvas; styling | OPEN | `journey.rs:24-25`; `journey/parser.rs:235` still errors | P3 |
 | Kanban | `:::class` and `::icon()` lines; `)`/`))` node openers; markdown strings; styling and Connect | OPEN / BY DESIGN | `kanban.rs:23-26` | P3 |
 | Kanban | "+ Add task" slot | DONE | `kanban/place.rs:194`; `kanban/tests_canvas.rs:239` | n/a |
 | Event Modeling | Drag a frame to another lane | DONE 2026-12-20 (CR-019) |
 | Event Modeling | Code editor for data blocks; edit entity, note and GWT on the canvas | OPEN (Mermaid draws no entity, note or gwt) | `eventmodeling.rs:16,33-34`; `eventmodeling/slot.rs:7` | P2 |
 | Event Modeling | `title`, `accTitle`, `accDescr` in the body | BY DESIGN | Mermaid 12.3 rejects them, `eventmodeling.rs:27` | n/a |
-| Event Modeling | Lane headers inside the fit bounds | NOT VERIFIED | `eventmodeling/scene.rs:121` computes an extent; not confirmed to cover headers | P3 |
+| Event Modeling | Lane headers inside the fit bounds | VERIFIED 2026-12-20 (`auto_layout` sets the extent from x = 0 over all lanes) | `eventmodeling/scene.rs:121` computes an extent; not confirmed to cover headers | P3 |
 | Packet | Wrapped field: every row is a hit target | DONE *(checked)* | `packet/layout.rs:173` (`geo.parts`), `alp-canvas/src/view/mod.rs:686,764`, `packet/tests.rs:283`. The `//!` header said otherwise; corrected in this change | n/a |
 | Packet | `#` comments, semicolons, several fields on a line | BY DESIGN | Mermaid rejects them | n/a |
 | Packet | Resize shifts later fields instead of refusing | BY DESIGN | documented in `packet.rs:24` | n/a |

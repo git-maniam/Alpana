@@ -202,15 +202,23 @@ impl<'a> P<'a> {
             self.t.dir_span = Some(at..at + word.len());
             consumed += word.len();
         }
+        // Mermaid accepts a statement on the header line (`timeline title History`), but a
+        // direction-like word that is not LR or TD (`timeline TB`) is an error.
         let extra = tail[consumed..].trim();
+        let mut from = self.t.header_full.end;
         if !extra.is_empty() && !extra.starts_with("%%") {
-            self.error(
-                body + 8 + consumed..header_stop,
-                "header-extra",
-                "Put statements on their own lines after `timeline` (only `LR` or `TD` may follow it).",
-            );
+            let first = extra.split_whitespace().next().unwrap_or("");
+            if matches!(first, "title" | "section" | "accTitle" | "accDescr") || first.starts_with("acc") {
+                self.t.header_inline = true;
+                from = body + 8 + consumed;
+            } else {
+                self.error(
+                    body + 8 + consumed..header_stop,
+                    "header-extra",
+                    "Put statements on their own lines after `timeline` (only `LR` or `TD` may follow it).",
+                );
+            }
         }
-        let from = self.t.header_full.end;
         let ol = outline(src, from..src.len());
         let mut skip_until = 0;
         for line in &ol.lines {

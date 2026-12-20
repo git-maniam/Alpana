@@ -145,6 +145,8 @@ pub struct Journey {
     pub header: Span,
     /// The header line with its terminator.
     pub header_full: Span,
+    /// A statement shares the header line (`journey title X`). Edits then rewrite the body.
+    pub header_inline: bool,
     /// The title (the last one, as in Mermaid).
     pub title: Option<Title>,
     /// Accessibility statements as written, in order (line breaks are `\n`).

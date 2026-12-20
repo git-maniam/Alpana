@@ -22,6 +22,10 @@ use alp_mermaid_common::preamble::parse_preamble;
 /// Entry point used by the `DiagramKind` implementation.
 pub fn plan(before: &dyn DiagramModel, cst: &Cst, cmd: &ModelCommand) -> Option<Vec<TextEdit>> {
     let m = before.as_any().downcast_ref::<Journey>()?;
+    if m.header_inline {
+        // The statement on the `journey` line has no line of its own to edit: regenerate.
+        return None;
+    }
     let mut after = m.clone();
     after.apply(cmd).ok()?;
     let expected = after.serialize(&SerializeStyle::default());

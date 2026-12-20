@@ -185,6 +185,8 @@ pub struct Timeline {
     pub header: Span,
     /// The header line with its terminator.
     pub header_full: Span,
+    /// A statement shares the header line (`timeline title X`). Edits then rewrite the body.
+    pub header_inline: bool,
     /// The direction word as written, if any.
     pub direction: Option<Dir>,
     /// The span of the direction word.

@@ -26,7 +26,9 @@
 //! place; delete. Each of these rewrites only the affected lines or the affected text of a line.
 //! Inspector: section name; period text and an events list; event text; title, direction and
 //! disable multicolor for the diagram.
-//! Differences from Mermaid: the header line takes only the direction (`timeline TB`, which
+//! A `title`, `section` or accessibility statement may follow `timeline` on the header line (edits
+//! to such a file rewrite the body with the statement on its own line).
+//! Differences from Mermaid: the header line takes otherwise only the direction (`timeline TB`, which
 //! Mermaid reads as a period named `TB` on the header line, is an error here); a bare `title`,
 //! an event line that has only blanks after the colon, and a `section` without a name are
 //! errors here (Mermaid swallows the next line or draws an empty event); a time period before
