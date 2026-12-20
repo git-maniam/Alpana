@@ -1058,6 +1058,12 @@ impl CanvasView {
                 });
             }
         }
+        if editable && src.can_surround() && consume(cmd | Modifiers::ALT, Key::L) {
+            let ids = self.duplicable_selection(src);
+            if !ids.is_empty() {
+                out.push(CanvasAction::SurroundWith(ids));
+            }
+        }
         if consume(Modifiers::NONE, Key::Escape) {
             self.drag = Drag::None;
             self.guides.clear();

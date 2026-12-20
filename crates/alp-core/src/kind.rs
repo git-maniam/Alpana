@@ -334,6 +334,12 @@ pub trait DiagramKind: Send + Sync + 'static {
         Palette::default()
     }
 
+    /// The palette item that "Surround with" (⌥⌘L) wraps the selected elements in (a fragment,
+    /// for Sequence). Default: none, so the shortcut does nothing.
+    fn surround_item(&self) -> Option<&'static str> {
+        None
+    }
+
     /// A small drawing for a palette item or shape-picker entry, from the `icon_shape` of a
     /// [`crate::schema::PaletteItem`]. Strokes only; the UI tints it. Default: none (the UI draws
     /// a placeholder).

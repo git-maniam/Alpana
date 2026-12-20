@@ -29,9 +29,11 @@
 //! activation and central connections in the inspector. Each of these rewrites only the
 //! statements it touches. The Statements palette section adds `autonumber` and `title` (once
 //! each, at the top), `link`, and `create`/`destroy` together with the message they need.
+//! Select rows and press ⌥⌘L to surround them with a `loop` (a selected fragment is taken whole;
+//! a selection that cuts a fragment in half is refused); change the type in the inspector.
 //! Unsupported: `box` membership by drag (edit the code), a box inside a fragment (Mermaid
 //! draws it broken), editing the text of `autonumber`, `title` and `link` on the canvas,
-//! "Surround with", moving a branch on its own, moving the message that follows a `create` or
+//! moving a branch on its own, moving the message that follows a `create` or
 //! `destroy`, math (`$$ … $$`) and markdown in text (drawn as written), `mirrorActors`, `wrap`
 //! and every other `sequence` config key (the layout ignores them).
 //! Messages end on the edge of the activation bar facing the other end (`+` counts the bar it
@@ -89,6 +91,10 @@ use model::Sequence;
 struct SequenceKind;
 
 impl DiagramKind for SequenceKind {
+    fn surround_item(&self) -> Option<&'static str> {
+        Some("frag:loop")
+    }
+
     fn id(&self) -> DiagramTypeId {
         DiagramTypeId("sequence")
     }

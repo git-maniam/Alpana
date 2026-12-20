@@ -184,6 +184,8 @@ impl DemoSource {
                     .undo
                     .exec(&mut self.doc, Command::SetLabel(id, text), None);
             }
+            // The demo has no fragments to surround with.
+            CanvasAction::SurroundWith(_) => {}
             CanvasAction::Undo => {
                 self.undo.undo(&mut self.doc);
             }

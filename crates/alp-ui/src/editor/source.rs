@@ -488,6 +488,12 @@ pub struct EngineSource<'a> {
 }
 
 impl CanvasSource for EngineSource<'_> {
+    fn can_surround(&self) -> bool {
+        self.engine
+            .kind()
+            .is_some_and(|k| k.surround_item().is_some())
+    }
+
     fn adaptive_labels(&self) -> bool {
         self.cache.kind_id == Some("architecture")
     }

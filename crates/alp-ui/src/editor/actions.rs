@@ -127,6 +127,30 @@ impl Editor {
                 self.run(cmd, None, None)
             }
             CanvasAction::Duplicate { ids, offset } => self.duplicate(ids, offset),
+            CanvasAction::SurroundWith(ids) => {
+                let item = self
+                    .engine
+                    .kind()
+                    .and_then(|k| k.surround_item())
+                    .ok_or(EditorError::NothingToDo)?;
+                let ids = self.existing(ids);
+                if ids.is_empty() {
+                    return Err(EditorError::NothingToDo);
+                }
+                let (kind, mut props) = self.add_spec(item)?;
+                // One `around` property per selected element; the kind finds the rows they span.
+                props.extend(
+                    ids.iter()
+                        .map(|id| ("around".to_owned(), PropValue::Int(id.0 as i64))),
+                );
+                let cmd = ModelCommand::AddElement {
+                    kind,
+                    id_hint: None,
+                    props,
+                    parent: None,
+                };
+                self.run(cmd, None, None)
+            }
             CanvasAction::AddFromPalette { item, at, parent } => {
                 let (kind, props) = self.add_spec(&item)?;
                 let cmd = ModelCommand::AddElement {

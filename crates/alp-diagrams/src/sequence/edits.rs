@@ -228,6 +228,17 @@ impl Sequence {
             kw: 0..0,
             label_span: 0..0,
         };
+        if props.iter().any(|(k, _)| k == "around") {
+            let rows: Vec<usize> = props
+                .iter()
+                .filter(|(k, _)| k == "around")
+                .filter_map(|(_, v)| match v {
+                    PropValue::Int(n) => self.item_by_eid(ElementId(*n as u64)),
+                    _ => None,
+                })
+                .collect();
+            return self.surround(frag, &rows);
+        }
         let at = self.insert_item(prop_int(props, "index"), Item::new(ItemKind::Open(frag)))?;
         self.items.insert(at + 1, Item::new(ItemKind::Close));
         Ok(())
@@ -328,6 +339,51 @@ impl Sequence {
             text: text.to_owned(),
             sp: Default::default(),
         }
+    }
+
+    /// Wrap the rows from the first to the last of `rows` (statement indexes) in `frag`. A fragment
+    /// that opens in the range is taken whole, so the result is always balanced.
+    fn surround(&mut self, frag: Frag, rows: &[usize]) -> Result<(), ModelError> {
+        let (Some(&lo), Some(&last)) = (rows.iter().min(), rows.iter().max()) else {
+            return invalid("Select a message, note or fragment to surround.");
+        };
+        // Extend over the block of a fragment that is selected (to its matching `end`).
+        let mut hi = last + 1;
+        let mut depth = 0i32;
+        for (i, it) in self.items.iter().enumerate().skip(last) {
+            match it.kind {
+                ItemKind::Open(_) => depth += 1,
+                ItemKind::Close => depth -= 1,
+                _ => {}
+            }
+            if depth <= 0 {
+                hi = i + 1;
+                break;
+            }
+        }
+        // The range must open and close the same fragments.
+        let mut depth = 0i32;
+        for it in &self.items[lo..hi.min(self.items.len())] {
+            match it.kind {
+                ItemKind::Open(_) => depth += 1,
+                ItemKind::Close => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return invalid("The selection ends a fragment it did not start.");
+                    }
+                }
+                ItemKind::Branch(_) if depth == 0 => {
+                    return invalid("A branch cannot be surrounded without its fragment.");
+                }
+                _ => {}
+            }
+        }
+        if depth != 0 {
+            return invalid("The selection starts a fragment it does not end.");
+        }
+        self.insert_item(Some(hi), Item::new(ItemKind::Close))?;
+        self.insert_item(Some(lo), Item::new(ItemKind::Open(frag)))?;
+        Ok(())
     }
 
     fn add_branch(&mut self, props: &[(String, PropValue)]) -> Result<(), ModelError> {

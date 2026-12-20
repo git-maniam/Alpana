@@ -105,6 +105,11 @@ pub trait CanvasSource {
         &[]
     }
 
+    /// Whether "Surround with" (⌥⌘L) does something in this diagram. Default: no.
+    fn can_surround(&self) -> bool {
+        false
+    }
+
     /// Structured kinds: the line (in world coordinates) where `moving` (a dragged element) or a
     /// new element (`None`: a palette item or connector being held) would land if released at
     /// `at`. The canvas draws it as one overlay line. Default: none.
@@ -129,6 +134,8 @@ pub enum CanvasAction {
         /// Shift of the copies.
         offset: Vec2,
     },
+    /// Wrap these elements in the kind's surround item (a Sequence fragment).
+    SurroundWith(Vec<ElementId>),
     /// Create a palette item. `at` is where the new element's centre goes.
     AddFromPalette {
         /// [`alp_core::PaletteItem::id`].

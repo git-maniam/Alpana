@@ -404,3 +404,18 @@ fn branch_items_land_inside_their_fragment() {
         assert_eq!(ed.source().matches("else ").count(), 2, "{}", ed.source());
     }
 }
+
+#[test]
+fn surround_with_wraps_the_selected_messages_in_a_loop() {
+    let mut ed = template_editor(1);
+    let m = message(&ed, "200 token");
+    let before = ed.source().to_owned();
+    let r = ed
+        .dispatch(CanvasAction::SurroundWith(vec![m]))
+        .expect("surround");
+    assert!(r.refused.is_none() && !r.fell_back);
+    assert!(!ed.has_errors(), "{}", ed.source());
+    let after = ed.source().to_owned();
+    assert_eq!(after.lines().count(), before.lines().count() + 2, "{after}");
+    assert!(after.contains("loop"), "{after}");
+}

@@ -268,3 +268,37 @@ fn create_and_destroy_add_their_message_too() {
     assert!(got.ends_with("    destroy B\n    A-xB: Goodbye\n"), "{got}");
     assert!(parse_full(&got).2.iter().all(|d| d.severity != alp_mermaid_common::Severity::Error));
 }
+
+fn surround(ids: &[ElementId]) -> ModelCommand {
+    let mut props = vec![("type".to_owned(), s("loop")), ("label".to_owned(), s("Repeat"))];
+    props.extend(ids.iter().map(|id| ("around".to_owned(), PropValue::Int(id.0 as i64))));
+    ModelCommand::AddElement { kind: ElementKind::new("fragment"), id_hint: None, props, parent: None }
+}
+
+#[test]
+fn surround_wraps_the_selected_rows_in_a_fragment() {
+    let m = model(BASE);
+    let both = [eid_of_message(&m, 1), eid_of_message(&m, 0)];
+    let got = edited(BASE, &surround(&both)).unwrap();
+    assert_eq!(
+        got,
+        "sequenceDiagram\n    participant A\n    participant B\n    loop Repeat\n    A->>B: one\n    %% keep me\n    B-->>A: two\n    end\n"
+    );
+    let got = edited(BASE, &surround(&[eid_of_message(&m, 1)])).unwrap();
+    assert!(got.ends_with("    A->>B: one\n    loop Repeat\n    %% keep me\n    B-->>A: two\n    end\n"), "{got}");
+    assert!(parse_full(&got).2.iter().all(|d| d.severity != alp_mermaid_common::Severity::Error));
+}
+
+#[test]
+fn surround_takes_a_selected_fragment_whole_and_refuses_half_of_one() {
+    let src = "sequenceDiagram\n    participant A\n    participant B\n    alt ok\n    A->>B: x\n    else bad\n    B-->>A: y\n    end\n    A->>B: after\n";
+    let m = model(src);
+    let open = m.items.iter().find(|i| matches!(i.kind, super::model::ItemKind::Open(_))).unwrap().eid;
+    let got = edited(src, &surround(&[open])).unwrap();
+    assert!(got.contains("    loop Repeat\n    alt ok\n") && got.contains("    end\n    end\n    A->>B: after\n"), "{got}");
+    // One message inside the alt, with the else after it: the block would be unbalanced only if
+    // it crossed the `else`; surrounding the first message alone is fine.
+    assert!(edited(src, &surround(&[eid_of_message(&m, 0)])).is_some());
+    // The first message and the "after" message span the end of the alt: refused.
+    assert!(edited(src, &surround(&[eid_of_message(&m, 0), eid_of_message(&m, 2)])).is_none());
+}
