@@ -188,13 +188,27 @@ fn an_agentflow_base_drags_inline_too() {
 }
 
 #[test]
-fn a_state_base_renders_from_the_map_and_refuses_the_drag() {
+fn a_state_base_renders_from_the_map_and_a_drag_writes_the_map() {
     let src = "---\nconfig:\n  layout: grid\n  grid:\n    placements:\n      Idle: { row: 1, column: 1 }\n      Running: { row: 1, column: 2 }\n---\nstateDiagram-v2\n    [*] --> Idle\n    Idle --> Running\n";
     let mut ed = Editor::new(src);
     assert!(!ed.has_errors(), "{:?}", ed.source());
     assert!(rect(&ed, "Running").x0 > rect(&ed, "Idle").x1);
-    let home = rect(&ed, "Idle");
-    drag(&mut ed, "Idle", home.center() + Vec2::new(600.0, 200.0));
-    assert_eq!(ed.source(), src, "no write");
-    assert!(close(rect(&ed, "Idle"), home), "snapped back");
+    let right = ed.engine().geometry().bounds().unwrap().x1 + 150.0;
+    let y = rect(&ed, "Idle").center().y;
+    drag(&mut ed, "Idle", Point::new(right, y));
+    assert!(!ed.has_errors(), "{:?}", ed.source());
+    assert!(
+        ed.source().contains("Running: { row: 1, column: 2 }"),
+        "{}",
+        ed.source()
+    );
+    assert!(
+        ed.source().contains("column: 4") || ed.source().contains("column: 3"),
+        "{}",
+        ed.source()
+    );
+    assert!(
+        rect(&ed, "Idle").x0 > rect(&ed, "Running").x1,
+        "Idle moved right of Running"
+    );
 }

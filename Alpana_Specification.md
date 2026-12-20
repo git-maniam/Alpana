@@ -3162,6 +3162,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 - [x] Use Case actor looks (CR-022) and Journey/Timeline `accTitle`/`accDescr` fields (CR-023, 2026-12-20).
 - [x] GitGraph: drag a lane to reorder it (CR-024, 2026-12-20).
 - [x] ZenUML: stereotype, width and assignment-type fields (CR-025, 2026-12-20).
+- [x] Grid Layout: placement-map writes (CR-026, 2026-12-20). Line hops and Normalise grid remain open.
 - [x] Class: members table editor (CR-018, 2026-12-20; a generic `FieldType::Lines` list editor with add, remove and move up or down; dragging members stays open).
 - [x] Gallery: Blank and Example choices (CR-017, 2026-12-20: every type with templates ends its picker with a header-only Blank). Tutorial is a MAY (§7.6) and stays open.
 
@@ -3210,6 +3211,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 | **CR-023** | **Accessibility text in the inspector** | User Journey and Timeline edit `accTitle` and `accDescr` as diagram fields. | §12.8, G.4 |
 | **CR-024** | **GitGraph lane reorder by drag** | A lane dragged across the stack moves to the dropped position; the branches get explicit `order:` numbers, and the main branch stays first. | §12.15, G.4 |
 | **CR-025** | **ZenUML participant and variable fields** | The inspector edits a participant's stereotype and width and the type of an assigned variable. | §12.35, G.4 |
+| **CR-026** | **Grid Layout placement-map writes** | Dragging a cell of a Grid Layout whose base kind has no inline placement (State, Class and the like) writes `row` and `column` into `config.grid.placements`. The read-only info diagnostic is gone. | §12.2, G.4 |
 
 **CR-012 status (18 December 2026):** Built and committed (`ba8e753`, `c6802f3`): no-wrap editors with a fixed gutter, a shared code font size (default 12 px, on-screen control), a file list with edited markers, and kept resources in the Resources pane. Not yet checked by hand: keyboard order, VoiceOver, long files, Apply/Discard/paste click-through; the wireframe footer and caret readout are not built. See [the progress log](OPENTOFU_PROGRESS_LOG.md).
 

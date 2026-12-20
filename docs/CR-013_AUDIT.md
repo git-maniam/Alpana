@@ -49,7 +49,7 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | Class member dragging | OPEN | `class.rs:33` | P2 |
 | Use Case: icon actors drawn as plain figures | DONE (CR-022): `awesome`, `business` and bundled-pack `icon` looks; Font Awesome codes are not bundled | `usecase/scene.rs` `actor_look` | P3 |
 | Block: drag into an exact cell | DONE (CR-021) | `block/place.rs` `mv` pads with `space` up to an empty cell; tests in `block/tests.rs` | P3 |
-| Grid Layout: placement-map writes, line hops, Normalise grid | OPEN | `grid_layout.rs:32` | P3 |
+| Grid Layout: placement-map writes DONE (CR-026: a drag writes `config.grid.placements`); line hops and Normalise grid stay OPEN | PARTLY | `grid_layout.rs:32` | P3 |
 | Agentflow: extra-metadata key editor | DONE 2026-12-20 (node "Extra metadata" rows) | `agentflow.rs:43` | P3 |
 | Gallery: Paste from Clipboard | DONE 2026-12-20 (`2911e8d`, `02c827f`; tried in the app, screenshot checked) | `gallery.ftl` `gallery-paste-*` | done |
 | Gallery: Blank, Example, Tutorial choices | Blank and Example DONE 2026-12-20 (CR-017); Tutorial is a MAY, OPEN | `gallery.ftl` has `gallery-blank` only | P2 |

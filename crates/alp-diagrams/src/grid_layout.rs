@@ -22,14 +22,13 @@
 //! - the config keys `columns`, `rowGap`, `columnGap`, `cellGap`, `containerPadding`,
 //!   `titleGap`, `horizontalAlign`, `verticalAlign` and `edgeCornerRadius`;
 //! - a drag on the canvas: the target cell is written inline (`row` and `column`, one line) when
-//!   the base kind supports inline metadata; other bases are drawn from the map and refuse the
-//!   drag (with an info diagnostic).
+//!   the base kind supports inline metadata; other bases get it in `config.grid.placements`
+//!   (the one map entry changes; an id with an array of placements refuses).
 //!
 //! Diagnostics: `GRID_INVALID_COORDINATE` (a warning: mmdc 12.3.0 accepts it),
-//! `GRID_CELL_ALIGNMENT_CONFLICT` and `GRID_MAP_KEY_RESERVED` (warnings), and
-//! `GRID_PLACEMENT_READ_ONLY` (info).
+//! `GRID_CELL_ALIGNMENT_CONFLICT` and `GRID_MAP_KEY_RESERVED` (warnings).
 //!
-//! Unsupported: writing `config.grid.placements`, "Normalise grid", line hops
+//! Unsupported: "Normalise grid", line hops
 //! (`lineHops`), `curve`, `GRID_ROUTE_NOT_FOUND`, and a palette and inspector that follow the
 //! base kind (the trait has no base parameter, so they are the Flowchart ones).
 use alp_core::kind::Template;
@@ -356,6 +355,80 @@ impl GridModel {
     }
 
     /// True when the base kind can store a placement inline (probed on a copy).
+    /// The cell coordinates `cmd` sets when the base kind cannot hold them inline: they go to
+    /// `config.grid.placements` instead. `None` for any other command.
+    fn map_changes(&self, cmd: &ModelCommand) -> Option<Vec<(ElementId, &'static str, i64)>> {
+        let key = |k: &str| PLACEMENT_KEYS[..2].iter().copied().find(|p| *p == k);
+        let mut out = Vec::new();
+        let mut one = |c: &ModelCommand| -> Option<()> {
+            let ModelCommand::SetProperty { ids, key: k, value: PropValue::Int(v) } = c else {
+                return None;
+            };
+            let k = key(k)?;
+            out.extend(ids.iter().map(|id| (*id, k, *v)));
+            Some(())
+        };
+        match cmd {
+            ModelCommand::Batch(cmds) if !cmds.is_empty() => cmds.iter().try_for_each(&mut one)?,
+            c => one(c)?,
+        }
+        (!self.inline_capable(&self.base.elements())).then_some(out)
+    }
+
+    /// Put the coordinates in the map (an object per id).
+    fn write_map(&mut self, changes: &[(ElementId, &'static str, i64)]) -> Result<(), ModelError> {
+        let els = self.base.elements();
+        let mut map = match self.map.take() {
+            Some(Value::Object(m)) => m,
+            _ => serde_json::Map::new(),
+        };
+        let mut res = Ok(());
+        for (id, key, v) in changes {
+            let Some(mid) = els.iter().find(|e| e.id == *id && e.ends.is_none()).and_then(|e| e.mermaid_id.clone()) else {
+                res = Err(ModelError::UnknownElement);
+                break;
+            };
+            let entry = map.entry(mid).or_insert_with(|| Value::Object(serde_json::Map::new()));
+            let Some(obj) = entry.as_object_mut() else {
+                res = Err(ModelError::Invalid("This id has several placements; edit them in Code.".to_owned()));
+                break;
+            };
+            obj.insert((*key).to_owned(), Value::from(*v));
+        }
+        self.map = Some(Value::Object(map));
+        res
+    }
+
+    /// The edits that write `changes` into the frontmatter: one scalar per coordinate, so the
+    /// rest of the entry (and its flow style) stays.
+    fn map_edits(&self, cst: &Cst, changes: &[(ElementId, &'static str, i64)]) -> Option<Vec<TextEdit>> {
+        use alp_mermaid_common::preamble::set_frontmatter_value;
+        let els = self.base.elements();
+        let mut edits: Vec<TextEdit> = Vec::new();
+        for (id, key, v) in changes {
+            let mid = els.iter().find(|e| e.id == *id && e.ends.is_none())?.mermaid_id.clone()?;
+            let entry = self.map.as_ref().and_then(|m| m.get(&mid));
+            let path = ["config", "grid", "placements", mid.as_str(), key];
+            let e = match entry {
+                Some(Value::Array(_)) => return None,
+                Some(Value::Object(_)) => set_frontmatter_value(&cst.text, &path, Value::from(*v))?,
+                // A new entry takes both coordinates at once.
+                _ => {
+                    let mut o = serde_json::Map::new();
+                    for (id2, k2, v2) in changes.iter().filter(|c| c.0 == *id) {
+                        let _ = id2;
+                        o.insert((*k2).to_owned(), Value::from(*v2));
+                    }
+                    set_frontmatter_value(&cst.text, &path[..4], Value::Object(o))?
+                }
+            };
+            edits.extend(e);
+        }
+        edits.sort_by_key(|e| (e.range.start, e.range.end));
+        edits.dedup();
+        edits.windows(2).all(|w| w[0].range.end <= w[1].range.start).then_some(edits)
+    }
+
     fn inline_capable(&self, els: &[ElementRef]) -> bool {
         let Some(e) = els.iter().find(|e| e.ends.is_none()) else {
             return false;
@@ -379,7 +452,10 @@ impl DiagramModel for GridModel {
     }
 
     fn apply(&mut self, cmd: &ModelCommand) -> Result<(), ModelError> {
-        self.base.apply(cmd)
+        match self.map_changes(cmd) {
+            Some(changes) => self.write_map(&changes),
+            None => self.base.apply(cmd),
+        }
     }
 
     fn elements(&self) -> Vec<ElementRef> {
@@ -435,14 +511,6 @@ impl DiagramModel for GridModel {
             }
         }
         out.extend(self.alignment_conflicts(&els, &occs, spans, &here));
-        if els.iter().any(|e| e.ends.is_none()) && !self.inline_capable(&els) {
-            out.push(Diagnostic::new(
-                Severity::Info,
-                here,
-                "GRID_PLACEMENT_READ_ONLY",
-                "This diagram type is placed from `config.grid.placements`; dragging cells needs inline placement. Placement-map editing comes later; edit `config.grid.placements` in Code.",
-            ));
-        }
         out
     }
 
@@ -971,6 +1039,9 @@ impl DiagramKind for GridLayout {
         cmd: &ModelCommand,
     ) -> Option<Vec<TextEdit>> {
         let g = before.as_any().downcast_ref::<GridModel>()?;
+        if let Some(changes) = g.map_changes(cmd) {
+            return g.map_edits(cst, &changes);
+        }
         g.base_kind.plan_edits(&*g.base, cst, cmd)
     }
 
@@ -1101,7 +1172,7 @@ impl DiagramKind for GridLayout {
             if row.abs() > SAFE_MAX || col.abs() > SAFE_MAX || comp.cells.get(id) == Some(&(row, col)) {
                 continue;
             }
-            let inline = |key: &str| match g.base.property(*id, key) {
+            let inline = |key: &str| match g.property(*id, key) {
                 Some(PropValue::Int(v)) => Some(v),
                 _ => None,
             };
@@ -1121,7 +1192,7 @@ impl DiagramKind for GridLayout {
             _ => ModelCommand::Batch(cmds),
         };
         // A base without inline placement (or a refusal) leaves the drag a snap-back.
-        g.base.clone_box().apply(&cmd).ok()?;
+        model.clone_box().apply(&cmd).ok()?;
         Some(cmd)
     }
 
@@ -1360,17 +1431,31 @@ mod tests {
     }
 
     #[test]
-    fn a_state_base_is_drawn_from_the_map_and_refuses_placement() {
-        let d = doc(&corpus("x-state-base-map.mmd"));
+    fn a_state_base_is_drawn_from_the_map_and_a_drag_writes_the_map() {
+        let src = corpus("x-state-base-map.mmd");
+        let d = doc(&src);
         let (idle, running, done) = (d.rect("Idle"), d.rect("Running"), d.rect("Done"));
         assert!(running.x0 > idle.x1, "Running is in column 2");
         assert!(done.y0 > running.y1, "Done is in row 2");
-        assert!(d.codes().contains(&"GRID_PLACEMENT_READ_ONLY"), "{:?}", d.codes());
+        assert!(!d.codes().contains(&"GRID_PLACEMENT_READ_ONLY"));
+        // Drop Idle two columns to the right: only `column` of its map entry changes.
         let moved = [(d.id("Idle"), idle + kurbo::Vec2::new(400.0, 0.0))];
-        assert_eq!(
-            KIND.placement_command(&*d.model, &d.geo, &moved, &ApproxMeasurer),
-            None
-        );
+        let cmd = KIND
+            .placement_command(&*d.model, &d.geo, &moved, &ApproxMeasurer)
+            .expect("a command");
+        let edits = KIND.plan_edits(&*d.model, &d.cst, &cmd).expect("a plan");
+        let mut out = src.clone();
+        for e in edits.iter().rev() {
+            out.replace_range(e.range.clone(), &e.new_text);
+        }
+        assert!(out.contains("row: 1\n        column: 4"), "{out}");
+        assert!(out.contains("Running: { row: 1, column: 2 }") && out.contains("Done: { row: 2, column: 2 }"), "{out}");
+        // The edited text and the edited model agree.
+        let mut model = d.model.clone_box();
+        model.apply(&cmd).unwrap();
+        let again = doc(&out);
+        let (a, b) = (again.rect("Idle"), again.rect("Running"));
+        assert!(a.x0 > b.x1, "Idle is now right of Running: {a:?} {b:?}");
     }
 
     #[test]
