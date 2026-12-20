@@ -88,6 +88,15 @@ const FRAGMENT_ITEMS: [(&str, &str, &str, &str); 7] = [
     ("rect", "Highlight", "rect", "rgb(191, 223, 255)"),
 ];
 
+/// Statement items that are not elements: `(type, name, syntax hint)`.
+const STATEMENT_ITEMS: [(&str, &str, &str); 5] = [
+    ("autonumber", "Autonumber", "autonumber"),
+    ("title", "Title", "title Text"),
+    ("link", "Link", "link A: Label @ https://example.com"),
+    ("create", "Create participant", "create participant B   (then a message to it)"),
+    ("destroy", "Destroy participant", "destroy B   (then a message to it)"),
+];
+
 /// The Sequence palette: Participants, Messages, Fragments, Notes.
 pub fn palette() -> Palette {
     let participants = PaletteSection {
@@ -159,8 +168,23 @@ pub fn palette() -> Palette {
         })
         .collect(),
     };
+    let statements = PaletteSection {
+        title: "Statements".to_owned(),
+        items: STATEMENT_ITEMS
+            .iter()
+            .map(|(id, name, hint)| {
+                add(
+                    &format!("stmt:{id}"),
+                    name,
+                    hint,
+                    kinds::STATEMENT,
+                    vec![("type", s(id))],
+                )
+            })
+            .collect(),
+    };
     Palette {
-        sections: vec![participants, messages, fragments, notes],
+        sections: vec![participants, messages, fragments, notes, statements],
     }
 }
 
@@ -292,7 +316,7 @@ fn stroke(width: f64, dash: Option<(f64, f64)>) -> Stroke {
     }
 }
 
-/// The icon for a palette `icon_shape` (`part:*`, `msg:*`, `frag:*`, `note:*`), 56 x 36 px.
+/// The icon for a palette `icon_shape` (`part:*`, `msg:*`, `frag:*`, `note:*`, `stmt:*`), 56 x 36 px.
 pub fn icon_scene(key: &str) -> Option<Scene> {
     let theme = theme_for("default", "classic");
     let mut scene = Scene::new();
@@ -344,6 +368,52 @@ pub fn icon_scene(key: &str) -> Option<Scene> {
         for p in fragment_prims(r, if is_branch { "" } else { &kw[..kw.len().min(4)] }, "", &dividers, &theme, 7.0, &ApproxMeasurer) {
             scene.push(p);
         }
+        return Some(scene);
+    }
+    if let Some(id) = key.strip_prefix("stmt:") {
+        let mut path = BezPath::new();
+        let seg = |path: &mut BezPath, a: (f64, f64), b: (f64, f64)| {
+            path.move_to(a);
+            path.line_to(b);
+        };
+        match id {
+            // Numbered lines.
+            "autonumber" => {
+                for y in [10.0, 18.0, 26.0] {
+                    seg(&mut path, (10.0, y - 2.0), (10.0, y + 2.0));
+                    seg(&mut path, (18.0, y), (46.0, y));
+                }
+            }
+            // A heading over a body.
+            "title" => {
+                seg(&mut path, (12.0, 11.0), (44.0, 11.0));
+                seg(&mut path, (12.0, 12.0), (44.0, 12.0));
+                seg(&mut path, (12.0, 21.0), (40.0, 21.0));
+                seg(&mut path, (12.0, 27.0), (34.0, 27.0));
+            }
+            // Two chain links.
+            "link" => {
+                for x in [14.0, 30.0] {
+                    path.move_to((x, 13.0));
+                    path.line_to((x + 14.0, 13.0));
+                    path.line_to((x + 14.0, 23.0));
+                    path.line_to((x, 23.0));
+                    path.close_path();
+                }
+            }
+            // A plus.
+            "create" => {
+                seg(&mut path, (28.0, 8.0), (28.0, 28.0));
+                seg(&mut path, (18.0, 18.0), (38.0, 18.0));
+            }
+            // A cross.
+            "destroy" => {
+                seg(&mut path, (19.0, 9.0), (37.0, 27.0));
+                seg(&mut path, (37.0, 9.0), (19.0, 27.0));
+            }
+            _ => return None,
+        }
+        scene.push(Prim::Path { path, fill: None, stroke: Some(stroke(1.5, None)) });
         return Some(scene);
     }
     if key.starts_with("note:") {

@@ -26,8 +26,11 @@ pub mod kinds {
     pub const FRAGMENT: &str = "fragment";
     /// A further branch of a fragment.
     pub const BRANCH: &str = "branch";
-    /// A `box` group.
+    /// A box group.
     pub const BOX: &str = "box";
+    /// A statement that is not an element (`autonumber`, `title`, `link`, `create`, `destroy`),
+    /// named by its `type` property. Adding one never selects anything.
+    pub const STATEMENT: &str = "statement";
 }
 
 impl Sequence {

@@ -27,9 +27,10 @@
 //! fragment up and down, a note anywhere (its side and lifelines follow), the bottom edge of a
 //! fragment to enclose rows; drag a message end onto another lifeline; edit the text, arrow,
 //! activation and central connections in the inspector. Each of these rewrites only the
-//! statements it touches.
+//! statements it touches. The Statements palette section adds `autonumber` and `title` (once
+//! each, at the top), `link`, and `create`/`destroy` together with the message they need.
 //! Unsupported: `box` membership by drag (edit the code), a box inside a fragment (Mermaid
-//! draws it broken), `autonumber`, `title`, `link` and `create`/`destroy` from the palette,
+//! draws it broken), editing the text of `autonumber`, `title` and `link` on the canvas,
 //! "Surround with", moving a branch on its own, moving the message that follows a `create` or
 //! `destroy`, math (`$$ … $$`) and markdown in text (drawn as written), `mirrorActors`, `wrap`
 //! and every other `sequence` config key (the layout ignores them).

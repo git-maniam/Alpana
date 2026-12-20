@@ -218,3 +218,53 @@ fn bad_commands_are_refused_not_planned() {
     let mut copy = m.clone();
     assert!(copy.apply(&cmd).is_err());
 }
+
+fn statement(kind: &str, extra: &[(&str, &str)]) -> ModelCommand {
+    let mut props = vec![("type".to_owned(), s(kind))];
+    props.extend(extra.iter().map(|(k, v)| ((*k).to_owned(), s(v))));
+    ModelCommand::AddElement {
+        kind: ElementKind::new("statement"),
+        id_hint: None,
+        props,
+        parent: None,
+    }
+}
+
+#[test]
+fn autonumber_goes_after_the_participants_and_only_once() {
+    let got = edited(BASE, &statement("autonumber", &[])).unwrap();
+    assert_eq!(
+        got,
+        "sequenceDiagram\n    participant A\n    participant B\n    autonumber\n    A->>B: one\n    %% keep me\n    B-->>A: two\n"
+    );
+    let (m, ..) = parse_full(&got);
+    let mut again = m;
+    assert!(again.apply(&statement("autonumber", &[])).is_err());
+}
+
+#[test]
+fn a_title_goes_first_and_a_link_after_the_participants() {
+    let got = edited(BASE, &statement("title", &[("label", "Login")])).unwrap();
+    assert_eq!(
+        got,
+        "sequenceDiagram\n    title Login\n    participant A\n    participant B\n    A->>B: one\n    %% keep me\n    B-->>A: two\n"
+    );
+    let got = edited(BASE, &statement("link", &[("participant", "B")])).unwrap();
+    assert_eq!(
+        got,
+        "sequenceDiagram\n    participant A\n    participant B\n    link B: Documentation @ https://example.com\n    A->>B: one\n    %% keep me\n    B-->>A: two\n"
+    );
+}
+
+#[test]
+fn create_and_destroy_add_their_message_too() {
+    let got = edited(BASE, &statement("create", &[])).unwrap();
+    assert!(
+        got.ends_with("    B-->>A: two\n    create participant P1\n    A->>P1: Hello\n"),
+        "{got}"
+    );
+    assert!(parse_full(&got).2.iter().all(|d| d.severity != alp_mermaid_common::Severity::Error));
+    let got = edited(BASE, &statement("destroy", &[("participant", "B")])).unwrap();
+    assert!(got.ends_with("    destroy B\n    A-xB: Goodbye\n"), "{got}");
+    assert!(parse_full(&got).2.iter().all(|d| d.severity != alp_mermaid_common::Severity::Error));
+}

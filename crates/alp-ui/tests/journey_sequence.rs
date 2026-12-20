@@ -317,6 +317,24 @@ fn a_drag_the_text_cannot_express_is_refused() {
     assert_one_undo_step(&mut ed, &before);
 }
 
+/// Drop a palette item as a minimal edit. A statement (`stmt:*`) adds no element of its own.
+fn drop_any(ed: &mut Editor, item: &str) {
+    let r = ed
+        .dispatch(CanvasAction::AddFromPalette {
+            item: item.into(),
+            at: Point::new(400.0, 200.0),
+            parent: None,
+        })
+        .unwrap_or_else(|e| panic!("drop {item}: {e}"));
+    assert!(r.refused.is_none(), "{item} refused: {:?}", r.refused);
+    assert!(!r.fell_back, "{item} is a minimal edit, not a regeneration");
+    assert!(
+        item.starts_with("stmt:") && !matches!(item, "stmt:create" | "stmt:destroy")
+            || !r.new_elements.is_empty(),
+        "{item} adds an element"
+    );
+}
+
 #[test]
 fn every_palette_item_has_an_icon_and_adds_something_valid() {
     let boot = Editor::new("sequenceDiagram\n");
@@ -338,11 +356,32 @@ fn every_palette_item_has_an_icon_and_adds_something_valid() {
     }
     for item in items.iter().filter(|i| {
         !i.id.starts_with("msg:")
-            && !matches!(i.id.as_str(), "frag:else" | "frag:and" | "frag:option")
+            && !matches!(
+                i.id.as_str(),
+                "frag:else" | "frag:and" | "frag:option" | "stmt:autonumber" | "stmt:title"
+            )
     }) {
         let mut ed = template_editor(1);
-        drop_item(&mut ed, &item.id, Point::new(400.0, 200.0));
+        drop_any(&mut ed, &item.id);
         assert!(!ed.has_errors(), "{}: {}", item.id, ed.source());
+    }
+}
+
+#[test]
+fn autonumber_and_title_are_added_once_to_a_diagram_without_them() {
+    for id in ["stmt:autonumber", "stmt:title"] {
+        let mut ed =
+            Editor::new("sequenceDiagram\n    participant A\n    participant B\n    A->>B: hi\n");
+        drop_any(&mut ed, id);
+        assert!(!ed.has_errors(), "{id}: {}", ed.source());
+        let word = id.trim_start_matches("stmt:");
+        assert!(
+            ed.source()
+                .lines()
+                .any(|l| l.trim_start().starts_with(word)),
+            "{id}: {}",
+            ed.source()
+        );
     }
 }
 
