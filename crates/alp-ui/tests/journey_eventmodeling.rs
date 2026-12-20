@@ -140,8 +140,8 @@ fn journey_eventmodeling_template_drop_connect_arrange_edit_delete_save_reopen()
         ed.source()
     );
 
-    // Arrange: frames drag sideways only; dropping one past a neighbour reorders the lines.
-    assert_eq!(behaviour_of(&ed, a).drag, DragAxis::Horizontal);
+    // Arrange: frames drag freely; dropping one past a neighbour reorders the lines.
+    assert_eq!(behaviour_of(&ed, a).drag, DragAxis::Free);
     assert!(behaviour_of(&ed, a).resize.is_empty());
     let text = ed.source().to_owned();
     drag_by(&mut ed, a, Vec2::new(3.0, 40.0));
