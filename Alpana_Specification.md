@@ -3160,6 +3160,8 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 - [x] Class: members table editor (CR-018, 2026-12-20; a generic `FieldType::Lines` list editor with add, remove and move up or down; dragging members stays open).
 - [x] Gallery: Blank and Example choices (CR-017, 2026-12-20: every type with templates ends its picker with a header-only Blank). Tutorial is a MAY (§7.6) and stays open.
 
+**Bug bash 2026-12-20 (done):** see `docs/QA_BUG_LOG.md` (QA-028 to QA-034; helpers in `qa/tools/`). QA-034 (a ZenUML label under an activation bar) stays open.
+
 **P3: audit P3 items** (see the audit's tables; pick by value): ZenUML fields, GitGraph lane gestures, Timeline/Journey/Kanban styling, Use Case icon actors, Grid Layout placement writes, Agentflow metadata editor, O2/O4/O11 icons, DMG background, "Enterprise Diagrams (HLD)" label clipped at narrow widths.
 
 **P4: larger NFR items (effort M or L)**: NFR-002, NFR-003, NFR-005, NFR-009, NFR-012, NFR-013, NFR-014, NFR-015.

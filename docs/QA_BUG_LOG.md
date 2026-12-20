@@ -41,6 +41,19 @@ seen in a screenshot. Nothing was fixed. Severity: S1 crash/data loss, S2 wrong 
 | QA-031 | S3 | Labels / Grid Layout, Agentflow | Found 2026-12-20: editing a label to blanks only failed with "the edit could not be verified". | **FIXED 2026-12-20.** Blanks only count as an empty label for every kind (`CanvasAction::EditLabel`). |
 | QA-032 | S3 | Inspector / Class members | Found 2026-12-20 (CR-018 test): the new member rows had no accessible names, and the remove button drew a stray glyph (✕ missing from the font). | **FIXED 2026-12-20.** Rows are named "Members 1, 2 …", the buttons are labelled, and the button uses ×. |
 | QA-033 | S2 | Canvas / Pie, Quadrant, Wardley | Found 2026-12-20 on the per-type contact sheets: the first view fitted only the element rectangles, so the Pie legend ("Dogs [3…") and the right side of the Quadrant plot and of the Wardley frame ran off the canvas. | **FIXED 2026-12-20.** Each layout now sets `Geometry::extent` to the whole chart. Test: `qa_regressions::fit_to_view_includes_the_legend_and_the_frame_of_a_chart`. |
+| QA-034 | S3 | Render / ZenUML | Found 2026-12-20 on the contact sheet: in the starter the activation bar is drawn over the `if [inStock]` label so the text starts mid-word. | OPEN |
+
+## Bug bash, 2026-12-20 (Sunday)
+
+What was run: the headless sweeps (`qa_palette`, `qa_misc`, `qa_ui`, about 16,000 checks); a light and dark canvas screenshot of every diagram type's starter, tiled into contact sheets; a **real-UI sweep** that arms every palette item through macOS accessibility and clicks the canvas with real mouse events (all 56 Flowchart shapes, then up to 40 items of every other type); and live checks of rename, undo, redo, drag and close with unsaved changes. The helpers are in `qa/tools/` (`mouse.swift`, `ui_sweep.py`, `ui_drop.py`, `contact_sheet.py`; they need the macOS accessibility permission).
+
+Result: QA-028 to QA-033 above were found and fixed. Checked and not bugs:
+- Every Flowchart shape and every other type's shape items add exactly one element and keep the document valid. The sweep's "count unchanged" flags were connector items (they need a drag), a second title or axis (refused with a reason), and items that need a target.
+- Agentflow shows "1 warning" after a generic shape drops (Agentflow draws every generic shape as a rounded rectangle). By design.
+- ⌘W with unsaved changes asks "Save changes before closing?" and Cancel keeps the document (BUG-001 verified live).
+- Rename in place, undo, redo and drag work; the renamed node widens to fit (QA-015 stays fixed).
+
+Open and not fixed: connector items (arrows, relations, links) were not covered by the real-UI sweep, because they need a drag between two shapes; the headless sweeps cover them. The ZenUML `if [inStock]` label is partly covered by the activation bar in the starter (cosmetic, S3, QA-034).
 
 ## Checked and not a bug
 - Refusals with a reason (a second start or end state, a duplicate requirement name, second axis labels in Quadrant, deleting a Gantt task another task depends on, deleting GitGraph `main`) leave the text unchanged and undo cleanly.
