@@ -3133,6 +3133,43 @@ This appendix is updated at the end of every milestone. Where it disagrees with 
 - the format indicators are text labels (Mermaid magenta, Python cobalt blue; tokens formatMermaid and formatPython), not icons.
 - Render preview for Graphviz output is not done yet.
 
+## G.4 Pending-work checklist (priority order)
+
+Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUDIT.md)), the OpenTofu and DAC logs and the NFR scan. Work top to bottom; tick an item only when it is built, verified (narrowest test, then `cargo xtask ci` per batch) and committed. Items marked **owner** need a person or a decision and are never ticked by the assistant on its own.
+
+**P0: close what is in flight**
+- [x] Gallery Paste from Clipboard built, tested (`paste_decision`) and tried in the running app: normal, empty and over-10 MB (`2911e8d`, `02c827f`).
+- [ ] Screenshot check of the Paste button's placement and message styling (`ALPANA_SCREENSHOT`).
+- [ ] Mark Paste from Clipboard DONE in CR-013 audit section 2; commit `NFR_Scan.md` with the owner's approval.
+
+**P1: small, safe reliability and supply-chain fixes (NFR scan, effort S)**
+- [ ] NFR-006: `qa/qa_runner` lockfile out of sync with its `Cargo.toml`.
+- [ ] NFR-004: failed rollback in `alp-export/src/tofu.rs` can leave new export files behind.
+- [ ] NFR-010: `alp-dac` drains stderr then stdout in one thread (pipe deadlock).
+- [ ] NFR-008: `ci.yml` top-level `permissions:` and `npm ci --ignore-scripts`.
+- [ ] NFR-007: checked ObjC casts in `webview.rs`.
+- [ ] NFR-011: `alp-io` load TOCTOU and `save_atomic` temp path.
+- [ ] NFR-016: `prefs.rs` atomic write and surfaced errors.
+
+**P2: audit P2 product items (each its own slice)**
+- [ ] Sequence palette: autonumber, title, link, create, destroy.
+- [ ] Sequence: "Surround with" fragment.
+- [ ] Gantt: live today line and date picker.
+- [ ] Event Modeling: canvas edits for entity, note, GWT; drag a frame to another lane.
+- [ ] Class: members table editor.
+- [ ] Gallery: Blank, Example and Tutorial choices.
+
+**P3: audit P3 items** (see the audit's tables; pick by value): ZenUML fields, GitGraph lane gestures, Timeline/Journey/Kanban styling, Use Case icon actors, Grid Layout placement writes, Agentflow metadata editor, O2/O4/O11 icons, DMG background, "Enterprise Diagrams (HLD)" label clipped at narrow widths.
+
+**P4: larger NFR items (effort M or L)**: NFR-002, NFR-003, NFR-005, NFR-009, NFR-012, NFR-013, NFR-014, NFR-015.
+
+**Owner (not done by the assistant)**
+- [ ] OpenTofu hand click-through (export, Apply, Discard, paste, Redraw), Tab order, VoiceOver, long files.
+- [ ] Azure portal: icons for Private DNS zone and secret, or a type-aware proxy (blocked on a decision).
+- [ ] DAC review and the manual Render preview check on the bundled app; icon-mapping spot-check.
+- [ ] O5 AWS icon rights; trademark and name search; GitHub release.
+- [ ] Protect `main` properly (NFR-001).
+
 ---
 
 # Change Requests (CR)
