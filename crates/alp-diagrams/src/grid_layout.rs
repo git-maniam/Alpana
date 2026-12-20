@@ -28,7 +28,9 @@
 //! Diagnostics: `GRID_INVALID_COORDINATE` (a warning: mmdc 12.3.0 accepts it),
 //! `GRID_CELL_ALIGNMENT_CONFLICT` and `GRID_MAP_KEY_RESERVED` (warnings).
 //!
-//! Unsupported: "Normalise grid", line hops
+//! Arrange (the toolbar's Auto-Adjust) is "Normalise grid": rows and columns are renumbered
+//! compactly per container, one undo step (`SetDiagramProperty normalise_grid`).
+//! Unsupported: line hops
 //! (`lineHops`), `curve`, `GRID_ROUTE_NOT_FOUND`, and a palette and inspector that follow the
 //! base kind (the trait has no base parameter, so they are the Flowchart ones).
 use alp_core::kind::Template;
@@ -375,6 +377,54 @@ impl GridModel {
         (!self.inline_capable(&self.base.elements())).then_some(out)
     }
 
+    /// "Normalise grid": the batch that renumbers the rows and the columns of every container
+    /// compactly (1…n, keeping their order). `None` when nothing changes.
+    fn normalise_command(&self) -> Option<ModelCommand> {
+        let els = self.base.elements();
+        let occs = Self::occurrences(&els);
+        let mut cells: Vec<(usize, &'static str, Option<ElementId>, i64)> = Vec::new();
+        for (i, e) in els.iter().enumerate().filter(|(_, e)| e.ends.is_none()) {
+            for key in ["row", "column"] {
+                if let Some(v) = self.coord(e, occs[i], key).value() {
+                    cells.push((i, key, e.parent, v));
+                }
+            }
+        }
+        let mut cmds = Vec::new();
+        for key in ["row", "column"] {
+            let mut by_parent: HashMap<Option<ElementId>, Vec<i64>> = HashMap::new();
+            for (_, k, p, v) in cells.iter().filter(|c| c.1 == key) {
+                let _ = k;
+                by_parent.entry(*p).or_default().push(*v);
+            }
+            for vals in by_parent.values_mut() {
+                vals.sort_unstable();
+                vals.dedup();
+            }
+            for (i, _, p, v) in cells.iter().filter(|c| c.1 == key) {
+                let rank = by_parent[p].binary_search(v).ok()? as i64 + 1;
+                if rank != *v {
+                    cmds.push(ModelCommand::SetProperty {
+                        ids: vec![els[*i].id],
+                        key: key.to_owned(),
+                        value: PropValue::Int(rank),
+                    });
+                }
+            }
+        }
+        match cmds.len() {
+            0 => None,
+            1 => cmds.pop(),
+            _ => Some(ModelCommand::Batch(cmds)),
+        }
+    }
+
+    /// `SetDiagramProperty normalise_grid` becomes the renumbering batch (or no change).
+    fn expand(&self, cmd: &ModelCommand) -> Option<Option<ModelCommand>> {
+        matches!(cmd, ModelCommand::SetDiagramProperty { key, .. } if key == "normalise_grid")
+            .then(|| self.normalise_command())
+    }
+
     /// Put the coordinates in the map (an object per id).
     fn write_map(&mut self, changes: &[(ElementId, &'static str, i64)]) -> Result<(), ModelError> {
         let els = self.base.elements();
@@ -405,24 +455,25 @@ impl GridModel {
         use alp_mermaid_common::preamble::set_frontmatter_value;
         let els = self.base.elements();
         let mut edits: Vec<TextEdit> = Vec::new();
-        for (id, key, v) in changes {
+        let mut done: Vec<ElementId> = Vec::new();
+        for (id, _, _) in changes {
+            // One edit per element: the entry with all its changes, so two coordinates never
+            // rewrite the same flow mapping twice.
+            if done.contains(id) {
+                continue;
+            }
+            done.push(*id);
             let mid = els.iter().find(|e| e.id == *id && e.ends.is_none())?.mermaid_id.clone()?;
-            let entry = self.map.as_ref().and_then(|m| m.get(&mid));
-            let path = ["config", "grid", "placements", mid.as_str(), key];
-            let e = match entry {
+            let mut o = match self.map.as_ref().and_then(|m| m.get(&mid)) {
                 Some(Value::Array(_)) => return None,
-                Some(Value::Object(_)) => set_frontmatter_value(&cst.text, &path, Value::from(*v))?,
-                // A new entry takes both coordinates at once.
-                _ => {
-                    let mut o = serde_json::Map::new();
-                    for (id2, k2, v2) in changes.iter().filter(|c| c.0 == *id) {
-                        let _ = id2;
-                        o.insert((*k2).to_owned(), Value::from(*v2));
-                    }
-                    set_frontmatter_value(&cst.text, &path[..4], Value::Object(o))?
-                }
+                Some(Value::Object(m)) => m.clone(),
+                _ => serde_json::Map::new(),
             };
-            edits.extend(e);
+            for (_, k2, v2) in changes.iter().filter(|c| c.0 == *id) {
+                o.insert((*k2).to_owned(), Value::from(*v2));
+            }
+            let path = ["config", "grid", "placements", mid.as_str()];
+            edits.extend(set_frontmatter_value(&cst.text, &path, Value::Object(o))?);
         }
         edits.sort_by_key(|e| (e.range.start, e.range.end));
         edits.dedup();
@@ -452,6 +503,9 @@ impl DiagramModel for GridModel {
     }
 
     fn apply(&mut self, cmd: &ModelCommand) -> Result<(), ModelError> {
+        if let Some(expanded) = self.expand(cmd) {
+            return expanded.map_or(Ok(()), |c| self.apply(&c));
+        }
         match self.map_changes(cmd) {
             Some(changes) => self.write_map(&changes),
             None => self.base.apply(cmd),
@@ -1039,6 +1093,12 @@ impl DiagramKind for GridLayout {
         cmd: &ModelCommand,
     ) -> Option<Vec<TextEdit>> {
         let g = before.as_any().downcast_ref::<GridModel>()?;
+        if let Some(expanded) = g.expand(cmd) {
+            return match expanded {
+                Some(c) => self.plan_edits(before, cst, &c),
+                None => Some(Vec::new()),
+            };
+        }
         if let Some(changes) = g.map_changes(cmd) {
             return g.map_edits(cst, &changes);
         }

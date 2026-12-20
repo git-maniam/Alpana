@@ -244,6 +244,19 @@ impl Editor {
     /// Re-run the automatic layout on the current selection (or every element when nothing is
     /// selected; Arrange > Auto-arrange, one undo step).
     pub fn auto_arrange(&mut self) -> ChangeReport {
+        // A Grid Layout diagram has no free positions: Arrange renumbers its rows and columns
+        // compactly ("Normalise grid", one undo step).
+        if self
+            .engine
+            .model()
+            .is_some_and(|m| m.kind_id().0 == "grid_layout")
+        {
+            let cmd = alp_core::model::ModelCommand::SetDiagramProperty {
+                key: "normalise_grid".to_owned(),
+                value: alp_core::model::PropValue::Bool(true),
+            };
+            return self.run(cmd, None, None).unwrap_or_default();
+        }
         let sel = self.view.selection.clone();
         let report = self.engine.auto_arrange_selection(&sel, &*self.measurer);
         self.view.bend_editing = None;

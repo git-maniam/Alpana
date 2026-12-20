@@ -212,3 +212,34 @@ fn a_state_base_renders_from_the_map_and_a_drag_writes_the_map() {
         "Idle moved right of Running"
     );
 }
+
+#[test]
+fn arrange_renumbers_the_rows_and_columns_compactly_in_one_undo_step() {
+    let src = "---\nconfig:\n  layout: grid\n  grid:\n    placements:\n      Idle: { row: 2, column: 3 }\n      Running: { row: 2, column: 9 }\n---\nstateDiagram-v2\n    [*] --> Idle\n    Idle --> Running\n";
+    let mut ed = Editor::new(src);
+    assert!(!ed.has_errors(), "{:?}", ed.source());
+    ed.auto_arrange();
+    assert!(!ed.has_errors(), "{}", ed.source());
+    let s = ed.source();
+    assert!(s.contains("row: 1") && !s.contains("row: 2"), "{s}");
+    assert!(s.contains("column: 2") && !s.contains("column: 9"), "{s}");
+    assert!(rect(&ed, "Running").x0 > rect(&ed, "Idle").x1);
+    let after = ed.source().to_owned();
+    ed.auto_arrange();
+    assert_eq!(ed.source(), after, "a normalised grid does not change");
+    ed.dispatch(CanvasAction::Undo).unwrap();
+    assert_eq!(ed.source(), src, "one undo restores it");
+}
+
+#[test]
+fn arrange_normalises_inline_placements_too() {
+    let src = "---\nconfig:\n  layout: grid\n---\nflowchart TD\n    A@{ row: 3, column: 5 }\n    B@{ row: 3, column: 8 }\n    C@{ row: 7, column: 5 }\n";
+    let mut ed = Editor::new(src);
+    assert!(!ed.has_errors(), "{:?}", ed.source());
+    ed.auto_arrange();
+    assert!(!ed.has_errors(), "{}", ed.source());
+    let s = ed.source();
+    assert!(s.contains("A@{ row: 1, column: 1 }"), "{s}");
+    assert!(s.contains("B@{ row: 1, column: 2 }"), "{s}");
+    assert!(s.contains("C@{ row: 2, column: 1 }"), "{s}");
+}
