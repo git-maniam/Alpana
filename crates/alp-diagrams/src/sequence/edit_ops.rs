@@ -184,27 +184,43 @@ impl Sequence {
     /// Remove the participants' declaration lines and write them again, in `desired` order, where
     /// the first of them was (after any leading `title`/`accTitle` lines when none was).
     pub(super) fn set_head(&mut self, desired: &[usize]) -> Result<(), ModelError> {
-        if !self.boxes.is_empty() {
-            return invalid("Participants in a diagram with boxes are arranged in the code for now.");
+        // The members of a box stay together, because the box is written around them.
+        for b in 0..self.boxes.len() {
+            let at: Vec<usize> = desired
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| self.participants[**p].box_idx == Some(b))
+                .map(|(k, _)| k)
+                .collect();
+            if at.windows(2).any(|w| w[1] != w[0] + 1) {
+                return invalid("The participants of a box stay together; drag it out of the box first.");
+            }
         }
-        let first = self
-            .items
-            .iter()
-            .position(|it| matches!(&it.kind, ItemKind::Decl(d) if desired.contains(&d.p)));
+        let part_of = |it: &Item| match &it.kind {
+            ItemKind::Decl(d) => desired.iter().position(|p| *p == d.p).map(|slot| (Some(slot), None)),
+            ItemKind::BoxOpen(b) => Some((None, Some(*b))),
+            ItemKind::BoxClose => Some((None, None)),
+            _ => None,
+        };
+        let first = self.items.iter().position(|it| part_of(it).is_some());
         let mut reuse: Vec<Option<Item>> = vec![None; desired.len()];
+        let mut opens: Vec<(usize, Item)> = Vec::new();
+        let mut closes: Vec<Item> = Vec::new();
         let mut at = first;
         let mut i = 0;
         let mut removed_before_at = 0;
         while i < self.items.len() {
-            let hit = match &self.items[i].kind {
-                ItemKind::Decl(d) => desired.iter().position(|p| *p == d.p),
-                _ => None,
-            };
-            match hit {
-                Some(slot) => {
+            match part_of(&self.items[i]) {
+                Some(hit) => {
                     let it = self.items.remove(i);
-                    if reuse[slot].is_none() {
-                        reuse[slot] = Some(it);
+                    match (hit, &it.kind) {
+                        ((Some(slot), _), _) => {
+                            if reuse[slot].is_none() {
+                                reuse[slot] = Some(it);
+                            }
+                        }
+                        ((None, Some(b)), _) => opens.push((b, it)),
+                        _ => closes.push(it),
                     }
                     if first.is_some_and(|f| i < f) {
                         removed_before_at += 1;
@@ -221,18 +237,30 @@ impl Sequence {
                 .take_while(|it| matches!(it.kind, ItemKind::Raw(_)))
                 .count(),
         };
-        let new: Vec<Item> = desired
-            .iter()
-            .zip(reuse)
-            .map(|(p, old)| {
-                old.unwrap_or_else(|| {
-                    Item::new(ItemKind::Decl(Decl {
-                        p: *p,
-                        sp: DeclSpans::default(),
-                    }))
-                })
-            })
-            .collect();
+        let mut new: Vec<Item> = Vec::new();
+        let mut open_box: Option<usize> = None;
+        let mut closes = closes.into_iter();
+        for (p, old) in desired.iter().zip(reuse) {
+            let want = self.participants[*p].box_idx;
+            if open_box != want {
+                if open_box.is_some() {
+                    new.push(closes.next().unwrap_or_else(|| Item::new(ItemKind::BoxClose)));
+                }
+                if let Some(b) = want {
+                    let item = opens
+                        .iter()
+                        .position(|(k, _)| *k == b)
+                        .map(|k| opens.remove(k).1)
+                        .unwrap_or_else(|| Item::new(ItemKind::BoxOpen(b)));
+                    new.push(item);
+                }
+                open_box = want;
+            }
+            new.push(old.unwrap_or_else(|| Item::new(ItemKind::Decl(Decl { p: *p, sp: DeclSpans::default() }))));
+        }
+        if open_box.is_some() {
+            new.push(closes.next().unwrap_or_else(|| Item::new(ItemKind::BoxClose)));
+        }
         for (k, it) in new.into_iter().enumerate() {
             self.items.insert(at + k, it);
         }

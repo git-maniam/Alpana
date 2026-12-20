@@ -247,11 +247,28 @@ fn slot_move(m: &Sequence, g: &Geometry, i: usize, id: ElementId, y: f64) -> Mod
 
 fn participant_move(m: &Sequence, g: &Geometry, p: usize, rect: Rect) -> Option<ModelCommand> {
     let id = m.participants[p].eid;
-    let slot = participant_slot(m, g, rect.center().x, Some(p));
+    let x = rect.center().x;
+    let slot = participant_slot(m, g, x, Some(p));
     let others: Vec<usize> = m.order.iter().copied().filter(|q| *q != p).collect();
     let before = others.get(slot).map(|q| m.participants[*q].eid);
     let current = m.order.iter().position(|q| *q == p)?;
-    (slot != current).then_some(ModelCommand::Reorder { id, before })
+    // Dropped inside a box's frame it joins that box; outside every frame it belongs to none.
+    let target = (!m.boxes.is_empty() && !m.participants[p].created).then(|| {
+        m.boxes
+            .iter()
+            .position(|bd| g.rects.get(&bd.eid).is_some_and(|r| x >= r.x0 && x <= r.x1))
+    });
+    let reorder = ModelCommand::Reorder { id, before };
+    match target {
+        Some(t) if t != m.participants[p].box_idx => {
+            let value = t.map_or(PropValue::None, |b| PropValue::Int(i64::try_from(m.boxes[b].eid.0).unwrap_or(0)));
+            Some(ModelCommand::Batch(vec![
+                ModelCommand::SetProperty { ids: vec![id], key: "box".to_owned(), value },
+                reorder,
+            ]))
+        }
+        _ => (slot != current).then_some(reorder),
+    }
 }
 
 fn note_move(m: &Sequence, g: &Geometry, i: usize, id: ElementId, rect: Rect, old: Rect) -> Option<ModelCommand> {

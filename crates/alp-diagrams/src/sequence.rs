@@ -31,7 +31,9 @@
 //! each, at the top), `link`, and `create`/`destroy` together with the message they need.
 //! Select rows and press ⌥⌘L to surround them with a `loop` (a selected fragment is taken whole;
 //! a selection that cuts a fragment in half is refused); change the type in the inspector.
-//! Unsupported: `box` membership by drag (edit the code), a box inside a fragment (Mermaid
+//! Drag a participant into another box's frame to join it, or out of its frame to leave it (the
+//! last member of a box cannot leave; a box's members stay together).
+//! Unsupported: a box inside a fragment (Mermaid
 //! draws it broken), editing the text of `autonumber`, `title` and `link` on the canvas,
 //! moving a branch on its own, moving the message that follows a `create` or
 //! `destroy`, math (`$$ … $$`) and markdown in text (drawn as written), `mirrorActors`, `wrap`
@@ -41,8 +43,8 @@
 //! lifeline. This is scene only: the routes, hit testing and end drag still use the lifeline
 //! centre, a gap of at most a few points.
 //! Edits that fall back to regenerating the body (the file is still correct, only more lines
-//! change): reordering participants in a diagram with a box or with several `;`-joined
-//! statements on a line, and anything the post-edit check rejects. The first reorder of a diagram
+//! change): reordering or regrouping participants in a diagram with a box, or with several
+//! `;`-joined statements on a line, and anything the post-edit check rejects. The first reorder of a diagram
 //! whose participants are only named in messages writes a `participant` line for each at the top
 //! (the spec's "explicit lines at the top").
 //! Deviations from Mermaid: `deactivate` or `-` of an inactive participant is a warning (the

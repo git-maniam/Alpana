@@ -302,3 +302,46 @@ fn surround_takes_a_selected_fragment_whole_and_refuses_half_of_one() {
     // The first message and the "after" message span the end of the alt: refused.
     assert!(edited(src, &surround(&[eid_of_message(&m, 0), eid_of_message(&m, 2)])).is_none());
 }
+
+const BOXED: &str = "sequenceDiagram\n    box Aqua Front\n        participant A\n        participant B\n    end\n    participant C\n    A->>C: hi\n";
+
+/// Run `cmds` through `apply` and return the serialised text.
+fn applied(text: &str, cmd: &ModelCommand) -> Result<String, String> {
+    let mut m = model(text);
+    super::edits::apply(&mut m, cmd).map_err(|e| format!("{e:?}"))?;
+    Ok(super::serialize::serialize(&m, &alp_core::model::SerializeStyle::default()))
+}
+
+fn box_eid(m: &Sequence) -> ElementId {
+    m.boxes[0].eid
+}
+
+#[test]
+fn a_participant_joins_a_box_and_leaves_it() {
+    let m = model(BOXED);
+    let c = eid_of_participant(&m, "C");
+    let join = set(c, "box", PropValue::Int(box_eid(&m).0 as i64));
+    let out = applied(BOXED, &join).expect("join");
+    assert!(out.contains("box Aqua Front\n        participant A\n        participant B\n        participant C\n    end"), "{out}");
+    // And out again: B is the last member, so it leaves through the end.
+    let m = model(BOXED);
+    let b = eid_of_participant(&m, "B");
+    let out = applied(BOXED, &set(b, "box", PropValue::None)).expect("leave");
+    assert!(out.contains("box Aqua Front\n        participant A\n    end\n    participant B\n    participant C"), "{out}");
+}
+
+#[test]
+fn the_last_participant_cannot_leave_its_box_and_boxes_stay_together() {
+    let src = "sequenceDiagram\n    box G\n        participant A\n    end\n    participant B\n    A->>B: x\n";
+    let m = model(src);
+    let a = eid_of_participant(&m, "A");
+    assert!(applied(src, &set(a, "box", PropValue::None)).is_err());
+    // Reordering a member out of its box without leaving it is refused.
+    let m = model(BOXED);
+    let cmd = ModelCommand::Reorder { id: eid_of_participant(&m, "A"), before: None };
+    assert!(applied(BOXED, &cmd).is_err());
+    // Reordering inside the box works and keeps the box.
+    let cmd = ModelCommand::Reorder { id: eid_of_participant(&m, "A"), before: Some(eid_of_participant(&m, "C")) };
+    let out = applied(BOXED, &cmd).expect("inside");
+    assert!(out.contains("box Aqua Front\n        participant B\n        participant A\n    end\n    participant C"), "{out}");
+}

@@ -154,3 +154,33 @@ fn an_arrow_into_an_activation_ends_on_the_bar_edge() {
     let (active, b) = message_reach(&format!("{head}    A->>+B: x\n"));
     assert!((active - (b - 5.0)).abs() < 1.0, "{active} vs {b}");
 }
+
+const BOXED: &str = "sequenceDiagram\n    box Aqua Front\n        participant A\n        participant B\n    end\n    participant C\n    A->>C: hi\n";
+
+/// Drag participant `who` so its centre lands at `x`, and apply the command the drop stands for.
+fn drag_participant(text: &str, who: &str, x: f64) -> Option<String> {
+    let (mut m, g) = laid_out(text);
+    let id = m.participants[m.find(who).unwrap()].eid;
+    let old = g.rects[&id];
+    let dx = x - old.center().x;
+    let moved = [(id, kurbo::Rect::new(old.x0 + dx, old.y0, old.x1 + dx, old.y1))];
+    let cmd = place::placement_command(&m, &g, &moved)?;
+    super::edits::apply(&mut m, &cmd).ok()?;
+    Some(super::serialize::serialize(&m, &alp_core::model::SerializeStyle::default()))
+}
+
+#[test]
+fn dragging_a_participant_into_or_out_of_a_box_changes_its_membership() {
+    let (m, g) = laid_out(BOXED);
+    let cx = |id: &str| g.rects[&m.participants[m.find(id).unwrap()].eid].center().x;
+    let frame = g.rects[&m.boxes[0].eid];
+    // C dropped on B (inside the frame) joins the box.
+    let out = drag_participant(BOXED, "C", cx("B") + 10.0).expect("join");
+    assert!(out.contains("participant B\n        participant C\n    end"), "{out}");
+    // B dropped beyond the frame, next to C, leaves it.
+    let out = drag_participant(BOXED, "B", frame.x1 + 40.0).expect("leave");
+    assert!(out.contains("participant A\n    end\n    participant B\n    participant C"), "{out}");
+    // A drop inside its own frame only reorders.
+    let out = drag_participant(BOXED, "A", cx("B") + 5.0).expect("reorder");
+    assert!(out.contains("participant B\n        participant A\n    end"), "{out}");
+}

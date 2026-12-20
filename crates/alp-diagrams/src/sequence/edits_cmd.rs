@@ -211,6 +211,7 @@ impl Sequence {
                 self.ensure_decl(p);
                 Ok(())
             }
+            "box" => self.set_box(p, value),
             "id" => {
                 let new = text_of(value)?.trim();
                 if new == self.participants[p].id {
@@ -464,4 +465,63 @@ impl Sequence {
         }
         self.set_head(&desired)
     }
+
+    /// Move participant `p` into the box with element id `value` (an `Int`), at the end of its
+    /// members, or out of its box (any other value) to the nearer end of it.
+    fn set_box(&mut self, p: usize, value: &PropValue) -> Result<(), ModelError> {
+        let target = match value {
+            PropValue::Int(e) => {
+                let eid = ElementId(u64::try_from(*e).map_err(|_| ModelError::UnknownElement)?);
+                Some(self.box_by_eid(eid).ok_or(ModelError::UnknownElement)?)
+            }
+            _ => None,
+        };
+        let current = self.participants[p].box_idx;
+        if target == current {
+            return Ok(());
+        }
+        if self.participants[p].created {
+            return invalid("A created participant is placed by its `create` message.");
+        }
+        let mut desired: Vec<usize> = self
+            .order
+            .iter()
+            .copied()
+            .filter(|q| !self.participants[*q].created)
+            .collect();
+        let was = desired.iter().position(|q| *q == p).ok_or(ModelError::UnknownElement)?;
+        desired.remove(p_pos(&desired, p));
+        let members = |b: usize, d: &[usize], me: &Self| -> Vec<usize> {
+            d.iter()
+                .enumerate()
+                .filter(|(_, q)| me.participants[**q].box_idx == Some(b))
+                .map(|(k, _)| k)
+                .collect()
+        };
+        let pos = match (target, current) {
+            (Some(b), _) => members(b, &desired, self).last().map(|k| k + 1),
+            (None, Some(c)) => {
+                let at = members(c, &desired, self);
+                if at.is_empty() {
+                    return invalid("A box needs a participant; delete the box instead.");
+                }
+                // Out through the end that is nearer to where it was.
+                if was * 2 < at[0] + at[at.len() - 1] + 1 { at.first().copied() } else { at.last().map(|k| k + 1) }
+            }
+            (None, None) => None,
+        };
+        let Some(pos) = pos else {
+            return invalid("That box has no participant to join.");
+        };
+        desired.insert(pos, p);
+        for &q in &desired {
+            self.ensure_decl(q);
+        }
+        self.participants[p].box_idx = target;
+        self.set_head(&desired)
+    }
+}
+
+fn p_pos(d: &[usize], p: usize) -> usize {
+    d.iter().position(|q| *q == p).unwrap_or(0)
 }

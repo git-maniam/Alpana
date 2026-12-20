@@ -16,7 +16,7 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 |---|---|---|---|---|
 | Sequence | Palette items for autonumber, title, link, create, destroy | DONE 2026-12-20 (CR-014) | the parser reads them (`sequence/stmt.rs:65-74`); `sequence/palette.rs` has none | P2 |
 | Sequence | "Surround with" fragment (⌥⌘L) | DONE 2026-12-20 (CR-015) | `sequence.rs:31-34` header | P2 |
-| Sequence | Box membership by drag | OPEN | `sequence/place.rs:54-55` handles open/close on drop only | P3 |
+| Sequence | Box membership by drag | DONE (CR-020) | `place.rs` `participant_move`, `edits_cmd.rs` `set_box`; tests in `tests_edits.rs`, `tests_canvas.rs` | P3 |
 | Sequence | Box inside a fragment; moving a branch alone; message after create/destroy; math and markdown text; `mirrorActors`/`wrap` keys | NOT VERIFIED | no test found | P3 |
 | ZenUML | Stereotype and width as editable fields; `group`, `ref`, `====` dividers | OPEN | `zenuml.rs:33-35`; `zenuml/palette.rs:262` has branch dividers only | P3 |
 | ZenUML | `{` on the next line; `}` and `else` on separate lines | BY DESIGN | parser-level, `zenuml.rs:36` | P3 |
