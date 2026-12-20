@@ -18,9 +18,9 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | Sequence | "Surround with" fragment (⌥⌘L) | DONE 2026-12-20 (CR-015) | `sequence.rs:31-34` header | P2 |
 | Sequence | Box membership by drag | DONE (CR-020) | `place.rs` `participant_move`, `edits_cmd.rs` `set_box`; tests in `tests_edits.rs`, `tests_canvas.rs` | P3 |
 | Sequence | Box inside a fragment; moving a branch alone; message after create/destroy; math and markdown text; `mirrorActors`/`wrap` keys | NOT VERIFIED | no test found | P3 |
-| ZenUML | Stereotype and width as editable fields; `group`, `ref`, `====` dividers | OPEN | `zenuml.rs:33-35`; `zenuml/palette.rs:262` has branch dividers only | P3 |
+| ZenUML | Stereotype and width fields DONE (CR-025); `group`, `ref`, `====` dividers stay OPEN | PARTLY | `zenuml.rs:33-35`; `zenuml/palette.rs:262` has branch dividers only | P3 |
 | ZenUML | `{` on the next line; `}` and `else` on separate lines | BY DESIGN | parser-level, `zenuml.rs:36` | P3 |
-| ZenUML | Assignment-type editing | PARTLY | variable edit at `zenuml/tests_edits.rs:64`; type editing not evidenced | P3 |
+| ZenUML | Assignment-type editing DONE (CR-025) | DONE | variable edit at `zenuml/tests_edits.rs:64`; type editing not evidenced | P3 |
 | ZenUML | Re-nesting by drag; comments and markdown; activation bars for block-less calls; moving head participants | NOT VERIFIED | no test found | P3 |
 | GitGraph | Lane reorder by drag DONE (CR-024: writes `order:`). Still OPEN: drag to empty space creates a branch (needs a canvas gesture that ends a connector on nothing); rotated commit labels; per-branch theme variables | PARTLY | `gitgraph.rs:37-40` header; lane order set through `SetProperty` only | P3 |
 | Gantt | `topAxis` | BY DESIGN *(checked)* | Mermaid 12.3 fails on it; refused with diagnostic `gantt-top-axis` (`gantt/tests.rs:195`) | n/a |

@@ -153,6 +153,33 @@ impl Zenuml {
                 self.edit_decl(&name, |d| d.annot = annot);
                 Ok(())
             }
+            "stereotype" => {
+                let t = clean_line(match value {
+                    PropValue::None => "",
+                    v => text_of(v)?,
+                });
+                let t = t.trim_start_matches("<<").trim_end_matches(">>").trim().to_owned();
+                if t.contains(['<', '>']) {
+                    return invalid("A stereotype cannot contain `<` or `>`.");
+                }
+                self.ensure_decl(&name);
+                self.edit_decl(&name, |d| d.stereo = (!t.is_empty()).then(|| format!("<<{t}>>")));
+                Ok(())
+            }
+            "width" => {
+                let w = match value {
+                    PropValue::None => String::new(),
+                    PropValue::Int(n) if *n > 0 && *n < 100_000 => n.to_string(),
+                    PropValue::Str(t) => t.trim().to_owned(),
+                    _ => return invalid("The width is a number of pixels."),
+                };
+                if !w.chars().all(|c| c.is_ascii_digit()) || w.starts_with('0') {
+                    return invalid("The width is a number of pixels.");
+                }
+                self.ensure_decl(&name);
+                self.edit_decl(&name, |d| d.width = (!w.is_empty()).then_some(w));
+                Ok(())
+            }
             "id" | "name" => {
                 let new = clean_line(text_of(value)?);
                 if new.is_empty() {
@@ -224,6 +251,21 @@ impl Zenuml {
         let line = clean_line(&t);
         if key == "assign" && !line.is_empty() && !is_plain_name(&line) {
             return invalid("A variable is a plain name: letters, digits and `_`.");
+        }
+        if key == "assign_type" {
+            if !line.is_empty() && !is_plain_name(&line) {
+                return invalid("A type is a plain name: letters, digits and `_`.");
+            }
+            let slot = match &mut self.items[i].kind {
+                ItemKind::Sync(m) => &mut m.assign,
+                ItemKind::Create(c) => &mut c.assign,
+                _ => return Err(ModelError::Unsupported),
+            };
+            let Some(a) = slot.as_mut() else {
+                return invalid("Set the assigned variable first.");
+            };
+            a.ty = (!line.is_empty()).then_some(line);
+            return Ok(());
         }
         match (&mut self.items[i].kind, key) {
             (ItemKind::Sync(m), "label") => {

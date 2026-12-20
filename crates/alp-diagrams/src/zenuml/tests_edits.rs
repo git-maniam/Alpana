@@ -305,3 +305,27 @@ fn every_planned_edit_reparses_to_the_command_result() {
         assert_eq!(canon(&reparsed), canon(&after), "{cmd:?}");
     }
 }
+
+#[test]
+fn stereotype_width_and_assignment_type_are_fields() {
+    use alp_core::model::SerializeStyle;
+    let src = "zenuml\n    @Actor A\n    B\n    A->B.run(1)\n";
+    let mut m = parse_ok(src);
+    let a = eid_of_participant(&m, "A");
+    m.apply(&set(a, "stereotype", s("service"))).unwrap();
+    m.apply(&set(a, "width", int(120))).unwrap();
+    let sy = eid_where(&m, 0, sync);
+    assert!(m.apply(&set(sy, "assign_type", s("String"))).is_err(), "needs a variable first");
+    m.apply(&set(sy, "assign", s("res"))).unwrap();
+    m.apply(&set(sy, "assign_type", s("String"))).unwrap();
+    let out = m.serialize(&SerializeStyle::default());
+    assert!(out.contains("@Actor <<service>> A 120"), "{out}");
+    assert!(out.contains("String res = A->B.run(1)"), "{out}");
+    let again = parse_ok(&out);
+    assert_eq!(again.property(eid_of_participant(&again, "A"), "stereotype"), Some(s("service")));
+    assert_eq!(again.property(eid_of_participant(&again, "A"), "width"), Some(s("120")));
+    assert!(m.apply(&set(a, "width", s("wide"))).is_err());
+    assert!(m.apply(&set(sy, "assign_type", s("a b"))).is_err());
+    m.apply(&set(a, "stereotype", PropValue::None)).unwrap();
+    assert_eq!(m.property(a, "stereotype"), Some(s("")));
+}

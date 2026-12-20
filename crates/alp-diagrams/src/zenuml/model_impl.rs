@@ -142,6 +142,18 @@ impl DiagramModel for Zenuml {
                 "label" => Some(s(part.label())),
                 "alias" => Some(s(part.alias.as_deref().map_or("", unquote))),
                 "type" => Some(s(part.annot.as_deref().unwrap_or(""))),
+                "stereotype" | "width" => {
+                    let decl = self.items.iter().find_map(|it| match &it.kind {
+                        ItemKind::Decl(d) if d.name == part.name => Some(d),
+                        _ => None,
+                    });
+                    let text = match (key, decl) {
+                        ("width", Some(d)) => d.width.as_deref().unwrap_or(""),
+                        (_, Some(d)) => d.stereo.as_deref().map_or("", |t| t.trim_start_matches("<<").trim_end_matches(">>")),
+                        _ => "",
+                    };
+                    Some(s(text))
+                }
                 _ => None,
             };
         }
@@ -159,6 +171,8 @@ impl DiagramModel for Zenuml {
             (ItemKind::Create(c), "args") => Some(s(c.args.as_deref().unwrap_or(""))),
             (ItemKind::Sync(m), "assign") => Some(s(m.assign.as_ref().map_or("", |a| &a.var))),
             (ItemKind::Create(c), "assign") => Some(s(c.assign.as_ref().map_or("", |a| &a.var))),
+            (ItemKind::Sync(m), "assign_type") => Some(s(m.assign.as_ref().and_then(|a| a.ty.as_deref()).unwrap_or(""))),
+            (ItemKind::Create(c), "assign_type") => Some(s(c.assign.as_ref().and_then(|a| a.ty.as_deref()).unwrap_or(""))),
             (ItemKind::Sync(_) | ItemKind::Async(_) | ItemKind::Create(_) | ItemKind::Return(_), "from") => end_name(|e| e.0),
             (ItemKind::Sync(_) | ItemKind::Async(_) | ItemKind::Create(_) | ItemKind::Return(_), "to") => end_name(|e| e.1),
             (k, "kind") => Self::message_type(k).map(s),

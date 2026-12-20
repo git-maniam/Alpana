@@ -30,9 +30,10 @@
 //! `if` or `try`; drag a message or block up and down to reorder it, also into another block;
 //! edit the text, the ends and the assigned variable in the inspector. Each of these rewrites
 //! only the statements it touches.
-//! Unsupported: re-nesting by drag into a message that has no block yet, editing the type of an
-//! assignment, markdown in comments, comment elements, `group`, `ref`, dividers (`====`), the
-//! participant `<<stereotype>>` and width as editable fields, several statements on one line, a
+//! The inspector edits a participant's `<<stereotype>>` and width and the type of an assigned
+//! variable (`String a = A.m()`).
+//! Unsupported: re-nesting by drag into a message that has no block yet, markdown in comments,
+//! comment elements, `group`, `ref`, dividers (`====`), several statements on one line, a
 //! `{` on the line after its statement, `}` and `else` on separate lines, an `if` not followed
 //! by its parentheses, expressions as anything but opaque text, activation bars for calls
 //! without a block, moving the head participants by drag (arrange them in the code).

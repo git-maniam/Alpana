@@ -165,6 +165,8 @@ pub fn inspector_schema() -> InspectorSchema {
                     field("id", "Name", FieldType::Text, None),
                     field("label", "Alias", FieldType::Text, Some("Shown in the header instead of the name (`A as Alice`).")),
                     field("type", "Annotator", choices(&annots), Some("`@Actor`, `@Database` and so on; other annotators in the code are kept.")),
+                    field("stereotype", "Stereotype", FieldType::Text, Some("Written as `<<text>>` before the name.")),
+                    field("width", "Width", FieldType::Text, Some("Pixels; empty for the default.")),
                 ],
             ),
             section(
@@ -174,7 +176,8 @@ pub fn inspector_schema() -> InspectorSchema {
                     field("label", "Text", FieldType::Text, Some("`method(args)` for a call, the text after the colon for an async message, the arguments of `new`, the value of `return`.")),
                     field("from", "From", FieldType::Text, Some("Empty: sent by the receiver of the block it is in.")),
                     field("to", "To", FieldType::Text, None),
-                    field("assign", "Assigned variable", FieldType::Text, Some("`a = A.method()`; the type is kept as written.")),
+                    field("assign", "Assigned variable", FieldType::Text, Some("`a = A.method()`.")),
+                    field("assign_type", "Type of the variable", FieldType::Text, Some("`String a = A.method()`; needs a variable.")),
                 ],
             ),
             section(
