@@ -171,8 +171,37 @@ fn draw_frames(
         let rect = cx.preview.get(&it.eid).copied().unwrap_or(*r);
         let dividers = branch_dividers(m, g, i);
         let cond = cond_text(f.cond.as_deref());
-        for p in fragment_prims(rect, &f.kw, &cond, &dividers, theme, FONT, cx.measurer) {
+        // The condition sits right after the keyword tab, not centred: the centre of a frame is
+        // where a lifeline and its activation bar run.
+        let bare: Vec<Divider> = dividers.iter().map(|d| Divider { y: d.y, label: String::new() }).collect();
+        for p in fragment_prims(rect, &f.kw, "", &bare, theme, FONT, cx.measurer) {
             scene.push(p);
+        }
+        // Branch labels (`else`, `catch`) also start at the left edge, clear of the lifelines.
+        for d in dividers.iter().filter(|d| d.y.is_finite() && !d.label.is_empty()) {
+            let r = rect.abs();
+            let th = (FONT * 1.6).max(1.0);
+            let w = cx.measurer.measure(&d.label, FONT, true).width;
+            scene.push(Prim::Text {
+                center: Point::new(r.x0 + 8.0 + w / 2.0, d.y.clamp(r.y0, r.y1) + th / 2.0),
+                text: d.label.clone(),
+                size: FONT,
+                color: theme.sequence.loop_text,
+                bold: true,
+            });
+        }
+        if !cond.is_empty() {
+            let r = rect.abs();
+            let th = (FONT * 1.6).max(1.0);
+            let tab = (cx.measurer.measure(&f.kw, FONT, false).width + 16.0).max(50.0).min(r.width());
+            let w = cx.measurer.measure(&cond, FONT, true).width;
+            scene.push(Prim::Text {
+                center: Point::new(r.x0 + tab + 8.0 + w / 2.0, r.y0 + th / 2.0),
+                text: cond,
+                size: FONT,
+                color: theme.sequence.loop_text,
+                bold: true,
+            });
         }
     }
 }

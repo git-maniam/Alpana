@@ -41,7 +41,7 @@ seen in a screenshot. Nothing was fixed. Severity: S1 crash/data loss, S2 wrong 
 | QA-031 | S3 | Labels / Grid Layout, Agentflow | Found 2026-12-20: editing a label to blanks only failed with "the edit could not be verified". | **FIXED 2026-12-20.** Blanks only count as an empty label for every kind (`CanvasAction::EditLabel`). |
 | QA-032 | S3 | Inspector / Class members | Found 2026-12-20 (CR-018 test): the new member rows had no accessible names, and the remove button drew a stray glyph (✕ missing from the font). | **FIXED 2026-12-20.** Rows are named "Members 1, 2 …", the buttons are labelled, and the button uses ×. |
 | QA-033 | S2 | Canvas / Pie, Quadrant, Wardley | Found 2026-12-20 on the per-type contact sheets: the first view fitted only the element rectangles, so the Pie legend ("Dogs [3…") and the right side of the Quadrant plot and of the Wardley frame ran off the canvas. | **FIXED 2026-12-20.** Each layout now sets `Geometry::extent` to the whole chart. Test: `qa_regressions::fit_to_view_includes_the_legend_and_the_frame_of_a_chart`. |
-| QA-034 | S3 | Render / ZenUML | Found 2026-12-20 on the contact sheet: in the starter the activation bar is drawn over the `if [inStock]` label so the text starts mid-word. | OPEN |
+| QA-034 | S3 | Render / ZenUML | Found 2026-12-20 on the contact sheet: in the starter the activation bar is drawn over the `if [inStock]` label so the text starts mid-word. | **FIXED 2026-12-20.** ZenUML draws the condition after the keyword tab and left-aligns branch labels (`else`, `catch`), clear of the lifelines. |
 
 ## Bug bash, 2026-12-20 (Sunday)
 
@@ -53,7 +53,7 @@ Result: QA-028 to QA-033 above were found and fixed. Checked and not bugs:
 - ⌘W with unsaved changes asks "Save changes before closing?" and Cancel keeps the document (BUG-001 verified live).
 - Rename in place, undo, redo and drag work; the renamed node widens to fit (QA-015 stays fixed).
 
-Open and not fixed: connector items (arrows, relations, links) were not covered by the real-UI sweep, because they need a drag between two shapes; the headless sweeps cover them. The ZenUML `if [inStock]` label is partly covered by the activation bar in the starter (cosmetic, S3, QA-034).
+Open: connector items (arrows, relations, links) were not covered by the real-UI sweep, because they need a drag between two shapes; the headless sweeps cover them.
 
 ## Checked and not a bug
 - Refusals with a reason (a second start or end state, a duplicate requirement name, second axis labels in Quadrant, deleting a Gantt task another task depends on, deleting GitGraph `main`) leave the text unchanged and undo cleanly.

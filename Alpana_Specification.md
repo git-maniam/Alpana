@@ -3160,7 +3160,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 - [x] Class: members table editor (CR-018, 2026-12-20; a generic `FieldType::Lines` list editor with add, remove and move up or down; dragging members stays open).
 - [x] Gallery: Blank and Example choices (CR-017, 2026-12-20: every type with templates ends its picker with a header-only Blank). Tutorial is a MAY (§7.6) and stays open.
 
-**Bug bash 2026-12-20 (done):** see `docs/QA_BUG_LOG.md` (QA-028 to QA-034; helpers in `qa/tools/`). QA-034 (a ZenUML label under an activation bar) stays open.
+**Bug bash 2026-12-20 (done):** see `docs/QA_BUG_LOG.md` (QA-028 to QA-034; helpers in `qa/tools/`). QA-034 (a ZenUML label under an activation bar) was fixed the same day.
 
 **P3 progress (2026-12-20):** User Journey and Timeline read a statement on the header line (`journey title X`, `timeline title X`), which Mermaid accepts; Event Modeling lane headers are confirmed inside the fit bounds. Kanban `kanban Todo` is left an error with a clear message (its columns are indentation-based).
 
