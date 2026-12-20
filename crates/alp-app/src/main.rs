@@ -1469,13 +1469,11 @@ impl App {
     /// Open the clipboard's text as a new untitled document (the gallery's Paste from Clipboard).
     /// The text is untrusted Mermaid: it is only parsed, and a size over 10 MB is refused.
     fn paste_clipboard_document(&mut self) {
-        const MAX: usize = 10 * 1024 * 1024;
         let text = arboard::Clipboard::new().and_then(|mut c| c.get_text());
-        match text {
-            Ok(t) if t.trim().is_empty() => self.status = alp_i18n::tr("gallery-paste-empty"),
-            Ok(t) if t.len() > MAX => self.status = alp_i18n::tr("gallery-paste-too-big"),
-            Ok(t) => self.load(&t, FileInfo::untitled()),
-            Err(_) => self.status = alp_i18n::tr("gallery-paste-empty"),
+        match paste_decision(text.ok()) {
+            Paste::Open(t) => self.load(&t, FileInfo::untitled()),
+            Paste::Empty => self.status = alp_i18n::tr("gallery-paste-empty"),
+            Paste::TooBig => self.status = alp_i18n::tr("gallery-paste-too-big"),
         }
     }
 
@@ -4761,8 +4759,43 @@ fn document_file_stem(doc_path: Option<&Path>, title: Option<&str>, fallback: &s
     fallback.to_owned()
 }
 
+/// What Paste from Clipboard does with the clipboard's text (`None`: no text could be read).
+#[derive(Debug, PartialEq, Eq)]
+enum Paste {
+    Open(String),
+    Empty,
+    TooBig,
+}
+
+const PASTE_MAX_BYTES: usize = 10 * 1024 * 1024;
+
+fn paste_decision(text: Option<String>) -> Paste {
+    match text {
+        Some(t) if t.len() > PASTE_MAX_BYTES => Paste::TooBig,
+        Some(t) if !t.trim().is_empty() => Paste::Open(t),
+        _ => Paste::Empty,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn paste_opens_text_and_refuses_empty_or_oversized_clipboards() {
+        use super::{paste_decision as d, Paste, PASTE_MAX_BYTES};
+        assert_eq!(
+            d(Some("flowchart TD\n A-->B".into())),
+            Paste::Open("flowchart TD\n A-->B".into())
+        );
+        assert_eq!(d(None), Paste::Empty);
+        assert_eq!(d(Some(String::new())), Paste::Empty);
+        assert_eq!(d(Some(" \n\t".into())), Paste::Empty);
+        assert_eq!(
+            d(Some("x".repeat(PASTE_MAX_BYTES))),
+            Paste::Open("x".repeat(PASTE_MAX_BYTES))
+        );
+        assert_eq!(d(Some("x".repeat(PASTE_MAX_BYTES + 1))), Paste::TooBig);
+    }
+
     #[test]
     fn the_preview_is_a_code_tab_pane_not_a_tab() {
         use super::*;
