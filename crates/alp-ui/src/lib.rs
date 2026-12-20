@@ -1,6 +1,7 @@
 //! alp-ui: application chrome, theme and the code editor.
 
 mod badge;
+mod civil;
 pub mod code_complete;
 pub mod code_editor;
 pub mod editor;

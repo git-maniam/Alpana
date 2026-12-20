@@ -342,6 +342,15 @@ impl Gantt {
         s
     }
 
+    /// `text` (a date in the diagram's `dateFormat`) as ISO `YYYY-MM-DD`, or empty when it is not
+    /// a date (`after x`, a duration, nothing).
+    pub fn iso_date(&self, text: &str) -> String {
+        match super::dayfmt::parse_strict(text.trim(), self.date_format().trim(), self.today_ms()) {
+            Some(ms) if !text.trim().is_empty() => super::dayfmt::format(ms, "YYYY-MM-DD"),
+            _ => String::new(),
+        }
+    }
+
     /// The date to treat as today.
     pub fn today_ms(&self) -> i64 {
         self.today.unwrap_or_else(super::dates::today_ms)
@@ -622,6 +631,8 @@ impl DiagramModel for Gantt {
                 "id" => t.id.as_ref().map(|f| s(&f.text)),
                 "start" => t.start.as_ref().map(|f| s(&f.text)),
                 "end" => Some(s(&t.end.text)),
+                "startDate" => Some(s(&self.iso_date(t.start.as_ref().map_or("", |f| &f.text)))),
+                "endDate" => Some(s(&self.iso_date(&t.end.text))),
                 k if TAGS.contains(&k) => Some(PropValue::Bool(t.has_tag(k))),
                 _ => None,
             },

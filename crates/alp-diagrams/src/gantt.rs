@@ -28,8 +28,7 @@
 //! edits one token. Edits change only the affected field or line.
 //!
 //! Unsupported: the `topAxis` statement (Mermaid 12.3 itself fails with "yy.TopAxis is not a
-//! function"; the config key works), a live today line (the `todayMarker` statement is kept),
-//! a date picker, `click` through the canvas, several statements on one line (`; B : b, 3d`
+//! function"; the config key works), `click` through the canvas, several statements on one line (`; B : b, 3d`
 //! parses but its edits regenerate the body), `until` and `after` ids with characters outside
 //! `[\w-]`, dates only `new Date()` understands beyond ISO, `Y/M/D`, `M/D/Y` and `Jan 5, 2014`,
 //! and the time zone: Mermaid uses the browser's zone, this kind UTC.

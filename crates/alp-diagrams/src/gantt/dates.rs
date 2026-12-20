@@ -283,6 +283,13 @@ pub fn end_of_day(ms: i64) -> i64 {
     start_of_day(ms) + MS_DAY - 1
 }
 
+/// The current time in milliseconds since the epoch (UTC).
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
+}
+
 /// The current time, truncated to midnight UTC (`new Date()` with `setHours(0,0,0,0)`).
 pub fn today_ms() -> i64 {
     let now = std::time::SystemTime::now()

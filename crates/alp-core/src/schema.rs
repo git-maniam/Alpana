@@ -83,6 +83,10 @@ pub enum FieldType {
     Color,
     /// Shape picker (the type's shape catalogue).
     ShapePicker,
+    /// A calendar date. The property value is always ISO `YYYY-MM-DD` (empty: no date); the
+    /// diagram type converts it to and from the text it writes. The inspector adds a calendar
+    /// popup to the text box.
+    Date,
 }
 
 /// One field of the inspector.

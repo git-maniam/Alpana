@@ -3155,7 +3155,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 **P2: audit P2 product items (each its own slice)**
 - [x] Sequence palette: autonumber, title, link, create, destroy (CR-014, 2026-12-20; Statements section, tests in `sequence/tests_edits.rs` and `alp-ui/tests/journey_sequence.rs`, conformance and oracle green).
 - [x] Sequence: "Surround with" fragment (CR-015, 2026-12-20; ⌥⌘L, `CanvasAction::SurroundWith`, `DiagramKind::surround_item`; model tests and an editor journey test; the key chord itself has no automated test).
-- [ ] Gantt: live today line and date picker.
+- [x] Gantt: live today line and date picker (CR-016, 2026-12-20; the red line follows `todayMarker`, and a new `FieldType::Date` shows a calendar popup on the task's Start date and End date, written in the diagram's own `dateFormat`).
 - [ ] Event Modeling: canvas edits for entity, note, GWT; drag a frame to another lane.
 - [ ] Class: members table editor.
 - [ ] Gallery: Blank, Example and Tutorial choices.
@@ -3191,6 +3191,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 | **CR-013** | **Audit of deferred and open product items** | Reconcile the deferred canvas, parser and inspector features of each kind, the older M4 and M5 gaps, the Enterprise HLD open items and the M9 release polish against the current code. Audit only; no feature work. Result: [docs/CR-013_AUDIT.md](docs/CR-013_AUDIT.md) (2026-12-19). | Appendix G.1, G.2 |
 | **CR-014** | **Sequence statements from the palette** | A Statements section in the Sequence palette adds `autonumber` and `title` (once each), `link`, and `create` / `destroy` together with the message each needs; each is a minimal edit. Part of the G.4 checklist. | §12.4, G.4 |
 | **CR-015** | **Surround with (Sequence)** | ⌥⌘L wraps the selected rows in a `loop` fragment as one minimal edit; a selected fragment is taken whole and a cut through a fragment is refused. Generic hooks: `CanvasAction::SurroundWith`, `CanvasSource::can_surround`, `DiagramKind::surround_item`. | §7.6, §12.4, G.4 |
+| **CR-016** | **Gantt today line and date picker** | The canvas draws Mermaid's today marker (hidden by `todayMarker off`, width and colour from its CSS) and the task inspector gets Start date and End date fields with a calendar popup. The picker works on ISO dates; the kind converts to and from the diagram's `dateFormat`. | §12.4, G.4 |
 
 **CR-012 status (18 December 2026):** Built and committed (`ba8e753`, `c6802f3`): no-wrap editors with a fixed gutter, a shared code font size (default 12 px, on-screen control), a file list with edited markers, and kept resources in the Resources pane. Not yet checked by hand: keyboard order, VoiceOver, long files, Apply/Discard/paste click-through; the wireframe footer and caret readout are not built. See [the progress log](OPENTOFU_PROGRESS_LOG.md).
 

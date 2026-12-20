@@ -1400,7 +1400,115 @@ fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
         }
         FieldType::Color => color_field(ui, env, field, &pc),
         FieldType::ShapePicker => shape_field(ui, env, field, &pc),
+        FieldType::Date => date_field(ui, env, field, &pc),
     }
+}
+
+/// A date: a text box for `YYYY-MM-DD` and a calendar popup.
+fn date_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx) {
+    let theme = *env.theme;
+    let current = normalise_text(&pc.current);
+    let finish: Finish = {
+        let (target, key, mixed, current) =
+            (pc.target.clone(), pc.key.clone(), pc.mixed, current.clone());
+        Arc::new(move |buf| {
+            if buf == current || (mixed && (buf.is_empty() || buf == MIXED)) {
+                return Ok(None);
+            }
+            if !buf.is_empty() && crate::civil::parse_iso(buf).is_none() {
+                return Err(tr("inspector-date-invalid"));
+            }
+            let value = if buf.is_empty() {
+                PropValue::None
+            } else {
+                PropValue::Str(buf.to_owned())
+            };
+            Ok(Some(target.edit(&key, value)))
+        })
+    };
+    let core = TextCore {
+        display: current.clone(),
+        hint: "YYYY-MM-DD".to_owned(),
+        multiline: false,
+        mixed: pc.mixed,
+        finish,
+    };
+    let id = pc.scope.with("date");
+    let mut picked: Option<String> = None;
+    field_row(
+        ui,
+        &theme,
+        &field.label,
+        field.help.as_deref(),
+        false,
+        |ui, label_id| {
+            // Right to left: the button takes its width first, the text box gets the rest.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let button = ui
+                    .button(tr("inspector-date-pick"))
+                    .on_hover_text(tr("inspector-date-pick-help"));
+                let r = text_core(ui, env, id, &core);
+                r.labelled_by(label_id);
+                egui::Popup::from_toggle_button_response(&button)
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show(|ui| picked = calendar(ui, id.with("cal"), &current));
+            });
+        },
+    );
+    if let Some(day) = picked {
+        env.edits.push(pc.target.edit(&pc.key, PropValue::Str(day)));
+    }
+}
+
+/// A month grid. Returns the ISO date of a clicked day.
+fn calendar(ui: &mut Ui, id: Id, current: &str) -> Option<String> {
+    use crate::civil::{iso, month_len, parse_iso, today, weekday_mon0};
+    let (cy, cm, cd) = parse_iso(current).unwrap_or_else(today);
+    let (mut y, mut m): (i64, u32) = ui.data(|d| d.get_temp(id)).unwrap_or((cy, cm));
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        if ui
+            .button("◀")
+            .on_hover_text(tr("inspector-date-prev"))
+            .clicked()
+        {
+            (y, m) = if m == 1 { (y - 1, 12) } else { (y, m - 1) };
+        }
+        ui.label(format!("{y:04}-{m:02}"));
+        if ui
+            .button("▶")
+            .on_hover_text(tr("inspector-date-next"))
+            .clicked()
+        {
+            (y, m) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, (y, m)));
+    egui::Grid::new(id.with("grid"))
+        .spacing([2.0, 2.0])
+        .show(ui, |ui| {
+            for w in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
+                ui.label(w);
+            }
+            ui.end_row();
+            let lead = weekday_mon0(y, m, 1);
+            for _ in 0..lead {
+                ui.label("");
+            }
+            for day in 1..=month_len(y, m) {
+                let selected = parse_iso(current).is_some_and(|c| c == (y, m, day))
+                    && (y, m, day) == (cy, cm, cd);
+                let text = RichText::new(format!("{day:2}"));
+                if ui.add(egui::Button::new(text).selected(selected)).clicked() {
+                    picked = Some(iso(y, m, day));
+                    ui.close();
+                }
+                if (lead + day).is_multiple_of(7) {
+                    ui.end_row();
+                }
+            }
+        });
+    picked
 }
 
 fn normalise_text(v: &PropValue) -> String {

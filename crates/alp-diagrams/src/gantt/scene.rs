@@ -162,6 +162,7 @@ pub fn build_scene(g: &Gantt, geometry: &Geometry, cx: &SceneContext<'_>) -> Sce
             _ => {}
         }
     }
+    today_line(g, &lay, &th, &mut scene);
     if full {
         for (i, item) in g.items.iter().enumerate() {
             if let (Item::Section(s), Some((a, b))) = (item, lay.section_rows.get(&i)) {
@@ -182,6 +183,44 @@ pub fn build_scene(g: &Gantt, geometry: &Geometry, cx: &SceneContext<'_>) -> Sce
         }
     }
     scene
+}
+
+/// Mermaid's today marker: a vertical line at the current instant when it falls inside the time
+/// scale. `todayMarker off` hides it; any other value is CSS such as `stroke-width:5px,stroke:green`
+/// (the width and a `#hex` or named colour are read).
+fn today_line(g: &Gantt, lay: &Layout, th: &Theme, scene: &mut Scene) {
+    let css = g.setting(SettingKind::TodayMarker).map(|s| s.value.trim());
+    if css.is_some_and(|v| v.eq_ignore_ascii_case("off")) {
+        return;
+    }
+    let Some((lo, hi)) = lay.domain else { return };
+    let now = g.today.unwrap_or_else(super::dates::now_ms);
+    if now <= lo || now >= hi {
+        return;
+    }
+    let (mut width, mut color) = (2.0, th.gantt.today_line);
+    for part in css.unwrap_or("").split([',', ';']) {
+        let Some((k, v)) = part.split_once(':') else { continue };
+        let v = v.trim().trim_end_matches("!important").trim();
+        match k.trim() {
+            "stroke-width" => {
+                if let Ok(w) = v.trim_end_matches("px").trim().parse::<f64>() {
+                    width = w.clamp(0.5, 20.0);
+                }
+            }
+            "stroke" => {
+                if let Some(c) = alp_render::mermaid_theme::parse_color(v) {
+                    color = c;
+                }
+            }
+            _ => {}
+        }
+    }
+    let x = lay.x_of(now);
+    let mut path = BezPath::new();
+    path.move_to((x, g.cfg.grid_start));
+    path.line_to((x, lay.axis_y));
+    scene.push(Prim::Path { path, fill: None, stroke: Some(Stroke { color, width, dash: None }) });
 }
 
 /// What drawing a task needs besides the task itself.
@@ -293,5 +332,41 @@ mod contrast_tests {
                 assert!(contrast(ink, fill) >= 4.5, "{theme}: {ink:?} on {fill:?}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod today_tests {
+    use super::*;
+
+    fn line_of(src: &str) -> Option<(f64, f64, Color)> {
+        let g = super::super::tests::parse_ok(src);
+        let lay = layout(&g);
+        let th = alp_render::mermaid_theme::theme_for("default", "classic");
+        let mut scene = Scene::new();
+        today_line(&g, &lay, &th, &mut scene);
+        scene.prims.iter().find_map(|p| match p {
+            Prim::Path { stroke: Some(s), fill: None, .. } => Some((lay.x_of(g.today_ms()), s.width, s.color)),
+            _ => None,
+        })
+    }
+
+    const IN: &str = "gantt\n dateFormat YYYY-MM-DD\n A: 2030-06-01, 30d\n";
+
+    #[test]
+    fn the_today_line_is_drawn_inside_the_scale_only() {
+        let (_, width, color) = line_of(IN).expect("a today line");
+        assert_eq!(width, 2.0);
+        assert_eq!(color, alp_render::mermaid_theme::theme_for("default", "classic").gantt.today_line);
+        // Today (2030-06-15) is outside this chart.
+        assert!(line_of("gantt\n dateFormat YYYY-MM-DD\n A: 2030-01-01, 10d\n").is_none());
+    }
+
+    #[test]
+    fn todaymarker_off_hides_it_and_css_sets_width_and_colour() {
+        assert!(line_of(&format!("{IN} todayMarker off\n")).is_none());
+        let (_, width, color) = line_of(&format!("{IN} todayMarker stroke-width:5px,stroke:#00ff00\n")).unwrap();
+        assert_eq!(width, 5.0);
+        assert_eq!(color, Color(0, 255, 0, 255));
     }
 }

@@ -24,7 +24,8 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | ZenUML | Re-nesting by drag; comments and markdown; activation bars for block-less calls; moving head participants | NOT VERIFIED | no test found | P3 |
 | GitGraph | Drag to empty space creates a branch; drag a lane to reorder; rotated commit labels; per-branch theme variables | OPEN | `gitgraph.rs:37-40` header; lane order set through `SetProperty` only | P3 |
 | Gantt | `topAxis` | BY DESIGN *(checked)* | Mermaid 12.3 fails on it; refused with diagnostic `gantt-top-axis` (`gantt/tests.rs:195`) | n/a |
-| Gantt | Live today line; date picker; `click` through the canvas; ids outside `[\w-]`; several statements per line | OPEN | `gantt.rs:30-33` header; `todayMarker` is an inspector field only | P2 (today line, date picker) |
+| Gantt | Live today line and date picker | DONE 2026-12-20 (CR-016) |
+| Gantt | `click` through the canvas; ids outside `[\w-]`; several statements per line | OPEN | `gantt.rs:30-33` header; `todayMarker` is an inspector field only | P2 (today line, date picker) |
 | Gantt | Browser time zone | BY DESIGN | UTC on purpose, `gantt.rs:19-21` | n/a |
 | Timeline | Styling through the canvas; Connect | OPEN / BY DESIGN | `timeline.rs:37`; Connect returns `Unsupported` (`timeline/tests_canvas.rs:284`) | P3 |
 | User Journey | `accTitle` and `accDescr` on the canvas; `journey title X` on one line; styling | OPEN | `journey.rs:24-25`; `journey/parser.rs:235` still errors | P3 |

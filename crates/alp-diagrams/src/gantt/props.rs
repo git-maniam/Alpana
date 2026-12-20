@@ -193,6 +193,19 @@ fn set_task(g: &mut Gantt, id: ElementId, key: &str, value: &PropValue) -> Res<(
         "drag_end" => return super::drag::drag_end(g, id, value),
         _ => {}
     }
+    if let ("startDate" | "endDate", Some(day)) = (key, text_of(value)) {
+        // The calendar gives ISO text; the statement keeps the diagram's own date format.
+        let target = if key == "startDate" { "start" } else { "end" };
+        let day = day.trim();
+        if day.is_empty() {
+            return set_task(g, id, target, &PropValue::Str(String::new()));
+        }
+        let ms = parse_strict(day, "YYYY-MM-DD", g.today_ms())
+            .ok_or_else(|| ModelError::Invalid(format!("\"{day}\" is not a date (YYYY-MM-DD).")))?;
+        let df = g.date_format();
+        let df = if df.trim().is_empty() { "YYYY-MM-DD" } else { df.trim() };
+        return set_task(g, id, target, &PropValue::Str(super::dayfmt::format(ms, df)));
+    }
     match key {
         "label" => {
             let Some(name) = text_of(value) else { return invalid("the label must be text") };

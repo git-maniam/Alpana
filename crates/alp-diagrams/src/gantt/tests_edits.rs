@@ -206,3 +206,21 @@ fn an_unplannable_command_falls_back() {
     assert!(declines(SRC, &batch));
 }
 
+
+#[test]
+fn the_calendar_dates_follow_the_diagrams_own_date_format() {
+    let src = "gantt\n    dateFormat DD/MM/YYYY\n    A :a, 05/01/2026, 5d\n    B :b, after a, 10/01/2026\n";
+    let g = parse_ok(src);
+    let (a, b) = (eid(&g, "A"), eid(&g, "B"));
+    use alp_core::model::DiagramModel as _;
+    assert_eq!(g.property(a, "startDate"), Some(s("2026-01-05")));
+    // A duration is not a date; `after a` is not a date.
+    assert_eq!(g.property(a, "endDate"), Some(s("")));
+    assert_eq!(g.property(b, "startDate"), Some(s("")));
+    assert_eq!(g.property(b, "endDate"), Some(s("2026-01-10")));
+    let out = run(src, &set(a, "startDate", s("2026-02-03")));
+    assert_eq!(out, src.replace("05/01/2026", "03/02/2026"));
+    let out = run(src, &set(a, "endDate", s("2026-01-20")));
+    assert_eq!(out, src.replace("5d", "20/01/2026"));
+    assert!(g.clone().apply(&set(a, "startDate", s("2026-02-30"))).is_err());
+}

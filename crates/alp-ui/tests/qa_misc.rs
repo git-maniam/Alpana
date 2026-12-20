@@ -166,6 +166,19 @@ fn inspector_fields() {
                             values.push(PropValue::Int(v));
                         }
                     }
+                    FieldType::Date => {
+                        for v in [
+                            "",
+                            "2030-06-15",
+                            "2030-02-30",
+                            "0000-01-01",
+                            "9999-12-31",
+                            "x",
+                            "2030-6-1",
+                        ] {
+                            values.push(PropValue::Str(v.into()));
+                        }
+                    }
                     FieldType::Bool => {
                         values.push(PropValue::Bool(true));
                         values.push(PropValue::Bool(false));

@@ -93,6 +93,8 @@ pub fn inspector_schema() -> InspectorSchema {
             field("vert", "Vertical marker", FieldType::Bool, None),
             field("start", "Start", FieldType::Text, Some("A date in the diagram's date format, or `after id` (several ids: the latest end). Empty: starts when the previous task ends.")),
             field("end", "End", FieldType::Text, Some("A date, a duration (30d, 12h, 2w, 5m, 1M, 1y, ms, s), or `until id`.")),
+            field("startDate", "Start date", FieldType::Date, Some("Pick a calendar day; it is written in the diagram's date format.")),
+            field("endDate", "End date", FieldType::Date, Some("Pick a calendar day as the end (replaces a duration).")),
         ],
     );
     let sec = section("Section", &["section"], vec![field("label", "Name", FieldType::Text, None)]);
