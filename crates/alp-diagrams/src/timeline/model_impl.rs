@@ -108,6 +108,10 @@ impl DiagramModel for Timeline {
     fn diagram_property(&self, key: &str) -> Option<PropValue> {
         match key {
             "title" => self.title.as_ref().and_then(|t| s(&t.text)),
+            "accTitle" | "accDescr" => {
+                let all: Vec<&str> = self.acc.iter().map(|a| a.text.as_str()).collect();
+                alp_mermaid_common::acc::get(&all, key).map(PropValue::Str)
+            }
             "direction" => s(self.dir().word()),
             "disableMulticolor" => Some(PropValue::Bool(self.disable_multicolor)),
             _ => None,

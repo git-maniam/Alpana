@@ -243,3 +243,40 @@ mod props {
         }
     }
 }
+
+#[test]
+fn actor_looks_draw_differently() {
+    use alp_core::SceneContext;
+    use alp_render::{Lod, Prim};
+    use std::collections::HashMap;
+    let count = |decl: &str| {
+        let src = format!("usecase-beta\n{decl}\nU\nA --> U\n");
+        let (u, _, _) = parse_full(&src);
+        let g = laid_out(&u);
+        let preview = HashMap::new();
+        let empty = serde_json::json!({});
+        let cfg = EffectiveConfig::resolve(
+            ConfigSources { frontmatter: &empty, directives: &empty, site: &empty },
+            &super::KIND.defaults(),
+        );
+        let cx = SceneContext {
+            styles: alp_core::no_styles(),
+            lod: Lod::Full,
+            visible: None,
+            preview: &preview,
+            measurer: &alp_render::text::ApproxMeasurer,
+            config: &cfg,
+        };
+        let scene = super::KIND.build_scene(&u, &g, &cx);
+        let icons = scene.prims.iter().filter(|p| matches!(p, Prim::Icon { .. })).count();
+        (scene.len(), icons)
+    };
+    let (plain, _) = count("actor A");
+    let (awesome, _) = count("actor A@{ type: awesome }");
+    let (business, _) = count("actor A@{ business: true }");
+    assert!(awesome > plain, "awesome adds a body");
+    assert_eq!(business, plain + 1, "business adds the slash");
+    // An icon of a bundled pack is drawn as an icon; an unknown code keeps the figure.
+    assert_eq!(count("actor A@{ icon: \"aws:arch-amazon-ec2\" }").1, 1);
+    assert_eq!(count("actor A@{ icon: \"fa:user\" }"), (plain, 0));
+}

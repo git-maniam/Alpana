@@ -282,6 +282,14 @@ fn rename_actor(t: &mut Task, old: &str, new: &str) {
 }
 
 fn set_diagram(j: &mut Journey, key: &str, value: &PropValue) -> Result<(), ModelError> {
+    if key == "accTitle" || key == "accDescr" {
+        let text = match value {
+            PropValue::Str(s) => s.trim().to_owned(),
+            PropValue::None => String::new(),
+            _ => return invalid("The text is text."),
+        };
+        return alp_mermaid_common::acc::set(&mut j.acc, key, &text).map_err(|m| ModelError::Invalid(m.to_owned()));
+    }
     if key != "title" {
         return Err(ModelError::Unsupported);
     }

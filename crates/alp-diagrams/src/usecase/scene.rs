@@ -15,7 +15,7 @@ use alp_render::mermaid_theme::Theme;
 use alp_render::text::TextMeasurer;
 use alp_render::uml::{BoxLine, Table};
 use alp_render::{Color, Lod, Prim, Scene, Stroke};
-use kurbo::{Point, Rect, Shape as _, Size};
+use kurbo::{BezPath, Circle, Point, Rect, Shape as _, Size};
 
 /// Node text size in px.
 pub const FONT: f64 = 16.0;
@@ -205,6 +205,59 @@ fn scene_boundary(scene: &mut Scene, u: &Usecase, b: &Boundary, r: Rect, c: &Ctx
     }
 }
 
+/// The figure of an actor: its icon (`@{ icon: "pack:name" }`) when a bundled pack has it, the
+/// `awesome` figure with a solid body, or the stick figure (hollow or filled), plus the slash
+/// through the head of a business actor.
+fn actor_look(scene: &mut Scene, e: &Entity, fig: Rect, stroke: Stroke, fill: Color, t: &Theme) {
+    let icon = e
+        .icon
+        .as_deref()
+        .filter(|code| alp_icons::registry().resolve(code).is_some());
+    if let Some(code) = icon {
+        let side = FIGURE_H.min(fig.width().max(FIGURE_W));
+        let c = fig.center();
+        scene.push(Prim::Icon {
+            code: code.to_owned(),
+            rect: Rect::new(c.x - side / 2.0, fig.y0, c.x + side / 2.0, fig.y0 + side),
+            dark: t.dark_mode,
+            tint: stroke.color,
+            plate: t.composite_bg,
+        });
+        return;
+    }
+    let head = if e.actor_type == ActorType::Hollow { t.composite_bg } else { fill };
+    if e.actor_type == ActorType::Awesome {
+        let cx = fig.center().x;
+        let hr = fig.height() * 0.15;
+        let neck = fig.y0 + 2.0 * hr;
+        let hip = fig.y0 + fig.height() * 0.62;
+        let mut body = BezPath::new();
+        body.move_to((cx - hr * 0.9, neck));
+        body.line_to((cx + hr * 0.9, neck));
+        body.line_to((cx + hr * 2.0, hip));
+        body.line_to((cx - hr * 2.0, hip));
+        body.close_path();
+        let mut legs = BezPath::new();
+        legs.move_to((cx - hr, hip));
+        legs.line_to((cx - hr, fig.y1));
+        legs.move_to((cx + hr, hip));
+        legs.line_to((cx + hr, fig.y1));
+        let solid = Some(stroke.color);
+        scene.push(Prim::Path { path: Circle::new((cx, fig.y0 + hr), hr).to_path(0.1), fill: solid, stroke: Some(stroke) });
+        scene.push(Prim::Path { path: body, fill: solid, stroke: Some(stroke) });
+        scene.push(Prim::Path { path: legs, fill: None, stroke: Some(stroke) });
+    } else {
+        stick_figure(fig, stroke, head).into_iter().for_each(|p| scene.push(p));
+    }
+    if e.business {
+        let (cx, hr) = (fig.center().x, fig.height() * 0.15);
+        let mut slash = BezPath::new();
+        slash.move_to((cx - hr - 3.0, fig.y0 + hr * 1.7));
+        slash.line_to((cx + hr + 3.0, fig.y0 + hr * 0.3));
+        scene.push(Prim::Path { path: slash, fill: None, stroke: Some(stroke) });
+    }
+}
+
 fn scene_entity(scene: &mut Scene, u: &Usecase, e: &Entity, r: Rect, c: &Ctx) {
     let css = css_for(u, &e.id);
     let t = &c.t;
@@ -231,12 +284,7 @@ fn scene_entity(scene: &mut Scene, u: &Usecase, e: &Entity, r: Rect, c: &Ctx) {
                     stroke: Some(stroke),
                 });
             } else {
-                let head = if e.actor_type == ActorType::Hollow {
-                    t.composite_bg
-                } else {
-                    fill.unwrap_or(base_fill)
-                };
-                stick_figure(fig, stroke, head).into_iter().for_each(|p| scene.push(p));
+                actor_look(scene, e, fig, stroke, fill.unwrap_or(base_fill), t);
             }
             Point::new(r.center().x, (r.y0 + FIGURE_H + r.y1) / 2.0 + 2.0)
         }

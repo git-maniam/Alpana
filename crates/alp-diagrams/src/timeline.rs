@@ -26,6 +26,7 @@
 //! place; delete. Each of these rewrites only the affected lines or the affected text of a line.
 //! Inspector: section name; period text and an events list; event text; title, direction and
 //! disable multicolor for the diagram.
+//! The inspector edits `accTitle` and `accDescr` (the body is regenerated).
 //! A `title`, `section` or accessibility statement may follow `timeline` on the header line (edits
 //! to such a file rewrite the body with the statement on its own line).
 //! Differences from Mermaid: the header line takes otherwise only the direction (`timeline TB`, which

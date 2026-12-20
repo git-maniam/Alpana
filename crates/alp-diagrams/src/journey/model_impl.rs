@@ -116,6 +116,10 @@ impl DiagramModel for Journey {
     fn diagram_property(&self, key: &str) -> Option<PropValue> {
         match key {
             "title" => self.title.as_ref().map(|t| PropValue::Str(t.text.clone())),
+            "accTitle" | "accDescr" => {
+                let all: Vec<&str> = self.acc.iter().map(String::as_str).collect();
+                alp_mermaid_common::acc::get(&all, key).map(PropValue::Str)
+            }
             _ => None,
         }
     }

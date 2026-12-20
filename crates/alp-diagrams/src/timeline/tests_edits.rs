@@ -377,3 +377,17 @@ fn crlf_edits_keep_the_line_ends() {
     assert_eq!(out, "timeline\r\n    2002 : a\r\n    2003 : b\r\n    2004\r\n");
     let _ = t;
 }
+
+#[test]
+fn accessibility_text_is_edited_as_diagram_properties() {
+    use alp_core::model::{DiagramModel, SerializeStyle};
+    let (mut t, _) = parse("timeline\n    accTitle: Old\n    1 : a\n");
+    let d = |k: &str, v: PropValue| ModelCommand::SetDiagramProperty { key: k.into(), value: v };
+    assert_eq!(t.diagram_property("accTitle"), Some(s("Old")));
+    t.apply(&d("accDescr", s("What it shows"))).unwrap();
+    t.apply(&d("accTitle", s("New"))).unwrap();
+    let out = t.serialize(&SerializeStyle::default());
+    assert!(out.contains("accTitle: New\n") && out.contains("accDescr: What it shows\n"), "{out}");
+    let (again, _) = parse(&out);
+    assert_eq!(again.diagram_property("accDescr"), Some(s("What it shows")));
+}

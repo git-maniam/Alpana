@@ -23,8 +23,10 @@
 //! lines.
 //! A statement on the `journey` line (`journey title X`) is read; edits to such a file rewrite
 //! the body with the title on its own line.
-//! Unsupported: several statements on one line with `;` (Mermaid rejects them too), editing
-//! `accTitle` and `accDescr` through the canvas, and styling through the canvas.
+//! The inspector edits `accTitle` and `accDescr` (a multi-line description is written as an
+//! `accDescr { … }` block; such an edit regenerates the body).
+//! Unsupported: several statements on one line with `;` (Mermaid rejects them too) and styling
+//! through the canvas.
 //! Edits that fall back to regenerating the body (the file stays correct, more lines change):
 //! multi-task moves (a batch of several drags), a score or place change that leaves the line in a
 //! form the planner does not know, and anything the post-edit check rejects. Regeneration writes

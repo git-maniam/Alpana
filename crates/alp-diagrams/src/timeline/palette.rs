@@ -122,6 +122,8 @@ pub fn inspector_schema() -> InspectorSchema {
                 None,
                 vec![
                     field("title", "Title", FieldType::Text, None),
+                    field("accTitle", "Accessible title", FieldType::Text, None),
+                    field("accDescr", "Accessible description", FieldType::MultilineText, None),
                     field(
                         "direction",
                         "Direction",

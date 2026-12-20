@@ -481,3 +481,21 @@ fn commands_without_a_plan_return_none() {
     };
     assert!(plan(&j, &cst, &connect).is_none());
 }
+
+#[test]
+fn accessibility_text_is_edited_as_diagram_properties() {
+    use alp_core::model::{DiagramModel, SerializeStyle};
+    let (mut j, _) = parse("journey\n  title T\n  accTitle: Old\n  section S\n    A: 3: Me\n");
+    let d = |k: &str, v: PropValue| ModelCommand::SetDiagramProperty { key: k.into(), value: v };
+    assert_eq!(j.diagram_property("accTitle"), Some(s("Old")));
+    j.apply(&d("accTitle", s("New"))).unwrap();
+    j.apply(&d("accDescr", s("line one\nline two"))).unwrap();
+    let out = j.serialize(&SerializeStyle::default());
+    assert!(out.contains("accTitle: New\n"), "{out}");
+    assert!(out.contains("accDescr {\n    line one\n    line two\n}") || out.contains("accDescr {\n  line one"), "{out}");
+    let (again, _) = parse(&out);
+    assert_eq!(again.diagram_property("accDescr"), Some(s("line one\nline two")));
+    j.apply(&d("accTitle", PropValue::None)).unwrap();
+    assert_eq!(j.diagram_property("accTitle"), None);
+    assert!(j.apply(&d("accTitle", s("a\nb"))).is_err());
+}

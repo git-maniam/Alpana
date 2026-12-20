@@ -258,6 +258,17 @@ fn set_diagram(t: &mut Timeline, key: &str, v: &PropValue) -> Result<(), ModelEr
             });
             Ok(())
         }
+        "accTitle" | "accDescr" => {
+            let text = match v {
+                PropValue::Str(s) => s.trim().to_owned(),
+                PropValue::None => String::new(),
+                _ => return invalid("The text is text."),
+            };
+            let mut all: Vec<String> = t.acc.iter().map(|a| a.text.clone()).collect();
+            alp_mermaid_common::acc::set(&mut all, key, &text).map_err(|m| ModelError::Invalid(m.to_owned()))?;
+            t.acc = all.into_iter().map(|text| super::model::Acc { text }).collect();
+            Ok(())
+        }
         "direction" => {
             t.direction = match v {
                 PropValue::Str(s) if s.eq_ignore_ascii_case("TD") => Some(Dir::Td),

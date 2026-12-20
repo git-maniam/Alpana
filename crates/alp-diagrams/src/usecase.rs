@@ -15,7 +15,10 @@
 //! Parsing (`parser/`): lossless CST plus the semantic model; a statement that does not parse
 //! becomes one `ERROR` node with a diagnostic. Limits: input of at most 10 MB.
 //!
-//! Unsupported: the `awesome` and icon actor looks are drawn as plain stick figures; edge
+//! Actor looks: `normal`, `hollow`, `awesome` (solid body), `business` (slash through the head) and
+//! `icon` (drawn from a bundled icon pack when the code resolves; Mermaid's Font Awesome codes
+//! such as `fa:user` are not bundled, so those keep the stick figure).
+//! Unsupported: edge
 //! animation is kept as data and not drawn; `colorScheme: rotate` is not applied; `Reparent`
 //! and removing a boundary but keeping its members fall back to canonical regeneration.
 //! Deviation: a second `systemBoundary` with the same id is an error (Mermaid merges them).

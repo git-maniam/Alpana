@@ -29,7 +29,7 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | Gantt | Browser time zone | BY DESIGN | UTC on purpose, `gantt.rs:19-21` | n/a |
 | Timeline | Styling through the canvas; Connect | OPEN / BY DESIGN | `timeline.rs:37`; Connect returns `Unsupported` (`timeline/tests_canvas.rs:284`) | P3 |
 | User Journey | `journey title X` on one line | DONE 2026-12-20 (also Timeline) |
-| User Journey | `accTitle` and `accDescr` on the canvas; styling | OPEN | `journey.rs:24-25`; `journey/parser.rs:235` still errors | P3 |
+| User Journey | `accTitle` and `accDescr` in the inspector DONE (CR-023, also Timeline); styling stays OPEN | `journey.rs:24-25`; `journey/parser.rs:235` still errors | P3 |
 | Kanban | `:::class` and `::icon()` lines; `)`/`))` node openers; markdown strings; styling and Connect | OPEN / BY DESIGN | `kanban.rs:23-26` | P3 |
 | Kanban | "+ Add task" slot | DONE | `kanban/place.rs:194`; `kanban/tests_canvas.rs:239` | n/a |
 | Event Modeling | Drag a frame to another lane | DONE 2026-12-20 (CR-019) |
@@ -47,7 +47,7 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | Oracle ignores a rendered syntax-error diagram | DONE *(checked)* | `tools/oracle/render.mjs:27-28,53` rejects it; the old claim is stale | n/a |
 | Class members table editor | DONE 2026-12-20 (CR-018) |
 | Class member dragging | OPEN | `class.rs:33` | P2 |
-| Use Case: icon actors drawn as plain figures | OPEN | `usecase.rs:18` | P3 |
+| Use Case: icon actors drawn as plain figures | DONE (CR-022): `awesome`, `business` and bundled-pack `icon` looks; Font Awesome codes are not bundled | `usecase/scene.rs` `actor_look` | P3 |
 | Block: drag into an exact cell | DONE (CR-021) | `block/place.rs` `mv` pads with `space` up to an empty cell; tests in `block/tests.rs` | P3 |
 | Grid Layout: placement-map writes, line hops, Normalise grid | OPEN | `grid_layout.rs:32` | P3 |
 | Agentflow: extra-metadata key editor | DONE 2026-12-20 (node "Extra metadata" rows) | `agentflow.rs:43` | P3 |

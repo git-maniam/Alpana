@@ -1,5 +1,6 @@
 //! Mermaid syntax shared by all diagram types (spec §6): CST, preamble, config, lexing.
 
+pub mod acc;
 pub mod config;
 pub mod cst;
 pub mod defaults;
