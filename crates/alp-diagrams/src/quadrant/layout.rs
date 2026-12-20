@@ -278,10 +278,18 @@ pub fn auto_layout(m: &QuadrantChart, _opts: &LayoutOptions<'_>) -> Geometry {
         rects.insert(p.id, Rect::from_center_size(center, Size::new(r * 2.0, r * 2.0)));
     }
 
+    // The whole chart (plot, axis labels, title), so fit-to-view shows all of it.
+    let extent = Rect::new(
+        pb.y_axis_x - 20.0,
+        pb.title_y - 20.0,
+        pb.plot.x1 + 20.0,
+        pb.x_axis_y + 20.0,
+    );
     Geometry {
         rects,
         routes: HashMap::new(),
         label_pos: HashMap::new(),
+        extent: Some(extent),
         ..Geometry::default()
     }
 }

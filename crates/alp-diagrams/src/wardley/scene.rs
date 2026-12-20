@@ -115,6 +115,9 @@ pub(super) fn layout(doc: &LineModel<Wardley>, opts: &LayoutOptions<'_>) -> Geom
             _ => {}
         }
     }
+    // The whole map frame with its axis labels, so fit-to-view shows all of it.
+    let (_, h) = frame(doc);
+    g.extent = Some(Rect::new(X0 - 40.0, 0.0, X0 + w + 40.0, Y0 + h + 50.0));
     g
 }
 

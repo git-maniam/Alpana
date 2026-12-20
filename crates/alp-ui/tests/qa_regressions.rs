@@ -541,3 +541,26 @@ fn a_blank_label_edit_works_in_every_graph_kind() {
         assert!(!ed.has_errors(), "{kind}: {}", ed.source());
     }
 }
+
+#[test]
+fn fit_to_view_includes_the_legend_and_the_frame_of_a_chart() {
+    // Pie, Quadrant and Wardley drew more than their element rectangles, so the first view
+    // cut the legend or the right half of the frame off.
+    let bounds = |kind: &str| {
+        let k = alp_diagrams::registry()
+            .all()
+            .iter()
+            .copied()
+            .find(|k| k.id().0 == kind)
+            .unwrap();
+        let ed = Editor::new(&alp_ui::gallery::starter_text(k, 0));
+        ed.engine().geometry().bounds().expect("bounds")
+    };
+    // The pie legend starts at x = 400 and its captions run to about 500.
+    assert!(bounds("pie").x1 > 480.0, "{:?}", bounds("pie"));
+    // The quadrant plot is wider than the labels inside it.
+    let q = bounds("quadrant");
+    assert!(q.width() > 400.0, "{q:?}");
+    // The Wardley frame is 900 wide by default (less the margins).
+    assert!(bounds("wardley").width() > 800.0, "{:?}", bounds("wardley"));
+}

@@ -62,6 +62,21 @@ pub(super) fn layout(doc: &LineModel<Pie>, _opts: &LayoutOptions<'_>) -> Geometr
             );
         }
     }
+    // The whole chart, so that fit-to-view shows the legend too.
+    let show_data = matches!(doc.header(), PieItem::Header { show_data: true, .. });
+    let widest = s
+        .iter()
+        .map(|(_, label, value)| {
+            let n = if show_data { label.chars().count() + num_text(*value).chars().count() + 3 } else { label.chars().count() };
+            n as f64 * 7.5
+        })
+        .fold(0.0, f64::max);
+    g.extent = Some(Rect::new(
+        CENTER.x - RADIUS - 10.0,
+        10.0,
+        (LEGEND_X + 28.0 + widest + 10.0).max(CENTER.x + RADIUS + 10.0),
+        CENTER.y + RADIUS + 10.0,
+    ));
     g
 }
 
