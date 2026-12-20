@@ -253,7 +253,7 @@ dependencies = [
  "kurbo 0.13.1",
  "serde_json",
  "svg2pdf",
- "usvg 0.45.1",
+ "usvg 0.51.0",
 ]
 
 [[package]]
