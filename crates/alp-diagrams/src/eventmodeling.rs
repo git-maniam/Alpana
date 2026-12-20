@@ -30,8 +30,10 @@
 //! change): batches, moving a relation's target, reordering data blocks, a statement that shares
 //! its line with another, and anything the post-edit check rejects. Regeneration writes one
 //! statement per line, entities first, then frames, data blocks, notes.
-//! Deferred: a code editor for data blocks (the inspector edits the text), dragging a frame to
-//! another lane (set the namespace instead), editing `entity`, `note` and `gwt` on the canvas.
+//! A frame can also be dragged into another lane of its own family; it takes that lane's
+//! namespace (a lane of another family is ignored, because the type decides the family).
+//! Deferred: a code editor for data blocks (the inspector edits the text), editing `entity`,
+//! `note` and `gwt` on the canvas (Mermaid draws none of the three).
 //! Limits: input of at most 10 MB, inline data of at most 1 MB, at most 999 frames (frame numbers
 //! have three digits). A `data` or `note` block that never closes is searched for once.
 use alp_core::kind::Template;
@@ -167,10 +169,10 @@ impl DiagramKind for EventModeling {
         model: &dyn DiagramModel,
         geometry: &Geometry,
         moved: &[(ElementId, Rect)],
-        _measurer: TextMeasurerRef<'_>,
+        measurer: TextMeasurerRef<'_>,
     ) -> Option<ModelCommand> {
         let m = model.as_any().downcast_ref::<model::EventModeling>()?;
-        slot::placement_command(m, geometry, moved)
+        slot::placement_command(m, geometry, moved, measurer)
     }
     fn slot_command(
         &self,

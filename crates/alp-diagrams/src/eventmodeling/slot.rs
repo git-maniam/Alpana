@@ -4,8 +4,8 @@
 //! The timeline runs left to right in source order. A frame is placed by its horizontal
 //! position: its slot is the number of other frames whose centre is left of the point. A drop
 //! also takes the namespace of the lane under the point (its type decides which of the lane
-//! families it lands in). A frame drags horizontally only, which reorders it; to change its lane
-//! use the namespace in the inspector. Everything is computed from `Geometry`, so the hooks that
+//! families it lands in). A frame drags freely: sideways it is reordered, and dropped in another
+//! lane of its own family it takes that lane's namespace. Everything is computed from `Geometry`, so the hooks that
 //! run every frame of a drag measure no text.
 
 use super::layout::compute;
@@ -69,30 +69,41 @@ pub(super) fn slot_command(
     })
 }
 
-/// A finished drag of one frame: `Reorder` to the slot of its new horizontal position.
+/// A finished drag of one frame: `Reorder` to the slot of its new horizontal position, and a new
+/// `namespace` when it was dropped in another lane of its own family (the type decides the
+/// family, so a drop in a lane of another family keeps the lane).
 pub(super) fn placement_command(
     m: &EventModeling,
     g: &Geometry,
     moved: &[(ElementId, Rect)],
+    measurer: TextMeasurerRef<'_>,
 ) -> Option<ModelCommand> {
     let [(id, rect)] = moved else {
         return None;
     };
     let i = m.frame_index(*id)?;
     let slot = slot_at(m, g, rect.center().x, Some(*id));
-    if slot == i {
-        return None;
+    let reorder = (slot != i).then(|| {
+        let others: Vec<ElementId> = m.frames.iter().filter(|f| f.eid != *id).map(|f| f.eid).collect();
+        ModelCommand::Reorder { id: *id, before: others.get(slot).copied() }
+    });
+    let frame = &m.frames[i];
+    let layout = compute(m, measurer);
+    let lane = alp_render::bands::band_at(&layout.tops, rect.center().y)
+        .and_then(|b| layout.lanes.get(b))
+        .filter(|l| l.group == frame.ty.group());
+    let relane = lane
+        .filter(|l| l.ns.as_deref() != frame.namespace())
+        .map(|l| ModelCommand::SetProperty {
+            ids: vec![*id],
+            key: "namespace".to_owned(),
+            value: PropValue::Str(l.ns.clone().unwrap_or_default()),
+        });
+    match (reorder, relane) {
+        (None, None) => None,
+        (Some(c), None) | (None, Some(c)) => Some(c),
+        (Some(a), Some(b)) => Some(ModelCommand::Batch(vec![b, a])),
     }
-    let others: Vec<ElementId> = m
-        .frames
-        .iter()
-        .filter(|f| f.eid != *id)
-        .map(|f| f.eid)
-        .collect();
-    Some(ModelCommand::Reorder {
-        id: *id,
-        before: others.get(slot).copied(),
-    })
 }
 
 /// The insertion bar: a vertical line at the slot, across every lane.
@@ -125,12 +136,12 @@ pub(super) fn slot_indicator(
     Some((Point::new(x, y0), Point::new(x, y1)))
 }
 
-/// Frames drag horizontally and cannot be resized; data cards stay where they are; relations are
-/// not draggable.
+/// Frames drag in any direction and cannot be resized; data cards stay where they are; relations
+/// are not draggable.
 pub(super) fn element_behaviour(m: &EventModeling, id: ElementId) -> ElementBehaviour {
     if m.frame_index(id).is_some() {
         ElementBehaviour {
-            drag: DragAxis::Horizontal,
+            drag: DragAxis::Free,
             resize: ResizeEdges::NONE,
         }
     } else if m.data_index(id).is_some() {

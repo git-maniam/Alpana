@@ -31,7 +31,8 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | User Journey | `accTitle` and `accDescr` on the canvas; `journey title X` on one line; styling | OPEN | `journey.rs:24-25`; `journey/parser.rs:235` still errors | P3 |
 | Kanban | `:::class` and `::icon()` lines; `)`/`))` node openers; markdown strings; styling and Connect | OPEN / BY DESIGN | `kanban.rs:23-26` | P3 |
 | Kanban | "+ Add task" slot | DONE | `kanban/place.rs:194`; `kanban/tests_canvas.rs:239` | n/a |
-| Event Modeling | Code editor for data blocks; edit entity, note and GWT on the canvas; drag a frame to another lane | OPEN | `eventmodeling.rs:16,33-34`; `eventmodeling/slot.rs:7` | P2 |
+| Event Modeling | Drag a frame to another lane | DONE 2026-12-20 (CR-019) |
+| Event Modeling | Code editor for data blocks; edit entity, note and GWT on the canvas | OPEN (Mermaid draws no entity, note or gwt) | `eventmodeling.rs:16,33-34`; `eventmodeling/slot.rs:7` | P2 |
 | Event Modeling | `title`, `accTitle`, `accDescr` in the body | BY DESIGN | Mermaid 12.3 rejects them, `eventmodeling.rs:27` | n/a |
 | Event Modeling | Lane headers inside the fit bounds | NOT VERIFIED | `eventmodeling/scene.rs:121` computes an extent; not confirmed to cover headers | P3 |
 | Packet | Wrapped field: every row is a hit target | DONE *(checked)* | `packet/layout.rs:173` (`geo.parts`), `alp-canvas/src/view/mod.rs:686,764`, `packet/tests.rs:283`. The `//!` header said otherwise; corrected in this change | n/a |

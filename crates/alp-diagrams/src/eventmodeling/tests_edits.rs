@@ -389,7 +389,43 @@ fn a_horizontal_drag_reorders_and_a_small_one_does_nothing() {
         panic!("a reorder")
     };
     assert_eq!(before, Some(p.m.frames[0].eid));
-    // Frames drag sideways only and cannot be resized; data cards and relations stay put.
+    // Frames drag in any direction and cannot be resized.
     let b = super::KIND.element_behaviour(&p.m, p.m.frames[0].eid);
-    assert!(b.drag.allows_x() && !b.drag.allows_y() && b.resize.is_empty());
+    assert!(b.drag.allows_x() && b.drag.allows_y() && b.resize.is_empty());
+}
+
+#[test]
+fn dragging_a_frame_into_another_lane_of_its_family_sets_the_namespace() {
+    let src = "eventmodeling\n    tf 01 cmd Cart.Add\n    tf 02 evt Stock.Reserved\n    tf 03 cmd Pay\n";
+    let p = parse(src);
+    let g = layout::auto_layout(&p.m, &ApproxMeasurer);
+    let l = layout::compute(&p.m, &ApproxMeasurer);
+    let lane_y = |ns: Option<&str>, group: super::syntax::Group| {
+        let i = l.lanes.iter().position(|x| x.group == group && x.ns.as_deref() == ns).expect("lane");
+        (l.tops[i] + l.tops[i + 1]) / 2.0
+    };
+    let cmd_group = p.m.frames[0].ty.group();
+    let id = p.m.frames[2].eid; // `Pay`, no namespace
+    let r0 = g.rects[&id];
+    let to = |y: f64| Rect::new(r0.x0, y - r0.height() / 2.0, r0.x1, y + r0.height() / 2.0);
+    // Into the `Cart` command lane: the namespace changes, nothing is reordered.
+    let got = super::KIND.placement_command(&p.m, &g, &[(id, to(lane_y(Some("Cart"), cmd_group)))], &ApproxMeasurer);
+    assert_eq!(
+        got,
+        Some(ModelCommand::SetProperty { ids: vec![id], key: "namespace".into(), value: s("Cart") })
+    );
+    // Into a lane of another family (the events lane): ignored.
+    let evt_group = p.m.frames[1].ty.group();
+    let got = super::KIND.placement_command(&p.m, &g, &[(id, to(lane_y(Some("Stock"), evt_group)))], &ApproxMeasurer);
+    assert_eq!(got, None);
+    // Back to the plain lane from a namespaced one: the namespace is cleared.
+    let cart = p.m.frames[0].eid;
+    let rc = g.rects[&cart];
+    let plain = lane_y(None, cmd_group);
+    let r = Rect::new(rc.x0, plain - rc.height() / 2.0, rc.x1, plain + rc.height() / 2.0);
+    let got = super::KIND.placement_command(&p.m, &g, &[(cart, r)], &ApproxMeasurer);
+    assert_eq!(
+        got,
+        Some(ModelCommand::SetProperty { ids: vec![cart], key: "namespace".into(), value: s("") })
+    );
 }

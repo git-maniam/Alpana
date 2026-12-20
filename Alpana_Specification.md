@@ -3156,7 +3156,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 - [x] Sequence palette: autonumber, title, link, create, destroy (CR-014, 2026-12-20; Statements section, tests in `sequence/tests_edits.rs` and `alp-ui/tests/journey_sequence.rs`, conformance and oracle green).
 - [x] Sequence: "Surround with" fragment (CR-015, 2026-12-20; ⌥⌘L, `CanvasAction::SurroundWith`, `DiagramKind::surround_item`; model tests and an editor journey test; the key chord itself has no automated test).
 - [x] Gantt: live today line and date picker (CR-016, 2026-12-20; the red line follows `todayMarker`, and a new `FieldType::Date` shows a calendar popup on the task's Start date and End date, written in the diagram's own `dateFormat`).
-- [ ] Event Modeling: canvas edits for entity, note, GWT; drag a frame to another lane.
+- [x] Event Modeling: drag a frame to another lane of its family (CR-019, 2026-12-20; sets or clears its namespace). Canvas editing of `entity`, `note` and `gwt` stays deferred on purpose: Mermaid 12.3 draws none of the three, so an edit would show nothing.
 - [x] Class: members table editor (CR-018, 2026-12-20; a generic `FieldType::Lines` list editor with add, remove and move up or down; dragging members stays open).
 - [x] Gallery: Blank and Example choices (CR-017, 2026-12-20: every type with templates ends its picker with a header-only Blank). Tutorial is a MAY (§7.6) and stays open.
 
@@ -3194,6 +3194,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 | **CR-016** | **Gantt today line and date picker** | The canvas draws Mermaid's today marker (hidden by `todayMarker off`, width and colour from its CSS) and the task inspector gets Start date and End date fields with a calendar popup. The picker works on ISO dates; the kind converts to and from the diagram's `dateFormat`. | §12.4, G.4 |
 | **CR-017** | **Blank choice in the gallery** | The New Diagram template picker of every type that has templates ends with **Blank** (the header only), as §7.6 describes. | §7.6, G.4 |
 | **CR-018** | **Class members table** | The class inspector edits members as rows (edit in place, add, remove, move up or down) through the new `FieldType::Lines`, which any kind can use. Each change is one minimal edit. | §7.4, G.4 |
+| **CR-019** | **Event Modeling lane drag** | A frame drags in any direction; dropped in another lane of its own family it takes that lane's namespace (or loses it in the plain lane), and a sideways move still reorders. | §12.34, G.4 |
 
 **CR-012 status (18 December 2026):** Built and committed (`ba8e753`, `c6802f3`): no-wrap editors with a fixed gutter, a shared code font size (default 12 px, on-screen control), a file list with edited markers, and kept resources in the Resources pane. Not yet checked by hand: keyboard order, VoiceOver, long files, Apply/Discard/paste click-through; the wireframe footer and caret readout are not built. See [the progress log](OPENTOFU_PROGRESS_LOG.md).
 
