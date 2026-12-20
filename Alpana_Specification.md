@@ -3144,11 +3144,11 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 - [ ] Commit `NFR_Scan.md` (owner's approval needed: it is another author's file).
 
 **P1: small, safe reliability and supply-chain fixes (NFR scan, effort S)**
-- [x] NFR-006: `qa/qa_runner` lockfile out of sync with its `Cargo.toml`.
+- [x] NFR-006 (`cargo deny --locked check advisories` on the runner passes): `qa/qa_runner` lockfile out of sync with its `Cargo.toml`.
 - [x] NFR-004: failed rollback in `alp-export/src/tofu.rs` can leave new export files behind.
-- [x] NFR-010: `alp-dac` drains stderr then stdout in one thread (pipe deadlock).
-- [x] NFR-008: `ci.yml` top-level `permissions:` and `npm ci --ignore-scripts`.
-- [x] NFR-007: checked ObjC casts in `webview.rs`.
+- [x] NFR-010 (Render preview of generated Python checked in the app, 2026-12-20): `alp-dac` drains stderr then stdout in one thread (pipe deadlock).
+- [x] NFR-008: `ci.yml` top-level `permissions:` and `npm ci --ignore-scripts`. **Edit made but not proven on GitHub:** every hosted run (also before this change) fails at once with "The configuration 'macos-14-arm64-us-default' is not supported", so no step runs. The runner label needs the owner's attention.
+- [x] NFR-007 (Mermaid preview checked in the app and `check-preview-net` passes): checked ObjC casts in `webview.rs`.
 - [x] NFR-011: `alp-io` load TOCTOU and `save_atomic` temp path (done 2026-12-20: bounded single-handle read, `create_new` unique temp).
 - [x] NFR-016: `prefs.rs` atomic write and surfaced errors.
 
