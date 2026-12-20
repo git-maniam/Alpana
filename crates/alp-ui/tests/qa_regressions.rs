@@ -564,3 +564,57 @@ fn fit_to_view_includes_the_legend_and_the_frame_of_a_chart() {
     // The Wardley frame is 900 wide by default (less the margins).
     assert!(bounds("wardley").width() > 800.0, "{:?}", bounds("wardley"));
 }
+
+#[test]
+fn agentflow_extra_metadata_is_edited_as_key_value_rows() {
+    let src = "agentflow-beta TB\n    a[\"A\"]@{ shape: task, owner: \"team-a\" }\n    b[\"B\"]\n    a --> b\n";
+    let mut ed = Editor::new(src);
+    let a = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.label == "A")
+        .map(|e| e.id)
+        .unwrap();
+    let get = |ed: &Editor| ed.engine().model().unwrap().property(a, "extra_meta");
+    assert_eq!(get(&ed), Some(PropValue::Str("owner: team-a".into())));
+    let edit = |ed: &mut Editor, v: PropValue| {
+        ed.apply_inspector_edit(InspectorEdit::Element {
+            ids: vec![a],
+            key: "extra_meta".into(),
+            value: v,
+        })
+        .map_err(|e| e.to_string())
+    };
+    edit(
+        &mut ed,
+        PropValue::Str("owner: team-a\nticket: JIRA-7".into()),
+    )
+    .unwrap();
+    assert!(
+        ed.source().contains("ticket: JIRA-7") || ed.source().contains("ticket: \"JIRA-7\""),
+        "{}",
+        ed.source()
+    );
+    assert!(!ed.engine().has_errors(), "{}", ed.source());
+    // A known key has its own field; a row without a colon is refused; nothing changes.
+    let before = ed.source().to_owned();
+    assert!(edit(&mut ed, PropValue::Str("model: gpt".into()))
+        .unwrap_err()
+        .contains("own field"));
+    assert!(edit(&mut ed, PropValue::Str("no colon here".into())).is_err());
+    assert_eq!(ed.source(), before);
+    // Clearing removes the extra keys and keeps the known ones.
+    edit(&mut ed, PropValue::None).unwrap();
+    assert!(
+        !ed.source().contains("owner") && !ed.source().contains("ticket"),
+        "{}",
+        ed.source()
+    );
+    // `task` is an alias of `rounded`, so with nothing else left the node shrinks to `a("A")`.
+    assert!(
+        ed.source().contains("shape: task") || ed.source().contains("a(\"A\")"),
+        "{}",
+        ed.source()
+    );
+}

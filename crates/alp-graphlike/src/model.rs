@@ -985,6 +985,46 @@ fn kind_rank(r: &ElementRef) -> u8 {
     }
 }
 
+/// Metadata keys that have a field of their own in some inspector, so they are never "extra".
+const OWN_META_KEYS: &[&str] = &[
+    "shape",
+    "label",
+    "icon",
+    "img",
+    "form",
+    "pos",
+    "h",
+    "w",
+    "constraint",
+    "description",
+    "instruction",
+    "model",
+    "params",
+    "returns",
+    "value",
+    "example",
+    "connectorRef",
+    "protocol",
+    "endpoint",
+    "algorithm",
+    "collapsed",
+    "view",
+    "row",
+    "column",
+    "step",
+    "animate",
+    "animation",
+    "curve",
+    "id",
+    "type",
+];
+
+/// True when `key` of a node's `@{ }` block is one the editors give no field: the "extra
+/// metadata" rows of the inspector.
+pub(crate) fn is_extra_meta(d: &Dialect, key: &str) -> bool {
+    !OWN_META_KEYS.contains(&key) && (d.open_meta() || !d.known_meta(MetaClass::Node, key))
+}
+
 fn meta_prop(meta: &IndexMap<String, MetaValue>, key: &str) -> Option<PropValue> {
     let v = meta.get(key)?;
     Some(match key {
@@ -1033,6 +1073,19 @@ impl DiagramModel for GraphModel {
                 "classes" => Some(PropValue::Str(self.effective_classes(&n.name).join(" "))),
                 "icon" | "form" | "pos" | "h" | "w" | "img" | "constraint" => {
                     meta_prop(&n.meta, key)
+                }
+                "extra_meta" => {
+                    let rows: Vec<String> = n
+                        .meta
+                        .iter()
+                        .filter(|(k, _)| is_extra_meta(self.dialect, k))
+                        .map(|(k, v)| format!("{k}: {}", v.text))
+                        .collect();
+                    Some(if rows.is_empty() {
+                        PropValue::None
+                    } else {
+                        PropValue::Str(rows.join("\n"))
+                    })
                 }
                 _ => meta_prop(&n.meta, key),
             };

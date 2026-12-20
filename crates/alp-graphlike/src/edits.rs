@@ -699,6 +699,45 @@ fn set_node_property(
                 .to_string();
             n.alias = (resolved != s).then(|| s.to_string());
         }
+        "extra_meta" => {
+            // Rows `key: value` for the keys the dialect has no field of its own for.
+            let text = match value {
+                PropValue::None => "",
+                v => str_of(v)?,
+            };
+            let mut wanted: Vec<(String, String)> = Vec::new();
+            for row in text.lines().map(str::trim).filter(|r| !r.is_empty()) {
+                let (k, v) = row
+                    .split_once(':')
+                    .ok_or_else(|| ModelError::Invalid(format!("write `{row}` as `key: value`")))?;
+                let (k, v) = (k.trim(), v.trim().trim_matches('"'));
+                let ok = k
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                    && k.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+                if !ok {
+                    return Err(ModelError::Invalid(format!(
+                        "`{k}` is not a valid metadata key"
+                    )));
+                }
+                if !super::model::is_extra_meta(dialect, k) {
+                    return Err(ModelError::Invalid(format!("`{k}` has its own field")));
+                }
+                if wanted.iter().any(|(w, _)| w == k) {
+                    return Err(ModelError::Invalid(format!("`{k}` is listed twice")));
+                }
+                wanted.push((k.to_owned(), v.to_owned()));
+            }
+            n.meta
+                .retain(|k, _| !super::model::is_extra_meta(dialect, k));
+            for (k, v) in wanted {
+                if let Some(m) = meta_for(&k, &PropValue::Str(v)) {
+                    n.meta.insert(k, m);
+                }
+            }
+        }
         k => match meta_for(k, value) {
             Some(m) => {
                 n.meta.insert(k.to_string(), m);

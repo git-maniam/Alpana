@@ -447,6 +447,7 @@ schema-d91a090a6b78 = \|-
 schema-d9f1245d3645 = Space
 schema-da661a08ddfa = dayjs tokens, for example YYYY-MM-DD or HH:mm.
 schema-daa04e658ad6 = Choice
+schema-dabe77705656 = Extra metadata
 schema-db409a5201ac = Puts the frame in a lane of its own.
 schema-dbf7e425789d = Label
 schema-dc19e21eb49c = Top

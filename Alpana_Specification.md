@@ -3162,7 +3162,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 
 **Bug bash 2026-12-20 (done):** see `docs/QA_BUG_LOG.md` (QA-028 to QA-034; helpers in `qa/tools/`). QA-034 (a ZenUML label under an activation bar) was fixed the same day.
 
-**P3 progress (2026-12-20):** User Journey and Timeline read a statement on the header line (`journey title X`, `timeline title X`), which Mermaid accepts; Event Modeling lane headers are confirmed inside the fit bounds. Kanban `kanban Todo` is left an error with a clear message (its columns are indentation-based).
+**P3 progress (2026-12-20):** User Journey and Timeline read a statement on the header line (`journey title X`, `timeline title X`), which Mermaid accepts; Event Modeling lane headers are confirmed inside the fit bounds. Agentflow nodes have an "Extra metadata" key/value editor. Kanban `kanban Todo` is left an error with a clear message (its columns are indentation-based).
 
 **P3: audit P3 items** (see the audit's tables; pick by value): ZenUML fields, GitGraph lane gestures, Timeline/Journey/Kanban styling, Use Case icon actors, Grid Layout placement writes, Agentflow metadata editor, O2/O4/O11 icons, DMG background, "Enterprise Diagrams (HLD)" label clipped at narrow widths.
 

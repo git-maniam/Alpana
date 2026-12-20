@@ -40,7 +40,8 @@
 //! - the Agentflow guide pages (shapes, triggers, diagnostics, cheat sheet) are not in the corpus
 //!   and were not read (no network): only §12.33, the corpus and the pinned `mermaid@12.3.0`
 //!   renderer were used;
-//! - the extra-metadata key editor (the engine has no command for it).
+//! - extra metadata is edited as `key: value` rows (the "Extra metadata" field of a node); edge
+//!   and container metadata has no editor.
 //!
 //! Limits: input of at most 10 MB, container nesting of at most 1,000.
 use alp_core::kind::Template;
@@ -654,7 +655,7 @@ fn text_fields(keys: &[(&str, &str)]) -> Vec<Field> {
 }
 
 fn agent_inspector() -> InspectorSchema {
-    let node_extra = text_fields(&[
+    let mut node_extra = text_fields(&[
         ("description", "Description"),
         ("instruction", "Instruction"),
         ("model", "Model"),
@@ -664,6 +665,12 @@ fn agent_inspector() -> InspectorSchema {
         ("example", "Example"),
         ("connectorRef", "Connector reference"),
     ]);
+    // Any other `key: value` pair of the node's `@{ }` block, kept as written.
+    node_extra.push(field(
+        "extra_meta",
+        "Extra metadata",
+        FieldType::Lines { add: "key: value".to_owned() },
+    ));
     let mut flow = vec![
         field("id", "Id", FieldType::Identifier),
         field("title", "Label", FieldType::Text),
