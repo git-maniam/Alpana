@@ -127,6 +127,11 @@ pub mod strings {
     }
 
     /// Footer button.
+    pub fn paste_clipboard() -> String {
+        tr("gallery-paste-clipboard")
+    }
+
+    /// Footer button.
     pub fn cancel() -> String {
         tr("gallery-cancel")
     }
@@ -210,6 +215,8 @@ pub enum GalleryEvent {
     CreateCanvas,
     /// The user asked for the file dialog instead.
     OpenFile,
+    /// Open the text on the clipboard as a new document (the caller reads the clipboard).
+    PasteClipboard,
     /// Open this recently used file.
     OpenRecent(PathBuf),
     /// Close the gallery.
@@ -796,6 +803,9 @@ impl Gallery {
                 ui.spacing_mut().item_spacing.x = S6;
                 if secondary_button(ui, theme, &strings::open_file()).clicked() {
                     event = Some(GalleryEvent::OpenFile);
+                }
+                if secondary_button(ui, theme, &strings::paste_clipboard()).clicked() {
+                    event = Some(GalleryEvent::PasteClipboard);
                 }
                 ui.add_space(S5);
                 if let Some(entry) = entry {

@@ -163,6 +163,7 @@ dependencies = [
  "alp-mermaid-common",
  "alp-sync",
  "alp-ui",
+ "arboard",
  "block2 0.6.2",
  "dirs",
  "eframe",

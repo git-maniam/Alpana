@@ -1466,11 +1466,25 @@ impl App {
         self.gallery = Some(gallery);
     }
 
+    /// Open the clipboard's text as a new untitled document (the gallery's Paste from Clipboard).
+    /// The text is untrusted Mermaid: it is only parsed, and a size over 10 MB is refused.
+    fn paste_clipboard_document(&mut self) {
+        const MAX: usize = 10 * 1024 * 1024;
+        let text = arboard::Clipboard::new().and_then(|mut c| c.get_text());
+        match text {
+            Ok(t) if t.trim().is_empty() => self.status = alp_i18n::tr("gallery-paste-empty"),
+            Ok(t) if t.len() > MAX => self.status = alp_i18n::tr("gallery-paste-too-big"),
+            Ok(t) => self.load(&t, FileInfo::untitled()),
+            Err(_) => self.status = alp_i18n::tr("gallery-paste-empty"),
+        }
+    }
+
     fn gallery_event(&mut self, ev: GalleryEvent) {
         match ev {
             GalleryEvent::Create { text, .. } => self.load(&text, FileInfo::untitled()),
             GalleryEvent::CreateCanvas => self.new_canvas(),
             GalleryEvent::OpenFile => self.open_dialog(),
+            GalleryEvent::PasteClipboard => self.paste_clipboard_document(),
             GalleryEvent::OpenRecent(path) => self.open_path(path),
             GalleryEvent::Cancel => self.gallery = None,
         }
