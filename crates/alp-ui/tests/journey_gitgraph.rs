@@ -60,7 +60,7 @@ fn journey_gitgraph_template_drop_connect_edit_delete_save_reopen() {
     assert_eq!(commits, 5);
     let template_text = ed.source().to_owned();
 
-    // Behaviour: lanes stay, dots move freely and have no handles.
+    // Behaviour: lanes drag across their stack (to reorder), dots move freely, no handles.
     let (dev, fa, fb) = (
         by_id(&ed, "develop"),
         by_id(&ed, "feature-a"),
@@ -69,7 +69,7 @@ fn journey_gitgraph_template_drop_connect_edit_delete_save_reopen() {
     let lane = behaviour_of(&ed, dev);
     assert_eq!(
         (lane.drag, lane.resize),
-        (DragAxis::Locked, ResizeEdges::NONE)
+        (DragAxis::Vertical, ResizeEdges::NONE)
     );
     let dot = behaviour_of(&ed, fa);
     assert_eq!((dot.drag, dot.resize), (DragAxis::Free, ResizeEdges::NONE));

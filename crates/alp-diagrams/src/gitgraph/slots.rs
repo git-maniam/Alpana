@@ -53,6 +53,9 @@ pub fn slot_indicator(m: &GitGraph, moving: Option<ElementId>, at: Point) -> Opt
 
 /// The model change a finished drag of a dot stands for.
 pub fn placement_command(m: &GitGraph, moved: &[(ElementId, Rect)]) -> Option<ModelCommand> {
+    if let Some((id, rect)) = moved.iter().find(|(id, _)| m.lane_of_eid(*id).is_some()) {
+        return lane_move(m, *id, *rect);
+    }
     let (id, rect) = moved
         .iter()
         .find(|(id, _)| m.commit_of_eid(*id).is_some())?;
@@ -86,11 +89,32 @@ pub fn placement_command(m: &GitGraph, moved: &[(ElementId, Rect)]) -> Option<Mo
     }
 }
 
-/// Lanes stay where they are; dots move freely and cannot be resized.
+/// A lane dragged across the lanes goes before the lane it was dropped on (the end when dropped
+/// past the last one). The main branch stays first.
+fn lane_move(m: &GitGraph, id: ElementId, rect: Rect) -> Option<ModelCommand> {
+    let lane = m.lane_of_eid(id)?;
+    let fr = Frame::new(m);
+    let to = fr.lane_at(rect.center());
+    let from = m.rp.lane_pos(lane);
+    if to == from {
+        return None;
+    }
+    // The lane that ends up right after the moved one.
+    let others: Vec<usize> = m.rp.order.iter().copied().filter(|l| *l != lane).collect();
+    let before = others.get(to).map(|l| m.lane_eid(*l));
+    Some(ModelCommand::Reorder { id, before })
+}
+
+/// Lanes drag across their stack (that is how they reorder); dots move freely and cannot be
+/// resized.
 pub fn element_behaviour(m: &GitGraph, id: ElementId) -> ElementBehaviour {
     if m.lane_of_eid(id).is_some() {
+        let drag = match Frame::new(m).dir {
+            super::model::Dir::Lr => DragAxis::Vertical,
+            _ => DragAxis::Horizontal,
+        };
         return ElementBehaviour {
-            drag: DragAxis::Locked,
+            drag,
             resize: ResizeEdges::NONE,
         };
     }

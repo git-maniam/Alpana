@@ -34,8 +34,9 @@
 //! its branch exists, a delete that a cherry-pick depends on) is refused with the reason.
 //! Each of these rewrites only the affected lines.
 //!
-//! Unsupported: drag-to-empty-space to create a branch (use the Branch palette item), dragging a
-//! lane to reorder it (set its order in the inspector), rotated commit labels (labels are drawn
+//! Drag a lane across the stack to reorder it: the branches get `order:` numbers that give the
+//! new sequence (the main branch stays first).
+//! Unsupported: drag-to-empty-space to create a branch (use the Branch palette item), rotated commit labels (labels are drawn
 //! upright), `msg` is kept and editable but Mermaid does not draw it, `theme` variables for
 //! single branches.
 //! Edits that fall back to regenerating the body (the file is still correct; trailing

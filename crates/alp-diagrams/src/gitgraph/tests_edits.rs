@@ -363,3 +363,28 @@ fn the_planner_covers_the_canvas_commands_on_the_corpus() {
     );
 }
 
+
+const THREE: &str = "gitGraph\n    commit id: \"A\"\n    branch one\n    commit id: \"B\"\n    branch two\n    commit id: \"C\"\n    branch three\n    commit id: \"D\"\n";
+
+#[test]
+fn dragging_a_lane_reorders_the_branches_with_order_numbers() {
+    let mut m = parse(THREE).m;
+    // Lane `three` dropped on the position of `one`: it goes before it.
+    let fr = super::layout::Frame::new(&m);
+    let id = lane(&m, "three");
+    let r = kurbo::Rect::from_center_size(fr.at(1.0, 1), (20.0, 20.0));
+    let cmd = slots::placement_command(&m, &[(id, r)]).expect("a reorder");
+    assert!(matches!(cmd, ModelCommand::Reorder { .. }), "{cmd:?}");
+    m.apply(&cmd).unwrap();
+    let names: Vec<&str> = m.rp.order.iter().map(|l| m.rp.lanes[*l].name.as_str()).collect();
+    assert_eq!(names, ["main", "three", "one", "two"]);
+    let text = m.serialize(&SerializeStyle::default());
+    assert!(text.contains("branch three order: 1"), "{text}");
+    assert_eq!(parse(&text).m.rp.order.len(), 4);
+    // Nothing moves when it stays put, and the main branch cannot be passed.
+    let m = parse(THREE).m;
+    let r = kurbo::Rect::from_center_size(fr.at(1.0, 2), (20.0, 20.0));
+    assert!(slots::placement_command(&m, &[(lane(&m, "two"), r)]).is_none());
+    let r0 = refused(THREE, &ModelCommand::Reorder { id: lane(&m, "two"), before: Some(m.main_eid) });
+    assert!(r0.contains("main"), "{r0}");
+}

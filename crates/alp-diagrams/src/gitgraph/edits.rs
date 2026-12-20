@@ -362,9 +362,12 @@ impl GitGraph {
     /// Move the commit `id` to just before commit `before` (the end when `None`), on its own
     /// branch.
     fn reorder(&mut self, id: ElementId, before: Option<ElementId>) -> Result<(), ModelError> {
-        let c = self.commit_of_eid(id).ok_or_else(|| {
-            invalid("Branches are ordered with their order number, not by dragging.")
-        })?;
+        if let Some(lane) = self.lane_of_eid(id) {
+            return self.reorder_lane(lane, before);
+        }
+        let c = self
+            .commit_of_eid(id)
+            .ok_or(ModelError::UnknownElement)?;
         if before == Some(id) {
             return Ok(());
         }
@@ -383,6 +386,42 @@ impl GitGraph {
             None => self.stmts.len(),
         };
         self.insert_in_lane(pos, &lane, stmt);
+        Ok(())
+    }
+
+    /// Put `lane` before the lane `before` (the end when `None`) by writing `order:` numbers.
+    /// The main branch stays first: its order is in the config and a branch cannot go ahead of it.
+    fn reorder_lane(&mut self, lane: usize, before: Option<ElementId>) -> Result<(), ModelError> {
+        if lane == 0 {
+            return Err(invalid("The main branch stays first; set mainBranchOrder in the config to move it."));
+        }
+        let target = match before {
+            Some(b) if b == self.lane_eid(lane) => return Ok(()),
+            Some(b) => Some(self.lane_of_eid(b).ok_or(ModelError::UnknownElement)?),
+            None => None,
+        };
+        let mut seq: Vec<usize> = self.rp.order.iter().copied().filter(|l| *l != lane).collect();
+        let at = match target {
+            Some(t) => seq.iter().position(|l| *l == t).ok_or(ModelError::UnknownElement)?,
+            None => seq.len(),
+        };
+        if at == 0 {
+            return Err(invalid("A branch cannot go ahead of the main branch."));
+        }
+        seq.insert(at, lane);
+        if seq == self.rp.order {
+            return Ok(());
+        }
+        let base = self.main_order.max(0);
+        for (rank, l) in seq.iter().enumerate().filter(|(_, l)| **l != 0) {
+            let want = base + i64::try_from(rank).unwrap_or(0);
+            if self.rp.lanes[*l].order == Some(want) {
+                continue;
+            }
+            let si = self.rp.lanes[*l].stmt.ok_or(ModelError::UnknownElement)?;
+            let cmd = self.stmts[si].cmd_mut().ok_or(ModelError::UnknownElement)?;
+            cmd.set("order", Some(&want.to_string()));
+        }
         Ok(())
     }
 }

@@ -3160,6 +3160,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 - [x] Sequence: drag a participant into or out of a box (CR-020, 2026-12-20).
 - [x] Block: drag into an exact empty cell (CR-021, 2026-12-20).
 - [x] Use Case actor looks (CR-022) and Journey/Timeline `accTitle`/`accDescr` fields (CR-023, 2026-12-20).
+- [x] GitGraph: drag a lane to reorder it (CR-024, 2026-12-20).
 - [x] Class: members table editor (CR-018, 2026-12-20; a generic `FieldType::Lines` list editor with add, remove and move up or down; dragging members stays open).
 - [x] Gallery: Blank and Example choices (CR-017, 2026-12-20: every type with templates ends its picker with a header-only Blank). Tutorial is a MAY (§7.6) and stays open.
 
@@ -3206,6 +3207,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 | **CR-021** | **Block exact-cell drag** | A block dropped on an empty cell lands exactly there: `space` blocks are inserted for the empty cells before it. Dropping on a block still puts it before or after that block. | §12.21, G.4 |
 | **CR-022** | **Use Case actor looks** | `awesome` actors draw a solid body, `business` actors a slash through the head, and an `icon` actor draws its icon when a bundled pack has the code (otherwise the stick figure). | §12.13, G.4 |
 | **CR-023** | **Accessibility text in the inspector** | User Journey and Timeline edit `accTitle` and `accDescr` as diagram fields. | §12.8, G.4 |
+| **CR-024** | **GitGraph lane reorder by drag** | A lane dragged across the stack moves to the dropped position; the branches get explicit `order:` numbers, and the main branch stays first. | §12.15, G.4 |
 
 **CR-012 status (18 December 2026):** Built and committed (`ba8e753`, `c6802f3`): no-wrap editors with a fixed gutter, a shared code font size (default 12 px, on-screen control), a file list with edited markers, and kept resources in the Resources pane. Not yet checked by hand: keyboard order, VoiceOver, long files, Apply/Discard/paste click-through; the wireframe footer and caret readout are not built. See [the progress log](OPENTOFU_PROGRESS_LOG.md).
 

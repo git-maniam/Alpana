@@ -22,7 +22,7 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | ZenUML | `{` on the next line; `}` and `else` on separate lines | BY DESIGN | parser-level, `zenuml.rs:36` | P3 |
 | ZenUML | Assignment-type editing | PARTLY | variable edit at `zenuml/tests_edits.rs:64`; type editing not evidenced | P3 |
 | ZenUML | Re-nesting by drag; comments and markdown; activation bars for block-less calls; moving head participants | NOT VERIFIED | no test found | P3 |
-| GitGraph | Drag to empty space creates a branch; drag a lane to reorder; rotated commit labels; per-branch theme variables | OPEN | `gitgraph.rs:37-40` header; lane order set through `SetProperty` only | P3 |
+| GitGraph | Lane reorder by drag DONE (CR-024: writes `order:`). Still OPEN: drag to empty space creates a branch (needs a canvas gesture that ends a connector on nothing); rotated commit labels; per-branch theme variables | PARTLY | `gitgraph.rs:37-40` header; lane order set through `SetProperty` only | P3 |
 | Gantt | `topAxis` | BY DESIGN *(checked)* | Mermaid 12.3 fails on it; refused with diagnostic `gantt-top-axis` (`gantt/tests.rs:195`) | n/a |
 | Gantt | Live today line and date picker | DONE 2026-12-20 (CR-016) |
 | Gantt | `click` through the canvas; ids outside `[\w-]`; several statements per line | OPEN | `gantt.rs:30-33` header; `todayMarker` is an inspector field only | P2 (today line, date picker) |
