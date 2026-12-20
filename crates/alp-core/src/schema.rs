@@ -83,6 +83,12 @@ pub enum FieldType {
     Color,
     /// Shape picker (the type's shape catalogue).
     ShapePicker,
+    /// A list of one-line rows, edited as a table (a class's members). The value is the rows
+    /// joined with `\n`; `add` is the text of a row made by the Add button.
+    Lines {
+        /// Text of a new row.
+        add: String,
+    },
     /// A calendar date. The property value is always ISO `YYYY-MM-DD` (empty: no date); the
     /// diagram type converts it to and from the text it writes. The inspector adds a calendar
     /// popup to the text box.

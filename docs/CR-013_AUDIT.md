@@ -43,7 +43,8 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | Item | Status | Evidence | Proposed |
 |---|---|---|---|
 | Oracle ignores a rendered syntax-error diagram | DONE *(checked)* | `tools/oracle/render.mjs:27-28,53` rejects it; the old claim is stale | n/a |
-| Class members table editor and member dragging | OPEN | `class.rs:33` | P2 |
+| Class members table editor | DONE 2026-12-20 (CR-018) |
+| Class member dragging | OPEN | `class.rs:33` | P2 |
 | Use Case: icon actors drawn as plain figures | OPEN | `usecase.rs:18` | P3 |
 | Block: drag into an exact cell | PARTLY | reorder and move only, `block.rs:20-22` | P3 |
 | Grid Layout: placement-map writes, line hops, Normalise grid | OPEN | `grid_layout.rs:32` | P3 |

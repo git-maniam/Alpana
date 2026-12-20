@@ -67,3 +67,7 @@ inspector-date-pick = Pick
 inspector-date-pick-help = Pick a date from a calendar
 inspector-date-prev = Previous month
 inspector-date-next = Next month
+inspector-lines-add = Add
+inspector-lines-remove = Remove this row
+inspector-lines-up = Move up
+inspector-lines-down = Move down

@@ -30,7 +30,8 @@
 //! separator, a comment after a statement, a second `:` in a label or member, relations inside a
 //! namespace, an empty namespace and `click A "url"`.
 //!
-//! Unsupported: the members table editor, inline "+ member" and dragging members,
+//! The inspector edits members as a table (add, remove, move up and down).
+//! Unsupported: inline "+ member" on the canvas and dragging members,
 //! italic and underline for `*` and `$` classifiers, `hideEmptyMembersBox`, the compact drawing
 //! of `hierarchicalNamespaces: false`, markdown inside members, and minimal text edits for
 //! `Reparent`, `Batch` and the `classes` field (they regenerate the body).

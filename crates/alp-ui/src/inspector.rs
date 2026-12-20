@@ -1401,6 +1401,104 @@ fn prop_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: PropCtx) {
         FieldType::Color => color_field(ui, env, field, &pc),
         FieldType::ShapePicker => shape_field(ui, env, field, &pc),
         FieldType::Date => date_field(ui, env, field, &pc),
+        FieldType::Lines { add } => lines_field(ui, env, field, &pc, add),
+    }
+}
+
+/// A table of one-line rows: edit a row in place, move it up or down, remove it, or add one.
+fn lines_field(ui: &mut Ui, env: &mut Env<'_>, field: &Field, pc: &PropCtx, add: &str) {
+    let theme = *env.theme;
+    let current = normalise_text(&pc.current);
+    let before: Vec<String> = current.lines().map(str::to_owned).collect();
+    // While a row has focus its text lives in a draft, because `current` is the old text.
+    let draft_id = pc.scope.with("lines-draft");
+    let draft: Option<Vec<String>> = ui.data(|d| d.get_temp(draft_id));
+    let had_draft = draft.is_some();
+    let mut rows = draft.unwrap_or_else(|| before.clone());
+    let mut structural = false;
+    field_row(
+        ui,
+        &theme,
+        &field.label,
+        field.help.as_deref(),
+        true,
+        |ui, _| {
+            let mut action: Option<(usize, i32)> = None; // (row, -1 up / 1 down / 0 remove)
+            for i in 0..rows.len() {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let can_down = i + 1 < rows.len();
+                        for (glyph, key, enabled, step) in [
+                            ("×", "inspector-lines-remove", true, 0),
+                            ("▼", "inspector-lines-down", can_down, 1),
+                            ("▲", "inspector-lines-up", i > 0, -1),
+                        ] {
+                            let name = tr(key);
+                            let r = ui
+                                .add_enabled(enabled, egui::Button::new(glyph).small())
+                                .on_hover_text(&name);
+                            r.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::Button, enabled, name.clone())
+                            });
+                            if r.clicked() {
+                                action = Some((i, step));
+                            }
+                        }
+                        style_text_field(ui, &theme);
+                        let name = format!("{} {}", display_field(&field.label), i + 1);
+                        let r = ui.add(
+                            TextEdit::singleline(&mut rows[i])
+                                .id(pc.scope.with(("row", i)))
+                                .desired_width(f32::INFINITY)
+                                .margin(egui::Margin::symmetric(6, 4)),
+                        );
+                        r.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::TextInput, true, name.clone())
+                        });
+                    });
+                });
+            }
+            if ui.button(tr("inspector-lines-add")).clicked() {
+                rows.push(add.to_owned());
+                structural = true;
+            }
+            match action {
+                Some((i, 0)) => {
+                    rows.remove(i);
+                    structural = true;
+                }
+                Some((i, d)) => {
+                    let j = (i as i32 + d) as usize;
+                    rows.swap(i, j);
+                    structural = true;
+                }
+                None => {}
+            }
+        },
+    );
+    let editing = (0..rows.len()).any(|i| ui.memory(|m| m.has_focus(pc.scope.with(("row", i)))));
+    if editing && !structural {
+        ui.data_mut(|d| d.insert_temp(draft_id, rows.clone()));
+        return;
+    }
+    if had_draft {
+        ui.data_mut(|d| d.remove_temp::<Vec<String>>(draft_id));
+    }
+    // A structural change commits at once; typing commits when the row loses focus. Blank rows
+    // are dropped, so an emptied row is a removal.
+    if (structural || (had_draft && rows != before)) && !pc.mixed {
+        let joined = rows
+            .iter()
+            .filter(|r| !r.trim().is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
+        let value = if joined.is_empty() {
+            PropValue::None
+        } else {
+            PropValue::Str(joined)
+        };
+        env.edits.push(pc.target.edit(&pc.key, value));
     }
 }
 

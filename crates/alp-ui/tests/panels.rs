@@ -338,6 +338,14 @@ fn schema() -> InspectorSchema {
                         ty: FieldType::ShapePicker,
                         help: None,
                     },
+                    Field {
+                        key: "members".into(),
+                        label: "Members".into(),
+                        ty: FieldType::Lines {
+                            add: "+attribute".into(),
+                        },
+                        help: None,
+                    },
                 ],
             },
             InspectorSection {
@@ -1245,4 +1253,50 @@ fn pinned_sections_ignore_the_search_and_stay_open() {
         h.state().events,
         vec![PaletteEvent::EdgeStyle("dotted".into())]
     );
+}
+
+fn members_edit(h: &Harness<'_, InspApp>, value: &str) -> bool {
+    h.state().edits.iter().any(|e| matches!(e,
+        InspectorEdit::Element { key, value: PropValue::Str(v), .. } if key == "members" && v == value))
+}
+
+#[test]
+fn the_lines_field_adds_removes_and_moves_rows() {
+    let mut app = InspApp::new(&[1]);
+    app.set(1, "members", PropValue::Str("+a\n+b".into()));
+    let mut h = insp_harness(app);
+    h.run();
+    h.get_by_label("Add").click();
+    h.run();
+    assert!(
+        members_edit(&h, "+a\n+b\n+attribute"),
+        "{:?}",
+        h.state().edits
+    );
+
+    let mut h = {
+        let mut app = InspApp::new(&[1]);
+        app.set(1, "members", PropValue::Str("+a\n+b".into()));
+        insp_harness(app)
+    };
+    h.run();
+    h.get_all_by_label("Move up")
+        .nth(1)
+        .expect("second row")
+        .click();
+    h.run();
+    assert!(members_edit(&h, "+b\n+a"), "{:?}", h.state().edits);
+
+    let mut h = {
+        let mut app = InspApp::new(&[1]);
+        app.set(1, "members", PropValue::Str("+a\n+b".into()));
+        insp_harness(app)
+    };
+    h.run();
+    h.get_all_by_label("Remove this row")
+        .next()
+        .expect("first row")
+        .click();
+    h.run();
+    assert!(members_edit(&h, "+b"), "{:?}", h.state().edits);
 }

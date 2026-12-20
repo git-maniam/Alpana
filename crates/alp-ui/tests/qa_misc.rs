@@ -166,6 +166,11 @@ fn inspector_fields() {
                             values.push(PropValue::Int(v));
                         }
                     }
+                    FieldType::Lines { .. } => {
+                        for v in ["", "a", "a\nb", "+x : int\n\n-y", "\n\n"] {
+                            values.push(PropValue::Str(v.into()));
+                        }
+                    }
                     FieldType::Date => {
                         for v in [
                             "",

@@ -136,7 +136,7 @@ pub fn inspector_schema() -> InspectorSchema {
                     ("Enumeration", "Enumeration"),
                 ]),
             ),
-            field("members", "Members", FieldType::MultilineText),
+            field("members", "Members", FieldType::Lines { add: "+attribute".to_owned() }),
             field("classes", "Classes", FieldType::Text),
         ],
     );
