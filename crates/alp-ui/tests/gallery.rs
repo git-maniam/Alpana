@@ -539,3 +539,19 @@ fn format_icons_follow_what_each_entry_can_produce() {
         }
     }
 }
+
+#[test]
+fn every_type_with_templates_also_offers_a_blank_header_only_choice() {
+    let g = Gallery::new(alp_diagrams::registry().all());
+    let mut checked = 0;
+    for e in g.entries().iter().filter(|e| e.has_blank_choice()) {
+        let blank = e.starter(e.template_choices() - 1);
+        let kind = e.kind().expect("a kind");
+        let header = kind.header_keywords()[0];
+        assert_eq!(blank, format!("{header}\n"), "{}", e.name());
+        // The first choice is still the example.
+        assert_ne!(e.starter(0), blank, "{}", e.name());
+        checked += 1;
+    }
+    assert!(checked > 10, "only {checked} types offer Blank");
+}

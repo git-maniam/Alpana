@@ -374,10 +374,35 @@ impl Entry {
         }
     }
 
-    /// Text of the new document for template number `template` (clamped).
+    /// Whether the template picker ends with a **Blank** choice (just the header). A type with
+    /// no template is blank already, and a variant (cloud starter) always starts from its own
+    /// templates.
+    #[must_use]
+    pub fn has_blank_choice(&self) -> bool {
+        self.variant.is_none()
+            && self.kind.is_some_and(|k| !k.header_keywords().is_empty())
+            && !self.templates().is_empty()
+    }
+
+    /// Number of choices in the template picker.
+    #[must_use]
+    pub fn template_choices(&self) -> usize {
+        self.templates().len() + usize::from(self.has_blank_choice())
+    }
+
+    /// Text of the new document for template number `template` (clamped). The number after the
+    /// last template is the Blank choice.
     #[must_use]
     pub fn starter(&self, template: usize) -> String {
         let templates = self.templates();
+        if self.has_blank_choice() && template.min(self.template_choices() - 1) == templates.len() {
+            if let Some(k) = self.kind {
+                return k
+                    .header_keywords()
+                    .first()
+                    .map_or_else(String::new, |h| format!("{h}\n"));
+            }
+        }
         match templates.get(template.min(templates.len().saturating_sub(1))) {
             Some(t) => t.source.to_owned(),
             None => self.kind.map_or_else(String::new, |k| starter_text(k, 0)),
@@ -815,8 +840,12 @@ impl Gallery {
                     if templates.is_empty() {
                         ui.label(strings::blank());
                     } else {
-                        let items: Vec<(Option<ToolIcon>, &str)> =
+                        let blank = strings::blank();
+                        let mut items: Vec<(Option<ToolIcon>, &str)> =
                             templates.iter().map(|t| (None, t.name)).collect();
+                        if entry.has_blank_choice() {
+                            items.push((None, blank.as_str()));
+                        }
                         let sel = (*template).min(items.len() - 1);
                         let hue = theme.hue(category_hue(entry.category()));
                         let hues = vec![hue; items.len()];
