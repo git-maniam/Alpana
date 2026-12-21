@@ -3176,6 +3176,8 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 
 **P4: larger NFR items (effort M or L)**: NFR-002, NFR-003, NFR-005, NFR-009, NFR-012, NFR-013, NFR-014, NFR-015.
 
+**Resume bookmark (2026-12-21, end of day).** Last commit `05ba71a` on `main`, all pushed; the next change request is CR-030. Done this stretch: CR-014 to CR-029 (the P0 to P3 audit items, the bug bash, Grid Layout Normalise grid, Class member dragging, the gallery Tutorial). The last full `cargo xtask ci` was green at `e3d356b`; CR-027 to CR-029 have fmt, clippy and `cargo test --workspace` only, so **start the next session with `cargo xtask ci`**. None of the new gestures (Sequence box drag, Block exact cell, GitGraph lane reorder, Grid Layout Normalise via Auto-Adjust, Class member row drag) has been tried by hand in the live app: do that with the screenshot hook or by eye. Still open: GitGraph drag-to-empty-space branch, Grid Layout line hops, ZenUML `group`/`ref`/dividers, Kanban `:::class`/`::icon()`, Timeline/Journey/Kanban canvas styling, the P4 NFR items, and the owner list below. `NFR_Scan.md` is another author's untracked file: leave it. GitHub hosted CI fails on the runner label `macos-14-arm64-us-default` (owner item, NFR-001).
+
 **Owner (not done by the assistant)**
 - [ ] OpenTofu hand click-through (export, Apply, Discard, paste, Redraw), Tab order, VoiceOver, long files.
 - [ ] Azure portal: icons for Private DNS zone and secret, or a type-aware proxy (blocked on a decision).
