@@ -3164,6 +3164,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 - [x] ZenUML: stereotype, width and assignment-type fields (CR-025, 2026-12-20).
 - [x] Grid Layout: placement-map writes (CR-026, 2026-12-20). Normalise grid done in CR-027. Line hops remain open.
 - [x] Class member dragging (CR-028, 2026-12-21).
+- [x] Gallery Tutorial choice (CR-029, 2026-12-21).
 - [x] Class: members table editor (CR-018, 2026-12-20; a generic `FieldType::Lines` list editor with add, remove and move up or down; dragging members stays open).
 - [x] Gallery: Blank and Example choices (CR-017, 2026-12-20: every type with templates ends its picker with a header-only Blank). Tutorial is a MAY (§7.6) and stays open.
 
@@ -3215,6 +3216,7 @@ Created 2026-12-20 from the CR-013 audit ([docs/CR-013_AUDIT.md](docs/CR-013_AUD
 | **CR-026** | **Grid Layout placement-map writes** | Dragging a cell of a Grid Layout whose base kind has no inline placement (State, Class and the like) writes `row` and `column` into `config.grid.placements`. The read-only info diagnostic is gone. | §12.2, G.4 |
 | **CR-027** | **Grid Layout: Normalise grid** | Arrange (Auto-Adjust) on a Grid Layout renumbers rows and columns compactly (1…n) per container, inline or in `config.grid.placements`, as one undo step. A placement-map edit of several coordinates of one entry is now one rewrite. | §12.2, G.4 |
 | **CR-028** | **Class member dragging** | With a class selected, dragging one of its member rows reorders it inside its compartment (attributes among attributes, methods among methods), with a drop line; the drop writes the `members` list. New canvas contract: `CanvasSource::member_rows`, `CanvasAction::MoveRow`, `DiagramKind::member_rows` and `move_row`. | §12, G.4 |
+| **CR-029** | **Gallery Tutorial template** | Every type with an example ends its template picker with Tutorial: the example plus `%%` comment lines under its header (what the header is, how comments work, link to the official syntax page). Only comment lines are added; the diagram parses as before. | §7.6, G.4 |
 
 **CR-012 status (18 December 2026):** Built and committed (`ba8e753`, `c6802f3`): no-wrap editors with a fixed gutter, a shared code font size (default 12 px, on-screen control), a file list with edited markers, and kept resources in the Resources pane. Not yet checked by hand: keyboard order, VoiceOver, long files, Apply/Discard/paste click-through; the wireframe footer and caret readout are not built. See [the progress log](OPENTOFU_PROGRESS_LOG.md).
 

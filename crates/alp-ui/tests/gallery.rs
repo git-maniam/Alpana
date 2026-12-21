@@ -545,7 +545,7 @@ fn every_type_with_templates_also_offers_a_blank_header_only_choice() {
     let g = Gallery::new(alp_diagrams::registry().all());
     let mut checked = 0;
     for e in g.entries().iter().filter(|e| e.has_blank_choice()) {
-        let blank = e.starter(e.template_choices() - 1);
+        let blank = e.starter(e.templates().len());
         let kind = e.kind().expect("a kind");
         let header = kind.header_keywords()[0];
         assert_eq!(blank, format!("{header}\n"), "{}", e.name());
@@ -561,4 +561,43 @@ fn every_type_with_templates_also_offers_a_blank_header_only_choice() {
         .find(|e| e.kind().is_some_and(|k| k.id().0 == "pie"))
         .expect("pie");
     assert!(!pie.has_blank_choice());
+}
+
+#[test]
+fn every_type_with_an_example_offers_a_tutorial_that_still_parses_cleanly() {
+    use alp_ui::editor::Editor;
+    let g = Gallery::new(alp_diagrams::registry().all());
+    let mut checked = 0;
+    for e in g.entries().iter().filter(|e| e.has_tutorial_choice()) {
+        let tutorial = e.starter(e.template_choices() - 1);
+        let example = e.starter(0);
+        assert!(
+            tutorial.contains("%% Tutorial:"),
+            "{}: {tutorial}",
+            e.name()
+        );
+        assert!(
+            tutorial.contains(e.kind().unwrap().docs_url()),
+            "{}",
+            e.name()
+        );
+        // Only comment lines were added.
+        let kept: Vec<&str> = tutorial.lines().filter(|l| !l.starts_with("%% ")).collect();
+        assert_eq!(kept, example.lines().collect::<Vec<_>>(), "{}", e.name());
+        let (plain, annotated) = (Editor::new(&example), Editor::new(&tutorial));
+        assert_eq!(
+            annotated.has_errors(),
+            plain.has_errors(),
+            "{}: {tutorial}",
+            e.name()
+        );
+        assert_eq!(
+            annotated.engine().elements().len(),
+            plain.engine().elements().len(),
+            "{}",
+            e.name()
+        );
+        checked += 1;
+    }
+    assert!(checked > 25, "only {checked} types offer a Tutorial");
 }

@@ -52,7 +52,7 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 | Grid Layout: placement-map writes DONE (CR-026: a drag writes `config.grid.placements`); Normalise grid DONE (CR-027: Arrange renumbers rows and columns compactly); line hops stay OPEN | PARTLY | `grid_layout.rs:32` | P3 |
 | Agentflow: extra-metadata key editor | DONE 2026-12-20 (node "Extra metadata" rows) | `agentflow.rs:43` | P3 |
 | Gallery: Paste from Clipboard | DONE 2026-12-20 (`2911e8d`, `02c827f`; tried in the app, screenshot checked) | `gallery.ftl` `gallery-paste-*` | done |
-| Gallery: Blank, Example, Tutorial choices | Blank and Example DONE 2026-12-20 (CR-017); Tutorial is a MAY, OPEN | `gallery.ftl` has `gallery-blank` only | P2 |
+| Gallery: Blank, Example, Tutorial choices | Blank and Example DONE 2026-12-20 (CR-017); Tutorial DONE 2026-12-21 (CR-029: the example with `%%` comments under its header) | `alp-ui/src/gallery.rs` `tutorial_text` | P2 |
 | Mermaid 12.3 has no grid renderer, so the oracle checks syntax only | BY DESIGN | upstream limit; `tools/oracle/package.json:7` | n/a |
 | ZenUML oracle is weak; a self-check stands in | OPEN | `zenuml.rs:51` | P3 |
 | Gantt date arithmetic is unit-tested in UTC only | PARTLY | `gantt.rs:21,35` | P3 |

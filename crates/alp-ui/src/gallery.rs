@@ -116,6 +116,11 @@ pub mod strings {
         tr("gallery-blank")
     }
 
+    /// Template name of the annotated example.
+    pub fn tutorial() -> String {
+        tr("gallery-tutorial")
+    }
+
     /// Empty search result.
     pub fn no_match() -> String {
         tr("gallery-no-match")
@@ -388,10 +393,20 @@ impl Entry {
             && !self.templates().iter().any(|t| t.source.trim() == header)
     }
 
+    /// Whether the template picker has a **Tutorial** choice after Blank: the first example with
+    /// `%%` comments that explain the syntax (spec §7.6). Not for variants or types without an
+    /// example.
+    #[must_use]
+    pub fn has_tutorial_choice(&self) -> bool {
+        self.kind.is_some() && self.variant.is_none() && !self.templates().is_empty()
+    }
+
     /// Number of choices in the template picker.
     #[must_use]
     pub fn template_choices(&self) -> usize {
-        self.templates().len() + usize::from(self.has_blank_choice())
+        self.templates().len()
+            + usize::from(self.has_blank_choice())
+            + usize::from(self.has_tutorial_choice())
     }
 
     /// Text of the new document for template number `template` (clamped). The number after the
@@ -399,7 +414,12 @@ impl Entry {
     #[must_use]
     pub fn starter(&self, template: usize) -> String {
         let templates = self.templates();
-        if self.has_blank_choice() && template.min(self.template_choices() - 1) == templates.len() {
+        let pick = template.min(self.template_choices().saturating_sub(1));
+        let tutorial_at = templates.len() + usize::from(self.has_blank_choice());
+        if let (true, Some(k)) = (self.has_tutorial_choice() && pick == tutorial_at, self.kind) {
+            return tutorial_text(k, &templates[0]);
+        }
+        if self.has_blank_choice() && pick == templates.len() {
             if let Some(k) = self.kind {
                 return k
                     .header_keywords()
@@ -462,6 +482,45 @@ pub fn starter_text(kind: &dyn DiagramKind, index: usize) -> String {
     kind.header_keywords()
         .first()
         .map_or_else(String::new, |h| format!("{h}\n"))
+}
+
+/// The Tutorial template (spec §7.6): `example` with `%%` comment lines under its header line that
+/// say what the lines are, how comments work and where the full syntax is documented.
+#[must_use]
+pub fn tutorial_text(kind: &dyn DiagramKind, example: &Template) -> String {
+    let src = example.source;
+    let mut lines: Vec<&str> = src.lines().collect();
+    // The header line: the first line after a frontmatter block that is not blank or a comment.
+    let mut i = 0;
+    if lines.first().is_some_and(|l| l.trim() == "---") {
+        i = lines
+            .iter()
+            .skip(1)
+            .position(|l| l.trim() == "---")
+            .map_or(0, |p| p + 2);
+    }
+    while lines
+        .get(i)
+        .is_some_and(|l| l.trim().is_empty() || l.trim_start().starts_with("%%"))
+    {
+        i += 1;
+    }
+    let keyword = kind.header_keywords().first().copied().unwrap_or("");
+    let notes = [
+        format!("%% Tutorial: {} ({})", kind.display_name(), example.name),
+        format!("%% The line above is the header: `{keyword}` names the diagram type."),
+        "%% Each line below is one statement. Lines that start with %% are comments:".to_owned(),
+        "%% Mermaid ignores them and Alpana keeps them where they are.".to_owned(),
+        "%% Edit a line here and the canvas follows; change the canvas and only the lines it touches change.".to_owned(),
+        format!("%% Full syntax: {}", kind.docs_url()),
+    ];
+    let at = (i + 1).min(lines.len());
+    for (k, n) in notes.iter().enumerate() {
+        lines.insert(at + k, n);
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
 }
 
 /// State of the gallery: search text, sidebar filter, selected card and template.
@@ -849,6 +908,10 @@ impl Gallery {
                             templates.iter().map(|t| (None, t.name)).collect();
                         if entry.has_blank_choice() {
                             items.push((None, blank.as_str()));
+                        }
+                        let tutorial = strings::tutorial();
+                        if entry.has_tutorial_choice() {
+                            items.push((None, tutorial.as_str()));
                         }
                         let sel = (*template).min(items.len() - 1);
                         let hue = theme.hue(category_hue(entry.category()));

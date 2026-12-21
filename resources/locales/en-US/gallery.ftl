@@ -8,6 +8,7 @@ gallery-code-only-badge = Code only
 gallery-code-only-hint = Edited as Mermaid code
 gallery-template = Template:
 gallery-blank = Blank
+gallery-tutorial = Tutorial
 gallery-no-match = No matching diagram types
 gallery-open-file = Open File…
 gallery-paste-clipboard = Paste from Clipboard
