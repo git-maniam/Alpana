@@ -442,6 +442,32 @@ pub trait DiagramKind: Send + Sync + 'static {
         None
     }
 
+    /// The draggable rows inside element `id` (a class's members), in world coordinates, with a
+    /// group number: a row is only dropped among the rows of its own group. Default: none.
+    fn member_rows(
+        &self,
+        model: &dyn DiagramModel,
+        geometry: &Geometry,
+        id: ElementId,
+        measurer: TextMeasurerRef<'_>,
+    ) -> Vec<(Rect, u32)> {
+        let _ = (model, geometry, id, measurer);
+        Vec::new()
+    }
+
+    /// The command for moving displayed row `from` of `id` to the gap `to` (before the row now at
+    /// `to`). `None`: refused or no change. Default: none.
+    fn move_row(
+        &self,
+        model: &dyn DiagramModel,
+        id: ElementId,
+        from: usize,
+        to: usize,
+    ) -> Option<ModelCommand> {
+        let _ = (model, id, from, to);
+        None
+    }
+
     /// How the canvas lets the user drag and resize `id`. Default: nodes and containers move
     /// freely and have all eight handles; edges are locked. A kind whose edge has a body to drag
     /// (a message row, a bar) overrides this and puts the edge's rectangle in

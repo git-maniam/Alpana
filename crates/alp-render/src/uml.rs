@@ -184,6 +184,37 @@ impl Compartments {
         self.prims_with(rect, theme, &ApproxMeasurer, font, pad, lod)
     }
 
+    /// The rectangle of every line of every compartment when the box is drawn into `rect` (the
+    /// same placement as [`Compartments::prims_with`]), one list per compartment. Used to hit-test
+    /// and drag members.
+    pub fn section_rows(
+        &self,
+        rect: Rect,
+        m: &dyn TextMeasurer,
+        font: f64,
+        pad: f64,
+    ) -> Vec<Vec<Rect>> {
+        let pad = finite_or(pad, 0.0).max(0.0);
+        let natural = self.size(m, font, pad).height;
+        let extra = (rect.height() - natural).max(0.0);
+        let mut y = rect.y0 + pad / 2.0 + stack_height(&self.header, m, font) + pad / 2.0;
+        let last = self.sections.len().saturating_sub(1);
+        let mut out = Vec::new();
+        for (i, s) in self.sections.iter().enumerate() {
+            let grow = if i == last { extra } else { 0.0 };
+            let mut ly = y + pad / 2.0;
+            let mut rows = Vec::new();
+            for l in s {
+                let h = l.measure(m, font).height;
+                rows.push(Rect::new(rect.x0, ly, rect.x1, ly + h));
+                ly += h;
+            }
+            out.push(rows);
+            y += stack_height(s, m, font) + pad + grow;
+        }
+        out
+    }
+
     /// Draw the box into `rect`, measuring left-aligned text with `m`. Extra room in `rect` goes
     /// to the last compartment (or the header when there are none). At [`Lod::Bars`] text becomes
     /// bars, at [`Lod::Plain`] only the outline is drawn.

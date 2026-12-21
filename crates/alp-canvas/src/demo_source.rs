@@ -197,6 +197,7 @@ impl DemoSource {
             | CanvasAction::Reconnect { .. }
             | CanvasAction::Reparent { .. }
             | CanvasAction::InsertInEdge { .. }
+            | CanvasAction::MoveRow { .. }
             | CanvasAction::RevealInCode(_)
             | CanvasAction::SetDefaultEdgeFromPalette(_)
             | CanvasAction::SetEdgeRoute { .. }

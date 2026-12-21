@@ -235,6 +235,14 @@ enum Drag {
         route: Vec<Point>,
         cur: Point,
     },
+    /// Dragging a row inside the selected element (a class member) to another place among the
+    /// rows of its group.
+    Row {
+        owner: ElementId,
+        from: usize,
+        group: u32,
+        cur: Point,
+    },
     Minimap,
 }
 
@@ -1266,6 +1274,19 @@ impl CanvasView {
         let zoom = self.camera.zoom;
         if editable {
             if let [only] = self.selection[..] {
+                if let Some((from, (_, group))) = src
+                    .member_rows(only)
+                    .into_iter()
+                    .enumerate()
+                    .find(|(_, (r, _))| rect_has(*r, w))
+                {
+                    return Drag::Row {
+                        owner: only,
+                        from,
+                        group,
+                        cur: w,
+                    };
+                }
                 if let Some(d) = self.draft_edge(src, only) {
                     if let Some(end) = self.edge_end_at(&d.points, w) {
                         return Drag::DraftEnd {
@@ -1588,6 +1609,7 @@ impl CanvasView {
                 }
             }
             Drag::Connect { cur: c, .. }
+            | Drag::Row { cur: c, .. }
             | Drag::EdgeEnd { cur: c, .. }
             | Drag::DrawConnector { cur: c, .. }
             | Drag::DraftEnd { cur: c, .. } => {
@@ -1616,6 +1638,18 @@ impl CanvasView {
     ) {
         let mods = ui.input(|i| i.modifiers);
         match drag {
+            Drag::Row {
+                owner,
+                from,
+                group,
+                cur,
+            } => {
+                if let Some((to, _)) = row_gap(&src.member_rows(owner), group, cur) {
+                    if to != from && to != from + 1 {
+                        out.push(CanvasAction::MoveRow { owner, from, to });
+                    }
+                }
+            }
             Drag::Move {
                 roots,
                 orig,
@@ -2067,7 +2101,7 @@ impl CanvasView {
             | Drag::EdgeEnd { .. }
             | Drag::DrawConnector { .. }
             | Drag::DraftEnd { .. } => egui::CursorIcon::Crosshair,
-            Drag::EdgeBend { .. } => egui::CursorIcon::Grabbing,
+            Drag::EdgeBend { .. } | Drag::Row { .. } => egui::CursorIcon::Grabbing,
             _ if over_handle => egui::CursorIcon::Crosshair,
             _ if editable
                 && (self.armed.is_some()
@@ -2209,5 +2243,47 @@ mod minimap_placement_tests {
     fn minimap_is_hidden_when_all_candidates_cover_content() {
         let viewport = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(300.0, 200.0));
         assert!(choose_minimap_rect(viewport, std::iter::once(viewport)).is_none());
+    }
+}
+
+/// Where a row dropped at `at` lands among the rows of `group`: the gap index (before the row at
+/// that index) and the line to draw there. `None` when the group has no rows.
+pub(crate) fn row_gap(
+    rows: &[(Rect, u32)],
+    group: u32,
+    at: Point,
+) -> Option<(usize, (Point, Point))> {
+    let mine: Vec<(usize, Rect)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, g))| *g == group)
+        .map(|(i, (r, _))| (i, *r))
+        .collect();
+    let (last_i, last) = *mine.last()?;
+    let (to, y, r) = match mine.iter().find(|(_, r)| at.y < r.center().y) {
+        Some((i, r)) => (*i, r.y0, *r),
+        None => (last_i + 1, last.y1, last),
+    };
+    Some((to, (Point::new(r.x0, y), Point::new(r.x1, y))))
+}
+
+#[cfg(test)]
+mod row_gap_tests {
+    use super::row_gap;
+    use kurbo::{Point, Rect};
+
+    #[test]
+    fn a_row_lands_in_the_gap_nearest_its_own_group() {
+        let rows = [
+            (Rect::new(0.0, 0.0, 100.0, 20.0), 0),
+            (Rect::new(0.0, 20.0, 100.0, 40.0), 0),
+            (Rect::new(0.0, 50.0, 100.0, 70.0), 1),
+        ];
+        let at = |y| row_gap(&rows, 0, Point::new(10.0, y)).map(|g| (g.0, g.1 .0.y));
+        assert_eq!(at(5.0), Some((0, 0.0)));
+        assert_eq!(at(25.0), Some((1, 20.0)));
+        // Below the group: after its last row, never into the other group.
+        assert_eq!(at(90.0), Some((2, 40.0)));
+        assert!(row_gap(&rows, 7, Point::ZERO).is_none());
     }
 }

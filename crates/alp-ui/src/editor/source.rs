@@ -576,6 +576,15 @@ impl CanvasSource for EngineSource<'_> {
             .map_or(&[][..], Vec::as_slice)
     }
 
+    fn member_rows(&self, id: ElementId) -> Vec<(Rect, u32)> {
+        match (self.engine.model(), self.engine.kind()) {
+            (Some(model), Some(kind)) => {
+                kind.member_rows(&**model, self.engine.geometry(), id, self.measurer)
+            }
+            _ => Vec::new(),
+        }
+    }
+
     fn slot_button(&self, at: Point) -> Option<&'static str> {
         let (model, kind) = (self.engine.model()?, self.engine.kind()?);
         kind.slot_button(&**model, self.engine.geometry(), at)

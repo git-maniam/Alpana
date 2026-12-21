@@ -177,6 +177,16 @@ impl Editor {
             CanvasAction::Reparent { ids, parent } => {
                 self.run(ModelCommand::Reparent { ids, parent }, None, None)
             }
+            CanvasAction::MoveRow { owner, from, to } => {
+                let cmd = match (self.engine.model(), self.engine.kind()) {
+                    (Some(m), Some(k)) => k.move_row(&**m, owner, from, to),
+                    _ => None,
+                };
+                match cmd {
+                    Some(cmd) => self.run(cmd, None, None),
+                    None => Ok(ChangeReport::default()),
+                }
+            }
             CanvasAction::EditLabel { id, text } => {
                 // Blanks only is an empty label (Grid Layout and Agentflow cannot write it).
                 let text = if text.trim().is_empty() {

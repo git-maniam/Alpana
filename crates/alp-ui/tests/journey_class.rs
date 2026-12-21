@@ -113,3 +113,41 @@ fn journey_class_draw_edit_save_and_reopen() {
     );
     assert_eq!(reopened.save_text(), saved, "re-save is byte identical");
 }
+
+#[test]
+fn a_member_row_dragged_within_its_compartment_reorders_the_members() {
+    let src = "classDiagram\n    class Animal {\n        +int age\n        +String name\n        +eat() void\n        +sleep() void\n    }\n";
+    let mut ed = Editor::new(src);
+    assert!(!ed.has_errors(), "{:?}", ed.source());
+    let id = ed
+        .engine()
+        .elements()
+        .iter()
+        .find(|e| e.mermaid_id.as_deref() == Some("Animal"))
+        .unwrap()
+        .id;
+    // Rows: 0 age, 1 name, 2 eat, 3 sleep. Move `sleep` above `eat`.
+    ed.dispatch(CanvasAction::MoveRow {
+        owner: id,
+        from: 3,
+        to: 2,
+    })
+    .unwrap();
+    let s = ed.source().to_owned();
+    assert!(
+        s.find("+sleep()").unwrap() < s.find("+eat()").unwrap(),
+        "{s}"
+    );
+    assert!(!ed.has_errors(), "{s}");
+    // Moving an attribute below the methods is refused: the source stays.
+    ed.dispatch(CanvasAction::MoveRow {
+        owner: id,
+        from: 0,
+        to: 4,
+    })
+    .unwrap();
+    assert_eq!(ed.source(), s);
+    // One undo takes the first move back.
+    ed.dispatch(CanvasAction::Undo).unwrap();
+    assert_eq!(ed.source(), src);
+}

@@ -46,7 +46,7 @@ Items were found by read-only searches of the code, each kind's `//!` header, Ap
 |---|---|---|---|
 | Oracle ignores a rendered syntax-error diagram | DONE *(checked)* | `tools/oracle/render.mjs:27-28,53` rejects it; the old claim is stale | n/a |
 | Class members table editor | DONE 2026-12-20 (CR-018) |
-| Class member dragging | OPEN | `class.rs:33` | P2 |
+| Class member dragging | DONE (CR-028: drag a row of the selected class within its compartment) | `class.rs:33`; `class/rows.rs` | P2 |
 | Use Case: icon actors drawn as plain figures | DONE (CR-022): `awesome`, `business` and bundled-pack `icon` looks; Font Awesome codes are not bundled | `usecase/scene.rs` `actor_look` | P3 |
 | Block: drag into an exact cell | DONE (CR-021) | `block/place.rs` `mv` pads with `space` up to an empty cell; tests in `block/tests.rs` | P3 |
 | Grid Layout: placement-map writes DONE (CR-026: a drag writes `config.grid.placements`); Normalise grid DONE (CR-027: Arrange renumbers rows and columns compactly); line hops stay OPEN | PARTLY | `grid_layout.rs:32` | P3 |

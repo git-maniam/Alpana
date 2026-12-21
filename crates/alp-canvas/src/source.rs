@@ -92,6 +92,13 @@ pub trait CanvasSource {
         &[]
     }
 
+    /// The draggable rows inside an element (a class's members), in world coordinates, with a
+    /// group number: a row can only be dropped among the rows of its own group. Default: none.
+    fn member_rows(&self, id: ElementId) -> Vec<(Rect, u32)> {
+        let _ = id;
+        Vec::new()
+    }
+
     /// The palette item a click at `at` presses when the diagram draws a button that is no
     /// element (Kanban's "+ Add task"). The canvas turns the click into
     /// [`CanvasAction::AddFromPalette`] and selects nothing. Default: none.
@@ -179,6 +186,16 @@ pub enum CanvasAction {
         ids: Vec<ElementId>,
         /// New container.
         parent: Option<ElementId>,
+    },
+    /// Move one row inside an element (a class member) to the gap `to` (an index among all the
+    /// rows, `0..=len`: the row goes before the row now at `to`).
+    MoveRow {
+        /// The element holding the rows.
+        owner: ElementId,
+        /// Row index now.
+        from: usize,
+        /// Gap index it moves to.
+        to: usize,
     },
     /// Replace an element's label.
     EditLabel {

@@ -334,6 +334,13 @@ impl CanvasView {
         if !src.editable() {
             return;
         }
+        if let Drag::Row {
+            owner, group, cur, ..
+        } = &self.drag
+        {
+            self.drop_line = super::row_gap(&src.member_rows(*owner), *group, *cur).map(|g| g.1);
+            return;
+        }
         let moving = match &self.drag {
             Drag::Move {
                 roots,

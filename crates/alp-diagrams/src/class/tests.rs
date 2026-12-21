@@ -161,3 +161,24 @@ fn corpus_model_summary_matches_the_snapshot() {
     let want = std::fs::read_to_string(&path).unwrap_or_default();
     assert_eq!(out, want, "review the diff, then run with ALPANA_UPDATE_SNAPSHOT=1");
 }
+
+#[test]
+fn member_rows_follow_the_drawn_compartments_and_a_move_stays_in_its_compartment() {
+    use alp_render::text::ApproxMeasurer;
+    let src = "classDiagram\n    class A {\n        +int x\n        +f() void\n        +int y\n        +g() void\n    }\n";
+    let p = parse(src);
+    let d = &p.m;
+    let id = d.classes[0].eid;
+    let mut g = alp_core::Geometry::default();
+    g.rects.insert(id, kurbo::Rect::new(0.0, 0.0, 120.0, 120.0));
+    let rows = super::rows::member_rows(d, &g, id, &ApproxMeasurer);
+    let groups: Vec<u32> = rows.iter().map(|r| r.1).collect();
+    assert_eq!(groups, [0, 0, 1, 1], "attributes first, then methods");
+    assert!(rows.windows(2).all(|w| w[0].0.y1 <= w[1].0.y0 + 1e-9), "{rows:?}");
+    // Swap the two attributes: the methods keep their slots between them.
+    let cmd = super::rows::move_row(d, id, 1, 0).expect("a move");
+    let alp_core::model::ModelCommand::SetProperty { value, .. } = cmd else { panic!() };
+    assert_eq!(value.as_str(), Some("+int y\n+f() void\n+int x\n+g() void"));
+    assert!(super::rows::move_row(d, id, 0, 3).is_none(), "out of its compartment");
+    assert!(super::rows::move_row(d, id, 0, 1).is_none(), "no change");
+}

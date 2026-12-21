@@ -31,7 +31,9 @@
 //! namespace, an empty namespace and `click A "url"`.
 //!
 //! The inspector edits members as a table (add, remove, move up and down).
-//! Unsupported: inline "+ member" on the canvas and dragging members,
+//! Select a class and drag one of its member rows to reorder it within its compartment
+//! (attributes stay among attributes, methods among methods); a drop writes the `members` list.
+//! Unsupported: inline "+ member" on the canvas, dragging a member to another class,
 //! italic and underline for `*` and `$` classifiers, `hideEmptyMembersBox`, the compact drawing
 //! of `hierarchicalNamespaces: false`, markdown inside members, and minimal text edits for
 //! `Reparent`, `Batch` and the `classes` field (they regenerate the body).
@@ -59,6 +61,7 @@ mod plan;
 mod plan_members;
 mod plan_ops;
 mod props;
+mod rows;
 mod scene;
 mod serialize;
 mod stmt;
@@ -156,6 +159,27 @@ impl DiagramKind for Class {
         if let Some(d) = model.as_any().downcast_ref::<model::ClassDiagram>() {
             layout::reroute(d, geometry, measurer);
         }
+    }
+    fn member_rows(
+        &self,
+        model: &dyn DiagramModel,
+        geometry: &Geometry,
+        id: alp_core::ElementId,
+        measurer: TextMeasurerRef<'_>,
+    ) -> Vec<(kurbo::Rect, u32)> {
+        match model.as_any().downcast_ref::<model::ClassDiagram>() {
+            Some(d) => rows::member_rows(d, geometry, id, measurer),
+            None => Vec::new(),
+        }
+    }
+    fn move_row(
+        &self,
+        model: &dyn DiagramModel,
+        id: alp_core::ElementId,
+        from: usize,
+        to: usize,
+    ) -> Option<ModelCommand> {
+        rows::move_row(model.as_any().downcast_ref::<model::ClassDiagram>()?, id, from, to)
     }
     fn build_scene(
         &self,
