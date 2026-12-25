@@ -4,6 +4,7 @@
 mod about;
 mod analysis_worker;
 mod brand_art;
+mod diag;
 #[cfg(test)]
 mod doc_tests;
 mod export_ext;
@@ -1338,7 +1339,7 @@ impl App {
             }
             Err(e) => {
                 self.status = format!("Cannot open {}: {e}", p.display());
-                eprintln!("{}", self.status);
+                tracing::warn!("{}", self.status);
             }
         }
     }
@@ -1349,7 +1350,7 @@ impl App {
             Ok(s) => s,
             Err(e) => {
                 self.status = format!("Cannot open {}: {e}", p.display());
-                eprintln!("{}", self.status);
+                tracing::warn!("{}", self.status);
                 return;
             }
         };
@@ -1833,6 +1834,9 @@ impl App {
     fn finish_tofu_export(&mut self, dir: &Path, files: &[String; 5], added: &[(String, String)]) {
         let written = alp_export::tofu::write(dir, files)
             .and_then(|()| alp_export::tofu::write_added(dir, added));
+        if let Err(e) = &written {
+            tracing::warn!("OpenTofu export failed: {e}");
+        }
         self.status = match written {
             Ok(()) => alp_i18n::tr_args("export-done", &[("path", &dir.display().to_string())]),
             Err(e) => alp_i18n::tr_args("export-failed", &[("reason", &e.to_string())]),
@@ -1869,7 +1873,11 @@ impl App {
                 };
                 let files = match result {
                     Ok(Ok(formatted)) => formatted,
-                    _ => done.files,
+                    Ok(Err(e)) => {
+                        tracing::warn!("tofu fmt: {e}; writing the files as generated");
+                        done.files
+                    }
+                    Err(_) => done.files,
                 };
                 self.finish_tofu_export(&done.dir, &files, &done.added);
             }
@@ -4592,9 +4600,7 @@ fn preview_svg_headless(out: &std::ffi::OsStr, files: &[PathBuf]) -> eframe::Res
 }
 
 fn main() -> eframe::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .init();
+    diag::init();
     // Every file named on the command line opens in its own tab.
     let initial: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     macos::install_open_files_early();
