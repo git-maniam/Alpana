@@ -36,7 +36,7 @@ Constraints that shape the design:
    - `WKWebsiteDataStore.nonPersistentDataStore`: nothing is written to disk.
    - `javaScriptCanOpenWindowsAutomatically = NO`.
    - Mermaid runs with `securityLevel: 'strict'`.
-   - Optionally a `WKContentRuleList` that blocks every URL.
+   - A `WKContentRuleList` that blocks every URL except `data:` and the host page itself (built, NFR-013). The page loads only after the list is attached; if it fails to compile the page never loads.
    - No script message handlers are registered; the only channel is the return value of `callAsyncJavaScript`.
    - Input is capped at 10 MB (the parser limit).
    - A generation number is sent with each request; results from an older generation are dropped.

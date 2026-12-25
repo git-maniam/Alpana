@@ -13,9 +13,11 @@ use objc2::runtime::AnyObject;
 use objc2::MainThreadMarker;
 use objc2_foundation::{NSDictionary, NSError, NSString};
 use objc2_web_kit::{
-    WKContentWorld, WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration,
-    WKWebpagePreferences, WKWebsiteDataStore,
+    WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKUserScript,
+    WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWebpagePreferences,
+    WKWebsiteDataStore,
 };
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -29,6 +31,15 @@ const WORLD: &str = "alpana-preview";
 const HOST_HTML: &str = "<!doctype html><html><head><meta charset=\"utf-8\">\
 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:\">\
 </head><body></body></html>";
+
+/// A `WKContentRuleList` (NFR-013), a second wall behind the CSP: block every load, then let
+/// through `data:` and the host page's own URL. Later rules win, so the two exceptions come last.
+/// The host page itself is the only thing at `BASE_URL`; every other path there stays blocked.
+const BLOCK_RULES: &str = r#"[
+{"trigger":{"url-filter":".*"},"action":{"type":"block"}},
+{"trigger":{"url-filter":"^data:"},"action":{"type":"ignore-previous-rules"}},
+{"trigger":{"url-filter":"^https://preview\\.alpana\\.invalid/$"},"action":{"type":"ignore-previous-rules"}}
+]"#;
 
 /// The async function body run for every render. `text` and `gen` come in as arguments. It waits
 /// (up to 10 s) for the injected scripts, renders with strict security and plain SVG labels, and
@@ -63,6 +74,9 @@ pub enum RenderResult {
 pub struct PreviewView {
     view: Retained<WKWebView>,
     world: Retained<WKContentWorld>,
+    /// Set once the rule list is attached and the host page has been asked to load. The page
+    /// is not loaded before then, so no request can start without the rule list.
+    armed: Rc<Cell<bool>>,
 }
 
 impl PreviewView {
@@ -102,11 +116,35 @@ impl PreviewView {
                 ),
                 &config,
             );
-            // A named (never resolvable) origin, not an opaque one: ZenUML touches web storage,
-            // which throws a SecurityError on an opaque origin. The CSP still blocks all loads.
-            let base = objc2_foundation::NSURL::URLWithString(&NSString::from_str(BASE_URL));
-            let _ = view.loadHTMLString_baseURL(&NSString::from_str(HOST_HTML), base.as_deref());
-            Self { view, world }
+            // The host page loads only after the content rule list is compiled and attached; if
+            // that fails, it never loads (fail closed) and every render times out.
+            let armed = Rc::new(Cell::new(false));
+            let (v, flag) = (view.clone(), armed.clone());
+            let handler = RcBlock::new(move |list: *mut WKContentRuleList, error: *mut NSError| {
+                if list.is_null() || !error.is_null() {
+                    tracing::error!("the preview's content rule list did not compile");
+                    return;
+                }
+                // SAFETY: WebKit passes a valid list when `list` is non-null; the handler runs
+                // on the main thread, where the view lives.
+                v.configuration()
+                    .userContentController()
+                    .addContentRuleList(&*list);
+                // A named (never resolvable) origin, not an opaque one: ZenUML touches web
+                // storage, which throws a SecurityError on an opaque origin. The CSP and the
+                // rule list still block all loads.
+                let base = objc2_foundation::NSURL::URLWithString(&NSString::from_str(BASE_URL));
+                let _ = v.loadHTMLString_baseURL(&NSString::from_str(HOST_HTML), base.as_deref());
+                flag.set(true);
+            });
+            if let Some(store) = WKContentRuleListStore::defaultStore(mtm) {
+                store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(
+                    Some(&NSString::from_str("alpana-preview-block")),
+                    Some(&NSString::from_str(BLOCK_RULES)),
+                    Some(&handler),
+                );
+            }
+            Self { view, world, armed }
         }
     }
 
@@ -114,7 +152,7 @@ impl PreviewView {
     /// the load replaces the frame ("completion handler no longer reachable").
     pub fn ready(&self) -> bool {
         // SAFETY: `isLoading` is a plain getter, called on the main thread.
-        unsafe { !self.view.isLoading() }
+        unsafe { self.armed.get() && !self.view.isLoading() }
     }
 
     /// Render `text` with Mermaid theme `theme` (empty for the default). `done` runs once, later,
@@ -232,6 +270,27 @@ pub fn render_blocking(scripts: &[String], text: &str, timeout_s: f64) -> Render
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rule_list_blocks_everything_but_data_and_the_host_page() {
+        let rules: serde_json::Value = serde_json::from_str(BLOCK_RULES).expect("valid JSON");
+        let rules = rules.as_array().expect("an array");
+        let action = |i: usize| rules[i]["action"]["type"].as_str().unwrap_or_default();
+        let filter = |i: usize| {
+            rules[i]["trigger"]["url-filter"]
+                .as_str()
+                .unwrap_or_default()
+        };
+        assert_eq!(rules.len(), 3);
+        // First the catch-all block, then only exceptions (later rules win).
+        assert_eq!((filter(0), action(0)), (".*", "block"));
+        assert!(rules[1..]
+            .iter()
+            .all(|r| r["action"]["type"] == "ignore-previous-rules"));
+        assert_eq!(filter(1), "^data:");
+        // The exception for the host page is anchored at both ends: no other path gets through.
+        assert_eq!(filter(2), r"^https://preview\.alpana\.invalid/$");
+    }
 
     #[test]
     fn parses_svg_error_and_garbage() {
