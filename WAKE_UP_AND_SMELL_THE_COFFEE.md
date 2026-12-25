@@ -23,9 +23,10 @@ The resume bookmark for Alpana. Written 2026-12-21 at the end of the day. Say **
 
 ## Session log 2026-12-24
 
-- `cargo xtask ci` was started on a clean `main` (Haiku agent); result: pending, check below if filled.
-- Done: NFR-002.
-- Next: NFR-012, NFR-013, then plans for the feature candidates.
+- `cargo xtask ci` is **green** on `main` with NFR-002 and NFR-012 in (2026-12-25).
+- Done: NFR-002 (pinned actions); NFR-012 (`tofu fmt` on a worker thread, Cancel writes as generated; `format_cancellable` in `alp-export`). NFR-012's app side has no automated test: hand-check Export > OpenTofu with a real `tofu` and a slow `fmt`.
+- Commit signing: a new SSH key `~/.ssh/github_signing_key_new` (set as `user.signingkey`); `ssh-add` it each session. Register it on GitHub as a Signing Key (owner).
+- Next: NFR-013 (WKContentRuleList, macOS objc2 in `webview.rs`), then plans for the feature candidates.
 
 ## Open work, in suggested order
 
@@ -42,7 +43,7 @@ The resume bookmark for Alpana. Written 2026-12-21 at the end of the day. Say **
 - Class: dragging a member to another class (only reordering within a compartment exists).
 
 **P4 NFR items (details in `NFR_Scan.md`, another author's untracked file; do not commit it without the owner)**
-- NFR-002 DONE 2026-12-24 (actions pinned to SHAs, cargo-deny 0.22.3; dependabot already covers actions); NFR-003 Code-window accessibility (Tab order, VoiceOver, long files, OpenTofu dialogs); NFR-005 export directory symlink and TOCTOU checks; NFR-009 `--require-hashes` for the bundled Python runtime; NFR-012 `alp_export::tofu::format()` blocks the UI thread; NFR-013 WKWebView content rule list; NFR-014 tracing, log sink and panic hook; NFR-015 split the monolithic files.
+- NFR-002 DONE 2026-12-24 (actions pinned to SHAs, cargo-deny 0.22.3; dependabot already covers actions); NFR-003 Code-window accessibility (Tab order, VoiceOver, long files, OpenTofu dialogs); NFR-005 export directory symlink and TOCTOU checks; NFR-009 `--require-hashes` for the bundled Python runtime; NFR-013 WKWebView content rule list; NFR-014 tracing, log sink and panic hook; NFR-015 split the monolithic files.
 
 **Needs the owner or art (do not tick these)**
 - GitHub hosted CI fails before any step: runner label `macos-14-arm64-us-default` is not supported. Pushes also print "Bypassed rule violations" (protect `main`, NFR-001). Do not change the label without the owner.
