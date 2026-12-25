@@ -10,7 +10,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// The five files, in section order (`versions`, `providers`, `variables`, `main`, `outputs`).
@@ -386,6 +386,8 @@ pub enum FormatError {
     TooLarge,
     /// Its output was not UTF-8.
     NotUtf8,
+    /// The caller cancelled the run and the process was killed.
+    Cancelled,
 }
 
 impl fmt::Display for FormatError {
@@ -398,6 +400,7 @@ impl fmt::Display for FormatError {
             Self::TimedOut => f.write_str("tofu fmt took longer than 5 seconds"),
             Self::TooLarge => f.write_str("tofu fmt wrote more than 10 MiB"),
             Self::NotUtf8 => f.write_str("tofu fmt wrote text that is not UTF-8"),
+            Self::Cancelled => f.write_str("tofu fmt was cancelled"),
         }
     }
 }
@@ -422,6 +425,19 @@ pub fn locate_tofu() -> Option<PathBuf> {
 /// # Errors
 /// Any [`FormatError`]; nothing is returned partially.
 pub fn format(files: &[String; 5], tofu_path: Option<&Path>) -> Result<[String; 5], FormatError> {
+    format_cancellable(files, tofu_path, &AtomicBool::new(false))
+}
+
+/// [`format`], stopping early with [`FormatError::Cancelled`] once `cancel` is set (checked
+/// about every 5 ms; the running `tofu` is killed). Meant for a worker thread.
+///
+/// # Errors
+/// Any [`FormatError`]; nothing is returned partially.
+pub fn format_cancellable(
+    files: &[String; 5],
+    tofu_path: Option<&Path>,
+    cancel: &AtomicBool,
+) -> Result<[String; 5], FormatError> {
     let bin = match tofu_path {
         Some(p) => p.to_path_buf(),
         None => locate_tofu().ok_or(FormatError::NotFound)?,
@@ -437,7 +453,7 @@ pub fn format(files: &[String; 5], tofu_path: Option<&Path>) -> Result<[String; 
             *slot = if text.is_empty() {
                 String::new()
             } else {
-                format_one(&bin, &cwd, text)?
+                format_one(&bin, &cwd, text, cancel)?
             };
         }
         Ok(out)
@@ -446,7 +462,12 @@ pub fn format(files: &[String; 5], tofu_path: Option<&Path>) -> Result<[String; 
     result
 }
 
-fn format_one(bin: &Path, cwd: &Path, text: &str) -> Result<String, FormatError> {
+fn format_one(
+    bin: &Path,
+    cwd: &Path,
+    text: &str,
+    cancel: &AtomicBool,
+) -> Result<String, FormatError> {
     let mut child = Command::new(bin)
         .args(["fmt", "-"])
         .env_clear()
@@ -483,6 +504,11 @@ fn format_one(bin: &Path, cwd: &Path, text: &str) -> Result<String, FormatError>
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
+            Ok(None) if cancel.load(Ordering::Relaxed) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(FormatError::Cancelled);
+            }
             Ok(None) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -497,7 +523,7 @@ fn format_one(bin: &Path, cwd: &Path, text: &str) -> Result<String, FormatError>
                         return Err(FormatError::TooLarge);
                     }
                     // Output complete but the child lingers: keep waiting for exit.
-                    let status = wait_until(&mut child, deadline)?;
+                    let status = wait_until(&mut child, deadline, cancel)?;
                     return finish(status, buf);
                 }
                 std::thread::sleep(Duration::from_millis(5));
@@ -516,10 +542,16 @@ fn format_one(bin: &Path, cwd: &Path, text: &str) -> Result<String, FormatError>
 fn wait_until(
     child: &mut std::process::Child,
     deadline: Instant,
+    cancel: &AtomicBool,
 ) -> Result<std::process::ExitStatus, FormatError> {
     loop {
         match child.try_wait() {
             Ok(Some(s)) => return Ok(s),
+            Ok(None) if cancel.load(Ordering::Relaxed) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(FormatError::Cancelled);
+            }
             Ok(None) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();

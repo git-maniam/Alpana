@@ -219,6 +219,28 @@ fn formatter_absent_failing_hanging_and_working() {
 }
 
 #[test]
+fn a_cancelled_formatter_stops_at_once() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let dir = temp("fmt-cancel");
+    let f = files("c");
+    let hanging = script(&dir, "hang", "exec sleep 30");
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&cancel);
+    let setter = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        flag.store(true, Ordering::Relaxed);
+    });
+    let start = std::time::Instant::now();
+    assert_eq!(
+        tofu::format_cancellable(&f, Some(&hanging), &cancel).unwrap_err(),
+        FormatError::Cancelled
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    setter.join().unwrap();
+}
+
+#[test]
 fn a_failed_formatter_leaves_the_draft_and_old_files() {
     let dir = temp("fmt-keep");
     let old = files("old");

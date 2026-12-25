@@ -908,6 +908,17 @@ struct App {
     gallery: Option<Gallery>,
     /// When the Reduce Motion system setting was last read.
     motion_polled: Option<Instant>,
+    /// An OpenTofu export waiting for `tofu fmt` on a worker thread (NFR-012).
+    tofu_fmt: Option<PendingTofuFmt>,
+}
+
+/// The state an OpenTofu export needs to finish once its formatter run ends.
+struct PendingTofuFmt {
+    rx: std::sync::mpsc::Receiver<Result<[String; 5], alp_export::tofu::FormatError>>,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    dir: PathBuf,
+    files: [String; 5],
+    added: Vec<(String, String)>,
 }
 
 fn accel(mods: Modifiers, code: Code) -> Option<Accelerator> {
@@ -1781,8 +1792,11 @@ impl App {
                 return;
             }
         }
-        // Optional: format with `tofu fmt -`; any failure keeps the text as generated.
-        let mut files = files;
+        // Optional: format with `tofu fmt -` on a worker; any failure or cancel keeps the text
+        // as generated (NFR-012).
+        if self.tofu_fmt.is_some() {
+            return;
+        }
         if let Some(tofu) = alp_export::tofu::locate_tofu() {
             let ask = rfd::MessageDialog::new()
                 .set_title(alp_i18n::tr("export-tofu-fmt-title"))
@@ -1790,17 +1804,76 @@ impl App {
                 .set_buttons(rfd::MessageButtons::YesNo)
                 .show();
             if ask == rfd::MessageDialogResult::Yes {
-                if let Ok(formatted) = alp_export::tofu::format(&files, Some(&tofu)) {
-                    files = formatted;
-                }
+                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let (tx, rx) = std::sync::mpsc::channel();
+                let (flag, input, ctx) = (cancel.clone(), files.clone(), self.ctx.clone());
+                std::thread::spawn(move || {
+                    let _ = tx.send(alp_export::tofu::format_cancellable(
+                        &input,
+                        Some(&tofu),
+                        &flag,
+                    ));
+                    ctx.request_repaint();
+                });
+                self.tofu_fmt = Some(PendingTofuFmt {
+                    rx,
+                    cancel,
+                    dir,
+                    files,
+                    added,
+                });
+                self.status = alp_i18n::tr("export-tofu-formatting");
+                return;
             }
         }
-        let written = alp_export::tofu::write(&dir, &files)
-            .and_then(|()| alp_export::tofu::write_added(&dir, &added));
+        self.finish_tofu_export(&dir, &files, &added);
+    }
+
+    /// Writes the five files (and the added ones) and reports the outcome.
+    fn finish_tofu_export(&mut self, dir: &Path, files: &[String; 5], added: &[(String, String)]) {
+        let written = alp_export::tofu::write(dir, files)
+            .and_then(|()| alp_export::tofu::write_added(dir, added));
         self.status = match written {
             Ok(()) => alp_i18n::tr_args("export-done", &[("path", &dir.display().to_string())]),
             Err(e) => alp_i18n::tr_args("export-failed", &[("reason", &e.to_string())]),
         };
+    }
+
+    /// Per frame: shows the Formatting window and finishes the export when the worker ends.
+    /// A failure or a cancel writes the files as generated.
+    fn tofu_fmt_poll(&mut self, ctx: &egui::Context) {
+        let Some(pending) = self.tofu_fmt.as_ref() else {
+            return;
+        };
+        match pending.rx.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                let mut cancel = false;
+                egui::Window::new(alp_i18n::tr("export-tofu-fmt-title"))
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                    .show(ctx, |ui| {
+                        ui.label(alp_i18n::tr("export-tofu-formatting"));
+                        cancel = ui.button(alp_i18n::tr("export-tofu-fmt-cancel")).clicked();
+                    });
+                if cancel {
+                    pending
+                        .cancel
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+            result => {
+                let Some(done) = self.tofu_fmt.take() else {
+                    return;
+                };
+                let files = match result {
+                    Ok(Ok(formatted)) => formatted,
+                    _ => done.files,
+                };
+                self.finish_tofu_export(&done.dir, &files, &done.added);
+            }
+        }
     }
 
     fn export_selected(&mut self, ctx: &egui::Context, format: ExportFormat) {
@@ -4296,6 +4369,7 @@ impl eframe::App for App {
         self.confirm_mermaid_loss(&ctx);
         self.paste_dialog(&ctx);
         self.redraw_dialog(&ctx);
+        self.tofu_fmt_poll(&ctx);
         self.md_picker_ui(&ctx, &theme);
         self.status_bar(ui, &theme);
         if self.welcome_ui(ui, &theme) {
@@ -4600,6 +4674,7 @@ fn main() -> eframe::Result<()> {
                 last_title: String::new(),
                 gallery: None,
                 motion_polled: None,
+                tofu_fmt: None,
             };
             app.refresh_recent_menu();
             // Dev switch for screenshots: open the About window.
